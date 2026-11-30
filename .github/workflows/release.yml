@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.2.0)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.2.1)'
         required: true
-        default: '8.2.0'
+        default: '8.2.1'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.2.0: Saat-hizalı boşta CPU/RAM optimizasyonu, tam sıfır üretim unwrap/panic sertleştirmesi, 26 benzersiz temada isim netleştirmesi, Türkçe mojibake otomatik onarımı ve tam güvenli arayüz kaçış katmanı.'
+        default: 'Project Aurora v8.2.1: Bluetooth kulaklıklarda müzik duraklatınca bağlantı kopmasını önleyen olay tabanlı IMMNotificationClient CoreAudio mimarisi, Bluetooth HFP mikrofon koruması ve 30s WinRT medya yenileme eşiği.'
 
 permissions:
   contents: write

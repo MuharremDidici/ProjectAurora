@@ -2,13 +2,15 @@ use aurora_core::{AudioDeviceInfo, AudioStateSnapshot, PerAppAudioSession};
 use crossbeam_channel::Sender;
 use windows::core::{implement, Interface, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::{
     IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
 };
 use windows::Win32::Media::Audio::{
-    eCapture, eConsole, eMultimedia, eRender, AudioSessionStateExpired, IAudioSessionControl2,
-    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
-    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE_ACTIVE,
+    eCapture, eConsole, eMultimedia, eRender, AudioSessionStateExpired, EDataFlow, ERole,
+    IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
+    IMMNotificationClient, IMMNotificationClient_Impl, ISimpleAudioVolume, MMDeviceEnumerator,
+    AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CLSCTX_ALL, CLSCTX_INPROC_SERVER, STGM_READ,
@@ -17,9 +19,15 @@ use windows::Win32::System::Com::{
 use crate::hardware_osd::post_wake_ui;
 use crate::windows_catalog::query_process_image;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AudioNotifyEvent {
+    VolumeChanged { percent: u8, muted: bool },
+    DevicesChanged,
+}
+
 #[implement(IAudioEndpointVolumeCallback)]
 struct VolumeNotifyCallback {
-    tx: Sender<(u8, bool)>,
+    tx: Sender<AudioNotifyEvent>,
     wake_hwnd: isize,
 }
 
@@ -30,7 +38,7 @@ impl IAudioEndpointVolumeCallback_Impl for VolumeNotifyCallback_Impl {
                 let d = &*pnotify;
                 let pct = (d.fMasterVolume.clamp(0.0, 1.0) * 100.0).round() as u8;
                 let muted = d.bMuted.as_bool();
-                let _ = self.tx.try_send((pct, muted));
+                let _ = self.tx.try_send(AudioNotifyEvent::VolumeChanged { percent: pct, muted });
                 post_wake_ui(self.wake_hwnd);
             }
         }
@@ -38,11 +46,66 @@ impl IAudioEndpointVolumeCallback_Impl for VolumeNotifyCallback_Impl {
     }
 }
 
-/// Event-driven CoreAudio service with <2ms live `IAudioEndpointVolumeCallback` (catches USB/BT
-/// headset wheels instantly without polling!) + Per-App Mixer + Mic Mute + Device Selection.
+#[implement(IMMNotificationClient)]
+struct AudioDeviceNotifyClient {
+    tx: Sender<AudioNotifyEvent>,
+    wake_hwnd: isize,
+}
+
+impl IMMNotificationClient_Impl for AudioDeviceNotifyClient_Impl {
+    fn OnDeviceStateChanged(
+        &self,
+        _pwstrdeviceid: &PCWSTR,
+        _dwnewstate: DEVICE_STATE,
+    ) -> windows::core::Result<()> {
+        let _ = self.tx.try_send(AudioNotifyEvent::DevicesChanged);
+        post_wake_ui(self.wake_hwnd);
+        Ok(())
+    }
+
+    fn OnDeviceAdded(&self, _pwstrdeviceid: &PCWSTR) -> windows::core::Result<()> {
+        let _ = self.tx.try_send(AudioNotifyEvent::DevicesChanged);
+        post_wake_ui(self.wake_hwnd);
+        Ok(())
+    }
+
+    fn OnDeviceRemoved(&self, _pwstrdeviceid: &PCWSTR) -> windows::core::Result<()> {
+        let _ = self.tx.try_send(AudioNotifyEvent::DevicesChanged);
+        post_wake_ui(self.wake_hwnd);
+        Ok(())
+    }
+
+    fn OnDefaultDeviceChanged(
+        &self,
+        flow: EDataFlow,
+        role: ERole,
+        _pwstrdefaultdeviceid: &PCWSTR,
+    ) -> windows::core::Result<()> {
+        if (flow == eRender || flow == eCapture) && (role == eMultimedia || role == eConsole) {
+            let _ = self.tx.try_send(AudioNotifyEvent::DevicesChanged);
+            post_wake_ui(self.wake_hwnd);
+        }
+        Ok(())
+    }
+
+    fn OnPropertyValueChanged(
+        &self,
+        _pwstrdeviceid: &PCWSTR,
+        _key: &PROPERTYKEY,
+    ) -> windows::core::Result<()> {
+        Ok(())
+    }
+}
+
+/// Event-driven CoreAudio service with <2ms live `IAudioEndpointVolumeCallback` + `IMMNotificationClient`
+/// (reacts to Bluetooth/USB hot-swap automatically without background polling) and Bluetooth HFP safety guard.
 pub struct CoreAudioController {
     registered_vol: Option<IAudioEndpointVolume>,
     registered_cb: Option<IAudioEndpointVolumeCallback>,
+    registered_enumerator: Option<IMMDeviceEnumerator>,
+    registered_dev_cb: Option<IMMNotificationClient>,
+    notify_tx: Option<Sender<AudioNotifyEvent>>,
+    notify_wake_hwnd: isize,
 }
 
 impl Default for CoreAudioController {
@@ -56,11 +119,45 @@ impl CoreAudioController {
         Self {
             registered_vol: None,
             registered_cb: None,
+            registered_enumerator: None,
+            registered_dev_cb: None,
+            notify_tx: None,
+            notify_wake_hwnd: 0,
         }
     }
 
-    pub fn start_volume_callback(&mut self, tx: Sender<(u8, bool)>, wake_hwnd: isize) {
+    pub fn start_audio_callbacks(&mut self, tx: Sender<AudioNotifyEvent>, wake_hwnd: isize) {
         self.stop_volume_callback();
+        self.notify_tx = Some(tx.clone());
+        self.notify_wake_hwnd = wake_hwnd;
+        unsafe {
+            if let Ok(enumerator) =
+                CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)
+            {
+                let dev_cb: IMMNotificationClient = AudioDeviceNotifyClient {
+                    tx: tx.clone(),
+                    wake_hwnd,
+                }
+                .into();
+                if enumerator.RegisterEndpointNotificationCallback(&dev_cb).is_ok() {
+                    self.registered_enumerator = Some(enumerator);
+                    self.registered_dev_cb = Some(dev_cb);
+                }
+            }
+        }
+        self.rebind_volume_callback();
+    }
+
+    pub fn rebind_volume_callback(&mut self) {
+        if let (Some(vol), Some(cb)) = (self.registered_vol.take(), self.registered_cb.take()) {
+            unsafe {
+                let _ = vol.UnregisterControlChangeNotify(&cb);
+            }
+        }
+        let Some(tx) = self.notify_tx.clone() else {
+            return;
+        };
+        let wake_hwnd = self.notify_wake_hwnd;
         unsafe {
             let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)
@@ -87,9 +184,23 @@ impl CoreAudioController {
                 let _ = vol.UnregisterControlChangeNotify(&cb);
             }
         }
+        if let (Some(enumerator), Some(dev_cb)) = (
+            self.registered_enumerator.take(),
+            self.registered_dev_cb.take(),
+        ) {
+            unsafe {
+                let _ = enumerator.UnregisterEndpointNotificationCallback(&dev_cb);
+            }
+        }
+        self.notify_tx = None;
+        self.notify_wake_hwnd = 0;
     }
 
     pub fn get_snapshot(&self) -> AudioStateSnapshot {
+        self.get_snapshot_opts(true, false)
+    }
+
+    pub fn get_snapshot_opts(&self, include_sessions: bool, allow_bt_hfp_mic: bool) -> AudioStateSnapshot {
         let mut snap = AudioStateSnapshot::default();
         unsafe {
             let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
@@ -115,36 +226,38 @@ impl CoreAudioController {
                     }
                 }
 
-                // Per-app audio sessions
-                if let Ok(mgr) = def_dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) {
-                    if let Ok(sess_enum) = mgr.GetSessionEnumerator() {
-                        let count = sess_enum.GetCount().unwrap_or(0);
-                        let mut seen_pids = std::collections::HashSet::new();
-                        for i in 0..count {
-                            let Ok(ctrl) = sess_enum.GetSession(i) else { continue };
-                            if ctrl.GetState().is_ok_and(|s| s == AudioSessionStateExpired) {
-                                continue;
+                // Per-app audio sessions (only queried when needed — avoids idle COM churn on BT endpoints)
+                if include_sessions {
+                    if let Ok(mgr) = def_dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) {
+                        if let Ok(sess_enum) = mgr.GetSessionEnumerator() {
+                            let count = sess_enum.GetCount().unwrap_or(0);
+                            let mut seen_pids = std::collections::HashSet::new();
+                            for i in 0..count {
+                                let Ok(ctrl) = sess_enum.GetSession(i) else { continue };
+                                if ctrl.GetState().is_ok_and(|s| s == AudioSessionStateExpired) {
+                                    continue;
+                                }
+                                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else { continue };
+                                let pid = ctrl2.GetProcessId().unwrap_or(0);
+                                if pid == 0 || !seen_pids.insert(pid) {
+                                    continue;
+                                }
+                                let Ok(sav) = ctrl.cast::<ISimpleAudioVolume>() else { continue };
+                                let vol = (sav.GetMasterVolume().unwrap_or(1.0).clamp(0.0, 1.0) * 100.0).round() as u8;
+                                let muted = sav.GetMute().map(|m| m.as_bool()).unwrap_or(false);
+                                let (pname, _) = query_process_image(pid);
+                                if pname.is_empty() || pname.eq_ignore_ascii_case("aurora") {
+                                    continue;
+                                }
+                                snap.app_sessions.push(PerAppAudioSession {
+                                    process_id: pid,
+                                    display_name: capitalize(&pname),
+                                    process_name: pname,
+                                    volume_percent: vol,
+                                    is_muted: muted,
+                                    routed_device_id: None,
+                                });
                             }
-                            let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else { continue };
-                            let pid = ctrl2.GetProcessId().unwrap_or(0);
-                            if pid == 0 || !seen_pids.insert(pid) {
-                                continue;
-                            }
-                            let Ok(sav) = ctrl.cast::<ISimpleAudioVolume>() else { continue };
-                            let vol = (sav.GetMasterVolume().unwrap_or(1.0).clamp(0.0, 1.0) * 100.0).round() as u8;
-                            let muted = sav.GetMute().map(|m| m.as_bool()).unwrap_or(false);
-                            let (pname, _) = query_process_image(pid);
-                            if pname.is_empty() || pname.eq_ignore_ascii_case("aurora") {
-                                continue;
-                            }
-                            snap.app_sessions.push(PerAppAudioSession {
-                                process_id: pid,
-                                display_name: capitalize(&pname),
-                                process_name: pname,
-                                volume_percent: vol,
-                                is_muted: muted,
-                                routed_device_id: None,
-                            });
                         }
                     }
                 }
@@ -169,11 +282,14 @@ impl CoreAudioController {
                 }
             }
 
-            // Default capture (microphone)
+            // Default capture (microphone): NEVER Activate IAudioEndpointVolume on Bluetooth HFP/AG endpoints
+            // unless explicitly allowed — otherwise Windows may renegotiate A2DP -> HFP and drop audio!
             if let Ok(mic_dev) = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole) {
-                if let Ok(mic_vol) = mic_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
-                    snap.mic_supported = true;
-                    snap.is_mic_muted = mic_vol.GetMute().map(|m| m.as_bool()).unwrap_or(false);
+                if allow_bt_hfp_mic || !is_bluetooth_handsfree_device(&mic_dev) {
+                    if let Ok(mic_vol) = mic_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                        snap.mic_supported = true;
+                        snap.is_mic_muted = mic_vol.GetMute().map(|m| m.as_bool()).unwrap_or(false);
+                    }
                 }
             }
         }
@@ -381,14 +497,41 @@ impl Drop for CoreAudioController {
     }
 }
 
-unsafe fn read_device_friendly_name(dev: &IMMDevice) -> String {
+unsafe fn read_device_raw_name(dev: &IMMDevice) -> String {
     let Ok(store) = dev.OpenPropertyStore(STGM_READ) else {
-        return "Hoparlör".into();
+        return String::new();
     };
     let Ok(prop) = store.GetValue(&PKEY_Device_FriendlyName) else {
-        return "Hoparlör".into();
+        return String::new();
     };
-    let raw = prop.to_string();
+    prop.to_string()
+}
+
+pub fn is_bluetooth_handsfree_name(raw: &str) -> bool {
+    let low = raw.to_ascii_lowercase();
+    low.contains("hands-free")
+        || low.contains("ag audio")
+        || low.contains("bthhfenum")
+        || low.contains("hfp")
+}
+
+unsafe fn is_bluetooth_handsfree_device(dev: &IMMDevice) -> bool {
+    let raw = read_device_raw_name(dev);
+    if is_bluetooth_handsfree_name(&raw) {
+        return true;
+    }
+    if let Ok(id_pw) = dev.GetId() {
+        let id = id_pw.to_string().unwrap_or_default();
+        windows::Win32::System::Com::CoTaskMemFree(Some(id_pw.0 as *const _));
+        if is_bluetooth_handsfree_name(&id) {
+            return true;
+        }
+    }
+    false
+}
+
+unsafe fn read_device_friendly_name(dev: &IMMDevice) -> String {
+    let raw = read_device_raw_name(dev);
     short_audio_name(&raw)
 }
 
@@ -426,5 +569,32 @@ fn capitalize(s: &str) -> String {
     match c.next() {
         None => String::new(),
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_bluetooth_handsfree_name_detects_hfp_and_allows_stereo_or_usb() {
+        assert!(is_bluetooth_handsfree_name("Kulaklık (JBL Tune Hands-Free AG Audio)"));
+        assert!(is_bluetooth_handsfree_name("Headset (WH-1000XM5 Hands-Free)"));
+        assert!(is_bluetooth_handsfree_name("BTHHFENUM\\Dev_001122"));
+        assert!(is_bluetooth_handsfree_name("Sony BT HFP Capture"));
+        assert!(!is_bluetooth_handsfree_name("Kulaklık (WH-1000XM5 Stereo)"));
+        assert!(!is_bluetooth_handsfree_name("Mikrofon (HyperX SoloCast)"));
+        assert!(!is_bluetooth_handsfree_name("Hoparlör (Realtek High Definition Audio)"));
+    }
+
+    #[test]
+    fn audio_controller_event_callbacks_start_and_stop_cleanly() {
+        let (tx, _rx) = crossbeam_channel::bounded(8);
+        let mut ctrl = CoreAudioController::new();
+        ctrl.start_audio_callbacks(tx, 0);
+        ctrl.rebind_volume_callback();
+        ctrl.stop_volume_callback();
+        let snap = ctrl.get_snapshot_opts(false, false);
+        assert!(snap.master_volume_percent <= 100);
     }
 }

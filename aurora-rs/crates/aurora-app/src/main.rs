@@ -41,8 +41,9 @@ use aurora_win32::{
     record_gif_region, register_aurora_hotkeys, restore_taskbar_standalone,
     sample_screen_pixel_hex, search_local_files, set_alt_drag_enabled, set_clipboard_text,
     set_snap_zones_enabled, set_watch_external_clicks, try_get_clipboard_image_png,
-    try_suppress_win11_shell_overlay, unregister_aurora_hotkeys, BrightnessController,
-    CoreAudioController, DwmLivePreviewWindow, LanQrShareServer, LiveMonitorHandle,
+    try_suppress_win11_shell_overlay, unregister_aurora_hotkeys, AudioNotifyEvent,
+    BrightnessController, CoreAudioController, DwmLivePreviewWindow, LanQrShareServer,
+    LiveMonitorHandle,
     LowLevelKeyEvent, LowLevelKeyboardHook, MetricsSampler, NativeAppBarManager, ShellEventHooks,
     ShellHookEvent, WpnNotificationBridge, HOTKEY_CROWN_DECK, HOTKEY_EYEDROPPER,
     HOTKEY_GIF_RECORDER, HOTKEY_OCR_SNIP, HOTKEY_OMNI_SEARCH,
@@ -668,7 +669,7 @@ fn run_shell_host(
     let (surf_tx, surf_rx) = unbounded::<SurfaceMessage>();
     let (hook_tx, hook_rx) = bounded::<ShellHookEvent>(192);
     let (key_tx, key_rx) = bounded::<LowLevelKeyEvent>(64);
-    let (vol_tx, vol_rx) = bounded::<(u8, bool)>(64);
+    let (audio_ev_tx, audio_ev_rx) = bounded::<AudioNotifyEvent>(64);
     let (bg_tx, bg_rx_cmd) = unbounded::<BgCommand>();
     let (reply_tx, reply_rx) = unbounded::<BgReply>();
 
@@ -730,8 +731,8 @@ fn run_shell_host(
         wake_hwnd,
     );
 
-    // 5. Install CoreAudio callback, Global Hotkeys, WinEvent/Mouse hooks, and zero-stick LL Keyboard Hook!
-    audio.start_volume_callback(vol_tx, wake_hwnd);
+    // 5. Install Event-Driven CoreAudio callbacks (Volume + Hot-Swap IMMNotificationClient), Global Hotkeys & Hooks!
+    audio.start_audio_callbacks(audio_ev_tx, wake_hwnd);
     let mut hk_results = register_aurora_hotkeys(crown.hwnd, &state.prefs.omni_hotkey_preset);
     let omni_hk_ok = hk_results.iter().any(|&(name, ok)| name == "OmniSearch" && ok);
     let win_hooks = ShellEventHooks::install(hook_tx, wake_hwnd);
@@ -834,7 +835,9 @@ fn run_shell_host(
     let mut last_ai_quota_refresh = Instant::now() - Duration::from_secs(120);
     let mut last_market_refresh = Instant::now() - Duration::from_secs(600);
     let mut last_local_ai_refresh = Instant::now() - Duration::from_secs(60);
+    let mut last_audio_mixer_refresh = Instant::now() - Duration::from_secs(60);
     let mut last_day_night_check = Instant::now() - Duration::from_secs(120);
+    let mut pending_audio_device_sync_at: Option<Instant> = None;
     let mut post_display_trim_at: Option<Instant> = None;
     let mut snap_mon_bounds = primary_mon.descriptor.bounds;
     let mut snap_mon_scale = primary_mon.descriptor.scale_factor() as f32;
@@ -900,25 +903,32 @@ fn run_shell_host(
         let mut needs_state_push = false;
         let mut needs_catalog_push = false;
 
-        // 2. Drain CoreAudio instant volume callbacks (<1ms USB/BT headset wheel response!)
-        while let Ok((pct, muted)) = vol_rx.try_recv() {
-            let changed =
-                state.audio.master_volume_percent != pct || state.audio.is_master_muted != muted;
-            state.audio.master_volume_percent = pct;
-            state.audio.is_master_muted = muted;
-            if changed {
-                if state.prefs.hardware_osd_enabled && crown_ready {
-                    post_osd_json(
-                        &crown,
-                        if muted { "mute" } else { "volume" },
-                        if muted { "Sessiz" } else { "Ses" },
-                        if muted { "KAPALI".into() } else { format!("{pct}%") },
-                        Some(pct),
-                        !muted,
-                        1500,
-                    );
+        // 2. Drain CoreAudio instant volume & endpoint hot-swap callbacks (<1ms USB/BT response!)
+        while let Ok(ev) = audio_ev_rx.try_recv() {
+            match ev {
+                AudioNotifyEvent::VolumeChanged { percent: pct, muted } => {
+                    let changed = state.audio.master_volume_percent != pct
+                        || state.audio.is_master_muted != muted;
+                    state.audio.master_volume_percent = pct;
+                    state.audio.is_master_muted = muted;
+                    if changed {
+                        if state.prefs.hardware_osd_enabled && crown_ready {
+                            post_osd_json(
+                                &crown,
+                                if muted { "mute" } else { "volume" },
+                                if muted { "Sessiz" } else { "Ses" },
+                                if muted { "KAPALI".into() } else { format!("{pct}%") },
+                                Some(pct),
+                                !muted,
+                                1500,
+                            );
+                        }
+                        needs_state_push = true;
+                    }
                 }
-                needs_state_push = true;
+                AudioNotifyEvent::DevicesChanged => {
+                    pending_audio_device_sync_at = Some(Instant::now() + Duration::from_millis(250));
+                }
             }
         }
 
@@ -1259,7 +1269,7 @@ fn run_shell_host(
                         aux_store: &aux_store,
                         logger: &logger,
                         appbar: &mut appbar,
-                        audio: &audio,
+                        audio: &mut audio,
                         brightness: &brightness,
                         qr_server: &mut qr_server,
                         dwm_preview: &mut dwm_preview,
@@ -1750,7 +1760,7 @@ fn run_shell_host(
                             aux_store: &aux_store,
                             logger: &logger,
                             appbar: &mut appbar,
-                            audio: &audio,
+                            audio: &mut audio,
                             brightness: &brightness,
                             qr_server: &mut qr_server,
                             dwm_preview: &mut dwm_preview,
@@ -2272,6 +2282,28 @@ fn run_shell_host(
                 last_local_ai_refresh = Instant::now();
                 let _ = bg_tx.try_send(BgCommand::RefreshLocalAiAndDisks);
             }
+            // Event-driven debounced rebind + refresh on Bluetooth/USB Audio Device connect/disconnect
+            if let Some(t) = pending_audio_device_sync_at {
+                if Instant::now() >= t {
+                    pending_audio_device_sync_at = None;
+                    audio.rebind_volume_callback();
+                    let need_sess = !state.dock_popover_open_mons.is_empty()
+                        || state.crown_stage_open
+                        || state.needs_audio_mixer_poll();
+                    let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
+                        include_sessions: need_sess,
+                    });
+                }
+            }
+            // 30s opt-in Audio Mixer refresh ONLY when user enabled a desktop audio-mixer widget!
+            if state.needs_audio_mixer_poll()
+                && last_audio_mixer_refresh.elapsed() >= Duration::from_secs(30)
+            {
+                last_audio_mixer_refresh = Instant::now();
+                let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
+                    include_sessions: true,
+                });
+            }
             // 60s check for Automatic Day/Night Theme switching (07:00..19:00 -> Day, else Night)
             if state.prefs.auto_day_night_theme
                 && last_day_night_check.elapsed() >= Duration::from_secs(60)
@@ -2534,7 +2566,7 @@ fn run_shell_host(
             || (widgets_surface.is_some() && !widgets_ui_ready);
         let wait_ms = if transient_overlay.is_some() {
             16
-        } else if docks_hydrating {
+        } else if docks_hydrating || pending_audio_device_sync_at.is_some() {
             50
         } else if dock_mode == "AutoHide" || dock_mode == "SmartDodge" {
             160
@@ -2616,6 +2648,7 @@ fn spawn_background_workers(
         .name("aurora-bg-cmd".into())
         .spawn(move || {
             let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            let bg_audio = CoreAudioController::new();
             let mut last_clip_text = get_clipboard_text().unwrap_or_default();
             let mut last_clip_img_len = 0usize;
             while let Ok(cmd) = cmd_rx.recv() {
@@ -2756,6 +2789,12 @@ fn spawn_background_workers(
                         let _ = tx_cmd.send(BgReply::Brightness(bri_cmd.discover()));
                         post_wake_ui(wake_hwnd);
                     }
+                    BgCommand::RefreshAudioSnapshot { include_sessions } => {
+                        let _ = tx_cmd.send(BgReply::AudioSnapshot(
+                            bg_audio.get_snapshot_opts(include_sessions, false),
+                        ));
+                        post_wake_ui(wake_hwnd);
+                    }
                     BgCommand::RefreshWeather => {
                         let w = fetch_live_weather();
                         if w.valid {
@@ -2850,8 +2889,6 @@ fn spawn_background_workers(
 
             let mut metrics = MetricsSampler::new();
             let mut wpn = WpnNotificationBridge::new(None);
-            let audio_poll = CoreAudioController::new();
-            let mut last_audio_snap = audio_poll.get_snapshot();
             let mut last_bt_snapshot: Vec<BluetoothBatteryDevice> = init_bt;
             let mut last_media_snap: MediaSessionSnapshot = init_media;
             let mut last_privacy_snap: Option<PrivacySnapshot> = None;
@@ -2859,7 +2896,6 @@ fn spawn_background_workers(
             let mut last_brightness_snap: Option<Vec<ExternalMonitorBrightness>> = None;
             let mut last_metrics_push = Instant::now() - Duration::from_secs(10);
             let mut last_privacy_tick = Instant::now() - Duration::from_secs(5);
-            let mut last_audio_tick = Instant::now();
             let mut last_tray_tick = Instant::now();
             let mut last_bt_tick = Instant::now();
             let mut last_slow_hw_tick = Instant::now();
@@ -2910,17 +2946,6 @@ fn spawn_background_workers(
                     should_wake = true;
                 }
 
-                // 3s loop: Per-app audio sessions & mic mute (change-filtered, <0.5ms COM read)
-                if last_audio_tick.elapsed() >= Duration::from_secs(3) {
-                    last_audio_tick = Instant::now();
-                    let fresh_audio = audio_poll.get_snapshot();
-                    if fresh_audio != last_audio_snap {
-                        last_audio_snap = fresh_audio.clone();
-                        let _ = reply_tx.send(BgReply::AudioSnapshot(fresh_audio));
-                        should_wake = true;
-                    }
-                }
-
                 // 20s loop: System Tray background apps (change-filtered!)
                 if last_tray_tick.elapsed() >= Duration::from_secs(20) {
                     last_tray_tick = Instant::now();
@@ -2938,8 +2963,8 @@ fn spawn_background_workers(
                     }
                 }
 
-                // 8s loop: Live Connected Bluetooth Devices & Batteries (sub-3ms cfgmgr32 scan, change-filtered!)
-                if last_bt_tick.elapsed() >= Duration::from_secs(8) {
+                // 20s loop: Live Connected Bluetooth Devices & Batteries (sub-3ms cfgmgr32 scan, change-filtered!)
+                if last_bt_tick.elapsed() >= Duration::from_secs(20) {
                     last_bt_tick = Instant::now();
                     let fresh_bt = query_bluetooth_batteries();
                     if fresh_bt != last_bt_snapshot {

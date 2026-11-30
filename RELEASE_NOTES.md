@@ -1,5 +1,12 @@
 # Project Aurora — Sürüm Notları
 
+## v8.2.1
+> Summary: Bluetooth kulaklıklarda müzik duraklatılınca kopmaya yol açabilen 3 saniyelik arka plan CoreAudio mikrofon/oturum yoklaması tamamen kaldırıldı; olay tabanlı `IMMNotificationClient` + Bluetooth Hands-Free (HFP) koruması ve 30 saniyelik WinRT GSMTC oturum tazeleme eşiği eklendi.
+
+### Hata Düzeltmeleri & Performans
+- **Bluetooth HFP / A2DP Kopma Koruması ([audio.rs](aurora-rs/crates/aurora-win32/src/audio.rs)):** Arka plan taramalarında varsayılan kayıt aygıtı Bluetooth `Hands-Free / AG Audio / HFP` ise `IAudioEndpointVolume::Activate` çağrısı artık atlanır; böylece Windows Bluetooth Audio Gateway servisinin müzik duraklatıldığında profil değiştirip kulaklığı düşürmesi tetiklenmez.
+- **Olay Tabanlı `IMMNotificationClient` & 3s Yoklamanın Kaldırılması ([main.rs](aurora-rs/crates/aurora-app/src/main.rs), [bridge.rs](aurora-rs/crates/aurora-app/src/bridge.rs)):** Ses aygıtı eklendiğinde, çıkarıldığında veya varsayılan çıkış değiştiğinde anında `IMMNotificationClient` olaylarıyla tepki verilir; Hızlı Kontroller açılışında / çıkış değişiminde anlık yenilenir (`RefreshAudioSnapshot`) ve arka plandaki 3 saniyelik sürekli `CoreAudioController` taraması kaldırıldı. Bluetooth pil taraması `20s`, boşta WinRT GSMTC yönetici tazeleme aralığı `30s` ([media.rs](aurora-rs/crates/aurora-win32/src/media.rs)) olarak güncellendi.
+
 ## v8.2.0
 > Summary: Saat-hizalı boşta çekirdek bekleme ve periyodik çalışma seti kırpma ile düşük CPU/RAM yükü, fark-filtreli sistem tepsisi ve adaptif gizlilik yoklaması, üretim kodunda sıfır `.unwrap()`, `nordic-frost` / `rose-velvet` benzersiz tema adları, Türkçe mojibake otomatik onarımı ve satır içi JS kaçış güvenliği.
 

@@ -75,6 +75,7 @@ fn media_worker_tx() -> &'static Sender<MediaReq> {
             .spawn(move || {
                 let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
                 let mut cached_mgr: Option<GlobalSystemMediaTransportControlsSessionManager> = None;
+                let mut last_mgr_refresh = std::time::Instant::now() - Duration::from_secs(60);
                 let mut thumb_cache = MediaThumbnailCache::new();
 
                 while let Ok(req) = rx.recv() {
@@ -82,14 +83,18 @@ fn media_worker_tx() -> &'static Sender<MediaReq> {
                         cached_mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
                             .ok()
                             .and_then(|op| op.get().ok());
+                        last_mgr_refresh = std::time::Instant::now();
                     }
                     match req {
                         MediaReq::Query(reply) => {
                             let snap = match cached_mgr.as_ref() {
                                 Some(mgr) => {
                                     let res = query_from_manager(mgr, &mut thumb_cache);
-                                    if !res.has_session {
-                                        // Refresh manager handle in case Shell / Media service restarted
+                                    if !res.has_session
+                                        && last_mgr_refresh.elapsed() >= Duration::from_secs(30)
+                                    {
+                                        // Throttled manager refresh (30s) when idle — never hammer WinRT Broker every 1.5s!
+                                        last_mgr_refresh = std::time::Instant::now();
                                         if let Some(fresh) =
                                             GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
                                                 .ok()

@@ -57,6 +57,7 @@ pub enum BgCommand {
     LoadWidgetPhoto { widget_id: String, path: String },
     ReadFolderStack { monitor_id: String, path: String },
     RefreshSlowHardware,
+    RefreshAudioSnapshot { include_sessions: bool },
     RefreshWeather,
     RefreshAiQuota(Vec<AiProviderQuotaConfig>),
     RefreshMarket,
@@ -290,6 +291,10 @@ impl RuntimeState {
     pub fn needs_local_ai_or_disks_poll(&self) -> bool {
         self.prefs.widgets_enabled
             && self.widgets.iter().any(|w| w.kind == "local-ai" || w.kind == "storage-net")
+    }
+
+    pub fn needs_audio_mixer_poll(&self) -> bool {
+        self.prefs.widgets_enabled && self.widgets.iter().any(|w| w.kind == "audio-mixer")
     }
 
     pub fn dock_needs_live_metrics(&self) -> bool {
@@ -1733,7 +1738,7 @@ pub struct BridgeEnv<'a> {
     pub aux_store: &'a AuxiliaryStateStore,
     pub logger: &'a PrivacySafeLogger,
     pub appbar: &'a mut NativeAppBarManager,
-    pub audio: &'a CoreAudioController,
+    pub audio: &'a mut CoreAudioController,
     pub brightness: &'a BrightnessController,
     pub qr_server: &'a mut LanQrShareServer,
     pub dwm_preview: &'a mut Option<DwmLivePreviewWindow>,
@@ -1987,6 +1992,9 @@ pub fn handle_bridge_action(
             if open {
                 if env.state.dock_popover_open_mons.is_empty() {
                     env.state.dock_popover_opened_at_ms = env.now_ms;
+                    let _ = env
+                        .bg_tx
+                        .try_send(BgCommand::RefreshAudioSnapshot { include_sessions: true });
                 }
                 env.state
                     .dock_popover_open_mons
@@ -1996,7 +2004,14 @@ pub fn handle_bridge_action(
             }
         }
         "setCrownStageState" => {
-            env.state.crown_stage_open = bool_prop(msg, "open");
+            let was_open = env.state.crown_stage_open;
+            let open = bool_prop(msg, "open");
+            env.state.crown_stage_open = open;
+            if open && !was_open {
+                let _ = env
+                    .bg_tx
+                    .try_send(BgCommand::RefreshAudioSnapshot { include_sessions: true });
+            }
         }
         "openOmni" => {
             *env.popup_opened_at_ms = env.now_ms;
@@ -3842,6 +3857,7 @@ pub fn handle_bridge_action(
         "setAudioOutputDevice" => {
             let id = str_prop(msg, "id");
             if env.audio.set_default_output_device(id) {
+                env.audio.rebind_volume_callback();
                 env.state.audio = env.audio.get_snapshot();
                 env.post_toast("Ses Çıkışı", &env.state.audio.default_output_name.clone(), None);
                 *env.needs_state_push = true;
@@ -3924,6 +3940,7 @@ pub fn handle_bridge_action(
         }
         "cycleAudioOutput" => {
             if let Some(dev_name) = env.audio.cycle_default_output_device() {
+                env.audio.rebind_volume_callback();
                 env.state.audio = env.audio.get_snapshot();
                 env.post_toast("Ses Çıkışı Değişti", &dev_name, None);
                 *env.needs_state_push = true;
