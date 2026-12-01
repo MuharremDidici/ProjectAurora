@@ -205,6 +205,7 @@ body.style-mono-matrix .card-title,
 body.style-mono-matrix .studio-sec-lbl,
 body.style-mono-matrix .tab,
 body.style-mono-matrix .count-pill,
+body.style-mono-matrix .notif-badge,
 body.style-mono-matrix .acc-count,
 body.style-mono-matrix .wcag-pill {
     font-family: var(--font-mono);
@@ -882,7 +883,7 @@ body:not(.state-ready) #dockBar {
 #dockBar[data-dock-layout="flex"] .bar-zone-right { flex: 0 1 auto; min-width: 0; }
 .bar-zone-left {
     display: flex; align-items: center; justify-content: flex-start;
-    gap: calc(5px * var(--ds)); min-width: 0; overflow: hidden;
+    gap: calc(5px * var(--ds)); min-width: 0; overflow: visible;
 }
 .bar-zone-center {
     display: flex; align-items: center; justify-content: center;
@@ -890,57 +891,76 @@ body:not(.state-ready) #dockBar {
 }
 .bar-zone-right {
     display: flex; align-items: center; justify-content: flex-end;
-    gap: calc(5px * var(--ds)); min-width: 0; overflow: hidden;
+    gap: calc(5px * var(--ds)); min-width: 0; overflow: visible;
 }
 .bar-zone-center.center-scroll {
     flex: 1 1 0% !important;
     justify-content: flex-start !important;
     overflow-x: auto !important;
     overflow-y: hidden !important;
+    padding-top: 6px;
+    padding-bottom: 6px;
+    margin-top: -6px;
+    margin-bottom: -6px;
     scrollbar-width: none;
     -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
     mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
 }
 .bar-zone-center.center-scroll::-webkit-scrollbar { display: none; }
 
-/* Progressive Crowd Tiers (data-crowd="1|2|3") */
+/* Progressive Crowd Tiers (data-crowd="1|2|3|4") */
 #dockBar[data-crowd="1"] .dw-seek-track { width: 46px !important; }
 #dockBar[data-crowd="1"] .dw-ms-meta { max-width: 74px !important; }
 #dockBar[data-crowd="1"] .dw-pill { padding: 0 7px; gap: 4px; }
 #dockBar[data-crowd="1"] .dock-status-pill,
 #dockBar[data-crowd="1"] .dock-clock-pill { padding: 0 7px; gap: 5px; }
+#dockBar[data-crowd="1"] .start-capsule span { display: none !important; }
 
 #dockBar[data-crowd="2"],
-#dockBar[data-crowd="3"] {
+#dockBar[data-crowd="3"],
+#dockBar[data-crowd="4"] {
     --item-sz: calc(35px * var(--ds));
     --img-sz: calc(22px * var(--ds));
 }
 #dockBar[data-crowd="2"] .bar-zone-center,
-#dockBar[data-crowd="3"] .bar-zone-center {
+#dockBar[data-crowd="3"] .bar-zone-center,
+#dockBar[data-crowd="4"] .bar-zone-center {
     gap: calc(3px * var(--ds));
 }
+#dockBar[data-crowd="2"] .acc-cat-lbl,
+#dockBar[data-crowd="3"] .acc-cat-lbl,
+#dockBar[data-crowd="4"] .acc-cat-lbl {
+    display: none !important;
+}
 #dockBar[data-crowd="2"] .dw-media-studio,
-#dockBar[data-crowd="3"] .dw-media-studio {
+#dockBar[data-crowd="3"] .dw-media-studio,
+#dockBar[data-crowd="4"] .dw-media-studio {
     gap: 6px; padding: 0 4px;
 }
 #dockBar[data-crowd="2"] .dw-media-studio .dw-ms-timeline,
 #dockBar[data-crowd="2"] .dw-media-studio .dw-ms-vol,
 #dockBar[data-crowd="3"] .dw-media-studio .dw-ms-timeline,
-#dockBar[data-crowd="3"] .dw-media-studio .dw-ms-vol {
+#dockBar[data-crowd="3"] .dw-media-studio .dw-ms-vol,
+#dockBar[data-crowd="4"] .dw-media-studio .dw-ms-timeline,
+#dockBar[data-crowd="4"] .dw-media-studio .dw-ms-vol {
     display: none !important;
 }
 #dockBar[data-crowd="2"] .dw-media-studio .dw-ms-meta,
-#dockBar[data-crowd="3"] .dw-media-studio .dw-ms-meta {
+#dockBar[data-crowd="3"] .dw-media-studio .dw-ms-meta,
+#dockBar[data-crowd="4"] .dw-media-studio .dw-ms-meta {
     max-width: 68px !important;
 }
 #dockBar[data-crowd="2"] .dw-pill,
-#dockBar[data-crowd="3"] .dw-pill {
+#dockBar[data-crowd="3"] .dw-pill,
+#dockBar[data-crowd="4"] .dw-pill {
     padding: 0 6px; gap: 4px;
 }
 #dockBar[data-crowd="2"] .dock-status-pill,
 #dockBar[data-crowd="2"] .dock-clock-pill,
 #dockBar[data-crowd="3"] .dock-status-pill,
-#dockBar[data-crowd="3"] .dock-clock-pill {
+#dockBar[data-crowd="3"] .dock-clock-pill,
+#dockBar[data-crowd="4"] .dock-status-pill,
+#dockBar[data-crowd="4"] .dock-clock-pill {
     padding: 0 6px; gap: 4px;
 }
 #dockBar[data-crowd="3"] .dw-ms-artist,
@@ -948,11 +968,27 @@ body:not(.state-ready) #dockBar {
 #dockBar[data-crowd="3"] .dock-clock-date,
 #dockBar[data-crowd="3"] .dw-ed-date,
 #dockBar[data-crowd="3"] .dw-sub,
-#dockBar[data-crowd="3"] .start-capsule span {
+#dockBar[data-crowd="3"] .start-capsule span,
+#dockBar[data-crowd="3"] .folder-add-chip,
+#dockBar[data-crowd="4"] .dw-ms-artist,
+#dockBar[data-crowd="4"] .dw-st-bot,
+#dockBar[data-crowd="4"] .dock-clock-date,
+#dockBar[data-crowd="4"] .dw-ed-date,
+#dockBar[data-crowd="4"] .dw-sub,
+#dockBar[data-crowd="4"] .start-capsule span {
     display: none !important;
 }
-#dockBar[data-crowd="3"] .dw-media-studio .dw-ms-meta {
+#dockBar[data-crowd="3"] .dw-media-studio .dw-ms-meta,
+#dockBar[data-crowd="4"] .dw-media-studio .dw-ms-meta {
     max-width: 54px !important;
+}
+#dockBar[data-crowd="4"] .folder-chip,
+#dockBar[data-crowd="4"] .folder-sep,
+#dockBar[data-crowd="4"] .dw-add-btn,
+#dockBar[data-crowd="4"] .dw-zone[data-dw-zone="far-left"],
+#dockBar[data-crowd="4"] .dw-zone[data-dw-zone="before-apps"],
+#dockBar[data-crowd="4"] .dw-zone[data-dw-zone="after-apps"] {
+    display: none !important;
 }
 
 /* TUCKED INTELLIHIDE / AUTO-HIDE HOME INDICATOR — Ultra-slim 4px flush edge trigger! */
@@ -980,13 +1016,70 @@ body:not(.state-ready) #dockBar {
     opacity: 1;
 }
 
-/* Attention Pulse & Live Progress Arc on Dock Icons */
+/* Attention Pulse & Live Progress Arc on Dock Icons (GPU-composited pseudo-element opacity) */
 @keyframes attnPulse {
-    0%, 100% { box-shadow: 0 0 0 1.5px rgba(251,191,36,0.72), 0 0 14px -2px rgba(251,191,36,0.48); border-color: var(--warning); }
-    50% { box-shadow: 0 0 0 2.5px rgba(251,191,36,0.92), 0 0 20px 0px rgba(251,191,36,0.68); border-color: var(--warning); }
+    0%, 100% { opacity: 0.42; }
+    50% { opacity: 1; }
 }
 .dock-item.attention {
+    border-color: var(--warning);
+}
+.dock-item.attention:not(.drop-before):not(.drop-after)::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: inherit;
+    box-shadow: 0 0 0 2px rgba(251,191,36,0.88), 0 0 18px 0px rgba(251,191,36,0.62);
+    pointer-events: none;
+    will-change: opacity;
     animation: attnPulse 1.65s ease-in-out infinite;
+}
+/* Floating unclipped hover tooltip portal */
+body.has-hover-portal .hover-label {
+    display: none !important;
+}
+#dockHoverTip {
+    position: fixed;
+    left: 0;
+    top: 0;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--bg-glass-2);
+    border: 1px solid var(--border-rim);
+    color: var(--text-1);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(2px);
+    transition: opacity 0.11s ease, transform 0.12s var(--ease);
+    box-shadow: 0 10px 24px -6px rgba(0,0,0,0.48);
+    z-index: 96;
+}
+#dockHoverTip.show {
+    opacity: 1;
+    transform: translateY(0);
+}
+body.style-spatial-vision #dockHoverTip {
+    border-radius: 999px;
+    padding: 4px 12px;
+    border-color: rgba(255, 255, 255, 0.30);
+}
+body.style-spatial-vision.mode-light #dockHoverTip {
+    border-color: rgba(15, 23, 42, 0.18);
+}
+body.style-cyber-prism #dockHoverTip {
+    border-radius: 2px;
+    border-color: var(--accent-1);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+body.style-bento-silk #dockHoverTip {
+    border-radius: 10px;
+    box-shadow: 0 10px 24px -6px rgba(20, 22, 26, 0.22);
 }
 .attn-pip {
     position: absolute; top: 1px; left: 1px;
@@ -1170,6 +1263,59 @@ body:not(.state-ready) #dockBar {
     box-shadow: 0 2px 6px rgba(0,0,0,0.32);
     pointer-events: none;
 }
+.count-pill.bottom-pos {
+    top: auto; bottom: -2px; right: -3px;
+    min-width: 14px; height: 14px; font-size: 8.5px;
+    z-index: 3;
+}
+@keyframes notifBadgePop {
+    0% { transform: scale(0.55); opacity: 0; }
+    65% { transform: scale(1.14); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+.notif-badge {
+    position: absolute; top: -3px; right: -3px;
+    min-width: 16px; height: 16px; padding: 0 4.5px;
+    border-radius: 99px;
+    background: linear-gradient(180deg, #FF4D5A 0%, #E11D48 100%);
+    color: #FFFFFF;
+    font-size: 9.5px; font-weight: 800; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-variant-numeric: tabular-nums;
+    border: 1.5px solid var(--bg-glass-2);
+    box-shadow: 0 2px 8px rgba(225, 29, 72, 0.52), 0 1px 2px rgba(0, 0, 0, 0.36);
+    pointer-events: none;
+    z-index: 4;
+}
+.notif-badge.wide {
+    padding: 0 5px;
+    font-size: 8.5px;
+}
+.notif-badge.dot-only {
+    top: 0px; right: 0px;
+    width: 9px; min-width: 9px; height: 9px; padding: 0;
+}
+.notif-badge.pop {
+    animation: notifBadgePop 0.24s var(--spring) both;
+}
+body.mode-light .notif-badge {
+    border-color: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 2px 7px rgba(225, 29, 72, 0.38), 0 1px 2px rgba(15, 23, 42, 0.14);
+}
+.acc-notif-badge {
+    position: absolute; top: -3px; right: -3px;
+    min-width: 15px; height: 15px; padding: 0 4px;
+    border-radius: 99px;
+    background: linear-gradient(180deg, #FF4D5A 0%, #E11D48 100%);
+    color: #FFFFFF;
+    font-size: 9px; font-weight: 800; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-variant-numeric: tabular-nums;
+    border: 1.5px solid var(--bg-glass-2);
+    box-shadow: 0 2px 6px rgba(225, 29, 72, 0.45);
+    pointer-events: none;
+    z-index: 4;
+}
 .hover-label {
     position: absolute; top: -34px; left: 50%; transform: translateX(-50%);
     padding: 4px 10px; border-radius: 8px;
@@ -1234,7 +1380,7 @@ body:not(.state-ready) #dockBar {
 /* Inline Accordion Category Stack for Smart Tidy ("Derli") — Crisp Stadium Geometry, NEVER 50% oval! */
 .acc-bucket {
     display: inline-flex; align-items: center;
-    height: calc(var(--item-sz) * 0.88); border-radius: 14px !important;
+    height: calc(var(--item-sz) * 0.88); border-radius: 14px;
     background: rgba(255, 255, 255, 0.055);
     border: 1px solid rgba(255, 255, 255, 0.11);
     padding: 0 3px;
@@ -1256,6 +1402,7 @@ body.mode-light .acc-bucket {
     box-shadow: 0 6px 18px -6px rgba(var(--a1-rgb), 0.34);
 }
 .acc-head {
+    position: relative;
     height: calc(var(--item-sz) * 0.78); padding: 0 calc(8px * var(--ds)); border-radius: 11px !important;
     display: inline-flex; align-items: center; gap: calc(6px * var(--ds));
     cursor: pointer; font-size: calc(11.5px * var(--ds)); font-weight: 600;
@@ -1865,6 +2012,65 @@ body.style-spatial-vision .hover-label {
     padding: 4px 12px;
     border-color: rgba(255, 255, 255, 0.30);
 }
+body.style-spatial-vision.mode-light .glass-shell {
+    border-color: rgba(15, 23, 42, 0.16);
+    box-shadow:
+        0 22px 48px -14px rgba(15, 23, 42, 0.22),
+        0 0 0 0.5px rgba(15, 23, 42, 0.08),
+        inset 0 2px 0 rgba(255, 255, 255, 0.94),
+        inset 0 -1.5px 0 rgba(15, 23, 42, 0.07);
+}
+body.style-spatial-vision.mode-light .pill-btn {
+    background: rgba(15, 23, 42, 0.055);
+    border: 1px solid rgba(15, 23, 42, 0.15);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+body.style-spatial-vision.mode-light .pill-btn:hover {
+    background: rgba(15, 23, 42, 0.10);
+    border-color: rgba(15, 23, 42, 0.26);
+    box-shadow: inset 0 1px 0 #FFFFFF, 0 6px 16px -6px rgba(15, 23, 42, 0.16);
+}
+body.style-spatial-vision.mode-light .pill-btn.accent {
+    background: linear-gradient(135deg, rgba(var(--a1-rgb), 0.22), rgba(var(--a2-rgb), 0.16));
+    border-color: rgba(var(--a1-rgb), 0.48);
+    color: var(--text-1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 6px 16px -6px var(--accent-glow);
+}
+body.style-spatial-vision.mode-light .micro-btn {
+    background: rgba(15, 23, 42, 0.055);
+    border: 1px solid rgba(15, 23, 42, 0.15);
+}
+body.style-spatial-vision.mode-light .micro-btn:hover {
+    background: rgba(15, 23, 42, 0.11);
+    border-color: rgba(15, 23, 42, 0.28);
+    box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.14);
+}
+body.style-spatial-vision.mode-light #dockBar.pinned-bar {
+    border-top: 1.5px solid rgba(15, 23, 42, 0.14) !important;
+    box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.92);
+}
+body.style-spatial-vision.mode-light .dock-item:hover {
+    background: radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.92), rgba(15, 23, 42, 0.06) 74%);
+    border: 1px solid rgba(15, 23, 42, 0.18);
+    box-shadow: inset 0 1px 0 #FFFFFF, 0 6px 16px -4px rgba(15, 23, 42, 0.16);
+}
+body.style-spatial-vision.mode-light .dock-item.active {
+    background: radial-gradient(circle at 50% 28%, rgba(255, 255, 255, 0.94), rgba(var(--a1-rgb), 0.18));
+    border: 1.5px solid rgba(var(--a1-rgb), 0.50);
+    box-shadow: 0 0 0 2px rgba(var(--a1-rgb), 0.18), 0 6px 16px -4px var(--accent-glow), inset 0 1px 0 #FFFFFF;
+}
+body.style-spatial-vision.mode-light .dock-item.active .dock-dot {
+    background: var(--accent-1);
+    box-shadow: 0 0 8px var(--accent-glow);
+}
+body.style-spatial-vision.mode-light .search-pill {
+    background: rgba(15, 23, 42, 0.055);
+    border-color: rgba(15, 23, 42, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+body.style-spatial-vision.mode-light .hover-label {
+    border-color: rgba(15, 23, 42, 0.18);
+}
 
 /* 6. CYBER HUD — Angular Tactical Deck, Blueprint Grid, Laser Rail & Neon Bay Reticles! */
 body.style-cyber-prism #dockBar:not(.pinned-bar):not(.tucked) {
@@ -1929,10 +2135,6 @@ body.style-cyber-prism #dockBar.tucked {
     height: 3px; min-height: 3px;
     background: linear-gradient(90deg, transparent, var(--accent-1) 15%, var(--accent-2) 85%, transparent);
     box-shadow: 0 0 14px var(--accent-1);
-}
-body.style-cyber-prism .radial-disc {
-    border-color: var(--accent-1);
-    box-shadow: 0 0 28px -8px var(--accent-glow), inset 0 0 28px rgba(var(--a1-rgb), 0.12);
 }
 
 /* ========== v4.0 12-THEME SIGNATURES & CORNER RADIUS PRESETS ========== */
@@ -2010,7 +2212,7 @@ body.theme-desert-dune-dark .glass-shell {
 /* ========== v4.1 ECO GUARD (Auto-Pause Decorative Animations <= 20% Battery) ========== */
 body.eco-mode .dw-vinyl-disc,
 body.eco-mode .dw-eq span,
-body.eco-mode .dock-item.attention {
+body.eco-mode .dock-item.attention::after {
     animation-play-state: paused !important;
 }
 
@@ -2027,7 +2229,7 @@ body.eco-mode .dock-item.attention {
 body.sil-islands:not(.edge-left):not(.edge-right) .dock-stage {
     padding-bottom: 8px !important;
 }
-body.sil-islands:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) {
+body.sil-islands:not(.edge-left):not(.edge-right) #dockBar:not(.tucked):not([data-dock-layout="measure"]) {
     width: calc(100vw - 24px) !important;
     max-width: calc(100vw - 24px) !important;
     height: auto !important;
@@ -2609,6 +2811,9 @@ body.mode-light .app-audio-badge {
     display: flex; flex-direction: column; gap: 6px;
     padding: 9px 10px; border-radius: var(--radius-card);
     background: var(--bg-card); border: 1px solid var(--border-subtle);
+    max-height: 156px; overflow-y: auto;
+}
+    background: var(--bg-card); border: 1px solid var(--border-subtle);
 }
 .qc-mixer-hdr {
     display: flex; align-items: center; justify-content: space-between;
@@ -2795,6 +3000,20 @@ body.edge-right #omnibar {
     box-shadow: 0 0 0 2px rgba(var(--a1-rgb), 0.34);
 }
 .omni-row img { width: 22px; height: 22px; border-radius: 5px; flex-shrink: 0; object-fit: contain; }
+.omni-row-acts {
+    display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
+}
+.omni-act-btn {
+    height: 22px; padding: 0 7px; border-radius: 6px;
+    border: 1px solid var(--border-subtle); background: var(--bg-inset);
+    color: var(--text-2); font-family: var(--font); font-size: 9.5px; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
+    opacity: 0.78; transition: opacity 0.12s, background 0.12s, color 0.12s, border-color 0.12s;
+}
+.omni-row:hover .omni-act-btn, .omni-row.sel .omni-act-btn,
+.omni-smart-card:hover .omni-act-btn, .omni-smart-card.sel .omni-act-btn { opacity: 1; }
+.omni-act-btn:hover { background: var(--accent-soft); color: var(--accent-1); border-color: var(--accent-ring); }
+.omni-act-btn.danger:hover { background: rgba(251, 113, 133, 0.16); color: var(--danger); border-color: var(--danger); }
 .omni-grid {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     gap: 6px; max-height: 272px; overflow-y: auto; padding: 2px;
@@ -2899,6 +3118,19 @@ body.edge-right #omnibar {
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
     padding-top: 6px; border-top: 1px solid var(--border-subtle);
 }
+.qc-profile-strip {
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+}
+.qc-prof-pill {
+    flex: 1 1 auto; min-width: 60px; height: 25px; padding: 0 9px;
+    border-radius: 99px; border: 1px solid var(--border-subtle);
+    background: var(--bg-card); color: var(--text-2);
+    font-family: var(--font); font-size: 10.5px; font-weight: 700;
+    cursor: pointer; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.qc-prof-pill:hover { background: var(--bg-card-hover); color: var(--text-1); border-color: var(--border-rim); }
+.qc-prof-pill.active { background: var(--accent-soft); border-color: var(--accent-ring); color: var(--accent-1); }
 
 /* Calendar & Notifications Popover */
 .cn-tabs {
@@ -2912,7 +3144,28 @@ body.edge-right #omnibar {
     transition: background 0.14s, color 0.14s;
 }
 .cn-tab.active { background: var(--bg-card-hover); color: var(--text-1); box-shadow: 0 2px 6px rgba(0,0,0,0.22); }
-.cn-list { display: flex; flex-direction: column; gap: 5px; max-height: 256px; overflow-y: auto; }
+.cn-list { display: flex; flex-direction: column; gap: 5px; max-height: 236px; overflow-y: auto; }
+.cn-search-row { display: flex; align-items: center; gap: 6px; }
+.cn-search-inp {
+    flex: 1; height: 28px; padding: 0 9px; border-radius: 8px;
+    border: 1px solid var(--border-rim); background: var(--bg-inset); color: var(--text-1);
+    font-family: var(--font); font-size: 11px; outline: none; user-select: text;
+}
+.cn-search-inp:focus { border-color: var(--accent-1); }
+.cn-app-pills {
+    display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+}
+.cn-app-pill {
+    height: 22px; padding: 0 8px; border-radius: 99px;
+    border: 1px solid var(--border-subtle); background: var(--bg-card);
+    color: var(--text-2); font-family: var(--font); font-size: 10px; font-weight: 700;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.cn-app-pill:hover { border-color: var(--border-rim); color: var(--text-1); }
+.cn-app-pill.active { background: var(--accent-soft); border-color: var(--accent-ring); color: var(--accent-1); }
+.cn-app-pill.muted { opacity: 0.65; text-decoration: line-through; }
+.cn-item-acts { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
 .cn-item {
     display: flex; align-items: flex-start; gap: 8px;
     padding: 8px 10px; border-radius: 11px;
@@ -3408,7 +3661,7 @@ body.arch-tahoe-glass #omnibar { border-radius: 22px !important; }
 
 /* 2. NOTHING HARDWARE — 3 Detached Matte Dot-Matrix Hardware Islands (#EF4444 LED Dot) */
 body.arch-nothing-hardware:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) { padding-bottom: 8px !important; }
-body.arch-nothing-hardware:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) {
+body.arch-nothing-hardware:not(.edge-left):not(.edge-right) #dockBar:not(.tucked):not([data-dock-layout="measure"]) {
     width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
     height: auto !important; min-height: 0 !important; padding: 0 !important;
     background: transparent !important; border: none !important; box-shadow: none !important;
@@ -3735,9 +3988,33 @@ body.arch-cockpit-hud:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar)
     width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
     height: calc(48px * var(--ds)) !important; min-height: calc(48px * var(--ds)) !important;
     padding: 0 calc(18px * var(--ds)) !important; border-radius: 0 !important;
-    clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px) !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
 }
-body.arch-cockpit-hud #dockBar:not(.pinned-bar):not(.tucked) {
+body.arch-cockpit-hud:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
+    border-top: 2px solid var(--accent-1);
+    border-bottom: 1px solid rgba(var(--a1-rgb), 0.35);
+    background:
+        linear-gradient(rgba(var(--a1-rgb), 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(var(--a1-rgb), 0.06) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(8, 13, 24, 0.96), rgba(4, 8, 16, 0.98));
+    background-size: 14px 14px, 14px 14px, 100% 100%;
+}
+body.arch-cockpit-hud.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
+    background:
+        linear-gradient(rgba(var(--a1-rgb), 0.09) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(var(--a1-rgb), 0.09) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(242, 247, 255, 0.97), rgba(229, 238, 250, 0.99));
+    background-size: 14px 14px, 14px 14px, 100% 100%;
+}
+body.arch-cockpit-hud #dockBar.pinned-bar:not(.tucked),
+body.arch-cockpit-hud.edge-left #dockBar:not(.tucked),
+body.arch-cockpit-hud.edge-right #dockBar:not(.tucked) {
     border-top: 2px solid var(--accent-1) !important;
     border-bottom: 1px solid rgba(var(--a1-rgb), 0.35) !important;
     background:
@@ -3751,7 +4028,9 @@ body.arch-cockpit-hud.edge-right #dockBar:not(.tucked) {
     border-radius: 4px !important;
     border: 1px solid rgba(var(--a1-rgb), 0.42) !important;
 }
-body.arch-cockpit-hud.mode-light #dockBar:not(.pinned-bar):not(.tucked) {
+body.arch-cockpit-hud.mode-light #dockBar.pinned-bar:not(.tucked),
+body.arch-cockpit-hud.mode-light.edge-left #dockBar:not(.tucked),
+body.arch-cockpit-hud.mode-light.edge-right #dockBar:not(.tucked) {
     background:
         linear-gradient(rgba(var(--a1-rgb), 0.09) 1px, transparent 1px),
         linear-gradient(90deg, rgba(var(--a1-rgb), 0.09) 1px, transparent 1px),
@@ -3800,7 +4079,7 @@ body.arch-fluent-mica.mode-light .dock-item.active {
 
 /* 10. ZEN GHOST — Zero-Chrome Floating Wallpaper Icons & Whisper Capsules */
 body.arch-zen-ghost:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) { padding-bottom: 8px !important; }
-body.arch-zen-ghost:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) {
+body.arch-zen-ghost:not(.edge-left):not(.edge-right) #dockBar:not(.tucked):not([data-dock-layout="measure"]) {
     width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
     height: auto !important; min-height: 0 !important; padding: 0 !important;
     background: transparent !important; border: none !important; box-shadow: none !important;
@@ -3878,6 +4157,7 @@ body.arch-zen-ghost.mode-light .dock-clock-pill {
             <div id="quickWheelPop" class="glass-shell"></div>
             <div id="omnibar" class="glass-shell" role="dialog" aria-label="OmniSearch"></div>
             <div id="scrubToast" class="glass-shell"></div>
+            <div id="dockHoverTip" class="glass-shell"></div>
             <div id="dockBar" class="glass-shell"></div>
         </div>
 
@@ -3932,6 +4212,7 @@ body.arch-zen-ghost.mode-light .dock-clock-pill {
     monitor: '<svg class="svg-ic sm" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
     cloud: '<svg class="svg-ic sm" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>',
     bell: '<svg class="svg-ic sm" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+    bellOff: '<svg class="svg-ic sm" viewBox="0 0 24 24"><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><line x1="2" y1="2" x2="22" y2="22"/></svg>',
     clip: '<svg class="svg-ic sm" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>',
     note: '<svg class="svg-ic sm" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
     exportPkg: '<svg class="svg-ic sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
@@ -3968,6 +4249,8 @@ body.arch-zen-ghost.mode-light .dock-clock-pill {
         };
         let state = null;
 const ICON_CACHE = new Map();
+let prevDockNotifCounts = {};
+let prevDockNotifDots = {};
 let dockCatalog = { installedApps: [], themes: [], frecency: {} };
 let omniOpen = false;
 let omniFilter = 'all';
@@ -3981,6 +4264,16 @@ let omniLatestFileHits = [];
 let calCdEditOpen = false;
 let widgetPickerCat = 'all';
 let dockFocusRequested = false;
+let notifSearchQuery = '';
+let notifAppFilter = 'all';
+let lastAppliedThemeSig = '';
+let lastClockTickStr = '';
+let lastDot5x7Hhmm = '';
+let lastDockStructSig = '';
+let lastDockZoneWidgetHtml = {};
+let lastDockStatusHtml = '';
+let lastDockTrayHtml = '';
+let lastDockFallbackCalHtml = '';
 
 function ingestIconCache(obj) {
     if (!obj || typeof obj !== 'object') return;
@@ -4287,25 +4580,33 @@ function fitDockZones() {
         const isIslands = (sil === 'islands' || SPLIT_ARCHS.includes(arch));
         const isArc = (arch === 'arc-split');
         const isFitCapsule = !isPinnedBarMode() && !isIslands && (arch === 'tahoe-glass' || arch === 'vision-orb');
+        const pinnedNow = isPinnedBarMode();
+        const vw = window.innerWidth;
+
+        // Batch initial reset writes before measuring
+        dock.classList.remove('has-center-scroll');
+        centerEl.classList.remove('center-scroll');
+        leftEl.style.maxWidth = '';
+        rightEl.style.maxWidth = '';
+        centerEl.style.maxWidth = '';
 
         const cs = getComputedStyle(dock);
         const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
-        const viewportLimit = Math.max(320, window.innerWidth - (isPinnedBarMode() ? 0 : 26));
+        const viewportLimit = Math.max(320, vw - (pinnedNow ? 0 : 26));
         const dockInnerW = Math.max(240, viewportLimit - padX);
         const gap = isIslands ? 10 : 8;
 
         const measureZones = (crowdLevel) => {
             dock.setAttribute('data-crowd', String(crowdLevel));
             dock.setAttribute('data-dock-layout', 'measure');
-            dock.classList.remove('has-center-scroll');
-            centerEl.classList.remove('center-scroll');
-            leftEl.style.maxWidth = '';
-            rightEl.style.maxWidth = '';
-            centerEl.style.maxWidth = '';
-            const lw = Math.ceil(leftEl.getBoundingClientRect().width);
-            const cw = Math.ceil(centerEl.getBoundingClientRect().width);
-            const rw = Math.ceil(rightEl.getBoundingClientRect().width);
-            return { lw, cw, rw };
+            const lr = leftEl.getBoundingClientRect();
+            const cr = centerEl.getBoundingClientRect();
+            const rr = rightEl.getBoundingClientRect();
+            return {
+                lw: Math.ceil(lr.width),
+                cw: Math.ceil(cr.width),
+                rw: Math.ceil(rr.width)
+            };
         };
 
         let chosenCrowd = 0;
@@ -4322,7 +4623,7 @@ function fitDockZones() {
             chosenCrowd = 0;
             chosenLayout = 'flex';
         } else {
-            for (const tier of [1, 2, 3]) {
+            for (const tier of [1, 2, 3, 4]) {
                 m = measureZones(tier);
                 chosenCrowd = tier;
                 if (canSym(m)) {
@@ -4339,10 +4640,13 @@ function fitDockZones() {
         dock.setAttribute('data-crowd', String(chosenCrowd));
         dock.setAttribute('data-dock-layout', chosenLayout);
 
-        // Mathematical zero-overlap clamp: ensure left.right <= center.left and center.right <= right.left
+        // Batch final geometry reads together before any clamp writes
         const lr = leftEl.getBoundingClientRect();
         const cr = centerEl.getBoundingClientRect();
         const rr = rightEl.getBoundingClientRect();
+        const cScrollW = centerEl.scrollWidth;
+        const cClientW = centerEl.clientWidth;
+
         const availForCenter = Math.max(0, dockInnerW - lr.width - rr.width - gap * 2);
         if (cr.width > availForCenter + 1 || lr.right > cr.left + 0.5 || cr.right > rr.left + 0.5) {
             if (chosenLayout === 'symmetric') {
@@ -4357,7 +4661,7 @@ function fitDockZones() {
             }
             dock.classList.add('has-center-scroll');
             centerEl.classList.add('center-scroll');
-        } else if (centerEl.scrollWidth > centerEl.clientWidth + 2) {
+        } else if (cScrollW > cClientW + 2) {
             dock.classList.add('has-center-scroll');
             centerEl.classList.add('center-scroll');
         }
@@ -4371,10 +4675,40 @@ function send(action, payload = {}) {
 }
 
 function escHtml(s) {
-    return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function escAttr(s) {
-    return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+function escJsStr(s) {
+    return String(s ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '\\"')
+        .replace(/&/g, '\\x26')
+        .replace(/</g, '\\x3c')
+        .replace(/>/g, '\\x3e')
+        .replace(/\r/g, '\\r')
+        .replace(/\n/g, '\\n')
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029');
+}
+function safeBase64ImgSrc(raw, defaultMime = 'image/png') {
+    if (!raw || typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^data:/i.test(trimmed)) {
+        return /^data:image\/(png|jpeg|jpg|webp|gif|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)
+            ? trimmed.replace(/\s+/g, '')
+            : '';
+    }
+    const clean = trimmed.replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9+/=]+$/.test(clean)) return '';
+    const mime = /^(jpeg|jpg|webp|png|gif)$/i.test(defaultMime) ? `image/${defaultMime.toLowerCase()}` : defaultMime;
+    return `data:${mime};base64,${clean}`;
+}
+function safeCssColor(raw) {
+    const s = String(raw ?? '').trim();
+    if (/^#[0-9a-f]{3,8}$/i.test(s)) return s;
+    if (/^(rgb|hsl)a?\(\s*[0-9.,%\s]+\)$/i.test(s)) return s;
+    return '';
 }
 
 function parseHexRgb(hex, fallback = [56, 189, 248]) {
@@ -4403,13 +4737,29 @@ const ALL_VISUAL_STYLES = ['liquid-glass', 'bento-silk', 'linear-precision', 'mo
 
 function applyThemeVars(t) {
     if (!t) return;
-    const root = document.documentElement.style;
     const isLight = t.colorMode === 'Light';
     const styleId = t.visualStyle || (isLight ? 'bento-silk' : 'liquid-glass');
+    const archId = getShellArchitecture();
+    const rad = state?.cornerRadiusPreset || 'modern';
+    const hov = state?.dockHoverStyle || 'lift';
+    const sil = getDockSilhouette();
+    const rawInd = state?.dockIndicatorStyle || 'dot';
+    const ind = rawInd === 'frame' ? 'pill' : rawInd;
+    const eco = Boolean(state?.ecoModeActive);
+    const themeSig = [
+        t.id || '', t.colorMode || '', styleId, t.surfaceOpacity ?? '',
+        t.colors?.surface1 || '', t.colors?.surface2 || '',
+        t.colors?.textPrimary || '', t.colors?.textSecondary || '',
+        t.colors?.accentPrimary || '', t.colors?.accentSecondary || '',
+        archId, rad, hov, sil, ind, eco ? 1 : 0
+    ].join('|');
+    if (lastAppliedThemeSig === themeSig) return;
+    lastAppliedThemeSig = themeSig;
+
+    const root = document.documentElement.style;
     for (const s of ALL_VISUAL_STYLES) {
         document.body.classList.toggle('style-' + s, s === styleId);
     }
-    const archId = getShellArchitecture();
     for (const a of ALL_SHELL_ARCHS) {
         document.body.classList.toggle('arch-' + a, a === archId);
     }
@@ -4421,22 +4771,17 @@ function applyThemeVars(t) {
         document.body.classList.add('theme-' + t.id);
         lastThemeIdApplied = t.id;
     }
-    const rad = state?.cornerRadiusPreset || 'modern';
     document.body.classList.toggle('radius-sharp', rad === 'sharp');
     document.body.classList.toggle('radius-modern', rad === 'modern');
     document.body.classList.toggle('radius-capsule', rad === 'capsule');
-    const hov = state?.dockHoverStyle || 'lift';
     document.body.classList.toggle('hover-glow', hov === 'glow');
-    const sil = getDockSilhouette();
     for (const s of ['fixed', 'floating', 'islands', 'minimal-rail', 'compact']) {
         document.body.classList.toggle('sil-' + s, s === sil);
     }
-    const rawInd = state?.dockIndicatorStyle || 'dot';
-    const ind = rawInd === 'frame' ? 'pill' : rawInd;
     for (const ii of ['dot', 'bar', 'glow', 'pill', 'frame']) {
         document.body.classList.toggle('ind-' + ii, ii === ind);
     }
-    document.body.classList.toggle('eco-mode', Boolean(state?.ecoModeActive));
+    document.body.classList.toggle('eco-mode', eco);
 
     const op1 = typeof t.surfaceOpacity === 'number' ? Math.max(0.55, Math.min(1.0, t.surfaceOpacity)) : (isLight ? 0.94 : 0.92);
     const op2 = Math.min(1.0, op1 + 0.04);
@@ -4469,9 +4814,6 @@ function applyThemeVars(t) {
     root.setProperty('--warning', isLight ? '#D97706' : '#FBBF24');
     root.setProperty('--danger', isLight ? '#E11D48' : '#FB7185');
 
-    root.setProperty('--radial-disc-bg', isLight
-        ? `radial-gradient(circle at 50% 25%, ${hexToRgba(t.colors.surface1, 0.985)}, ${hexToRgba(t.colors.surface2, 0.985)})`
-        : `radial-gradient(circle at 50% 30%, ${hexToRgba(t.colors.surface2, 0.97)}, ${hexToRgba(t.colors.surface1, 0.985)})`);
     root.setProperty('--radial-orb-bg', isLight ? 'rgba(20,22,26,0.05)' : 'rgba(255,255,255,0.07)');
     root.setProperty('--radial-orb-border', isLight ? 'rgba(20,22,26,0.14)' : 'rgba(255,255,255,0.15)');
     root.setProperty('--radial-orb-hover', `rgba(${a1r},${a1g},${a1b},${isLight ? 0.16 : 0.22})`);
@@ -4501,8 +4843,26 @@ function isDockTuckedNow() {
 
 let pointerOverDock = false;
 let lastReportedDockPopOpen = false;
+let _hitRectsRaf = null;
 
-function reportHitRects() {
+function reportHitRects(immediate = false) {
+    if (immediate === true) {
+        if (_hitRectsRaf !== null) {
+            cancelAnimationFrame(_hitRectsRaf);
+            _hitRectsRaf = null;
+        }
+        reportHitRectsNow();
+        return;
+    }
+    if (_hitRectsRaf === null) {
+        _hitRectsRaf = requestAnimationFrame(() => {
+            _hitRectsRaf = null;
+            reportHitRectsNow();
+        });
+    }
+}
+
+function reportHitRectsNow() {
     if (!state) return;
     const rects = [];
     const dock = document.getElementById('dockBar');
@@ -4685,10 +5045,12 @@ function getSmartTidyBuckets(runningUnpinned) {
     const buckets = {};
     for (const g of runningUnpinned) {
         const cat = classifyCategory(g.windows[0]?.processName || g.displayName);
-        if (!buckets[cat.id]) buckets[cat.id] = { ...cat, groups: [], windows: [], icons: [], hasActive: false };
+        if (!buckets[cat.id]) buckets[cat.id] = { ...cat, groups: [], windows: [], icons: [], hasActive: false, notifCount: 0, notifDot: false };
         buckets[cat.id].groups.push(g);
         buckets[cat.id].windows.push(...g.windows);
         if (g.hasActive) buckets[cat.id].hasActive = true;
+        buckets[cat.id].notifCount += Number(g.notifCount || 0);
+        if (g.notifDot) buckets[cat.id].notifDot = true;
         const ic = resolveItemIcon(g);
         if (ic && buckets[cat.id].icons.length < 4) buckets[cat.id].icons.push(ic);
     }
@@ -4711,6 +5073,12 @@ function renderDock() {
     const dock = document.getElementById('dockBar');
     if (isDockTuckedNow()) {
         closeRadialHub(false);
+        hideDockHoverTip();
+        lastDockStructSig = '';
+        lastDockZoneWidgetHtml = {};
+        lastDockStatusHtml = '';
+        lastDockTrayHtml = '';
+        lastDockFallbackCalHtml = '';
         if (stage) {
             stage.classList.remove('pinned-bar-stage');
             stage.classList.add('tucked-stage');
@@ -4722,14 +5090,14 @@ function renderDock() {
         dock.onmouseleave = null;
         dock.onclick = () => { clearTimeout(autoHideTimer); manualTucked = false; autoHideRevealed = true; renderDock(); };
         reportHitRects();
-        requestAnimationFrame(reportHitRects);
-        if (edgeChanged) { setTimeout(reportHitRects, 140); setTimeout(reportHitRects, 320); }
+        if (edgeChanged) { setTimeout(() => reportHitRects(), 140); setTimeout(() => reportHitRects(), 320); }
         return;
     }
     dock.onmouseenter = () => { clearTimeout(autoHideTimer); clearTimeout(radialCloseTimer); autoHideRevealed = true; };
     dock.onmouseleave = () => {
         mouseX = null;
         mouseY = null;
+        hideDockHoverTip();
         applyParabolicWave();
         scheduleDockAutoHide(440);
     };
@@ -4749,105 +5117,369 @@ function renderDock() {
     const groups = state.groups || [];
     const pinned = groups.filter(g => g.isPinned);
     const runningUnpinned = groups.filter(g => !g.isPinned && g.windows.length > 0);
-    const compactMode = isVert || (window.innerWidth < 1050);
-
-    // Item #1: ONE single unified Start & OmniSearch trigger
-    const startStyle = state.dockStartStyle || 'icon';
-    const searchHtml = (startStyle === 'capsule' && !compactMode)
-        ? `<button class="start-btn start-capsule ${omniOpen ? 'active' : ''}" onclick="toggleDockOmni(event)" oncontextmenu="event.preventDefault();event.stopPropagation();send('openStartHub');" title="Başlat & OmniSearch (Sağ Tık: Üst OmniSearch)">
-               ${SVG.sparkles}<span>Ara</span>
-           </button>`
-        : `<button class="start-btn ${omniOpen ? 'active' : ''}" onclick="toggleDockOmni(event)" oncontextmenu="event.preventDefault();event.stopPropagation();send('openStartHub');" title="Başlat & OmniSearch (Sağ Tık: Üst OmniSearch)">
-               ${SVG.sparkles}
-               <span class="hover-label">Başlat & OmniSearch</span>
-           </button>`;
-
+    const dockFolders = state.dockFolders || [];
     const dockWidgets = Array.isArray(state.dockWidgets) ? state.dockWidgets : [];
     const editMode = Boolean(state.dockEditMode);
     document.body.classList.toggle('dock-edit-mode', editMode);
 
+    const startStyle = state.dockStartStyle || 'icon';
+    const trayCount = state.trayCount ?? (state.trayApps || []).length;
+    const dockMode = state.dockMode || (state.dockAutoHide ? 'AutoHide' : 'AlwaysVisible');
+    const pinCls = dockMode === 'AlwaysVisible' ? 'active' : (dockMode === 'SmartDodge' ? 'smart-dodge' : '');
+    const pinLabel = dockMode === 'AlwaysVisible'
+        ? 'Sabit Bar Açık (Tıkla → Akıllı Kaçınma · Sağ Tık → Oto-Gizle)'
+        : (dockMode === 'SmartDodge'
+            ? 'Akıllı Kaçınma / Yüzen (Tıkla → Sabit Bar · Sağ Tık → Oto-Gizle)'
+            : 'Oto-Gizle (Tıkla → Sabit Bar)');
+    const showStatus = !isVert && state.showDockStatusCluster !== false;
+    const volPct = state.audio?.volume ?? 50;
+    const volMuted = Boolean(state.audio?.muted);
+    const bat = state.battery || { present: false, percent: 100, charging: false };
+    const unread = Number(state.unreadNotifCount || 0);
+    const mirrorMode = state.notificationMode === 'aurora-mirror';
+
     const zFarLeft = !isVert ? getWidgetsInZone(dockWidgets, 'far-left') : [];
     const zBeforeApps = !isVert ? getWidgetsInZone(dockWidgets, 'before-apps') : [];
     const zAfterApps = !isVert ? getWidgetsInZone(dockWidgets, 'after-apps') : [];
-    const zFarRightAll = !isVert ? getWidgetsInZone(dockWidgets, 'far-right') : [];
-    const rightClockWidget = zFarRightAll.find(w => w.kind === 'clock') || null;
-    const zFarRightExtra = zFarRightAll.filter(w => w.kind !== 'clock');
+    const zFarRight = !isVert ? getWidgetsInZone(dockWidgets, 'far-right') : [];
+    const hasEnabledClock = !isVert && dockWidgets.some(w => w.enabled && w.kind === 'clock');
 
-    const renderZoneContainer = (zoneId, items) => {
-        if (isVert || window.innerWidth < 860) return '';
-        const rendered = items.map((w, idx) => renderDockMicroWidgetHtml(w, zoneId, idx)).filter(Boolean).join('');
-        const isEmpty = !rendered;
-        return `<div class="dw-zone ${isEmpty ? 'empty-idle zone-has-only-tag' : ''}" data-dw-zone="${zoneId}"><span class="dw-zone-tag">${escHtml(DOCK_ZONE_LABELS[zoneId] || zoneId)}</span>${rendered}</div>`;
+    const zoneWidgetsMap = {
+        'far-left': zFarLeft,
+        'before-apps': zBeforeApps,
+        'after-apps': zAfterApps,
+        'far-right': zFarRight
     };
-    const farLeftZoneHtml = renderZoneContainer('far-left', zFarLeft);
-    const beforeAppsZoneHtml = renderZoneContainer('before-apps', zBeforeApps);
-    const afterAppsZoneHtml = renderZoneContainer('after-apps', zAfterApps);
-    const farRightZoneHtml = renderZoneContainer('far-right', zFarRightExtra);
-    const addWidgetBtnHtml = (!isVert && window.innerWidth >= 860)
-        ? `<button class="dw-add-btn ${widgetPickerOpen ? 'open' : ''}" onclick="toggleDockWidgetPicker(event)" title="Alt Dock Widget Ekle / Özelleştir (14 Pro Widget)">${SVG.plus}</button>${editMode ? `<button class="dw-edit-done" onclick="send('setDockEditMode',{active:false})" title="Düzenleme Modunu Kapat (ESC)">✓ Bitti</button>` : ''}`
-        : '';
 
-    let appsHtml = '';
-    for (let i = 0; i < pinned.length; i++) {
-        appsHtml += buildDockIconHtml(pinned[i], i, null);
-    }
+    const structSig = [
+        isVert ? 1 : 0, pinnedBar ? 1 : 0, splitLayout ? 1 : 0, densCls, startStyle, editMode ? 1 : 0,
+        showStatus ? 1 : 0, hasEnabledClock ? 1 : 0, mirrorMode ? 1 : 0, state.smartTidy ? 1 : 0,
+        state.dockPerAppAudio !== false ? 1 : 0,
+        dockFolders.map(f => f.path).join(','),
+        groups.map(g => `${g.key}|${g.isPinned?1:0}|${g.windows.length}|${g.audioPid||0}|${(g.progress>0&&g.progress<100)?1:0}|${g.notifCount>0?'c':(g.notifDot?'d':'0')}|${g.hasAttention?1:0}|${resolveItemIcon(g)?1:0}`).join(';'),
+        dockWidgets.filter(w => w.enabled).map(w => `${w.kind}:${getWidgetZone(w)}:${w.order||0}:${w.variant||''}:${w.size||''}:${w.styleMode||''}`).join(',')
+    ].join('||');
 
-    if (runningUnpinned.length > 0) {
-        appsHtml += `<div class="dock-sep"></div>`;
+    const trayBtnHtml = `
+        <button class="tray-btn dock-tray-chevron ${trayPopOpen ? 'open' : ''}" onclick="toggleDockTrayPop(event)" title="Gizli Simgeler (${trayCount})">
+            ${SVG.tray}
+            ${trayCount > 0 ? `<span class="tray-dot-cnt num">${trayCount}</span>` : ''}
+        </button>
+    `;
+    const scrubTip = state.dockScrubGestures !== false
+        ? `Hızlı Kontroller · Sürükle/Tekerlek: Ses %${volPct} · Shift: Parlaklık · Orta Tık: Sessiz`
+        : `Hızlı Kontroller · Tekerlek: Ses %${volPct} · Orta Tık: Sessiz`;
+    const statusPillHtml = `
+        <button class="dock-status-pill ${quickControlsOpen ? 'open' : ''}"
+                onpointerdown="startStatusScrub(event)"
+                onclick="if(window.__suppressNextStatusClick && Date.now()<window.__suppressNextStatusClick) return; toggleQuickControls(event);"
+                onauxclick="if(event.button===1){event.preventDefault();event.stopPropagation();send('toggleMute');}"
+                onwheel="event.preventDefault();event.stopPropagation();if(event.shiftKey){send('adjustBrightnessDelta',{delta:event.deltaY<0?5:-5});}else{send('adjustVolumeDelta',{delta:event.deltaY<0?2:-2});}"
+                title="${escHtml(scrubTip)}">
+            <span style="color:${state.wifi?.on !== false ? 'var(--text-1)' : 'var(--text-2)'};display:inline-flex;">${SVG.wifi}</span>
+            <span style="color:${volMuted ? 'var(--danger)' : 'var(--text-1)'};display:inline-flex;">${volMuted ? SVG.mute : SVG.vol}</span>
+            ${bat.present ? `<span class="st-bat num ${bat.charging ? 'chg' : (bat.percent <= 20 ? 'low' : '')}">${SVG.battery}<span>${bat.percent}%</span></span>` : `<span class="st-bat num">${volPct}%</span>`}
+        </button>
+    `;
+    const fallbackCalHtml = (!hasEnabledClock && !isVert && showStatus) ? `
+        <button class="dock-clock-pill ${calNotifOpen ? 'open' : ''}"
+                onclick="toggleCalNotif(event, ${mirrorMode ? 'null' : "'calendar'"})"
+                oncontextmenu="event.preventDefault();event.stopPropagation();openWidgetInspector(event,'clock');"
+                title="Takvim (Sağ Tık: Saat Stili & Konum)">
+            <span style="font-size:11px;font-weight:700;color:var(--text-2);">${escHtml(state.shortDate || 'Takvim')}</span>
+            ${mirrorMode
+                ? (unread > 0 ? `<span class="dock-notif-badge num">${unread > 99 ? '99+' : unread}</span>` : `<span style="color:var(--text-2);display:inline-flex;">${SVG.bell}</span>`)
+                : ''}
+        </button>
+    ` : '';
+
+    const canPatchInPlace = !edgeChanged && (lastDockStructSig === structSig) && Boolean(dock.querySelector('.dock-item, .dw-zone, .bar-zone-center'));
+    let layoutDirty = false;
+
+    if (canPatchInPlace) {
+        // Fast in-place patch: zero image re-decoding, preserves scrollLeft & hover wave!
+        const startBtn = dock.querySelector('.start-btn');
+        if (startBtn) startBtn.classList.toggle('active', omniOpen);
+        const addBtn = dock.querySelector('.dw-add-btn');
+        if (addBtn) addBtn.classList.toggle('open', widgetPickerOpen);
+        dock.querySelectorAll('.folder-chip[data-folder-idx]').forEach(fc => {
+            const idx = Number(fc.getAttribute('data-folder-idx'));
+            const f = dockFolders[idx];
+            fc.classList.toggle('open', Boolean(f && openFolderPath && openFolderPath.toLowerCase() === f.path.toLowerCase()));
+        });
+
+        for (const g of groups) {
+            const itemEl = dock.querySelector(`.dock-item[data-group-key="${CSS.escape(g.key)}"]`);
+            if (!itemEl) continue;
+            const isAnchored = (radialGroupKey === g.key);
+            const hasAttn = Boolean(g.hasAttention);
+            itemEl.classList.toggle('active', Boolean(g.hasActive));
+            itemEl.classList.toggle('running', !g.hasActive && g.windows.length > 0);
+            itemEl.classList.toggle('radial-anchored', isAnchored);
+            itemEl.classList.toggle('attention', hasAttn);
+
+            const notifCount = Number(g.notifCount || 0);
+            const notifDot = Boolean(g.notifDot);
+            const notifPop = (notifCount > (prevDockNotifCounts[g.key] || 0)) || (notifDot && !prevDockNotifDots[g.key]);
+            const badgeEl = itemEl.querySelector('.notif-badge');
+            if (badgeEl) {
+                if (notifCount > 0) {
+                    const txt = notifCount > 99 ? '99+' : String(notifCount);
+                    if (badgeEl.textContent !== txt) badgeEl.textContent = txt;
+                    badgeEl.classList.toggle('wide', notifCount > 99);
+                    badgeEl.classList.remove('dot-only');
+                }
+                if (notifPop) {
+                    badgeEl.classList.remove('pop');
+                    void badgeEl.offsetWidth;
+                    badgeEl.classList.add('pop');
+                }
+            }
+            const audioEl = itemEl.querySelector('.app-audio-badge');
+            if (audioEl) {
+                const wantMuted = Boolean(g.audioMuted);
+                if (audioEl.classList.contains('muted') !== wantMuted) {
+                    audioEl.classList.toggle('muted', wantMuted);
+                    audioEl.innerHTML = wantMuted ? SVG.mute : SVG.vol;
+                }
+                audioEl.title = `${wantMuted ? 'Sesi Aç' : 'Uygulamayı Sustur'} (%${g.audioVolume ?? 100} · Alt+Tekerlek: Uygulama Sesi)`;
+            }
+            const prog = Number(g.progress || 0);
+            if (prog > 0 && prog < 100) {
+                const rectEl = itemEl.querySelector('.dock-prog-svg rect:nth-child(2)');
+                if (rectEl) rectEl.setAttribute('stroke-dashoffset', (152 * (1 - prog / 100)).toFixed(1));
+                const ppEl = itemEl.querySelector('.prog-pill');
+                if (ppEl && ppEl.textContent !== `${prog}%`) ppEl.textContent = `${prog}%`;
+            }
+            const lblEl = itemEl.querySelector('.hover-label');
+            if (lblEl) {
+                const singleSub = g.windows.length === 1 ? cleanWindowTitle(g.windows[0].title, g.displayName) : '';
+                const baseLbl = g.windows.length > 1
+                    ? `${g.displayName} (${g.windows.length})`
+                    : (singleSub && singleSub.toLowerCase() !== g.displayName.toLowerCase() ? `${g.displayName} · ${shortOrbLabel(singleSub)}` : g.displayName);
+                const fullLbl = notifCount > 0 ? `${baseLbl} · ${notifCount} bildirim` : (notifDot ? `${baseLbl} · Yeni bildirim` : baseLbl);
+                if (lblEl.textContent !== fullLbl) lblEl.textContent = fullLbl;
+            }
+        }
+
         if (state.smartTidy) {
             const buckets = getSmartTidyBuckets(runningUnpinned);
             if (expandedAccordionCat && !buckets.some(b => b.id === expandedAccordionCat)) {
                 expandedAccordionCat = null;
             }
             for (const b of buckets) {
-                if (isVert && b.groups.length === 1) {
-                    appsHtml += buildDockIconHtml(b.groups[0], -1, null, 0);
-                    continue;
-                }
+                const catEl = dock.querySelector(`.acc-bucket[data-cat-id="${CSS.escape(b.id)}"]`);
+                if (!catEl) continue;
                 const isOpen = (expandedAccordionCat === b.id) || (radialAnchorCatId === b.id && Boolean(radialGroupKey));
-                const vMosaicHtml = b.icons.length
-                    ? `<div class="v-mosaic ${b.icons.length <= 2 ? 'pair' : ''}">${b.icons.slice(0, 4).map(ic => `<img src="data:image/png;base64,${ic}"/>`).join('')}</div>`
-                    : SVG.layers;
-                const horizHeadHtml = `
-                    <div class="stack-icons">
-                        ${b.icons.length ? b.icons.slice(0, 3).map(ic => `<img src="data:image/png;base64,${ic}"/>`).join('') : SVG.layers}
-                    </div>
-                    ${compactMode ? '' : `<span>${escHtml(b.name)}</span>`}
-                    <span class="acc-count num">${b.windows.length}</span>
-                `;
-                const vertHeadHtml = `
-                    ${vMosaicHtml}
-                    <span class="count-pill num">${b.windows.length}</span>
-                    <span class="dock-dot"></span>
-                    <span class="hover-label">${escHtml(b.name)} (${b.windows.length})</span>
-                `;
-                appsHtml += `
-                    <div class="acc-bucket ${isOpen ? 'open' : ''} ${b.hasActive ? 'has-active' : ''}"
-                         data-cat-id="${b.id}"
-                         onmouseenter="scheduleAccordionOpen('${b.id}')"
-                         onmouseleave="scheduleAccordionClose('${b.id}')">
-                        <div class="acc-head"
-                             onclick="handleCategoryClick('${b.id}')"
-                             onwheel="handleCategoryWheel(event,'${b.id}')">
-                            ${isVert ? vertHeadHtml : horizHeadHtml}
-                        </div>
-                        <div class="acc-drawer">
-                            ${b.groups.map((g, gi) => buildDockIconHtml(g, -1, b.id, gi)).join('')}
-                        </div>
-                    </div>
-                `;
-            }
-        } else {
-            expandedAccordionCat = null;
-            for (let i = 0; i < runningUnpinned.length; i++) {
-                appsHtml += buildDockIconHtml(runningUnpinned[i], -1, null, i);
+                catEl.classList.toggle('open', isOpen);
+                catEl.classList.toggle('has-active', Boolean(b.hasActive));
+                const cntEl = catEl.querySelector('.acc-count');
+                if (cntEl && cntEl.textContent !== String(b.windows.length)) cntEl.textContent = String(b.windows.length);
+                const accNotifEl = catEl.querySelector('.acc-notif-badge');
+                if (accNotifEl && b.notifCount > 0) {
+                    const txt = b.notifCount > 99 ? '99+' : String(b.notifCount);
+                    if (accNotifEl.textContent !== txt) accNotifEl.textContent = txt;
+                }
             }
         }
-    }
+        if (!showStatus) {
+            const vTray = dock.querySelector('.dock-v-btn');
+            if (vTray) {
+                vTray.classList.toggle('active', trayPopOpen);
+                const vSpan = vTray.querySelector('span:not(.dock-v-badge):not(.hover-label)');
+                if (vSpan && vSpan.textContent !== String(trayCount)) vSpan.textContent = String(trayCount);
+                const vBadge = vTray.querySelector('.dock-v-badge');
+                if (vBadge && vBadge.textContent !== String(trayCount)) vBadge.textContent = String(trayCount);
+            }
+            const pinBtn = dock.querySelector('.dock-pin-btn[onclick*="toggleDockPin"]');
+            if (pinBtn) {
+                pinBtn.classList.toggle('active', dockMode === 'AlwaysVisible');
+                pinBtn.classList.toggle('smart-dodge', dockMode === 'SmartDodge');
+            }
+        }
 
-    let foldersHtml = '';
-    const dockFolders = state.dockFolders || [];
-    if (!compactMode || isVert) {
+        if (!isVert) {
+            for (const [zoneId, items] of Object.entries(zoneWidgetsMap)) {
+                items.forEach((w, idx) => {
+                    if (w.kind === 'clock') {
+                        const clkBtn = dock.querySelector('.dw-pill[data-dw-kind="clock"]');
+                        if (clkBtn) {
+                            clkBtn.classList.toggle('open', calNotifOpen);
+                            const badgeEl = clkBtn.querySelector('.dock-notif-badge');
+                            const curUnread = mirrorMode ? unread : 0;
+                            const badgeTxt = curUnread > 99 ? '99+' : String(curUnread);
+                            if ((curUnread > 0) !== Boolean(badgeEl)) {
+                                const wHtml = renderDockMicroWidgetHtml(w, zoneId, idx);
+                                lastDockZoneWidgetHtml[w.kind] = wHtml;
+                                const tmp = document.createElement('div');
+                                tmp.innerHTML = wHtml;
+                                if (tmp.firstElementChild) clkBtn.replaceWith(tmp.firstElementChild);
+                                layoutDirty = true;
+                            } else {
+                                if (badgeEl && badgeEl.textContent !== badgeTxt) {
+                                    badgeEl.textContent = badgeTxt;
+                                    layoutDirty = true;
+                                }
+                                updateDockClockDom(state.clock);
+                            }
+                        }
+                        return;
+                    }
+                    const wHtml = renderDockMicroWidgetHtml(w, zoneId, idx);
+                    if (wHtml !== lastDockZoneWidgetHtml[w.kind]) {
+                        lastDockZoneWidgetHtml[w.kind] = wHtml;
+                        const oldEl = dock.querySelector(`.dw-pill[data-dw-kind="${CSS.escape(w.kind)}"]`);
+                        if (oldEl && wHtml) {
+                            const tmp = document.createElement('div');
+                            tmp.innerHTML = wHtml;
+                            if (tmp.firstElementChild) oldEl.replaceWith(tmp.firstElementChild);
+                            layoutDirty = true;
+                        }
+                    }
+                });
+            }
+            if (showStatus) {
+                if (trayBtnHtml !== lastDockTrayHtml) {
+                    lastDockTrayHtml = trayBtnHtml;
+                    const oldT = dock.querySelector('.dock-tray-chevron');
+                    if (oldT) {
+                        const tmp = document.createElement('div');
+                        tmp.innerHTML = trayBtnHtml.trim();
+                        if (tmp.firstElementChild) oldT.replaceWith(tmp.firstElementChild);
+                        layoutDirty = true;
+                    }
+                }
+                if (statusPillHtml !== lastDockStatusHtml) {
+                    lastDockStatusHtml = statusPillHtml;
+                    const oldS = dock.querySelector('.dock-status-pill');
+                    if (oldS) {
+                        const tmp = document.createElement('div');
+                        tmp.innerHTML = statusPillHtml.trim();
+                        if (tmp.firstElementChild) oldS.replaceWith(tmp.firstElementChild);
+                        layoutDirty = true;
+                    }
+                }
+                if (fallbackCalHtml !== lastDockFallbackCalHtml) {
+                    lastDockFallbackCalHtml = fallbackCalHtml;
+                    const oldC = dock.querySelector('.dock-clock-pill');
+                    if (oldC && fallbackCalHtml) {
+                        const tmp = document.createElement('div');
+                        tmp.innerHTML = fallbackCalHtml.trim();
+                        if (tmp.firstElementChild) oldC.replaceWith(tmp.firstElementChild);
+                        layoutDirty = true;
+                    }
+                }
+            }
+        }
+        if (layoutDirty) {
+            fitDockZones();
+            applyDockGeometryAndOffset();
+        }
+    } else {
+        lastDockStructSig = structSig;
+        lastDockZoneWidgetHtml = {};
+        lastDockTrayHtml = trayBtnHtml;
+        lastDockStatusHtml = statusPillHtml;
+        lastDockFallbackCalHtml = fallbackCalHtml;
+
+        const searchHtml = (startStyle === 'capsule' && !isVert)
+            ? `<button class="start-btn start-capsule ${omniOpen ? 'active' : ''}" onclick="toggleDockOmni(event)" oncontextmenu="event.preventDefault();event.stopPropagation();send('openStartHub');" title="Başlat & OmniSearch (Sağ Tık: Üst OmniSearch)">
+                   ${SVG.sparkles}<span>Ara</span>
+               </button>`
+            : `<button class="start-btn ${omniOpen ? 'active' : ''}" onclick="toggleDockOmni(event)" oncontextmenu="event.preventDefault();event.stopPropagation();send('openStartHub');" title="Başlat & OmniSearch (Sağ Tık: Üst OmniSearch)">
+                   ${SVG.sparkles}
+                   <span class="hover-label">Başlat & OmniSearch</span>
+               </button>`;
+
+        const renderZoneContainer = (zoneId, items) => {
+            if (isVert) return '';
+            const rendered = items.map((w, idx) => {
+                const h = renderDockMicroWidgetHtml(w, zoneId, idx);
+                if (h) lastDockZoneWidgetHtml[w.kind] = h;
+                return h;
+            }).filter(Boolean).join('');
+            const isEmpty = !rendered;
+            return `<div class="dw-zone ${isEmpty ? 'empty-idle zone-has-only-tag' : ''}" data-dw-zone="${zoneId}"><span class="dw-zone-tag">${escHtml(DOCK_ZONE_LABELS[zoneId] || zoneId)}</span>${rendered}</div>`;
+        };
+        const farLeftZoneHtml = renderZoneContainer('far-left', zFarLeft);
+        const beforeAppsZoneHtml = renderZoneContainer('before-apps', zBeforeApps);
+        const afterAppsZoneHtml = renderZoneContainer('after-apps', zAfterApps);
+        const farRightZoneHtml = renderZoneContainer('far-right', zFarRight);
+        const addWidgetBtnHtml = !isVert
+            ? `<button class="dw-add-btn ${widgetPickerOpen ? 'open' : ''}" onclick="toggleDockWidgetPicker(event)" title="Alt Dock Widget Ekle / Özelleştir (15 Pro Widget)">${SVG.plus}</button>${editMode ? `<button class="dw-edit-done" onclick="send('setDockEditMode',{active:false})" title="Düzenleme Modunu Kapat (ESC)">✓ Bitti</button>` : ''}`
+            : '';
+
+        let appsHtml = '';
+        for (let i = 0; i < pinned.length; i++) {
+            appsHtml += buildDockIconHtml(pinned[i], i, null);
+        }
+
+        if (runningUnpinned.length > 0) {
+            appsHtml += `<div class="dock-sep"></div>`;
+            if (state.smartTidy) {
+                const buckets = getSmartTidyBuckets(runningUnpinned);
+                if (expandedAccordionCat && !buckets.some(b => b.id === expandedAccordionCat)) {
+                    expandedAccordionCat = null;
+                }
+                for (const b of buckets) {
+                    if (isVert && b.groups.length === 1) {
+                        appsHtml += buildDockIconHtml(b.groups[0], -1, null, 0);
+                        continue;
+                    }
+                    const isOpen = (expandedAccordionCat === b.id) || (radialAnchorCatId === b.id && Boolean(radialGroupKey));
+                    const safeIcons = b.icons.map(ic => safeBase64ImgSrc(ic)).filter(Boolean);
+                    const vMosaicHtml = safeIcons.length
+                        ? `<div class="v-mosaic ${safeIcons.length <= 2 ? 'pair' : ''}">${safeIcons.slice(0, 4).map(src => `<img src="${src}"/>`).join('')}</div>`
+                        : SVG.layers;
+                    const accBadgeHtml = b.notifCount > 0
+                        ? `<span class="acc-notif-badge num">${b.notifCount > 99 ? '99+' : b.notifCount}</span>`
+                        : (b.notifDot ? `<span class="acc-notif-badge" style="width:8px;min-width:8px;height:8px;padding:0;top:-1px;right:-1px;"></span>` : '');
+                    const horizHeadHtml = `
+                        <div class="stack-icons">
+                            ${safeIcons.length ? safeIcons.slice(0, 3).map(src => `<img src="${src}"/>`).join('') : SVG.layers}
+                        </div>
+                        ${isVert ? '' : `<span class="acc-cat-lbl">${escHtml(b.name)}</span>`}
+                        <span class="acc-count num">${b.windows.length}</span>
+                        ${accBadgeHtml}
+                    `;
+                    const hasAccNotif = b.notifCount > 0 || b.notifDot;
+                    const vertHeadHtml = `
+                        ${vMosaicHtml}
+                        ${hasAccNotif
+                            ? (b.notifCount > 0
+                                ? `<span class="notif-badge num ${b.notifCount > 99 ? 'wide' : ''}">${b.notifCount > 99 ? '99+' : b.notifCount}</span>`
+                                : `<span class="notif-badge dot-only"></span>`)
+                            : ''}
+                        <span class="count-pill num ${hasAccNotif ? 'bottom-pos' : ''}">${b.windows.length}</span>
+                        <span class="dock-dot"></span>
+                        <span class="hover-label">${escHtml(b.name)} (${b.windows.length})${b.notifCount > 0 ? ` · ${b.notifCount} bildirim` : (b.notifDot ? ' · Yeni bildirim' : '')}</span>
+                    `;
+                    const safeCatId = escHtml(b.id);
+                    appsHtml += `
+                        <div class="acc-bucket ${isOpen ? 'open' : ''} ${b.hasActive ? 'has-active' : ''}"
+                             data-cat-id="${safeCatId}"
+                             onmouseenter="scheduleAccordionOpen(this.dataset.catId)"
+                             onmouseleave="scheduleAccordionClose(this.dataset.catId)">
+                            <div class="acc-head"
+                                 onclick="handleCategoryClick(this.parentElement.dataset.catId)"
+                                 onwheel="handleCategoryWheel(event,this.parentElement.dataset.catId)">
+                                ${isVert ? vertHeadHtml : horizHeadHtml}
+                            </div>
+                            <div class="acc-drawer">
+                                ${b.groups.map((g, gi) => buildDockIconHtml(g, -1, b.id, gi)).join('')}
+                            </div>
+                        </div>
+                    `;
+                }
+            } else {
+                expandedAccordionCat = null;
+                for (let i = 0; i < runningUnpinned.length; i++) {
+                    appsHtml += buildDockIconHtml(runningUnpinned[i], -1, null, i);
+                }
+            }
+        }
+
+        let foldersHtml = '';
         dockFolders.forEach((f, idx) => {
             const isOpen = (openFolderPath && openFolderPath.toLowerCase() === f.path.toLowerCase());
             foldersHtml += `
@@ -4861,142 +5493,101 @@ function renderDock() {
         });
         if (dockFolders.length < 4) {
             foldersHtml += `
-                <div class="folder-chip mag-target" style="width:calc(var(--item-sz)*0.72);height:calc(var(--item-sz)*0.72);opacity:0.75;"
+                <div class="folder-chip folder-add-chip mag-target" style="width:calc(var(--item-sz)*0.72);height:calc(var(--item-sz)*0.72);opacity:0.75;"
                      onclick="send('pickDockFolder')">
                     ${SVG.plus}
                     <span class="hover-label">Dock'a Klasör Ekle</span>
                 </div>
             `;
         }
-    }
 
-    const trayCount = state.trayCount ?? (state.trayApps || []).length;
-    const dockMode = state.dockMode || (state.dockAutoHide ? 'AutoHide' : 'AlwaysVisible');
-    const pinCls = dockMode === 'AlwaysVisible' ? 'active' : (dockMode === 'SmartDodge' ? 'smart-dodge' : '');
-    const pinLabel = dockMode === 'AlwaysVisible'
-        ? 'Sabit Bar Açık (Tıkla → Akıllı Kaçınma · Sağ Tık → Oto-Gizle)'
-        : (dockMode === 'SmartDodge'
-            ? 'Akıllı Kaçınma / Yüzen (Tıkla → Sabit Bar · Sağ Tık → Oto-Gizle)'
-            : 'Oto-Gizle (Tıkla → Sabit Bar)');
+        const statusClusterHtml = showStatus ? `
+            ${trayBtnHtml}
+            ${statusPillHtml}
+            ${fallbackCalHtml}
+        ` : `
+            <button class="pill-btn dock-v-btn num ${trayPopOpen ? 'active' : ''}" onclick="toggleDockTrayPop(event)" title="Sistem Tepsisi (${trayCount})">
+                ${SVG.tray}${isVert ? '' : `<span>${trayCount}</span>`}
+                ${isVert && trayCount > 0 ? `<span class="dock-v-badge num">${trayCount}</span>` : ''}
+                ${isVert ? `<span class="hover-label">Sistem Tepsisi (${trayCount})</span>` : ''}
+            </button>
+            ${isVert ? `
+            <button class="micro-btn dock-pin-btn ${quickControlsOpen ? 'active' : ''}" onclick="toggleQuickControls(event)" title="Hızlı Kontroller">
+                ${SVG.sliders}
+                <span class="hover-label">Hızlı Kontroller</span>
+            </button>
+            <button class="micro-btn dock-pin-btn ${calNotifOpen ? 'active' : ''}" onclick="toggleCalNotif(event, ${mirrorMode ? 'null' : "'calendar'"})" title="Takvim & Ajanda">
+                ${SVG.calendar}
+                <span class="hover-label">Takvim & Ajanda</span>
+            </button>` : ''}
+            <button class="micro-btn dock-pin-btn" onclick="send('openSettings',{section:'appearance'})" title="Aurora Ayarları">
+                ${SVG.settings}
+                <span class="hover-label">Ayarlar</span>
+            </button>
+            <button class="micro-btn dock-pin-btn ${pinCls}" onclick="toggleDockPin()" oncontextmenu="event.preventDefault();send('setDockAutoHideMode');">
+                ${SVG.pin}
+                <span class="hover-label">${escHtml(pinLabel)}</span>
+            </button>
+        `;
+        const utilsHtml = (!isVert) ? `${farRightZoneHtml}${statusClusterHtml}` : statusClusterHtml;
 
-    const showStatus = !isVert && state.showDockStatusCluster !== false && window.innerWidth >= 820;
-    const volPct = state.audio?.volume ?? 50;
-    const volMuted = Boolean(state.audio?.muted);
-    const bat = state.battery || { present: false, percent: 100, charging: false };
-    const unread = Number(state.unreadNotifCount || 0);
-
-    const clockInnerHtml = rightClockWidget
-        ? renderClockInnerByVariant(rightClockWidget.variant || 'classic')
-        : `<span style="font-size:11px;font-weight:700;color:var(--text-2);">${escHtml(state.shortDate || 'Takvim')}</span>`;
-
-    const scrubTip = state.dockScrubGestures !== false
-        ? `Hızlı Kontroller · Sürükle/Tekerlek: Ses %${volPct} · Shift: Parlaklık · Orta Tık: Sessiz`
-        : `Hızlı Kontroller · Tekerlek: Ses %${volPct} · Orta Tık: Sessiz`;
-
-    const utilsHtml = showStatus ? `
-        ${farRightZoneHtml}
-        <button class="tray-btn dock-tray-chevron ${trayPopOpen ? 'open' : ''}" onclick="toggleDockTrayPop(event)" title="Gizli Simgeler (${trayCount})">
-            ${SVG.tray}
-            ${trayCount > 0 ? `<span class="tray-dot-cnt num">${trayCount}</span>` : ''}
-        </button>
-        <button class="dock-status-pill ${quickControlsOpen ? 'open' : ''}"
-                onpointerdown="startStatusScrub(event)"
-                onclick="if(window.__suppressNextStatusClick && Date.now()<window.__suppressNextStatusClick) return; toggleQuickControls(event);"
-                onauxclick="if(event.button===1){event.preventDefault();event.stopPropagation();send('toggleMute');}"
-                onwheel="event.preventDefault();event.stopPropagation();if(event.shiftKey){send('adjustBrightnessDelta',{delta:event.deltaY<0?5:-5});}else{send('adjustVolumeDelta',{delta:event.deltaY<0?2:-2});}"
-                title="${scrubTip}">
-            <span style="color:${state.wifi?.on !== false ? 'var(--text-1)' : 'var(--text-2)'};display:inline-flex;">${SVG.wifi}</span>
-            <span style="color:${volMuted ? 'var(--danger)' : 'var(--text-1)'};display:inline-flex;">${volMuted ? SVG.mute : SVG.vol}</span>
-            ${bat.present ? `<span class="st-bat num ${bat.charging ? 'chg' : (bat.percent <= 20 ? 'low' : '')}">${SVG.battery}<span>${bat.percent}%</span></span>` : `<span class="st-bat num">${volPct}%</span>`}
-        </button>
-        <button class="dock-clock-pill ${calNotifOpen ? 'open' : ''}"
-                onclick="toggleCalNotif(event, ${state.notificationMode === 'aurora-mirror' ? 'null' : "'calendar'"})"
-                oncontextmenu="event.preventDefault();event.stopPropagation();openWidgetInspector(event,'clock');"
-                title="Takvim (Sağ Tık: Saat Stili & Konum)">
-            ${clockInnerHtml}
-            ${state.notificationMode === 'aurora-mirror'
-                ? (unread > 0 ? `<span class="dock-notif-badge num">${unread}</span>` : `<span style="color:var(--text-2);display:inline-flex;">${SVG.bell}</span>`)
-                : ''}
-        </button>
-    ` : `
-        <button class="pill-btn dock-v-btn num ${trayPopOpen ? 'active' : ''}" onclick="toggleDockTrayPop(event)" title="Sistem Tepsisi (${trayCount})">
-            ${SVG.tray}${isVert ? '' : `<span>${trayCount}</span>`}
-            ${isVert && trayCount > 0 ? `<span class="dock-v-badge num">${trayCount}</span>` : ''}
-            ${isVert ? `<span class="hover-label">Sistem Tepsisi (${trayCount})</span>` : ''}
-        </button>
-        ${isVert ? `
-        <button class="micro-btn dock-pin-btn ${quickControlsOpen ? 'active' : ''}" onclick="toggleQuickControls(event)" title="Hızlı Kontroller">
-            ${SVG.sliders}
-            <span class="hover-label">Hızlı Kontroller</span>
-        </button>
-        <button class="micro-btn dock-pin-btn ${calNotifOpen ? 'active' : ''}" onclick="toggleCalNotif(event, ${state.notificationMode === 'aurora-mirror' ? 'null' : "'calendar'"})" title="Takvim & Ajanda">
-            ${SVG.calendar}
-            <span class="hover-label">Takvim & Ajanda</span>
-        </button>` : ''}
-        <button class="micro-btn dock-pin-btn" onclick="send('openSettings',{section:'appearance'})" title="Aurora Ayarları">
-            ${SVG.settings}
-            <span class="hover-label">Ayarlar</span>
-        </button>
-        <button class="micro-btn dock-pin-btn ${pinCls}" onclick="toggleDockPin()" oncontextmenu="event.preventDefault();send('setDockAutoHideMode');">
-            ${SVG.pin}
-            <span class="hover-label">${pinLabel}</span>
-        </button>
-    `;
-
-    let html;
-    if (!isVert) {
-        html = `
-            <div class="bar-zone-left">
+        let html;
+        if (!isVert) {
+            html = `
+                <div class="bar-zone-left">
+                    ${searchHtml}
+                    ${foldersHtml ? `<div class="dock-sep folder-sep"></div>${foldersHtml}` : ''}
+                    ${farLeftZoneHtml}
+                    ${addWidgetBtnHtml}
+                </div>
+                <div class="bar-zone-center">
+                    ${beforeAppsZoneHtml}
+                    ${appsHtml}
+                    ${afterAppsZoneHtml}
+                </div>
+                <div class="bar-zone-right">
+                    ${utilsHtml}
+                </div>
+            `;
+        } else if (splitLayout) {
+            html = `
+                <div class="bar-zone-left">
+                    ${searchHtml}
+                    ${foldersHtml ? `<div class="dock-sep folder-sep"></div>${foldersHtml}` : ''}
+                    ${farLeftZoneHtml}
+                    ${addWidgetBtnHtml}
+                </div>
+                <div class="bar-zone-center">
+                    ${beforeAppsZoneHtml}
+                    ${appsHtml}
+                    ${afterAppsZoneHtml}
+                </div>
+                <div class="bar-zone-right">
+                    ${utilsHtml}
+                </div>
+            `;
+        } else {
+            html = `
                 ${searchHtml}
-                ${foldersHtml ? `<div class="dock-sep"></div>${foldersHtml}` : ''}
                 ${farLeftZoneHtml}
                 ${addWidgetBtnHtml}
-            </div>
-            <div class="bar-zone-center">
+                <div class="dock-sep"></div>
                 ${beforeAppsZoneHtml}
                 ${appsHtml}
                 ${afterAppsZoneHtml}
-            </div>
-            <div class="bar-zone-right">
+                ${foldersHtml ? `<div class="dock-sep folder-sep"></div>${foldersHtml}` : ''}
+                <div class="dock-sep"></div>
                 ${utilsHtml}
-            </div>
-        `;
-    } else if (splitLayout) {
-        html = `
-            <div class="bar-zone-left">
-                ${searchHtml}
-                ${foldersHtml ? `<div class="dock-sep"></div>${foldersHtml}` : ''}
-                ${farLeftZoneHtml}
-                ${addWidgetBtnHtml}
-            </div>
-            <div class="bar-zone-center">
-                ${beforeAppsZoneHtml}
-                ${appsHtml}
-                ${afterAppsZoneHtml}
-            </div>
-            <div class="bar-zone-right">
-                ${utilsHtml}
-            </div>
-        `;
-    } else {
-        html = `
-            ${searchHtml}
-            ${farLeftZoneHtml}
-            ${addWidgetBtnHtml}
-            <div class="dock-sep"></div>
-            ${beforeAppsZoneHtml}
-            ${appsHtml}
-            ${afterAppsZoneHtml}
-            ${foldersHtml ? `<div class="dock-sep"></div>${foldersHtml}` : ''}
-            <div class="dock-sep"></div>
-            ${utilsHtml}
-        `;
-    }
+            `;
+        }
 
-    dock.innerHTML = html;
-    applyDockGeometryAndOffset();
-    fitDockZones();
-    applyDockGeometryAndOffset();
+        dock.innerHTML = html;
+        lastClockTickStr = String(state.clock || '');
+        const clkParts = lastClockTickStr.split(':');
+        lastDot5x7Hhmm = `${clkParts[0] || '--'}:${clkParts[1] || '--'}`;
+        fitDockZones();
+        applyDockGeometryAndOffset();
+    }
 
     if (branchCatId) {
         const catEl = dock.querySelector(`.acc-bucket[data-cat-id="${CSS.escape(branchCatId)}"]`);
@@ -5029,8 +5620,16 @@ function renderDock() {
     if (ctxMenuOpen) renderCtxMenuPop();
     if (omniOpen) positionOmniBar();
     reportHitRects();
-    requestAnimationFrame(reportHitRects);
-    if (edgeChanged) { setTimeout(reportHitRects, 140); setTimeout(reportHitRects, 320); }
+    if (edgeChanged) { setTimeout(() => reportHitRects(), 140); setTimeout(() => reportHitRects(), 320); }
+
+    const nextCounts = {};
+    const nextDots = {};
+    for (const g of groups) {
+        if (g.notifCount > 0) nextCounts[g.key] = Number(g.notifCount);
+        if (g.notifDot) nextDots[g.key] = true;
+    }
+    prevDockNotifCounts = nextCounts;
+    prevDockNotifDots = nextDots;
 }
 
 /* ========== v4.1 CUTE MODULAR BOTTOM DOCK MICRO-WIDGET ENGINE ========== */
@@ -5071,6 +5670,40 @@ function renderDockSparkSvg(arr1, arr2) {
         <polyline points="${mapPts(arr2)}" fill="none" stroke="var(--accent-2)" stroke-width="1.4" opacity="0.65" stroke-linecap="round" stroke-linejoin="round"/>
         <polyline points="${mapPts(arr1)}" fill="none" stroke="var(--accent-1)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>`;
+}
+
+function updateDockClockDom(clk) {
+    if (!clk) return;
+    const str = String(clk);
+    const parts = str.split(':');
+    const hh = parts[0] || '--';
+    const mm = parts[1] || '--';
+    const hhmm = `${hh}:${mm}`;
+    if (str !== lastClockTickStr) {
+        lastClockTickStr = str;
+        const ct = document.getElementById('dockClockTime');
+        if (ct && ct.textContent !== str) ct.textContent = str;
+        const fh = document.getElementById('dockFlipH');
+        const fm = document.getElementById('dockFlipM');
+        if (fh && fh.textContent !== hh) fh.textContent = hh;
+        if (fm && fm.textContent !== mm) fm.textContent = mm;
+    }
+    if (hhmm !== lastDot5x7Hhmm) {
+        const dm = document.getElementById('dockDot5x7');
+        if (dm) {
+            lastDot5x7Hhmm = hhmm;
+            dm.outerHTML = renderDockDot5x7Svg(hhmm);
+        }
+    }
+    const ah = document.getElementById('dockAnaH');
+    const am = document.getElementById('dockAnaM');
+    const as = document.getElementById('dockAnaS');
+    if (ah && am && as) {
+        const now = new Date();
+        ah.setAttribute('transform', `rotate(${(((now.getHours()%12)+now.getMinutes()/60)*30).toFixed(1)} 14 14)`);
+        am.setAttribute('transform', `rotate(${((now.getMinutes()+now.getSeconds()/60)*6).toFixed(1)} 14 14)`);
+        as.setAttribute('transform', `rotate(${(now.getSeconds()*6).toFixed(1)} 14 14)`);
+    }
 }
 
 function renderClockInnerByVariant(variant) {
@@ -5152,15 +5785,21 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         : (w.styleMode === 'tinted' ? 'dw-st-tinted'
             : (w.styleMode === 'glass' ? 'dw-st-glass'
                 : (w.styleMode === 'hardware' ? 'dw-st-hardware' : '')));
-    const sk = escAttr(w.kind);
-    const szId = escAttr(zoneId || getWidgetZone(w));
+    const sk = escHtml(w.kind);
+    const szId = escHtml(zoneId || getWidgetZone(w));
     const idx = Number.isFinite(zoneIdx) ? zoneIdx : 0;
     const baseCls = `dw-pill ${sz} ${sm}`;
-    const dwAttrs = `data-dw-kind="${sk}" data-dw-zone="${szId}" data-dw-idx="${idx}" onpointerdown="startWidgetDrag(event,'${sk}','${szId}',${idx})" oncontextmenu="openWidgetInspector(event,'${sk}')" onwheel="handleDockWidgetWheel(event,'${sk}')"`;
+    const dwAttrs = `data-dw-kind="${sk}" data-dw-zone="${szId}" data-dw-idx="${idx}" onpointerdown="startWidgetDrag(event,this.dataset.dwKind,this.dataset.dwZone,${idx})" oncontextmenu="openWidgetInspector(event,this.dataset.dwKind)" onwheel="handleDockWidgetWheel(event,this.dataset.dwKind)"`;
     const guardClick = `if(window.__suppressNextWidgetClick && Date.now()<window.__suppressNextWidgetClick) return;`;
 
     if (w.kind === 'clock') {
-        return `<button class="${baseCls} ${calNotifOpen ? 'open' : ''}" ${dwAttrs} onclick="${guardClick}toggleCalNotif(event,'calendar')" title="Saat · Tıkla: Takvim · Sürükle: Taşı · Sağ Tık: Özelleştir">${renderClockInnerByVariant(v)}</button>`;
+        const mirror = state.notificationMode === 'aurora-mirror';
+        const unread = Number(state.unreadNotifCount || 0);
+        const notifHtml = mirror
+            ? (unread > 0 ? `<span class="dock-notif-badge num">${unread > 99 ? '99+' : unread}</span>` : `<span style="color:var(--text-2);display:inline-flex;">${SVG.bell}</span>`)
+            : '';
+        const clickTab = mirror ? 'null' : "'calendar'";
+        return `<button class="${baseCls} dw-clock-pill ${calNotifOpen ? 'open' : ''}" ${dwAttrs} onclick="${guardClick}toggleCalNotif(event,${clickTab})" title="Saat · Tıkla: Takvim${mirror ? ' / Bildirimler' : ''} · Sürükle: Taşı · Sağ Tık: Özelleştir">${renderClockInnerByVariant(v)}${notifHtml}</button>`;
     }
     if (w.kind === 'volume-slider') {
         const vol = Number(state.audio?.volume ?? 50);
@@ -5281,10 +5920,11 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
             `;
         }
         const playing = Boolean(med.isPlaying);
+        const artSrc = safeBase64ImgSrc(med.artwork, 'image/jpeg');
         if (v === 'art-pill') {
             return `
                 <div class="${baseCls}" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="${escHtml(med.title)} — ${escHtml(med.artist || med.app)}">
-                    <span class="dw-art-thumb">${med.artwork ? `<img src="data:image/jpeg;base64,${med.artwork}"/>` : SVG.musicSm}</span>
+                    <span class="dw-art-thumb">${artSrc ? `<img src="${artSrc}"/>` : SVG.musicSm}</span>
                     <span class="dw-eq ${playing ? '' : 'paused'}"><span></span><span></span><span></span></span>
                     <span class="dw-stack-2" style="max-width:112px;">
                         <span class="dw-st-top" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(med.title)}</span>
@@ -5316,7 +5956,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         if (v === 'vinyl') {
             return `
                 <div class="${baseCls}" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="${escHtml(med.title)} — Tıkla: Oynat/Duraklat">
-                    <span class="dw-vinyl-disc ${playing ? '' : 'paused'}">${med.artwork ? `<img src="data:image/jpeg;base64,${med.artwork}"/>` : ''}</span>
+                    <span class="dw-vinyl-disc ${playing ? '' : 'paused'}">${artSrc ? `<img src="${artSrc}"/>` : ''}</span>
                     <span class="dw-media-txt">${escHtml(med.title)}</span>
                     <button class="dw-mini-act" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();send('mediaCmd',{cmd:'next'});" title="Sonraki">${SVG.next}</button>
                 </div>
@@ -5340,7 +5980,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         ` : `<span class="dw-eq ${playing ? '' : 'paused'}" style="margin:0 2px;"><span></span><span></span><span></span></span>`;
         return `
             <div class="${baseCls} dw-media-studio" ${dwAttrs} title="${escHtml(med.title)} — ${escHtml(med.artist || med.app || '')} · Sağ Tık: Özelleştir">
-                <span class="dw-ms-art" onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="Oynat / Duraklat">${med.artwork ? `<img src="data:image/jpeg;base64,${med.artwork}"/>` : SVG.musicSm}</span>
+                <span class="dw-ms-art" onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="Oynat / Duraklat">${artSrc ? `<img src="${artSrc}"/>` : SVG.musicSm}</span>
                 <div class="dw-ms-meta" onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})">
                     <span class="dw-ms-title">${escHtml(med.title)}</span>
                     <span class="dw-ms-artist">${escHtml(med.artist || med.app || 'Medya')}</span>
@@ -5579,7 +6219,8 @@ function renderWidgetInspectorPop() {
     const curStyle = dw.styleMode || 'pill';
     const curWheel = dw.wheelAction || 'default';
     positionDockPopover(el, { width: 282, height: 340, anchorX: widgetInspectorX });
-    const sk = escAttr(dw.kind);
+    const skHtml = escHtml(dw.kind);
+    const skJs = escJsStr(dw.kind);
     el.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
             <span style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:800;"><span class="dw-ic-badge">${m.icon}</span><span>${escHtml(m.name)}</span></span>
@@ -5588,38 +6229,38 @@ function renderWidgetInspectorPop() {
         <div>
             <div class="dwi-lbl">Konum (4 Bölge · Sürükleyerek de Taşınır)</div>
             <div class="dwi-seg c4">
-                ${DOCK_ZONES.map(([z, lbl]) => `<button class="dwi-btn ${curZone === z ? 'active' : ''}" onclick="send('moveDockWidget',{kind:'${sk}',targetZone:'${z}',targetIndex:99})">${lbl}</button>`).join('')}
+                ${DOCK_ZONES.map(([z, lbl]) => `<button class="dwi-btn ${curZone === z ? 'active' : ''}" onclick="send('moveDockWidget',{kind:'${skJs}',targetZone:'${z}',targetIndex:99})">${lbl}</button>`).join('')}
             </div>
         </div>
         ${m.variants.length > 1 ? `
             <div>
                 <div class="dwi-lbl">Tasarım Varyantı</div>
                 <div class="dwi-seg ${m.variants.length >= 3 ? 'c3' : 'c2'}">
-                    ${m.variants.map(([vk, vl]) => `<button class="dwi-btn ${dw.variant === vk ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${sk}',variant:'${vk}'})">${escHtml(vl)}</button>`).join('')}
+                    ${m.variants.map(([vk, vl]) => `<button class="dwi-btn ${dw.variant === vk ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${skJs}',variant:'${escJsStr(vk)}'})">${escHtml(vl)}</button>`).join('')}
                 </div>
             </div>
         ` : ''}
         <div>
             <div class="dwi-lbl">Boyut & Yüzey Arketipi</div>
             <div class="dwi-seg c3" style="margin-bottom:4px;">
-                ${[['compact','Kompakt'],['normal','Normal'],['wide','Geniş']].map(([k,l]) => `<button class="dwi-btn ${curSize === k ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${sk}',size:'${k}'})">${l}</button>`).join('')}
+                ${[['compact','Kompakt'],['normal','Normal'],['wide','Geniş']].map(([k,l]) => `<button class="dwi-btn ${curSize === k ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${skJs}',size:'${k}'})">${l}</button>`).join('')}
             </div>
             <div class="dwi-seg c3">
-                ${[['clean','Çerçevesiz'],['glass','Optik Cam'],['pill','Kapsül'],['hardware','Donanım'],['tinted','Vurgulu']].map(([k,l]) => `<button class="dwi-btn ${curStyle === k ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${sk}',styleMode:'${k}'})">${l}</button>`).join('')}
+                ${[['clean','Çerçevesiz'],['glass','Optik Cam'],['pill','Kapsül'],['hardware','Donanım'],['tinted','Vurgulu']].map(([k,l]) => `<button class="dwi-btn ${curStyle === k ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${skJs}',styleMode:'${k}'})">${l}</button>`).join('')}
             </div>
         </div>
         <div>
             <div class="dwi-lbl">Tekerlek Aksiyonu</div>
             <div class="dwi-seg c3">
-                ${[['default','Varsayılan'],['volume','Ses'],['brightness','Parlaklık'],['desktop','Masaüstü'],['media','Medya'],['none','Yok']].map(([k,l]) => `<button class="dwi-btn ${curWheel === k ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${sk}',wheelAction:'${k}'})">${l}</button>`).join('')}
+                ${[['default','Varsayılan'],['volume','Ses'],['brightness','Parlaklık'],['desktop','Masaüstü'],['media','Medya'],['none','Yok']].map(([k,l]) => `<button class="dwi-btn ${curWheel === k ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${skJs}',wheelAction:'${k}'})">${l}</button>`).join('')}
             </div>
         </div>
         <div class="qc-foot">
             <div style="display:flex;gap:4px;">
-                <button class="dwp-mini" onclick="moveWidgetStepInZone('${sk}',-1)" title="Sola Kaydır">← Sola</button>
-                <button class="dwp-mini" onclick="moveWidgetStepInZone('${sk}',1)" title="Sağa Kaydır">Sağa →</button>
+                <button class="dwp-mini" data-dw-kind="${skHtml}" onclick="moveWidgetStepInZone(this.dataset.dwKind,-1)" title="Sola Kaydır">← Sola</button>
+                <button class="dwp-mini" data-dw-kind="${skHtml}" onclick="moveWidgetStepInZone(this.dataset.dwKind,1)" title="Sağa Kaydır">Sağa →</button>
             </div>
-            <button class="pill-btn subtle" style="height:24px;font-size:10.5px;color:var(--danger);" onclick="send('toggleDockWidget',{kind:'${sk}'});closeAllDockPopovers(true);">Kaldır</button>
+            <button class="pill-btn subtle" style="height:24px;font-size:10.5px;color:var(--danger);" data-dw-kind="${skHtml}" onclick="send('toggleDockWidget',{kind:this.dataset.dwKind});closeAllDockPopovers(true);">Kaldır</button>
         </div>
     `;
     el.classList.add('open');
@@ -5660,7 +6301,8 @@ function renderQuickWheelPop() {
             const p = polar(cx, cy, r, it.deg);
             return `
                 <button class="qw-node ${it.on ? 'on' : ''}" style="left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px;"
-                        onmouseenter="const c=document.getElementById('qwCenter');if(c)c.innerHTML='<span>${escAttr(it.label)}</span>';"
+                        data-qw-label="${escHtml(it.label)}"
+                        onmouseenter="const c=document.getElementById('qwCenter');if(c)c.innerHTML='<span>'+escHtml(this.dataset.qwLabel)+'</span>';"
                         onclick="${it.act};closeAllDockPopovers(true);">
                     ${it.ic}<span>${escHtml(it.label)}</span>
                 </button>
@@ -5730,10 +6372,10 @@ function renderDockWidgetPickerPop() {
                     <div class="dwp-name">${escHtml(m.name)}</div>
                     <div class="dwp-sub">${escHtml(DOCK_ZONE_LABELS[curZ] || curZ)} · ${escHtml(curV[1])}</div>
                 </div>
-                <div class="dwp-ctrls">
-                    ${m.variants.length > 1 ? `<button class="dwp-mini" onclick="cycleDockWidgetVariant('${escAttr(w.kind)}')" title="Stil Değiştir">${escHtml(curV[1])}</button>` : ''}
-                    <button class="dwp-mini" onclick="cycleDockWidgetZone('${escAttr(w.kind)}')" title="4 Bölge Arasında Taşı">${escHtml(DOCK_ZONE_LABELS[curZ] || curZ)}</button>
-                    <button class="dwp-tog ${w.enabled ? 'on' : ''}" onclick="send('toggleDockWidget',{kind:'${escAttr(w.kind)}'})" title="${w.enabled ? 'Kaldır' : 'Ekle'}"><span></span></button>
+                <div class="dwp-ctrls" data-dw-kind="${escHtml(w.kind)}">
+                    ${m.variants.length > 1 ? `<button class="dwp-mini" onclick="cycleDockWidgetVariant(this.parentElement.dataset.dwKind)" title="Stil Değiştir">${escHtml(curV[1])}</button>` : ''}
+                    <button class="dwp-mini" onclick="cycleDockWidgetZone(this.parentElement.dataset.dwKind)" title="4 Bölge Arasında Taşı">${escHtml(DOCK_ZONE_LABELS[curZ] || curZ)}</button>
+                    <button class="dwp-tog ${w.enabled ? 'on' : ''}" onclick="send('toggleDockWidget',{kind:this.parentElement.dataset.dwKind})" title="${w.enabled ? 'Kaldır' : 'Ekle'}"><span></span></button>
                 </div>
             </div>
         `;
@@ -5768,7 +6410,7 @@ function renderDockWidgetPickerPop() {
         <div>
             <div class="dwi-lbl">Dock Tasarımı (1-Tık)</div>
             <div class="dwp-design-grid">
-                ${DOCK_DESIGNS.map(d => `<button class="dwp-design-btn ${curArch === d.id ? 'active' : ''}" onclick="send('setShellArchitecture',{arch:'${d.id}'})" title="${escAttr(d.name + ' · ' + d.sub)}">${escHtml(d.name)}</button>`).join('')}
+                ${DOCK_DESIGNS.map(d => `<button class="dwp-design-btn ${curArch === d.id ? 'active' : ''}" onclick="send('setShellArchitecture',{arch:'${d.id}'})" title="${escHtml(d.name + ' · ' + d.sub)}">${escHtml(d.name)}</button>`).join('')}
             </div>
         </div>
         <div class="dwp-cats">
@@ -5833,9 +6475,9 @@ function renderDockAiPop() {
                     <div class="ai-bar-track"><div class="ai-bar-fill" style="width:${s.remainingPercent}%;background:${col};"></div></div>
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;color:var(--text-2);">
                         <span>${escHtml(s.primaryLabel)}</span>
-                        <span style="display:inline-flex;gap:4px;">
-                            <button class="dwp-mini" onclick="send('bumpAiManualUsage',{provider:'${escAttr(s.provider)}',delta:1})">+1</button>
-                            <button class="dwp-mini" onclick="send('resetAiManualUsage',{provider:'${escAttr(s.provider)}'})">Sıfırla</button>
+                        <span style="display:inline-flex;gap:4px;" data-provider="${escHtml(s.provider)}">
+                            <button class="dwp-mini" onclick="send('bumpAiManualUsage',{provider:this.parentElement.dataset.provider,delta:1})">+1</button>
+                            <button class="dwp-mini" onclick="send('resetAiManualUsage',{provider:this.parentElement.dataset.provider})">Sıfırla</button>
                             <button class="dwp-mini" onclick="openAiPortalByIdx(${idx})">Portal ↗</button>
                         </span>
                     </div>
@@ -5928,24 +6570,79 @@ function renderQuickControlsPop() {
     const med = state.media;
     const bat = state.battery || { present: false, percent: 100, charging: false, status: 'AC Güç' };
     const bts = state.btDevices || [];
+    const profiles = Array.isArray(state.profiles) ? state.profiles : [];
+    const activeProfileId = state.activeProfileId || '';
 
-    positionDockPopover(el, { width: 364, height: 440, right: 12, align: 'bottom' });
+    const activeRange = el.classList.contains('open')
+        ? el.querySelector('input[type="range"]:focus, input[type="range"]:active')
+        : null;
+    if (el.classList.contains('open') && (activeRange || window.__qcSliderDragging)) {
+        const masterInp = el.querySelector('input[data-qc-range="master"]');
+        if (masterInp && masterInp !== activeRange) masterInp.value = String(vol);
+        const masterVal = el.querySelector('[data-qc-val="master"]');
+        if (masterVal) masterVal.textContent = muted ? 'Sessiz' : `${vol}%`;
+        mons.slice(0, 2).forEach(m => {
+            const rKey = `mon:${m.id}`;
+            el.querySelectorAll('input[data-qc-range]').forEach(inp => {
+                if (inp.dataset.qcRange === rKey && inp !== activeRange) inp.value = String(m.percent);
+            });
+            el.querySelectorAll('[data-qc-val]').forEach(sp => {
+                if (sp.dataset.qcVal === rKey) sp.textContent = `${m.percent}%`;
+            });
+        });
+        sessions.slice(0, 8).forEach(s => {
+            const rKey = `app:${Number(s.pid)}`;
+            const v = Number(s.volume ?? 100);
+            el.querySelectorAll('input[data-qc-range]').forEach(inp => {
+                if (inp.dataset.qcRange === rKey && inp !== activeRange) inp.value = String(v);
+            });
+            el.querySelectorAll('[data-qc-val]').forEach(sp => {
+                if (sp.dataset.qcVal === rKey && !activeRange) sp.textContent = `%${v}`;
+            });
+        });
+        const tileStates = {
+            wifi: [state.wifi?.on !== false, state.wifi?.status || 'Bağlı'],
+            bt: [state.bluetooth?.on !== false, state.bluetooth?.status || 'Aktif'],
+            dnd: [Boolean(state.quietHours), state.quietHours ? 'Bildirimler Sessiz' : 'Normal'],
+            awake: [Boolean(state.awake?.active), state.awake?.shortLabel || 'Kapalı']
+        };
+        el.querySelectorAll('[data-qc-tile]').forEach(tile => {
+            const info = tileStates[tile.dataset.qcTile];
+            if (info) {
+                tile.classList.toggle('on', Boolean(info[0]));
+                const sub = tile.querySelector('.qc-sub');
+                if (sub) sub.textContent = String(info[1]);
+            }
+        });
+        el.querySelectorAll('[data-qc-prof]').forEach(pb => {
+            pb.classList.toggle('active', pb.dataset.qcProf === activeProfileId);
+        });
+        return;
+    }
+
+    positionDockPopover(el, { width: 364, height: 470, right: 12, align: 'bottom' });
+    const artSrc = med?.artwork ? safeBase64ImgSrc(med.artwork, 'image/jpeg') : '';
 
     el.innerHTML = `
+        ${profiles.length > 0 ? `
+            <div class="qc-profile-strip" title="Çalışma Profili">
+                ${profiles.map(p => `<button class="qc-prof-pill ${p.id === activeProfileId ? 'active' : ''}" data-qc-prof="${escHtml(p.id)}" onclick="send('switchProfile',{id:this.dataset.qcProf})" title="${escHtml(p.description || p.name)}">${escHtml(p.name)}</button>`).join('')}
+            </div>
+        ` : ''}
         <div class="qc-grid">
-            <button class="qc-tile ${state.wifi?.on !== false ? 'on' : ''}" onclick="send('toggleWifi')">
+            <button class="qc-tile ${state.wifi?.on !== false ? 'on' : ''}" data-qc-tile="wifi" onclick="send('toggleWifi')">
                 <span class="qc-ic">${SVG.wifi}</span>
                 <div><div class="qc-lbl">Wi-Fi</div><div class="qc-sub">${escHtml(state.wifi?.status || 'Bağlı')}</div></div>
             </button>
-            <button class="qc-tile ${state.bluetooth?.on !== false ? 'on' : ''}" onclick="send('toggleBluetooth')">
+            <button class="qc-tile ${state.bluetooth?.on !== false ? 'on' : ''}" data-qc-tile="bt" onclick="send('toggleBluetooth')">
                 <span class="qc-ic">${SVG.bluetooth}</span>
                 <div><div class="qc-lbl">Bluetooth</div><div class="qc-sub">${escHtml(state.bluetooth?.status || 'Aktif')}</div></div>
             </button>
-            <button class="qc-tile ${state.quietHours ? 'on' : ''}" onclick="send('toggleQuietHours')">
+            <button class="qc-tile ${state.quietHours ? 'on' : ''}" data-qc-tile="dnd" onclick="send('toggleQuietHours')">
                 <span class="qc-ic">${SVG.moon}</span>
                 <div><div class="qc-lbl">Odak / DND</div><div class="qc-sub">${state.quietHours ? 'Bildirimler Sessiz' : 'Normal'}</div></div>
             </button>
-            <button class="qc-tile ${state.awake?.active ? 'on' : ''}" onclick="send('cycleAwake')">
+            <button class="qc-tile ${state.awake?.active ? 'on' : ''}" data-qc-tile="awake" onclick="send('cycleAwake')">
                 <span class="qc-ic">${SVG.coffee}</span>
                 <div><div class="qc-lbl">Uyanık Kal</div><div class="qc-sub">${escHtml(state.awake?.shortLabel || 'Kapalı')}</div></div>
             </button>
@@ -5954,21 +6651,27 @@ function renderQuickControlsPop() {
         <div class="qc-slider-box">
             <div class="qc-srow">
                 <button class="micro-btn ${muted ? 'danger' : ''}" onclick="send('toggleMute')" title="Sesi Kapat / Aç">${muted ? SVG.mute : SVG.vol}</button>
-                <input type="range" min="0" max="100" value="${vol}" oninput="send('setVolume',{value:Number(this.value)})"/>
-                <span class="qc-val num">${muted ? 'Sessiz' : vol + '%'}</span>
+                <input type="range" min="0" max="100" value="${vol}" data-qc-range="master"
+                       onpointerdown="window.__qcSliderDragging=true;"
+                       onpointerup="window.__qcSliderDragging=false;"
+                       oninput="const v=Number(this.value);const s=this.nextElementSibling;if(s)s.textContent=v+'%';send('setVolume',{value:v})"/>
+                <span class="qc-val num" data-qc-val="master">${muted ? 'Sessiz' : vol + '%'}</span>
             </div>
             ${outs.length > 0 ? `
                 <div class="qc-out-chips">
                     ${outs.slice(0, 4).map(o => `
-                        <button class="qc-out-chip ${o.isDefault ? 'active' : ''}" onclick="send('setAudioOutputDevice',{id:'${escAttr(o.id)}'})" title="${escHtml(o.fullName || o.name)}">${escHtml(o.name)}</button>
+                        <button class="qc-out-chip ${o.isDefault ? 'active' : ''}" data-out-id="${escHtml(o.id)}" onclick="send('setAudioOutputDevice',{id:this.dataset.outId})" title="${escHtml(o.fullName || o.name)}">${escHtml(o.name)}</button>
                     `).join('')}
                 </div>
             ` : ''}
             ${mons.slice(0, 2).map(m => `
                 <div class="qc-srow">
                     <span class="micro-btn" style="cursor:default;" title="${escHtml(m.name)}">${SVG.sun}</span>
-                    <input type="range" min="5" max="100" value="${m.percent}" oninput="send('setMonitorBrightness',{id:'${escAttr(m.id)}',value:Number(this.value)})"/>
-                    <span class="qc-val num">${m.percent}%</span>
+                    <input type="range" min="5" max="100" value="${m.percent}" data-mon-id="${escHtml(m.id)}" data-qc-range="mon:${escHtml(m.id)}"
+                           onpointerdown="window.__qcSliderDragging=true;"
+                           onpointerup="window.__qcSliderDragging=false;"
+                           oninput="const v=Number(this.value);const s=this.nextElementSibling;if(s)s.textContent=v+'%';send('setMonitorBrightness',{id:this.dataset.monId,value:v})"/>
+                    <span class="qc-val num" data-qc-val="mon:${escHtml(m.id)}">${m.percent}%</span>
                 </div>
             `).join('')}
         </div>
@@ -5979,12 +6682,15 @@ function renderQuickControlsPop() {
                     <span>Uygulama Ses Mikseri (${sessions.length})</span>
                     ${state.mic?.supported ? `<button class="dwp-mini" style="${state.mic.muted ? 'color:var(--danger);border-color:var(--danger);' : ''}" onclick="send('toggleMicMute')">${state.mic.muted ? 'Mik Kapalı' : 'Mik Açık'}</button>` : ''}
                 </div>
-                ${sessions.slice(0, 4).map(s => `
+                ${sessions.slice(0, 8).map(s => `
                     <div class="qc-app-row">
                         <button class="micro-btn ${s.muted ? 'danger' : ''}" style="width:22px;height:22px;" onclick="send('toggleAppMute',{pid:${Number(s.pid)}})" title="${s.muted ? 'Sesi Aç' : 'Sustur'}">${s.muted ? SVG.mute : SVG.vol}</button>
                         <span class="qc-app-name" title="${escHtml(s.name)}">${escHtml(s.name)}</span>
-                        <input type="range" min="0" max="100" value="${Number(s.volume ?? 100)}" oninput="const v=Number(this.value);if(this.nextElementSibling)this.nextElementSibling.textContent='%'+v;send('setAppVolume',{pid:${Number(s.pid)},value:v})"/>
-                        <span class="qc-val num" style="width:32px;font-size:10.5px;">%${Number(s.volume ?? 100)}</span>
+                        <input type="range" min="0" max="100" value="${Number(s.volume ?? 100)}" data-qc-range="app:${Number(s.pid)}"
+                               onpointerdown="window.__qcSliderDragging=true;"
+                               onpointerup="window.__qcSliderDragging=false;"
+                               oninput="const v=Number(this.value);if(this.nextElementSibling)this.nextElementSibling.textContent='%'+v;send('setAppVolume',{pid:${Number(s.pid)},value:v})"/>
+                        <span class="qc-val num" data-qc-val="app:${Number(s.pid)}" style="width:32px;font-size:10.5px;">%${Number(s.volume ?? 100)}</span>
                     </div>
                 `).join('')}
             </div>
@@ -5992,7 +6698,7 @@ function renderQuickControlsPop() {
 
         ${med ? `
             <div class="qc-media">
-                ${med.artwork ? `<img class="qc-media-art" src="data:image/jpeg;base64,${med.artwork}"/>` : `<div class="qc-media-art">${SVG.music}</div>`}
+                ${artSrc ? `<img class="qc-media-art" src="${artSrc}"/>` : `<div class="qc-media-art">${SVG.music}</div>`}
                 <div style="flex:1;min-width:0;">
                     <div style="font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(med.title)}</div>
                     <div style="font-size:10.5px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(med.artist || med.app)}</div>
@@ -6106,40 +6812,140 @@ function jumpDockCalToday() {
     renderCalNotifPop();
 }
 
+function buildDockTodoListHtml(todos) {
+    if (!todos || todos.length === 0) return '';
+    return `
+        <div class="cal-todo-list">
+            ${todos.slice(0, 6).map(td => `
+                <div class="cal-todo-row" data-todo-id="${escHtml(td.id)}">
+                    <button class="cal-todo-chk ${td.done ? 'done' : ''}" onclick="send('toggleTodo',{id:this.parentElement.dataset.todoId})">${td.done ? '✓' : ''}</button>
+                    <span class="cal-todo-txt ${td.done ? 'done' : ''}" onclick="send('toggleTodo',{id:this.parentElement.dataset.todoId})" title="${escHtml(td.text)}">${escHtml(td.text)}</span>
+                    <button class="micro-btn danger" style="width:20px;height:20px;" onclick="send('removeTodo',{id:this.parentElement.dataset.todoId})" title="Sil">${SVG.close}</button>
+                </div>
+            `).join('')}
+        </div>
+    `;
+}
+
+function buildDockNotifBodyParts(notifs) {
+    const mutedSet = new Set((state?.mutedNotificationApps || []).map(x => String(x || '').trim().toLowerCase()).filter(Boolean));
+    const appMap = new Map();
+    for (const n of notifs) {
+        const label = String(n.app || 'Sistem').trim();
+        const key = String(n.appKey || label).trim().toLowerCase();
+        if (!key) continue;
+        const cur = appMap.get(key) || { key, label, count: 0 };
+        cur.count += 1;
+        appMap.set(key, cur);
+    }
+    if (notifAppFilter !== 'all' && !appMap.has(notifAppFilter) && !mutedSet.has(notifAppFilter)) {
+        notifAppFilter = 'all';
+    }
+    const q = notifSearchQuery.trim().toLowerCase();
+    const filtered = notifs.filter(n => {
+        const key = String(n.appKey || n.app || 'sistem').trim().toLowerCase();
+        if (notifAppFilter !== 'all' && key !== notifAppFilter) return false;
+        if (!q) return true;
+        return `${n.app || ''} ${n.title || ''} ${n.body || ''}`.toLowerCase().includes(q);
+    });
+    const appPillsHtml = `
+        <button class="cn-app-pill ${notifAppFilter === 'all' ? 'active' : ''}" data-app-filter="all" onclick="notifAppFilter='all';updateDockNotifListInPlace();">Tümü (${notifs.length})</button>
+        ${Array.from(appMap.values()).map(a => `
+            <button class="cn-app-pill ${notifAppFilter === a.key ? 'active' : ''} ${mutedSet.has(a.key) ? 'muted' : ''}" data-app-filter="${escHtml(a.key)}" onclick="notifAppFilter=this.dataset.appFilter;updateDockNotifListInPlace();">${escHtml(a.label)} (${a.count})</button>
+        `).join('')}
+    `;
+    const isSelMuted = notifAppFilter !== 'all' && mutedSet.has(notifAppFilter);
+    const headerHtml = `
+        <span style="font-size:11px;font-weight:700;color:var(--text-2);">${filtered.length}${filtered.length !== notifs.length ? '/' + notifs.length : ''} bildirim</span>
+        <span style="display:inline-flex;align-items:center;gap:4px;">
+            ${notifAppFilter !== 'all' ? `
+                <button class="dwp-mini" data-app-key="${escHtml(notifAppFilter)}" onclick="send('toggleMuteAppNotifications',{appKey:this.dataset.appKey})" title="${isSelMuted ? 'Bildirimi Aç' : 'Bu Uygulamayı Sustur'}">${isSelMuted ? 'Sesi Aç' : 'Sustur'}</button>
+                <button class="dwp-mini" data-app-key="${escHtml(notifAppFilter)}" onclick="send('clearNotificationsByApp',{appKey:this.dataset.appKey})" title="Seçili uygulamanın bildirimlerini temizle">Bu Uygulamayı Temizle</button>
+            ` : ''}
+            ${notifs.length > 0 ? `<button class="pill-btn subtle" style="height:24px;font-size:10.5px;" onclick="send('clearNotifications')">Tümünü Temizle</button>` : ''}
+        </span>
+    `;
+    const listHtml = filtered.length === 0
+        ? `<div style="padding:26px 12px;text-align:center;font-size:12px;color:var(--text-2);">${notifs.length === 0 ? 'Şu an yeni bildirim yok ✓' : 'Filtreye uygun bildirim yok.'}</div>`
+        : filtered.map(n => {
+            const appKey = String(n.appKey || n.app || 'sistem').trim().toLowerCase();
+            const isMuted = mutedSet.has(appKey);
+            return `
+                <div class="cn-item" data-notif-id="${escHtml(n.id)}" onclick="send('activateNotification',{id:this.dataset.notifId});closeAllDockPopovers(true);">
+                    <div style="flex:1;min-width:0;">
+                        <div style="font-size:10px;font-weight:800;color:var(--accent-1);text-transform:uppercase;">${escHtml(n.app)}${isMuted ? ' · Susturuldu' : ''}</div>
+                        <div style="font-size:12px;font-weight:700;margin-top:1px;">${escHtml(n.title)}</div>
+                        ${n.body ? `<div style="font-size:11px;color:var(--text-2);margin-top:2px;line-height:1.3;">${escHtml(n.body.slice(0, 110))}</div>` : ''}
+                    </div>
+                    <div class="cn-item-acts">
+                        <button class="micro-btn ${isMuted ? 'danger' : ''}" style="width:22px;height:22px;" data-app-key="${escHtml(appKey)}" onclick="event.stopPropagation();send('toggleMuteAppNotifications',{appKey:this.dataset.appKey});" title="${isMuted ? 'Bildirimleri Aç' : 'Uygulama Bildirimlerini Sustur'}">${isMuted ? SVG.bellOff : SVG.bell}</button>
+                        <button class="micro-btn" style="width:22px;height:22px;" data-notif-id="${escHtml(n.id)}" onclick="event.stopPropagation();send('dismissNotification',{id:this.dataset.notifId});" title="Kapat">${SVG.close}</button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    return { appPillsHtml, headerHtml, listHtml };
+}
+
+function updateDockNotifListInPlace() {
+    const el = document.getElementById('dockCalNotif');
+    if (!el || !state || !calNotifOpen) return;
+    const parts = buildDockNotifBodyParts(state.notifications || []);
+    const pillsEl = el.querySelector('.cn-app-pills');
+    const hdrEl = el.querySelector('#dockNotifHdr');
+    const listEl = el.querySelector('.cn-list');
+    if (pillsEl) pillsEl.innerHTML = parts.appPillsHtml;
+    if (hdrEl) hdrEl.innerHTML = parts.headerHtml;
+    if (listEl) listEl.innerHTML = parts.listHtml;
+}
+
 function renderCalNotifPop() {
     const el = document.getElementById('dockCalNotif');
     if (!el || !state || !calNotifOpen) return;
-    positionDockPopover(el, { width: 372, height: 470, right: 12, align: 'bottom' });
 
     const notifs = state.notifications || [];
     const notes = state.agendaNotes || {};
     const todos = state.todos || [];
     const cd = state.countdown || { title: 'Yeni Hedef', targetDate: '' };
     const focus = state.focus || { running: false, label: '25:00' };
+    const mirror = state.notificationMode === 'aurora-mirror';
+
+    const activeEl = document.activeElement;
+    const inputFocused = el.classList.contains('open') && activeEl && el.contains(activeEl) && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA');
+    if (inputFocused) {
+        const tabNotif = el.querySelector('.cn-tab[data-tab="notifications"]');
+        if (tabNotif) tabNotif.textContent = `Bildirimler ${notifs.length > 0 ? '(' + notifs.length + ')' : ''}`;
+        if (mirror && calNotifTab === 'notifications') {
+            updateDockNotifListInPlace();
+        } else {
+            const focusSub = el.querySelector('.cal-today-hero .num');
+            if (focusSub) focusSub.textContent = `Odak: ${focus.label || '25:00'} ${focus.running ? '· Aktif' : ''}`;
+            const pendingEl = el.querySelector('.cal-pending-lbl');
+            if (pendingEl) pendingEl.textContent = `Görevler (${todos.filter(t => !t.done).length} açık)`;
+            const todoWrap = el.querySelector('.cal-todo-list-wrap');
+            if (todoWrap) todoWrap.innerHTML = buildDockTodoListHtml(todos);
+        }
+        return;
+    }
+
+    positionDockPopover(el, { width: 372, height: 480, right: 12, align: 'bottom' });
     const monthsTr = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
     const daysTr = ['Pazar','Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi'];
     const dows = ['Pt','Sa','Ça','Pe','Cu','Ct','Pz'];
 
-    const mirror = state.notificationMode === 'aurora-mirror';
     let bodyHtml = '';
     if (mirror && calNotifTab === 'notifications') {
+        const parts = buildDockNotifBodyParts(notifs);
         bodyHtml = `
-            <div style="display:flex;align-items:center;justify-content:space-between;">
-                <span style="font-size:11px;font-weight:700;color:var(--text-2);">${notifs.length} bildirim</span>
-                ${notifs.length > 0 ? `<button class="pill-btn subtle" style="height:24px;font-size:10.5px;" onclick="send('clearNotifications')">Tümünü Temizle</button>` : ''}
+            <div class="cn-search-row">
+                <input id="dockNotifSearchInp" class="cn-search-inp" type="text" placeholder="Bildirimlerde ara..." value="${escHtml(notifSearchQuery)}"
+                       onfocus="requestDockInputFocus()" onblur="releaseDockInputFocus()"
+                       oninput="notifSearchQuery=this.value;updateDockNotifListInPlace();"/>
+                ${notifSearchQuery ? `<button class="micro-btn" style="width:24px;height:24px;" onclick="notifSearchQuery='';const i=document.getElementById('dockNotifSearchInp');if(i)i.value='';updateDockNotifListInPlace();" title="Temizle">${SVG.close}</button>` : ''}
             </div>
-            <div class="cn-list">
-                ${notifs.length === 0 ? `<div style="padding:26px 12px;text-align:center;font-size:12px;color:var(--text-2);">Şu an yeni bildirim yok ✓</div>` : notifs.map(n => `
-                    <div class="cn-item" onclick="send('activateNotification',{id:'${escAttr(n.id)}'});closeAllDockPopovers(true);">
-                        <div style="flex:1;min-width:0;">
-                            <div style="font-size:10px;font-weight:800;color:var(--accent-1);text-transform:uppercase;">${escHtml(n.app)}</div>
-                            <div style="font-size:12px;font-weight:700;margin-top:1px;">${escHtml(n.title)}</div>
-                            ${n.body ? `<div style="font-size:11px;color:var(--text-2);margin-top:2px;line-height:1.3;">${escHtml(n.body.slice(0, 110))}</div>` : ''}
-                        </div>
-                        <button class="micro-btn" style="width:22px;height:22px;" onclick="event.stopPropagation();send('dismissNotification',{id:'${escAttr(n.id)}'});" title="Kapat">${SVG.close}</button>
-                    </div>
-                `).join('')}
-            </div>
+            <div class="cn-app-pills">${parts.appPillsHtml}</div>
+            <div id="dockNotifHdr" style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">${parts.headerHtml}</div>
+            <div class="cn-list">${parts.listHtml}</div>
         `;
     } else {
         const firstDay = new Date(calViewYear, calViewMonth, 1);
@@ -6155,7 +6961,9 @@ function renderCalNotifPop() {
             const targetMs = new Date(cd.targetDate + 'T00:00:00').getTime();
             const todayMs = new Date(todayIso + 'T00:00:00').getTime();
             const diffDays = Math.round((targetMs - todayMs) / 86400000);
-            cdBadge = diffDays === 0 ? 'Bugün!' : (diffDays > 0 ? `${diffDays} gün` : `${Math.abs(diffDays)} gün geçti`);
+            if (Number.isFinite(diffDays)) {
+                cdBadge = diffDays === 0 ? 'Bugün!' : (diffDays > 0 ? `${diffDays} gün` : `${Math.abs(diffDays)} gün geçti`);
+            }
         }
 
         let cells = dows.map(d => `<div class="cal-dow">${d}</div>`).join('');
@@ -6200,7 +7008,7 @@ function renderCalNotifPop() {
 
             <div class="cal-section">
                 <div class="cal-sec-hdr">
-                    <span>Görevler (${pendingCnt} açık)</span>
+                    <span class="cal-pending-lbl">Görevler (${pendingCnt} açık)</span>
                     <button class="cal-cd-pill" onclick="calCdEditOpen=!calCdEditOpen;renderCalNotifPop();" title="Geri sayım hedefini düzenle">
                         ${SVG.timer}<span>${escHtml(cd.title || 'Hedef')}: <strong class="num" style="color:var(--accent-1);">${escHtml(cdBadge)}</strong></span>
                     </button>
@@ -6221,25 +7029,15 @@ function renderCalNotifPop() {
                            onkeydown="if(event.key==='Enter'){addDockCalTodo();}"/>
                     <button class="pill-btn" style="height:30px;padding:0 10px;" onclick="addDockCalTodo()">${SVG.plus}</button>
                 </div>
-                ${todos.length > 0 ? `
-                    <div class="cal-todo-list">
-                        ${todos.slice(0, 6).map(td => `
-                            <div class="cal-todo-row">
-                                <button class="cal-todo-chk ${td.done ? 'done' : ''}" onclick="send('toggleTodo',{id:'${escAttr(td.id)}'})">${td.done ? '✓' : ''}</button>
-                                <span class="cal-todo-txt ${td.done ? 'done' : ''}" onclick="send('toggleTodo',{id:'${escAttr(td.id)}'})" title="${escHtml(td.text)}">${escHtml(td.text)}</span>
-                                <button class="micro-btn danger" style="width:20px;height:20px;" onclick="send('removeTodo',{id:'${escAttr(td.id)}'})" title="Sil">${SVG.close}</button>
-                            </div>
-                        `).join('')}
-                    </div>
-                ` : ''}
+                <div class="cal-todo-list-wrap">${buildDockTodoListHtml(todos)}</div>
             </div>
         `;
     }
 
     el.innerHTML = mirror ? `
         <div class="cn-tabs">
-            <button class="cn-tab ${calNotifTab === 'notifications' ? 'active' : ''}" onclick="switchCalNotifTab('notifications')">Bildirimler ${notifs.length > 0 ? '(' + notifs.length + ')' : ''}</button>
-            <button class="cn-tab ${calNotifTab === 'calendar' ? 'active' : ''}" onclick="switchCalNotifTab('calendar')">Takvim & Ajanda</button>
+            <button class="cn-tab ${calNotifTab === 'notifications' ? 'active' : ''}" data-tab="notifications" onclick="switchCalNotifTab('notifications')">Bildirimler ${notifs.length > 0 ? '(' + notifs.length + ')' : ''}</button>
+            <button class="cn-tab ${calNotifTab === 'calendar' ? 'active' : ''}" data-tab="calendar" onclick="switchCalNotifTab('calendar')">Takvim & Ajanda</button>
         </div>
         ${bodyHtml}
     ` : `
@@ -6280,10 +7078,10 @@ function renderTrayPop() {
         </div>
         <div class="fstack-list" style="max-height:300px;">
             ${trays.length === 0 ? `<div style="padding:16px;text-align:center;font-size:11.5px;color:var(--text-2);">Arka planda çalışan ek uygulama yok.</div>` : trays.map((t, idx) => {
-                const ic = resolveItemIcon(t);
+                const icSrc = safeBase64ImgSrc(resolveItemIcon(t));
                 return `
                 <div class="fstack-row" onclick="send('openTrayApp',{index:${idx}});closeAllDockPopovers(true);">
-                    ${ic ? `<img src="data:image/png;base64,${ic}"/>` : `<span style="width:20px;display:inline-flex;justify-content:center;color:var(--accent-1);">${SVG.layers}</span>`}
+                    ${icSrc ? `<img src="${icSrc}"/>` : `<span style="width:20px;display:inline-flex;justify-content:center;color:var(--accent-1);">${SVG.layers}</span>`}
                     <div style="flex:1;min-width:0;">
                         <div style="font-size:11.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(t.name)}</div>
                         <div style="font-size:10px;color:var(--text-2);" class="num">${escHtml(t.subtitle || 'Arka Plan')} · ${t.memoryMb || 0} MB</div>
@@ -6317,7 +7115,10 @@ function renderCtxMenuPop() {
     const curArch = getShellArchitecture();
     const rawInd = state.dockIndicatorStyle || 'dot';
     const curInd = rawInd === 'frame' ? 'pill' : rawInd;
-    positionDockPopover(el, { width: 268, height: 470, left: ctxMenuX, anchorY: ctxMenuY });
+    const profiles = Array.isArray(state.profiles) ? state.profiles : [];
+    const activeProfileId = state.activeProfileId || '';
+    const mutedNotifApps = Array.isArray(state.mutedNotificationApps) ? state.mutedNotificationApps : [];
+    positionDockPopover(el, { width: 268, height: 500, left: ctxMenuX, anchorY: ctxMenuY });
 
     el.innerHTML = `
         <button class="ctx-row" onclick="toggleDockWidgetPicker(event);">
@@ -6335,10 +7136,17 @@ function renderCtxMenuPop() {
         <button class="ctx-row" onclick="closeAllDockPopovers(true);send('openWidgetGallery');">
             ${SVG.grid}<span>Widget Stüdyosu (30 Widget)</span>
         </button>
+        ${profiles.length > 0 ? `
+            <div class="ctx-sep"></div>
+            <div style="font-size:9.5px;font-weight:800;color:var(--text-2);padding:2px 8px;text-transform:uppercase;letter-spacing:0.05em;">Çalışma Profili</div>
+            <div class="ctx-style-chips">
+                ${profiles.map(p => `<button class="ctx-chip ${p.id === activeProfileId ? 'active' : ''}" data-profile-id="${escHtml(p.id)}" onclick="send('switchProfile',{id:this.dataset.profileId});closeAllDockPopovers(true);" title="${escHtml(p.description || p.name)}">${escHtml(p.name)}</button>`).join('')}
+            </div>
+        ` : ''}
         <div class="ctx-sep"></div>
         <div style="font-size:9.5px;font-weight:800;color:var(--text-2);padding:2px 8px;text-transform:uppercase;letter-spacing:0.05em;">Dock Tasarımı (8 Stil)</div>
         <div class="ctx-style-chips">
-            ${DOCK_DESIGNS.map(d => `<button class="ctx-chip ${curArch === d.id ? 'active' : ''}" onclick="send('setShellArchitecture',{arch:'${d.id}'});closeAllDockPopovers(true);" title="${escAttr(d.sub)}">${escHtml(d.name)}</button>`).join('')}
+            ${DOCK_DESIGNS.map(d => `<button class="ctx-chip ${curArch === d.id ? 'active' : ''}" onclick="send('setShellArchitecture',{arch:'${d.id}'});closeAllDockPopovers(true);" title="${escHtml(d.sub)}">${escHtml(d.name)}</button>`).join('')}
         </div>
         <div class="ctx-sep"></div>
         <div style="font-size:9.5px;font-weight:800;color:var(--text-2);padding:2px 8px;text-transform:uppercase;letter-spacing:0.05em;">Aktif Gösterge</div>
@@ -6356,6 +7164,13 @@ function renderCtxMenuPop() {
             <button class="ctx-chip ${curHub === 'cards' ? 'active' : ''}" onclick="send('setDockHubStyle',{style:'cards'});closeAllDockPopovers(true);">Modern Kart</button>
             <button class="ctx-chip ${curHub === 'radial' ? 'active' : ''}" onclick="send('setDockHubStyle',{style:'radial'});closeAllDockPopovers(true);">Yay Çemberi</button>
         </div>
+        ${mutedNotifApps.length > 0 ? `
+            <div class="ctx-sep"></div>
+            <div style="font-size:9.5px;font-weight:800;color:var(--text-2);padding:2px 8px;text-transform:uppercase;letter-spacing:0.05em;">Susturulan Bildirimler (Tıkla Aç)</div>
+            <div class="ctx-style-chips">
+                ${mutedNotifApps.slice(0, 6).map(a => `<button class="ctx-chip" data-app-key="${escHtml(a)}" onclick="send('toggleMuteAppNotifications',{appKey:this.dataset.appKey});closeAllDockPopovers(true);" title="Bildirim rozetini aç">${escHtml(a)}</button>`).join('')}
+            </div>
+        ` : ''}
         <div class="ctx-sep"></div>
         <button class="ctx-row" onclick="closeAllDockPopovers(true);send('launchPath',{path:'taskmgr.exe'});">
             ${SVG.activity}<span>Görev Yöneticisi</span>
@@ -6371,29 +7186,39 @@ function renderCtxMenuPop() {
 function buildDockIconHtml(g, pinIndex, catId, runIndex = -1) {
     const isAnchored = (radialGroupKey === g.key);
     const hasAttn = Boolean(g.hasAttention);
+    const notifCount = Number(g.notifCount || 0);
+    const notifDot = Boolean(g.notifDot);
+    const hasNotifBadge = notifCount > 0 || notifDot;
+    const notifPop = (notifCount > (prevDockNotifCounts[g.key] || 0)) || (notifDot && !prevDockNotifDots[g.key]);
     const prog = Number(g.progress || 0);
     const hasProg = prog > 0 && prog < 100;
     const cls = `dock-item mag-target ${g.hasActive ? 'active' : (g.windows.length > 0 ? 'running' : '')} ${isAnchored ? 'radial-anchored' : ''} ${hasAttn ? 'attention' : ''}`;
     const safeKey = escHtml(g.key);
-    const safeKeyAttr = escAttr(g.key);
-    const safeCat = catId ? `'${escHtml(catId)}'` : 'null';
+    const safeCatHtml = catId ? escHtml(catId) : '';
     const monogram = escHtml((g.displayName || 'A').slice(0, 1).toUpperCase());
     const appIdx = pinIndex >= 0 ? pinIndex : runIndex;
     const dragAttrs = (!catId && appIdx >= 0)
-        ? `data-app-key="${safeKey}" data-app-pinned="${pinIndex >= 0 ? '1' : '0'}" data-app-idx="${appIdx}" onpointerdown="startAppDrag(event,'${safeKeyAttr}',${pinIndex >= 0 ? 'true' : 'false'},${appIdx})"`
+        ? `data-app-key="${safeKey}" data-app-pinned="${pinIndex >= 0 ? '1' : '0'}" data-app-idx="${appIdx}" onpointerdown="startAppDrag(event,this.dataset.groupKey,${pinIndex >= 0 ? 'true' : 'false'},${appIdx})"`
         : '';
     const singleSub = g.windows.length === 1
         ? cleanWindowTitle(g.windows[0].title, g.displayName)
         : '';
-    const labelText = g.windows.length > 1
+    const baseLabelText = g.windows.length > 1
         ? `${g.displayName} (${g.windows.length})`
         : (singleSub && singleSub.toLowerCase() !== g.displayName.toLowerCase() ? `${g.displayName} · ${shortOrbLabel(singleSub)}` : g.displayName);
+    const labelText = notifCount > 0
+        ? `${baseLabelText} · ${notifCount} bildirim`
+        : (notifDot ? `${baseLabelText} · Yeni bildirim` : baseLabelText);
+
+    const notifBadgeHtml = notifCount > 0
+        ? `<span class="notif-badge num ${notifCount > 99 ? 'wide' : ''} ${notifPop ? 'pop' : ''}">${notifCount > 99 ? '99+' : notifCount}</span>`
+        : (notifDot ? `<span class="notif-badge dot-only ${notifPop ? 'pop' : ''}"></span>` : '');
 
     const showAudioBadge = state?.dockPerAppAudio !== false && Boolean(g.audioPid);
     const audioBadgeHtml = showAudioBadge ? `
         <button class="app-audio-badge ${g.audioMuted ? 'muted' : ''}"
                 onpointerdown="event.stopPropagation();"
-                onclick="event.stopPropagation();send('toggleAppMute',{pid:${g.audioPid},groupKey:'${safeKeyAttr}'});"
+                onclick="event.stopPropagation();send('toggleAppMute',{pid:${Number(g.audioPid)},groupKey:this.parentElement.dataset.groupKey});"
                 title="${g.audioMuted ? 'Sesi Aç' : 'Uygulamayı Sustur'} (%${g.audioVolume ?? 100} · Alt+Tekerlek: Uygulama Sesi)">
             ${g.audioMuted ? SVG.mute : SVG.vol}
         </button>
@@ -6409,24 +7234,31 @@ function buildDockIconHtml(g, pinIndex, catId, runIndex = -1) {
         <span class="prog-pill num">${prog}%</span>
     ` : '';
 
-    const gIcon = resolveItemIcon(g);
+    const countPillHtml = g.windows.length > 1
+        ? (!hasNotifBadge
+            ? `<span class="count-pill num">${g.windows.length}</span>`
+            : (!hasProg ? `<span class="count-pill num bottom-pos">${g.windows.length}</span>` : ''))
+        : '';
+
+    const gIconSrc = safeBase64ImgSrc(resolveItemIcon(g));
     return `
-        <div class="${cls}" data-group-key="${safeKey}" ${dragAttrs}
-             onmouseenter="onDockItemEnter(this,'${safeKeyAttr}',${g.windows.length},${safeCat})"
-             onmouseleave="onDockItemLeave('${safeKeyAttr}')"
-             ondragover="onDockAppDragOver(event,this,'${safeKeyAttr}')"
+        <div class="${cls}" data-group-key="${safeKey}" data-cat-id="${safeCatHtml}" ${dragAttrs}
+             onmouseenter="onDockItemEnter(this,this.dataset.groupKey,${g.windows.length},this.dataset.catId||null)"
+             onmouseleave="onDockItemLeave(this.dataset.groupKey)"
+             ondragover="onDockAppDragOver(event,this,this.dataset.groupKey)"
              ondragleave="onDockAppDragLeave(this)"
-             ondrop="onDockAppDrop(event,this,'${safeKeyAttr}')"
-             onwheel="handleGroupWheel(event,'${safeKeyAttr}')"
-             onauxclick="if(event.button===1 && ${g.windows.length}>0){send('closeWindow',{hwnd:${g.windows[0]?.hwnd || 0}});}"
-             onclick="handleGroupClick(event,'${safeKeyAttr}')"
-             oncontextmenu="event.preventDefault();openRadialForElement(this,'${safeKeyAttr}',${safeCat},true);">
+             ondrop="onDockAppDrop(event,this,this.dataset.groupKey)"
+             onwheel="handleGroupWheel(event,this.dataset.groupKey)"
+             onauxclick="if(event.button===1 && ${g.windows.length}>0){send('closeWindow',{hwnd:${Number(g.windows[0]?.hwnd || 0)}});}"
+             onclick="handleGroupClick(event,this.dataset.groupKey)"
+             oncontextmenu="event.preventDefault();openRadialForElement(this,this.dataset.groupKey,this.dataset.catId||null,true);">
             ${progSvg}
             ${audioBadgeHtml}
-            ${(hasAttn && !showAudioBadge) ? `<span class="attn-pip"></span>` : ''}
+            ${(hasAttn && !showAudioBadge && !hasNotifBadge) ? `<span class="attn-pip"></span>` : ''}
             <span class="hover-label">${escHtml(labelText)}</span>
-            ${gIcon ? `<img src="data:image/png;base64,${gIcon}"/>` : `<div class="fallback-badge">${monogram}</div>`}
-            ${g.windows.length > 1 ? `<span class="count-pill num">${g.windows.length}</span>` : ''}
+            ${gIconSrc ? `<img src="${gIconSrc}"/>` : `<div class="fallback-badge">${monogram}</div>`}
+            ${notifBadgeHtml}
+            ${countPillHtml}
             ${g.windows.length > 0 ? `<span class="dock-dot"></span>` : ''}
         </div>
     `;
@@ -6543,16 +7375,19 @@ function renderFolderStackCard() {
         ${!data ? `<div style="padding:14px;text-align:center;font-size:11.5px;color:var(--text-2);">Yükleniyor…</div>` :
           items.length === 0 ? `<div style="padding:14px;text-align:center;font-size:11.5px;color:var(--text-2);">Bu klasör şu an boş.</div>` : `
             <div class="fstack-list">
-                ${items.map((it, idx) => `
+                ${items.map((it, idx) => {
+                    const icSrc = safeBase64ImgSrc(it.icon);
+                    return `
                     <div class="fstack-row" onclick="openFolderStackItem(${idx})">
-                        ${it.icon ? `<img src="data:image/png;base64,${it.icon}"/>` : `<span style="width:20px;display:inline-flex;justify-content:center;color:var(--accent-1);">${it.isDir ? SVG.folder : SVG.note}</span>`}
+                        ${icSrc ? `<img src="${icSrc}"/>` : `<span style="width:20px;display:inline-flex;justify-content:center;color:var(--accent-1);">${it.isDir ? SVG.folder : SVG.note}</span>`}
                         <div style="flex:1;min-width:0;">
                             <div style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(it.name)}</div>
                             <div style="font-size:10px;color:var(--text-2);" class="num">${escHtml(it.size)}${it.mod ? ' · ' + escHtml(it.mod) : ''}</div>
                         </div>
                         <button class="micro-btn" style="width:22px;height:22px;" onclick="event.stopPropagation();revealFolderStackItem(${idx});" title="Klasörde Göster">${SVG.folder}</button>
                     </div>
-                `).join('')}
+                `;
+                }).join('')}
             </div>
         `}
     `;
@@ -7172,7 +8007,7 @@ function renderRadialHub(forceAnimate) {
         const y1 = from ? from.py : rootY;
         const r1 = from ? (from.r + 1.5) : 4;
         const d = orbCurveBetween(x1, y1, r1, to.px, to.py, to.r + 1.5, e.bend);
-        const edgeAttr = `data-edge-to="${escAttr(to.id)}" data-edge-parent="${escAttr(to.parentId || '')}"`;
+        const edgeAttr = `data-edge-to="${escHtml(to.id)}" data-edge-parent="${escHtml(to.parentId || '')}"`;
         stemsHtml += `<path class="orb-stem-glow" ${edgeAttr} d="${d}" filter="url(#orbSilkGlow)"/>`;
         stemsHtml += `<path class="orb-stem" ${edgeAttr} d="${d}"/>`;
     });
@@ -7196,25 +8031,27 @@ function renderRadialHub(forceAnimate) {
 
     nodes.forEach(n => {
         const dia = n.r * 2;
-        const safeId = escAttr(n.id);
-        const icHtml = n.icon
-            ? `<img class="orb-ic" src="data:image/png;base64,${n.icon}"/>`
+        const safeId = escHtml(n.id);
+        const icSrc = safeBase64ImgSrc(n.icon);
+        const icHtml = icSrc
+            ? `<img class="orb-ic" src="${icSrc}"/>`
             : `<span class="orb-mono">${escHtml(n.monogram)}</span>`;
 
         const clickCode = n.isLaunch
             ? `launchRadialGroup()`
             : (n.hwnd
-                ? `send('focusWindow',{hwnd:${n.hwnd}});closeRadialHub(true);`
-                : `handleGroupClick(event,'${escAttr(n.groupKey)}')`);
+                ? `send('focusWindow',{hwnd:${Number(n.hwnd)}});closeRadialHub(true);`
+                : `handleGroupClick(event,this.dataset.groupKey)`);
         const midClickCode = n.hwnd
-            ? `if(event.button===1){event.stopPropagation();send('closeWindow',{hwnd:${n.hwnd}});}`
+            ? `if(event.button===1){event.stopPropagation();execOrbWindowAction(${Number(n.hwnd)},'close','',this);}`
             : '';
 
         domHtml += `
             <div class="orb-node ${n.level === 2 ? 'orb-child' : ''} ${n.isActive ? 'active-win' : ''}"
                  data-orb-id="${safeId}"
+                 data-group-key="${escHtml(n.groupKey || '')}"
                  data-orb-hwnd="${n.hwnd || 0}"
-                 onmouseenter="setConstellationHover('${safeId}')"
+                 onmouseenter="setConstellationHover(this.dataset.orbId)"
                  onclick="${clickCode}"
                  onauxclick="${midClickCode}"
                  style="left:${n.px.toFixed(1)}px;top:${n.py.toFixed(1)}px;width:${dia}px;height:${dia}px;--stagger:${n.stagger};">
@@ -7230,13 +8067,20 @@ function renderRadialHub(forceAnimate) {
     hub.className = shouldAnimate ? 'open animate-in' : 'open';
     updateConstellationHoverVisuals();
 
-    requestAnimationFrame(reportHitRects);
-    if (shouldAnimate) setTimeout(reportHitRects, 220);
+    reportHitRects();
+    if (shouldAnimate) setTimeout(() => reportHitRects(), 220);
+}
+
+function isGroupNotifMuted(groupKey) {
+    const k = String(groupKey || '').trim().toLowerCase();
+    if (!k) return false;
+    return (state?.mutedNotificationApps || []).some(x => String(x || '').trim().toLowerCase() === k);
 }
 
 function renderAlternateHubStyle(hub, g, hubStyle, forceAnimate) {
     const wins = (g.windows || []).slice(0, 6);
-    const sig = `${hubStyle}|${g.key}|${g.isPinned?1:0}|` + wins.map(w => `${w.hwnd}:${w.isActive?1:0}:${w.isTopMost?1:0}:${w.title}`).join(',');
+    const notifMuted = isGroupNotifMuted(g.key);
+    const sig = `${hubStyle}|${g.key}|${g.isPinned?1:0}|${notifMuted?1:0}|${g.audioMuted?1:0}|` + wins.map(w => `${w.hwnd}:${w.isActive?1:0}:${w.isTopMost?1:0}:${w.title}`).join(',');
     const activeKeySig = `${hubStyle}|${g.key}`;
     const shouldAnimate = forceAnimate || (radialLastOpenedKey !== activeKeySig);
     if (!shouldAnimate && constellationSig === sig && hub.classList.contains('open')) return;
@@ -7247,20 +8091,20 @@ function renderAlternateHubStyle(hub, g, hubStyle, forceAnimate) {
     const dockR = document.getElementById('dockBar')?.getBoundingClientRect();
     const edge = getDockEdge();
     const isVert = isVerticalEdge();
-    const safeKey = escAttr(g.key);
-    const gIcon = resolveItemIcon(g);
-    const icHtml = gIcon
-        ? `<img src="data:image/png;base64,${gIcon}" style="width:18px;height:18px;border-radius:4px;"/>`
+    const safeKeyHtml = escHtml(g.key);
+    const gIconSrc = safeBase64ImgSrc(resolveItemIcon(g));
+    const icHtml = gIconSrc
+        ? `<img src="${gIconSrc}" style="width:18px;height:18px;border-radius:4px;"/>`
         : `<span style="width:18px;height:18px;border-radius:5px;background:var(--accent-1);color:var(--accent-ink);font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;">${escHtml((g.displayName||'A')[0])}</span>`;
 
     if (hubStyle === 'radial' && !isVert && wins.length > 0) {
-        // Style 4: Prism Arc Orbital Semi-Circle
-        const hubW = Math.min(480, Math.max(320, wins.length * 108));
-        const hubH = 196;
+        // Style 4: Prism Arc Orbital Semi-Circle (elevated arc pivot clears .orb-topbar cleanly!)
+        const hubW = Math.min(520, Math.max(360, wins.length * 112));
+        const hubH = 226;
         const cx = hubW / 2;
-        const cy = hubH - 8;
-        const R = Math.min(138, Math.max(92, 82 + wins.length * 11));
-        const spread = wins.length === 1 ? [0] : wins.map((_, i) => -68 + (136 * i) / (wins.length - 1));
+        const cy = hubH - 56;
+        const R = Math.min(136, Math.max(88, 78 + wins.length * 10));
+        const spread = wins.length === 1 ? [0] : wins.map((_, i) => -62 + (124 * i) / (wins.length - 1));
         const rawX = radialAnchorX ?? (window.innerWidth / 2);
         const left = Math.max(8, Math.min(window.innerWidth - hubW - 8, rawX - hubW / 2));
         const bottomPx = dockR ? Math.max(44, Math.round(window.innerHeight - dockR.top + 4)) : 56;
@@ -7270,7 +8114,7 @@ function renderAlternateHubStyle(hub, g, hubStyle, forceAnimate) {
         hub.style.bottom = `${bottomPx}px`;
         hub.style.left = `${left.toFixed(1)}px`;
 
-        const arcPath = orbArcPath(cx, cy, R, -74, 74);
+        const arcPath = orbArcPath(cx, cy, R, -68, 68);
         let nodesHtml = '';
         wins.forEach((w, i) => {
             const p = polar(cx, cy, R, spread[i]);
@@ -7278,12 +8122,12 @@ function renderAlternateHubStyle(hub, g, hubStyle, forceAnimate) {
             nodesHtml += `
                 <div class="arc-node ${w.isActive ? 'active-win' : ''}"
                      style="left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px;"
-                     onmouseenter="radialSelectedHwnd=${w.hwnd};scheduleDwmPreview(${w.hwnd},false);"
-                     onclick="event.stopPropagation();send('focusWindow',{hwnd:${w.hwnd}});closeRadialHub(true);"
-                     onauxclick="if(event.button===1){event.stopPropagation();send('closeWindow',{hwnd:${w.hwnd}});}">
-                    ${gIcon ? `<img src="data:image/png;base64,${gIcon}"/>` : ''}
+                     onmouseenter="radialSelectedHwnd=${Number(w.hwnd)};scheduleDwmPreview(${Number(w.hwnd)},false);"
+                     onclick="event.stopPropagation();send('focusWindow',{hwnd:${Number(w.hwnd)}});closeRadialHub(true);"
+                     onauxclick="if(event.button===1){event.stopPropagation();execOrbWindowAction(${Number(w.hwnd)},'close','',this);}">
+                    ${gIconSrc ? `<img src="${gIconSrc}"/>` : ''}
                     <span>${escHtml(shortOrbLabel(clean))}</span>
-                    <button class="orb-tbtn danger" style="width:18px;height:18px;" onclick="event.stopPropagation();send('closeWindow',{hwnd:${w.hwnd}});">${SVG.close}</button>
+                    <button class="orb-tbtn danger" style="width:18px;height:18px;" onclick="event.stopPropagation();execOrbWindowAction(${Number(w.hwnd)},'close','',this);">${SVG.close}</button>
                 </div>
             `;
         });
@@ -7292,21 +8136,22 @@ function renderAlternateHubStyle(hub, g, hubStyle, forceAnimate) {
                 <path d="${arcPath}" fill="none" stroke="rgba(var(--a1-rgb),0.40)" stroke-width="2" stroke-dasharray="4 4"/>
                 <circle cx="${cx}" cy="${cy - 2}" r="5" fill="var(--accent-1)"/>
             </svg>
-            <div class="orb-topbar show" style="top:auto;bottom:14px;">
+            <div class="orb-topbar show" style="top:auto;bottom:10px;" data-group-key="${safeKeyHtml}">
                 ${icHtml}
                 <span class="orb-topbar-title">${escHtml(g.displayName)} (${wins.length})</span>
                 <span class="orb-topbar-sep"></span>
                 <span class="orb-topbar-acts">
-                    ${wins.length >= 2 ? `<button class="orb-tbtn-pill" onclick="event.stopPropagation();pairRadialGroupWindows('${safeKey}');">${SVG.pair}<span>50/50</span></button>` : ''}
-                    <button class="orb-tbtn" title="Yeni Pencere" onclick="event.stopPropagation();send('launchNewInstance',{key:'${safeKey}'});closeRadialHub(true);">${SVG.plus}</button>
+                    ${wins.length >= 2 ? `<button class="orb-tbtn-pill" onclick="event.stopPropagation();pairRadialGroupWindows(this.closest('[data-group-key]').dataset.groupKey);">${SVG.pair}<span>50/50</span></button>` : ''}
+                    <button class="orb-tbtn ${notifMuted ? 'danger' : ''}" title="${notifMuted ? 'Bildirim Rozetini Aç' : 'Bildirim Rozetini Sustur'}" onclick="event.stopPropagation();send('toggleMuteAppNotifications',{appKey:this.closest('[data-group-key]').dataset.groupKey});">${notifMuted ? SVG.bellOff : SVG.bell}</button>
+                    <button class="orb-tbtn" title="Yeni Pencere" onclick="event.stopPropagation();send('launchNewInstance',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.plus}</button>
                     <button class="orb-tbtn ${g.isPinned ? 'active' : ''}" title="Sabitle" onclick="event.stopPropagation();togglePinRadial();">${SVG.pin}</button>
-                    <button class="orb-tbtn danger" title="Hepsini Kapat" onclick="event.stopPropagation();send('closeAllGroupWindows',{key:'${safeKey}'});closeRadialHub(true);">${SVG.trash}</button>
+                    <button class="orb-tbtn danger" title="Hepsini Kapat" onclick="event.stopPropagation();send('closeAllGroupWindows',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.trash}</button>
                 </span>
             </div>
             ${nodesHtml}
         `;
         hub.className = 'open';
-        requestAnimationFrame(reportHitRects);
+        reportHitRects();
         return;
     }
 
@@ -7329,20 +8174,20 @@ function renderAlternateHubStyle(hub, g, hubStyle, forceAnimate) {
                 return `
                     <div class="fan3d-card ${w.isActive ? 'active-win' : ''}"
                          style="--fan-rot:${rot}deg;--fan-dy:${dy}px;--fan-ry:${ry}deg;--fan-z:${10 - Math.round(Math.abs(d))};"
-                         onmouseenter="radialSelectedHwnd=${w.hwnd};scheduleDwmPreview(${w.hwnd},false);"
-                         onclick="event.stopPropagation();send('focusWindow',{hwnd:${w.hwnd}});closeRadialHub(true);">
+                         onmouseenter="radialSelectedHwnd=${Number(w.hwnd)};scheduleDwmPreview(${Number(w.hwnd)},false);"
+                         onclick="event.stopPropagation();send('focusWindow',{hwnd:${Number(w.hwnd)}});closeRadialHub(true);">
                         <div class="wcard-top">
-                            ${gIcon ? `<img src="data:image/png;base64,${gIcon}"/>` : ''}
+                            ${gIconSrc ? `<img src="${gIconSrc}"/>` : ''}
                             <span class="wcard-title">${escHtml(shortOrbLabel(clean))}</span>
                         </div>
                         <div class="wcard-sub">${escHtml(clean)}</div>
                         <div class="wcard-acts">
                             <div style="display:flex;gap:2px;">
-                                <button class="orb-tbtn" title="Sola Yasla" onclick="event.stopPropagation();execOrbWindowAction(${w.hwnd},'arrange','left',this);">${SVG.snapL}</button>
-                                <button class="orb-tbtn" title="Sağa Yasla" onclick="event.stopPropagation();execOrbWindowAction(${w.hwnd},'arrange','right',this);">${SVG.snapR}</button>
-                                <button class="orb-tbtn ${w.isTopMost ? 'active' : ''}" title="Üstte Tut" onclick="event.stopPropagation();execOrbWindowAction(${w.hwnd},'top','',this);">${SVG.pin}</button>
+                                <button class="orb-tbtn" title="Sola Yasla" onclick="event.stopPropagation();execOrbWindowAction(${Number(w.hwnd)},'arrange','left',this);">${SVG.snapL}</button>
+                                <button class="orb-tbtn" title="Sağa Yasla" onclick="event.stopPropagation();execOrbWindowAction(${Number(w.hwnd)},'arrange','right',this);">${SVG.snapR}</button>
+                                <button class="orb-tbtn ${w.isTopMost ? 'active' : ''}" title="Üstte Tut" onclick="event.stopPropagation();execOrbWindowAction(${Number(w.hwnd)},'top','',this);">${SVG.pin}</button>
                             </div>
-                            <button class="orb-tbtn danger" title="Kapat" onclick="event.stopPropagation();execOrbWindowAction(${w.hwnd},'close','',this);">${SVG.close}</button>
+                            <button class="orb-tbtn danger" title="Kapat" onclick="event.stopPropagation();execOrbWindowAction(${Number(w.hwnd)},'close','',this);">${SVG.close}</button>
                         </div>
                     </div>
                 `;
@@ -7354,19 +8199,19 @@ function renderAlternateHubStyle(hub, g, hubStyle, forceAnimate) {
                 const clean = cleanWindowTitle(w.title, g.displayName);
                 return `
                     <div class="win-card ${w.isActive ? 'active-win' : ''}"
-                         onmouseenter="radialSelectedHwnd=${w.hwnd};scheduleDwmPreview(${w.hwnd},false);"
-                         onclick="event.stopPropagation();send('focusWindow',{hwnd:${w.hwnd}});closeRadialHub(true);">
+                         onmouseenter="radialSelectedHwnd=${Number(w.hwnd)};scheduleDwmPreview(${Number(w.hwnd)},false);"
+                         onclick="event.stopPropagation();send('focusWindow',{hwnd:${Number(w.hwnd)}});closeRadialHub(true);">
                         <div class="wcard-top">
-                            ${gIcon ? `<img src="data:image/png;base64,${gIcon}"/>` : ''}
+                            ${gIconSrc ? `<img src="${gIconSrc}"/>` : ''}
                             <span class="wcard-title">${escHtml(g.displayName)}</span>
-                            <button class="orb-tbtn danger" title="Kapat" onclick="event.stopPropagation();execOrbWindowAction(${w.hwnd},'close','',this);">${SVG.close}</button>
+                            <button class="orb-tbtn danger" title="Kapat" onclick="event.stopPropagation();execOrbWindowAction(${Number(w.hwnd)},'close','',this);">${SVG.close}</button>
                         </div>
                         <div class="wcard-sub">${escHtml(clean)}</div>
                         <div class="wcard-acts">
-                            <button class="orb-tbtn" title="Sola %50" onclick="event.stopPropagation();execOrbWindowAction(${w.hwnd},'arrange','left',this);">${SVG.snapL}</button>
-                            <button class="orb-tbtn" title="Sağa %50" onclick="event.stopPropagation();execOrbWindowAction(${w.hwnd},'arrange','right',this);">${SVG.snapR}</button>
-                            <button class="orb-tbtn ${w.isTopMost ? 'active' : ''}" title="Üstte Tut" onclick="event.stopPropagation();execOrbWindowAction(${w.hwnd},'top','',this);">${SVG.pin}</button>
-                            <button class="orb-tbtn" title="Simge Durumuna" onclick="event.stopPropagation();execOrbWindowAction(${w.hwnd},'min','',this);">${SVG.min}</button>
+                            <button class="orb-tbtn" title="Sola %50" onclick="event.stopPropagation();execOrbWindowAction(${Number(w.hwnd)},'arrange','left',this);">${SVG.snapL}</button>
+                            <button class="orb-tbtn" title="Sağa %50" onclick="event.stopPropagation();execOrbWindowAction(${Number(w.hwnd)},'arrange','right',this);">${SVG.snapR}</button>
+                            <button class="orb-tbtn ${w.isTopMost ? 'active' : ''}" title="Üstte Tut" onclick="event.stopPropagation();execOrbWindowAction(${Number(w.hwnd)},'top','',this);">${SVG.pin}</button>
+                            <button class="orb-tbtn" title="Simge Durumuna" onclick="event.stopPropagation();execOrbWindowAction(${Number(w.hwnd)},'min','',this);">${SVG.min}</button>
                         </div>
                     </div>
                 `;
@@ -7377,15 +8222,16 @@ function renderAlternateHubStyle(hub, g, hubStyle, forceAnimate) {
     hub.style.width = 'auto';
     hub.style.height = 'auto';
     hub.innerHTML = `
-        <div class="glass-shell hub-shell-card">
+        <div class="glass-shell hub-shell-card" data-group-key="${safeKeyHtml}">
             <div class="hub-hdr">
                 <span class="hub-hdr-title">${icHtml}<span>${escHtml(g.displayName)}</span><span style="font-size:10.5px;color:var(--text-2);font-weight:600;">(${wins.length})</span></span>
                 <span class="hub-hdr-acts">
-                    ${g.audioPid ? `<button class="micro-btn ${g.audioMuted ? 'danger' : 'active'}" style="width:24px;height:24px;" title="${g.audioMuted ? 'Sesi Aç' : 'Uygulamayı Sustur'} (%${g.audioVolume ?? 100})" onclick="event.stopPropagation();send('toggleAppMute',{pid:${g.audioPid},groupKey:'${safeKey}'});">${g.audioMuted ? SVG.mute : SVG.vol}</button>` : ''}
-                    ${wins.length >= 2 ? `<button class="orb-tbtn-pill" onclick="event.stopPropagation();pairRadialGroupWindows('${safeKey}');">${SVG.pair}<span>50/50</span></button>` : ''}
-                    <button class="micro-btn" style="width:24px;height:24px;" title="Yeni Pencere" onclick="event.stopPropagation();send('launchNewInstance',{key:'${safeKey}'});closeRadialHub(true);">${SVG.plus}</button>
+                    ${g.audioPid ? `<button class="micro-btn ${g.audioMuted ? 'danger' : 'active'}" style="width:24px;height:24px;" title="${g.audioMuted ? 'Sesi Aç' : 'Uygulamayı Sustur'} (%${g.audioVolume ?? 100})" onclick="event.stopPropagation();send('toggleAppMute',{pid:${Number(g.audioPid)},groupKey:this.closest('[data-group-key]').dataset.groupKey});">${g.audioMuted ? SVG.mute : SVG.vol}</button>` : ''}
+                    <button class="micro-btn ${notifMuted ? 'danger' : ''}" style="width:24px;height:24px;" title="${notifMuted ? 'Bildirim Rozetini Aç' : 'Bildirim Rozetini Sustur'}" onclick="event.stopPropagation();send('toggleMuteAppNotifications',{appKey:this.closest('[data-group-key]').dataset.groupKey});">${notifMuted ? SVG.bellOff : SVG.bell}</button>
+                    ${wins.length >= 2 ? `<button class="orb-tbtn-pill" onclick="event.stopPropagation();pairRadialGroupWindows(this.closest('[data-group-key]').dataset.groupKey);">${SVG.pair}<span>50/50</span></button>` : ''}
+                    <button class="micro-btn" style="width:24px;height:24px;" title="Yeni Pencere" onclick="event.stopPropagation();send('launchNewInstance',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.plus}</button>
                     <button class="micro-btn ${g.isPinned ? 'active' : ''}" style="width:24px;height:24px;" title="${g.isPinned ? 'Sabiti Kaldır' : 'Sabitle'}" onclick="event.stopPropagation();togglePinRadial();">${SVG.pin}</button>
-                    ${wins.length > 0 ? `<button class="micro-btn danger" style="width:24px;height:24px;" title="Tümünü Kapat" onclick="event.stopPropagation();send('closeAllGroupWindows',{key:'${safeKey}'});closeRadialHub(true);">${SVG.trash}</button>` : ''}
+                    ${wins.length > 0 ? `<button class="micro-btn danger" style="width:24px;height:24px;" title="Tümünü Kapat" onclick="event.stopPropagation();send('closeAllGroupWindows',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.trash}</button>` : ''}
                 </span>
             </div>
             ${bodyCards}
@@ -7456,32 +8302,40 @@ function updateConstellationHoverVisuals() {
         } else {
             const grp = (state?.groups || []).find(g => g.key === cur.groupKey);
             const winCnt = grp?.windows?.length || 0;
-            const safeKey = escAttr(cur.groupKey || '');
+            const safeKeyHtml = escHtml(cur.groupKey || '');
+            const notifMuted = isGroupNotifMuted(cur.groupKey || '');
+            const muteBtnHtml = grp
+                ? `<button class="orb-tbtn ${notifMuted ? 'danger' : ''}" title="${notifMuted ? 'Bildirim Rozetini Aç' : 'Bildirim Rozetini Sustur'}" onclick="event.stopPropagation();send('toggleMuteAppNotifications',{appKey:this.closest('[data-group-key]').dataset.groupKey});">${notifMuted ? SVG.bellOff : SVG.bell}</button>`
+                : '';
             let actsHtml = '';
 
             if (cur.isLaunch && grp) {
                 actsHtml = `
                     <button class="orb-tbtn-pill" title="Uygulamayı Başlat" onclick="event.stopPropagation();launchRadialGroup();">Başlat</button>
+                    ${muteBtnHtml}
                     <button class="orb-tbtn ${grp.isPinned ? 'active' : ''}" title="${grp.isPinned ? 'Sabiti Kaldır' : 'Dock\'a Sabitle'}" onclick="event.stopPropagation();togglePinRadial();">${SVG.pin}</button>
                 `;
             } else if (cur.isLeaf && cur.hwnd) {
                 actsHtml = `
-                    ${grp?.audioPid ? `<button class="orb-tbtn ${grp.audioMuted ? 'danger' : 'active'}" title="${grp.audioMuted ? 'Uygulama Sesini Aç' : 'Uygulamayı Sustur'} (%${grp.audioVolume ?? 100})" onclick="event.stopPropagation();send('toggleAppMute',{pid:${grp.audioPid},groupKey:'${safeKey}'});">${grp.audioMuted ? SVG.mute : SVG.vol}</button>` : ''}
-                    <button class="orb-tbtn" title="Sola Yasla %50" onclick="event.stopPropagation();execOrbWindowAction(${cur.hwnd},'arrange','left',this);">${SVG.snapL}</button>
-                    <button class="orb-tbtn" title="Sağa Yasla %50" onclick="event.stopPropagation();execOrbWindowAction(${cur.hwnd},'arrange','right',this);">${SVG.snapR}</button>
-                    ${winCnt >= 2 ? `<button class="orb-tbtn-pill" title="2 Pencereyi 50/50 Yan Yana Diz" onclick="event.stopPropagation();pairRadialGroupWindows('${safeKey}');">${SVG.pair}<span>50/50</span></button>` : ''}
-                    <button class="orb-tbtn ${cur.isTopMost ? 'active' : ''}" title="Her Zaman Üstte" onclick="event.stopPropagation();execOrbWindowAction(${cur.hwnd},'top','',this);">${SVG.pin}</button>
-                    ${grp ? `<button class="orb-tbtn" title="Yeni Pencere Aç" onclick="event.stopPropagation();send('launchNewInstance',{key:'${safeKey}'});closeRadialHub(true);">${SVG.plus}</button>` : ''}
-                    <button class="orb-tbtn danger" title="Pencereyi Kapat" onclick="event.stopPropagation();execOrbWindowAction(${cur.hwnd},'close','',this);">${SVG.close}</button>
+                    ${grp?.audioPid ? `<button class="orb-tbtn ${grp.audioMuted ? 'danger' : 'active'}" title="${grp.audioMuted ? 'Uygulama Sesini Aç' : 'Uygulamayı Sustur'} (%${grp.audioVolume ?? 100})" onclick="event.stopPropagation();send('toggleAppMute',{pid:${Number(grp.audioPid)},groupKey:this.closest('[data-group-key]').dataset.groupKey});">${grp.audioMuted ? SVG.mute : SVG.vol}</button>` : ''}
+                    ${muteBtnHtml}
+                    <button class="orb-tbtn" title="Sola Yasla %50" onclick="event.stopPropagation();execOrbWindowAction(${Number(cur.hwnd)},'arrange','left',this);">${SVG.snapL}</button>
+                    <button class="orb-tbtn" title="Sağa Yasla %50" onclick="event.stopPropagation();execOrbWindowAction(${Number(cur.hwnd)},'arrange','right',this);">${SVG.snapR}</button>
+                    ${winCnt >= 2 ? `<button class="orb-tbtn-pill" title="2 Pencereyi 50/50 Yan Yana Diz" onclick="event.stopPropagation();pairRadialGroupWindows(this.closest('[data-group-key]').dataset.groupKey);">${SVG.pair}<span>50/50</span></button>` : ''}
+                    <button class="orb-tbtn ${cur.isTopMost ? 'active' : ''}" title="Her Zaman Üstte" onclick="event.stopPropagation();execOrbWindowAction(${Number(cur.hwnd)},'top','',this);">${SVG.pin}</button>
+                    ${grp ? `<button class="orb-tbtn" title="Yeni Pencere Aç" onclick="event.stopPropagation();send('launchNewInstance',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.plus}</button>` : ''}
+                    <button class="orb-tbtn danger" title="Pencereyi Kapat" onclick="event.stopPropagation();execOrbWindowAction(${Number(cur.hwnd)},'close','',this);">${SVG.close}</button>
                 `;
             } else if (cur.hasKids && grp) {
                 actsHtml = `
-                    <button class="orb-tbtn-pill" title="2 Pencereyi 50/50 Yan Yana Diz" onclick="event.stopPropagation();pairRadialGroupWindows('${safeKey}');">${SVG.pair}<span>50/50</span></button>
-                    <button class="orb-tbtn" title="Yeni Pencere Aç" onclick="event.stopPropagation();send('launchNewInstance',{key:'${safeKey}'});closeRadialHub(true);">${SVG.plus}</button>
-                    <button class="orb-tbtn danger" title="Tüm Pencereleri Kapat" onclick="event.stopPropagation();send('closeAllGroupWindows',{key:'${safeKey}'});closeRadialHub(true);">${SVG.trash}</button>
+                    ${muteBtnHtml}
+                    <button class="orb-tbtn-pill" title="2 Pencereyi 50/50 Yan Yana Diz" onclick="event.stopPropagation();pairRadialGroupWindows(this.closest('[data-group-key]').dataset.groupKey);">${SVG.pair}<span>50/50</span></button>
+                    <button class="orb-tbtn" title="Yeni Pencere Aç" onclick="event.stopPropagation();send('launchNewInstance',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.plus}</button>
+                    <button class="orb-tbtn danger" title="Tüm Pencereleri Kapat" onclick="event.stopPropagation();send('closeAllGroupWindows',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.trash}</button>
                 `;
             }
 
+            bar.setAttribute('data-group-key', cur.groupKey || '');
             bar.innerHTML = `
                 <span class="orb-topbar-dot"></span>
                 <span class="orb-topbar-title" title="${escHtml(cur.fullTitle)}">${escHtml(cur.fullTitle)}</span>
@@ -7617,7 +8471,7 @@ function tickDockMediaTimeline() {
     if (window.__dockMediaSeeking) return;
     const med = state?.media;
     const dur = Math.max(0, Number(med?.durationSecs) || 0);
-    if (!med || dur <= 0) return;
+    if (!med || !med.isPlaying || dur <= 0) return;
     const pos = getDockLiveMediaPosSecs(med);
     const pct = Math.max(0, Math.min(100, (pos / dur) * 100)).toFixed(2) + '%';
     const posEl = document.getElementById('dwMediaPos');
@@ -7631,6 +8485,7 @@ function startMediaSeek(e, trackEl, durSecs) {
     if (e.button !== 0 || state?.dockEditMode) return;
     e.preventDefault();
     e.stopPropagation();
+    if (window.__cancelDockMediaSeek) window.__cancelDockMediaSeek();
     const dur = Math.max(1, Number(durSecs) || 0);
     window.__dockMediaSeeking = true;
     let lastSec = 0;
@@ -7649,12 +8504,16 @@ function startMediaSeek(e, trackEl, durSecs) {
     };
     applyClientX(e.clientX);
     const onMove = (mv) => applyClientX(mv.clientX);
-    const onUp = (up) => {
-        applyClientX(up.clientX);
+    const cleanup = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
         window.__dockMediaSeeking = false;
+        window.__cancelDockMediaSeek = null;
+    };
+    const onUp = (up) => {
+        applyClientX(up.clientX);
+        cleanup();
         window.__suppressNextDockClick = Date.now() + 220;
         if (state?.media) {
             state.media.positionSecs = lastSec;
@@ -7662,6 +8521,7 @@ function startMediaSeek(e, trackEl, durSecs) {
         }
         send('mediaSeek', { positionSecs: lastSec });
     };
+    window.__cancelDockMediaSeek = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
@@ -7869,6 +8729,7 @@ document.addEventListener('pointermove', e => {
 });
 
 document.addEventListener('pointerup', e => {
+    window.__qcSliderDragging = false;
     if (scrubState) {
         const sc = scrubState;
         scrubState = null;
@@ -7914,6 +8775,10 @@ document.addEventListener('pointerup', e => {
 });
 
 function cancelAllDockPointerDrags() {
+    window.__qcSliderDragging = false;
+    if (window.__cancelDockMediaSeek) {
+        window.__cancelDockMediaSeek();
+    }
     if (dragAppState || dragWidgetState || scrubState) {
         dragAppState = null;
         dragWidgetState = null;
@@ -7925,7 +8790,56 @@ function cancelAllDockPointerDrags() {
 document.addEventListener('pointercancel', cancelAllDockPointerDrags);
 window.addEventListener('blur', cancelAllDockPointerDrags);
 
+let _hoverTipOwner = null;
+function hideDockHoverTip() {
+    _hoverTipOwner = null;
+    const tip = document.getElementById('dockHoverTip');
+    if (tip) tip.classList.remove('show');
+}
+function showDockHoverTipFor(ownerEl) {
+    const tip = document.getElementById('dockHoverTip');
+    if (!tip || !ownerEl) { hideDockHoverTip(); return; }
+    if (dragAppState || dragWidgetState || scrubState || omniOpen || ctxMenuOpen || quickWheelOpen || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || aiPopOpen) {
+        hideDockHoverTip();
+        return;
+    }
+    if (ownerEl.classList.contains('radial-anchored') || ownerEl.classList.contains('open')) {
+        hideDockHoverTip();
+        return;
+    }
+    const accBucket = ownerEl.closest('.acc-bucket');
+    if (accBucket && accBucket.classList.contains('open')) {
+        hideDockHoverTip();
+        return;
+    }
+    const lbl = ownerEl.querySelector(':scope > .hover-label');
+    const txt = lbl ? lbl.textContent.trim() : '';
+    if (!txt) { hideDockHoverTip(); return; }
+    _hoverTipOwner = ownerEl;
+    tip.textContent = txt;
+    tip.classList.add('show');
+    const r = ownerEl.getBoundingClientRect();
+    const tr = tip.getBoundingClientRect();
+    const edge = getDockEdge();
+    let left, top;
+    if (edge === 'Left') {
+        left = r.right + 10;
+        top = r.top + (r.height - tr.height) / 2;
+    } else if (edge === 'Right') {
+        left = r.left - tr.width - 10;
+        top = r.top + (r.height - tr.height) / 2;
+    } else {
+        left = r.left + (r.width - tr.width) / 2;
+        top = r.top - tr.height - 10;
+    }
+    left = Math.max(8, Math.min(window.innerWidth - tr.width - 8, left));
+    top = Math.max(6, Math.min(window.innerHeight - tr.height - 6, top));
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+}
+
 window.addEventListener('DOMContentLoaded', () => {
+    document.body.classList.add('has-hover-portal');
     const hub = document.getElementById('radialHub');
     hub.addEventListener('mouseenter', () => {
         pointerInRadial = true;
@@ -7958,6 +8872,19 @@ window.addEventListener('DOMContentLoaded', () => {
 
     const dockEl = document.getElementById('dockBar');
     if (dockEl) {
+        dockEl.addEventListener('mouseover', e => {
+            const owner = e.target.closest('.dock-item, .folder-chip, .start-btn, .dock-pin-btn, .dock-v-btn, .search-pill, .acc-head');
+            if (owner && dockEl.contains(owner)) {
+                if (owner !== _hoverTipOwner) showDockHoverTipFor(owner);
+            } else if (_hoverTipOwner) {
+                hideDockHoverTip();
+            }
+        });
+        dockEl.addEventListener('mouseout', e => {
+            if (_hoverTipOwner && (!e.relatedTarget || !_hoverTipOwner.contains(e.relatedTarget))) {
+                hideDockHoverTip();
+            }
+        });
         dockEl.addEventListener('contextmenu', openDockCtxMenu);
         const isEmptyDockArea = (t) => !t.closest('.dock-item,.dw-pill,.dw-slider-track,.dw-desk-btn,.dw-add-btn,.dw-edit-done,.folder-chip,.start-btn,.dock-status-pill,.dock-clock-pill,.dock-tray-chevron,.acc-bucket,button,input');
         dockEl.addEventListener('wheel', e => {
@@ -8070,14 +8997,14 @@ document.addEventListener('mousemove', e => {
         clearTimeout(autoHideTimer);
         if (!pointerOverDock) {
             pointerOverDock = true;
-            reportHitRects();
+            reportHitRects(true);
         }
     } else {
         mouseX = null;
         mouseY = null;
         if (pointerOverDock) {
             pointerOverDock = false;
-            reportHitRects();
+            reportHitRects(true);
         }
     }
     applyParabolicWave();
@@ -8087,9 +9014,10 @@ document.addEventListener('mouseleave', () => {
     mouseX = null;
     mouseY = null;
     pointerInRadial = false;
+    hideDockHoverTip();
     if (pointerOverDock) {
         pointerOverDock = false;
-        reportHitRects();
+        reportHitRects(true);
     }
     applyParabolicWave();
     clearTimeout(hoverRadialTimer);
@@ -8103,7 +9031,6 @@ window.addEventListener('resize', () => {
     fitDockZones();
     applyDockGeometryAndOffset();
     reportHitRects();
-    requestAnimationFrame(reportHitRects);
 });
 
 if (typeof ResizeObserver !== 'undefined') {
@@ -8122,7 +9049,9 @@ if (typeof ResizeObserver !== 'undefined') {
                 });
             }
         } else {
-            applyDockGeometryAndOffset();
+            if (entries.some(en => en.target.id === 'dockBar')) {
+                applyDockGeometryAndOffset();
+            }
             reportHitRects();
         }
     });
@@ -8630,7 +9559,10 @@ function buildOmniSmartCard(q) {
         };
     }
 
-    if (/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(trimmed) && !/\s/.test(trimmed)) {
+    const hasExplicitScheme = /^https?:\/\/\S+$/i.test(trimmed);
+    const isWwwUrl = /^www\.[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(trimmed);
+    const isKnownBareDomain = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]+)*\.(com|org|net|io|dev|app|ai|tr|edu|gov|co|me|tv|gg|info|biz|xyz|tech|cloud|uk|de|fr|nl|jp|ca|au)(?:\/\S*)?$/i.test(trimmed);
+    if ((hasExplicitScheme || isWwwUrl || isKnownBareDomain) && !/\s/.test(trimmed)) {
         const url = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
         return {
             kind: 'smart-web',
@@ -8707,6 +9639,22 @@ function collectOmniResults() {
                 }
             }
         }
+        if (cmdMode && Array.isArray(state?.profiles) && state.profiles.length > 0 && (cmdTerm.startsWith('profil') || cmdTerm.startsWith('profile') || cmdTerm === '')) {
+            const pq = cmdTerm.replace(/^(profil|profile)\s*/, '').trim();
+            for (const pr of state.profiles) {
+                const psc = pq ? scoreOmniMatch(pq, `${pr.name || ''} ${pr.id || ''}`) : 52;
+                if (psc > 0) {
+                    items.push({
+                        kind: 'cmd',
+                        score: psc + 38,
+                        title: `Profil: ${pr.name}`,
+                        subtitle: pr.id === state.activeProfileId ? 'Aktif profil' : 'Çalışma profiline geç · Enter',
+                        svgIcon: SVG.layers,
+                        act: { t: 'profile', id: pr.id }
+                    });
+                }
+            }
+        }
         const shellCmd = trimmed.slice(1).trim();
         if (cmdMode && shellCmd.length >= 2) {
             items.push({
@@ -8719,6 +9667,45 @@ function collectOmniResults() {
             });
         }
         if (cmdMode) return items.sort((a, b) => (b.score || 200) - (a.score || 200)).slice(0, 14);
+    }
+
+    if (omniFilter === 'setting' || (omniFilter === 'all' && nq.length >= 2)) {
+        const auroraEntries = [
+            { title: 'Aurora Ayarları', sub: 'Görünüm, Görev Çubuğu, Tema ve Profil ayarları', kw: 'aurora ayarlar tema dock profil settings', svg: SVG.settings, act: { t: 'auroraSettings', section: 'appearance' } },
+            { title: 'Widget Stüdyosu', sub: 'Alt Dock ve Masaüstü widget galerisi', kw: 'widget galeri studio saat muzik ai kota', svg: SVG.grid, act: { t: 'auroraWidgets' } }
+        ];
+        for (const ae of auroraEntries) {
+            const sc = nq ? scoreOmniMatch(nq, `${ae.title} ${ae.kw}`) : (omniFilter === 'setting' ? 88 : 0);
+            if (sc > 0) {
+                items.push({
+                    kind: 'setting',
+                    badge: 'Aurora',
+                    score: sc + (omniFilter === 'setting' ? 45 : 10),
+                    title: ae.title,
+                    subtitle: ae.sub,
+                    svgIcon: ae.svg,
+                    act: ae.act
+                });
+            }
+        }
+        const catalogSettings = (Array.isArray(dockCatalog?.installedApps) ? dockCatalog.installedApps : [])
+            .filter(a => a && (a.kind === 'setting' || a.kind === 'tool'));
+        for (const s of catalogSettings) {
+            const hay = `${s.name || ''} ${s.category || ''} ${s.keywords || ''}`;
+            const sc = nq ? scoreOmniMatch(nq, hay) : (omniFilter === 'setting' ? 68 : 0);
+            if (sc > 0) {
+                const frec = Number(dockCatalog?.frecency?.[s.path] || 0);
+                items.push({
+                    kind: 'setting',
+                    badge: s.kind === 'setting' ? 'Ayar' : 'Araç',
+                    score: sc + (omniFilter === 'setting' ? 30 : 8) + Math.min(60, frec * 8),
+                    path: s.path || '',
+                    title: s.name || s.path,
+                    subtitle: s.kind === 'setting' ? 'Windows 11 Ayar Sayfası' : 'Windows Sistem Aracı',
+                    svgIcon: s.kind === 'setting' ? SVG.settings : SVG.sliders
+                });
+            }
+        }
     }
 
     if (omniFilter === 'all' || omniFilter === 'wins') {
@@ -8806,7 +9793,7 @@ function collectOmniResults() {
         const seenApps = new Set();
         const pinnedPaths = new Set((state?.groups || []).filter(g => g.isPinned).map(g => (g.executablePath || g.key || '').toLowerCase()));
         const rawApps = [
-            ...(Array.isArray(dockCatalog?.installedApps) ? dockCatalog.installedApps : []),
+            ...(Array.isArray(dockCatalog?.installedApps) ? dockCatalog.installedApps : []).filter(a => a && a.kind !== 'setting' && a.kind !== 'tool'),
             ...(state?.groups || []).map(g => ({
                 name: g.displayName,
                 displayName: g.displayName,
@@ -8825,9 +9812,10 @@ function collectOmniResults() {
             seenApps.add(dedupe);
             const sc = nq ? scoreOmniMatch(nq, `${name} ${a.path || ''}`) : 64;
             if (sc > 0) {
+                const frec = Number(dockCatalog?.frecency?.[a.path] || 0);
                 apps.push({
                     kind: 'app',
-                    score: sc + (a.isPinned || pinnedPaths.has(dedupe) ? 8 : 0),
+                    score: sc + (a.isPinned || pinnedPaths.has(dedupe) ? 8 : 0) + Math.min(80, frec * 8),
                     name,
                     path: a.path || '',
                     aumid: a.aumid || '',
@@ -8856,12 +9844,13 @@ function renderOmniBar(preserveInput = false) {
     }
     const existingInput = preserveInput ? document.getElementById('omniInput') : null;
     const filters = [
-        { id: 'all',   label: 'Tümü' },
-        { id: 'apps',  label: 'Uygulamalar' },
-        { id: 'wins',  label: 'Pencereler' },
-        { id: 'cmds',  label: 'Komutlar (>)' },
-        { id: 'clip',  label: 'Pano' },
-        { id: 'files', label: 'Dosyalar' }
+        { id: 'all',     label: 'Tümü' },
+        { id: 'apps',    label: 'Uygulamalar' },
+        { id: 'wins',    label: 'Pencereler' },
+        { id: 'setting', label: 'Ayarlar' },
+        { id: 'cmds',    label: 'Komutlar (>)' },
+        { id: 'clip',    label: 'Pano' },
+        { id: 'files',   label: 'Dosyalar' }
     ];
     if (!existingInput || !el.classList.contains('open')) {
         el.innerHTML = `
@@ -8869,7 +9858,7 @@ function renderOmniBar(preserveInput = false) {
                 <span style="color:var(--accent-1);display:inline-flex;flex-shrink:0;">
                     <svg class="svg-ic sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
                 </span>
-                <input id="omniInput" type="text" value="${escAttr(omniQuery)}"
+                <input id="omniInput" type="text" value="${escHtml(omniQuery)}"
                        placeholder="Uygulama, pencere, hesap (24*8), kur (100 usd), web (g ...), komut (> Kilit)..."
                        oninput="onOmniInput(this.value)"
                        onkeydown="handleOmniKeydown(event)"
@@ -8920,16 +9909,20 @@ function renderOmniResults() {
         const idx = currentOmniItems.length;
         currentOmniItems.push(smart);
         const selCls = omniIdx === idx ? 'sel' : '';
+        const swatchColor = smart.swatch ? safeCssColor(smart.swatch) : '';
         html += `
             <div class="omni-smart-card ${selCls}" data-omni-idx="${idx}" onclick="execOmniItem(${idx})">
                 <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                    ${smart.swatch ? `<span style="width:26px;height:26px;border-radius:7px;background:${escAttr(smart.swatch)};border:1px solid var(--border-rim);flex-shrink:0;"></span>` : `<span style="padding:3px 7px;border-radius:7px;background:var(--accent-soft);color:var(--accent-1);font-size:9.5px;font-weight:800;flex-shrink:0;">${escHtml(smart.badge)}</span>`}
+                    ${swatchColor ? `<span style="width:26px;height:26px;border-radius:7px;background:${swatchColor};border:1px solid var(--border-rim);flex-shrink:0;"></span>` : `<span style="padding:3px 7px;border-radius:7px;background:var(--accent-soft);color:var(--accent-1);font-size:9.5px;font-weight:800;flex-shrink:0;">${escHtml(smart.badge)}</span>`}
                     <div style="min-width:0;">
                         <div style="font-size:13.5px;font-weight:800;color:var(--text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(smart.title)}</div>
                         <div style="font-size:10.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(smart.subtitle)}</div>
                     </div>
                 </div>
-                <span class="omni-kbd">Enter</span>
+                <div class="omni-row-acts">
+                    ${smart.copyText ? `<button class="omni-act-btn" onclick="event.stopPropagation();omniQuickAction('copy',${idx});" title="Sonucu Kopyala">${SVG.copy}<span>Kopyala</span></button>` : ''}
+                    <span class="omni-kbd">Enter</span>
+                </div>
             </div>
         `;
     }
@@ -8940,12 +9933,25 @@ function renderOmniResults() {
             const idx = currentOmniItems.length;
             currentOmniItems.push(it);
             const selCls = omniIdx === idx ? 'sel' : '';
-            const icHtml = it.icon
-                ? `<img src="data:image/png;base64,${it.icon}"/>`
+            const icSrc = safeBase64ImgSrc(it.icon);
+            const icHtml = icSrc
+                ? `<img src="${icSrc}"/>`
                 : (it.svgIcon
                     ? `<span style="width:22px;height:22px;border-radius:6px;background:var(--bg-inset);color:var(--accent-1);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${it.svgIcon}</span>`
                     : `<span style="width:22px;height:22px;border-radius:6px;background:var(--accent-soft);color:var(--accent-1);font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${escHtml(it.mono || 'A')}</span>`);
-            const badgeLabel = it.kind === 'win' ? 'Pencere' : (it.kind === 'clip' ? 'Pano' : (it.kind === 'file' ? 'Dosya' : (it.kind === 'web' ? 'Web' : 'Komut')));
+            const badgeLabel = it.kind === 'win' ? 'Pencere'
+                : (it.kind === 'clip' ? 'Pano'
+                    : (it.kind === 'file' ? 'Dosya'
+                        : (it.kind === 'web' ? 'Web'
+                            : (it.kind === 'setting' ? escHtml(it.badge || 'Ayar') : 'Komut'))));
+            let rowActsHtml = '';
+            if (it.kind === 'file' && it.path) {
+                rowActsHtml = `<button class="omni-act-btn" onclick="event.stopPropagation();omniQuickAction('reveal',${idx});" title="Klasörde Göster">${SVG.folder}<span>Klasörde Göster</span></button>`;
+            } else if (it.kind === 'win' && it.hwnd) {
+                rowActsHtml = `<button class="omni-act-btn danger" onclick="event.stopPropagation();omniQuickAction('closeWin',${idx});" title="Pencereyi Kapat">${SVG.close}<span>Kapat</span></button>`;
+            } else if (it.kind === 'clip') {
+                rowActsHtml = `<button class="omni-act-btn" onclick="event.stopPropagation();omniQuickAction('copy',${idx});" title="Panoya Kopyala">${SVG.copy}<span>Kopyala</span></button>`;
+            }
             html += `
                 <div class="omni-row ${selCls}" data-omni-idx="${idx}" onclick="execOmniItem(${idx})" onmouseenter="setOmniHoverIdx(${idx})">
                     ${icHtml}
@@ -8953,7 +9959,10 @@ function renderOmniResults() {
                         <div style="font-size:12px;font-weight:700;color:var(--text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(it.title)}</div>
                         <div style="font-size:10px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(it.subtitle || '')}</div>
                     </div>
-                    <span class="omni-kbd">${badgeLabel}</span>
+                    <div class="omni-row-acts">
+                        ${rowActsHtml}
+                        <span class="omni-kbd">${badgeLabel}</span>
+                    </div>
                 </div>
             `;
         }
@@ -8967,8 +9976,9 @@ function renderOmniResults() {
             const idx = currentOmniItems.length;
             currentOmniItems.push(ap);
             const selCls = omniIdx === idx ? 'sel' : '';
-            const icHtml = ap.icon
-                ? `<img src="data:image/png;base64,${ap.icon}"/>`
+            const apSrc = safeBase64ImgSrc(ap.icon);
+            const icHtml = apSrc
+                ? `<img src="${apSrc}"/>`
                 : `<span style="width:22px;height:22px;border-radius:6px;background:var(--accent-1);color:var(--accent-ink);font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${escHtml(ap.mono)}</span>`;
             html += `
                 <div class="omni-app-card ${selCls}" data-omni-idx="${idx}" onclick="execOmniItem(${idx})" onmouseenter="setOmniHoverIdx(${idx})">
@@ -9003,7 +10013,7 @@ function syncOmniSelectionVisual() {
     wrap.querySelectorAll('[data-omni-idx]').forEach(node => {
         const i = Number(node.getAttribute('data-omni-idx'));
         node.classList.toggle('sel', i === omniIdx);
-        if (i === omniIdx) node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (i === omniIdx) node.scrollIntoView({ block: 'nearest' });
     });
 }
 
@@ -9014,13 +10024,34 @@ function toggleOmniPin(ev, idx) {
     send('togglePin', { name: it.name, path: it.path || '', aumid: it.aumid || '' });
 }
 
+function omniQuickAction(act, idx) {
+    const it = currentOmniItems[idx];
+    if (!it) return;
+    if (act === 'reveal' && it.path) {
+        send('revealPath', { path: it.path });
+        closeDockOmni(true);
+    } else if (act === 'closeWin' && it.hwnd) {
+        send('closeWindow', { hwnd: it.hwnd });
+        if (state && Array.isArray(state.openWindows)) {
+            state.openWindows = state.openWindows.filter(w => w.hwnd !== it.hwnd);
+        }
+        renderOmniResults();
+    } else if (act === 'copy') {
+        if (it.copyText) {
+            send('copyText', { text: it.copyText });
+            closeDockOmni(true);
+        } else if (it.clipId !== undefined) {
+            send('copyClipById', { id: it.clipId });
+            closeDockOmni(true);
+        }
+    }
+}
+
 function execOmniItem(idx) {
     const it = currentOmniItems[idx];
     if (!it) return;
     if (it.kind === 'smart' && it.copyText) {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(it.copyText).catch(() => {});
-        }
+        send('copyText', { text: it.copyText });
         closeDockOmni(true);
         return;
     }
@@ -9044,9 +10075,25 @@ function execOmniItem(idx) {
         closeDockOmni(true);
         return;
     }
+    if (it.kind === 'setting') {
+        if (it.act?.t === 'auroraSettings') send('openSettings', { section: it.act.section || 'appearance' });
+        else if (it.act?.t === 'auroraWidgets') send('openWidgetGallery');
+        else if (it.path) {
+            if (!dockCatalog.frecency) dockCatalog.frecency = {};
+            dockCatalog.frecency[it.path] = (dockCatalog.frecency[it.path] || 0) + 1;
+            send('launchPath', { path: it.path });
+        }
+        closeDockOmni(true);
+        return;
+    }
     if (it.kind === 'app') {
-        if (it.path) send('launchNewInstance', { path: it.path });
-        else if (it.key) send('launchNewInstance', { key: it.key });
+        if (it.path) {
+            if (!dockCatalog.frecency) dockCatalog.frecency = {};
+            dockCatalog.frecency[it.path] = (dockCatalog.frecency[it.path] || 0) + 1;
+            send('launchPath', { path: it.path });
+        } else if (it.key) {
+            send('launchNewInstance', { key: it.key });
+        }
         closeDockOmni(true);
         return;
     }
@@ -9055,8 +10102,18 @@ function execOmniItem(idx) {
         if (a.t === 'power') send('systemPower', { action: a.v });
         else if (a.t === 'focus25') send('setFocusPreset', { minutes: 25, start: true });
         else if (a.t === 'focusReset') send('resetFocus', {});
-        else if (a.t === 'theme') { send('applyTheme', { id: a.id }); return; }
-        else if (a.t === 'openThemes') { omniQuery = '> Tema '; renderOmniBar(false); const inp = document.getElementById('omniInput'); if (inp) inp.focus(); return; }
+        else if (a.t === 'theme') { send('applyTheme', { id: a.id }); closeDockOmni(true); return; }
+        else if (a.t === 'profile') { send('switchProfile', { id: a.id }); closeDockOmni(true); return; }
+        else if (a.t === 'openThemes') {
+            omniQuery = '> Tema ';
+            renderOmniBar(false);
+            const inp = document.getElementById('omniInput');
+            if (inp) {
+                inp.focus({ preventScroll: true });
+                inp.setSelectionRange(inp.value.length, inp.value.length);
+            }
+            return;
+        }
         else if (a.t === 'shell') send('launchPath', { path: 'cmdrun:' + a.cmd });
         closeDockOmni(true);
     }
@@ -9073,7 +10130,7 @@ function handleOmniKeydown(e) {
     }
     if (e.key === 'Tab') {
         e.preventDefault();
-        const order = ['all', 'apps', 'wins', 'cmds', 'clip', 'files'];
+        const order = ['all', 'apps', 'wins', 'setting', 'cmds', 'clip', 'files'];
         const nextIdx = (order.indexOf(omniFilter) + (e.shiftKey ? order.length - 1 : 1)) % order.length;
         setOmniFilter(order[nextIdx]);
         return;
@@ -9130,6 +10187,9 @@ window.chrome.webview.addEventListener('message', e => {
     if (msg.type === 'state') {
         state = msg.payload;
         ingestIconCache(state);
+        if (Array.isArray(state?.themes) && state.themes.length > 0) {
+            dockCatalog.themes = state.themes;
+        }
         liveDodgedOverride = null;
         liveScaleOverride = null;
         renderDock();
@@ -9138,28 +10198,32 @@ window.chrome.webview.addEventListener('message', e => {
         ingestIconCache(msg);
         dockCatalog = {
             installedApps: msg.installedApps || [],
-            themes: msg.themes || dockCatalog.themes || [],
+            themes: (Array.isArray(msg.themes) && msg.themes.length > 0) ? msg.themes : (dockCatalog.themes || []),
             frecency: msg.frecency || dockCatalog.frecency || {}
         };
         if (omniOpen) renderOmniResults();
+    } else if (msg.type === 'frecency') {
+        if (msg.frecency && typeof msg.frecency === 'object') {
+            dockCatalog.frecency = msg.frecency;
+            if (omniOpen) renderOmniResults();
+        }
     } else if (msg.type === 'fileSearchResults') {
         if (!omniOpen) return;
         if (msg.seq === omniFileSearchSeq || (msg.query && msg.query.trim() === omniQuery.trim())) {
             omniLatestFileQuery = msg.query || omniQuery;
-            omniLatestFileHits = Array.isArray(msg.items) ? msg.items : (Array.isArray(msg.results) ? msg.results : []);
+            omniLatestFileHits = Array.isArray(msg.files)
+                ? msg.files
+                : (Array.isArray(msg.items) ? msg.items : (Array.isArray(msg.results) ? msg.results : []));
             renderOmniResults();
         }
     } else if (msg.type === 'toggleOmni' || msg.type === 'toggleDockOmni') {
         toggleDockOmni();
     } else if (msg.type === 'dockLivePreview') {
         liveScaleOverride = typeof msg.scalePercent === 'number' ? msg.scalePercent : null;
-        applyDockGeometryAndOffset();
         fitDockZones();
         applyDockGeometryAndOffset();
         reportHitRects();
-        requestAnimationFrame(reportHitRects);
     } else if (msg.type === 'syncLayout') {
-        applyDockGeometryAndOffset();
         fitDockZones();
         applyDockGeometryAndOffset();
         reportHitRects();
@@ -9246,24 +10310,7 @@ window.chrome.webview.addEventListener('message', e => {
     } else if (msg.type === 'clockTick') {
         if (state && msg.clock) {
             state.clock = msg.clock;
-            const ct = document.getElementById('dockClockTime');
-            if (ct) ct.textContent = msg.clock;
-            const dm = document.getElementById('dockDot5x7');
-            if (dm) dm.outerHTML = renderDockDot5x7Svg(msg.clock);
-            const parts = msg.clock.split(':');
-            const fh = document.getElementById('dockFlipH');
-            const fm = document.getElementById('dockFlipM');
-            if (fh && parts[0]) fh.textContent = parts[0];
-            if (fm && parts[1]) fm.textContent = parts[1];
-            const ah = document.getElementById('dockAnaH');
-            const am = document.getElementById('dockAnaM');
-            const as = document.getElementById('dockAnaS');
-            if (ah && am && as) {
-                const now = new Date();
-                ah.setAttribute('transform', `rotate(${(((now.getHours()%12)+now.getMinutes()/60)*30).toFixed(1)} 14 14)`);
-                am.setAttribute('transform', `rotate(${((now.getMinutes()+now.getSeconds()/60)*6).toFixed(1)} 14 14)`);
-                as.setAttribute('transform', `rotate(${(now.getSeconds()*6).toFixed(1)} 14 14)`);
-            }
+            updateDockClockDom(msg.clock);
         }
         tickDockMediaTimeline();
     } else if (msg.type === 'toggleQuickControls') {
@@ -9274,6 +10321,7 @@ window.chrome.webview.addEventListener('message', e => {
         pointerOverDock = false;
         mouseX = null;
         mouseY = null;
+        hideDockHoverTip();
         applyParabolicWave();
         if (radialGroupKey || branchCatId) closeRadialHub(true);
         if (openFolderPath) closeFolderStack(true);
@@ -9297,7 +10345,7 @@ document.addEventListener('pointerdown', (e) => {
         '#omnibar, #radialHub, #folderStackCard, #quickWheelPop, #dockCtxMenu, #dockTrayPop, ' +
         '#dockQuickControls, #dockCalNotif, #dockWidgetPicker, #dockWidgetInspector, #dockAiPop, ' +
         '.dock-pop, .hub-shell-card, .fan3d-card, .win-card, .arc-node, .orb-node, ' +
-        '.start-btn, .dock-status-pill, .dock-clock-pill, .dock-tray-chevron, .dw-add-btn, .folder-chip, .acc-head, [data-dw-kind="ai-quota"]'
+        '.start-btn, .dock-status-pill, .dock-clock-pill, .dock-tray-chevron, .dw-add-btn, .folder-chip, .acc-head, [data-dw-kind="ai-quota"], [data-dw-kind="clock"]'
     )) {
         return;
     }

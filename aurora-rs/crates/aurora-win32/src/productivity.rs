@@ -1,22 +1,28 @@
 use std::io::Write;
-use std::net::UdpSocket;
+use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use aurora_core::{InstalledAppEntry, LanQrShareInfo, PhysicalRect, WeatherSnapshot};
+use aurora_core::{InstalledAppEntry, LanQrShareInfo, PhysicalRect, WeatherHourEntry, WeatherSnapshot};
+use chrono::Timelike;
 use qrcode::QrCode;
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Security::Cryptography::CryptographicBuffer;
+use windows::Win32::Foundation::GlobalFree;
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
-    GetPixel, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
-    SRCCOPY,
+    GetPixel, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLR_INVALID,
+    DIB_RGB_COLORS, SRCCOPY,
 };
+use windows::Win32::NetworkManagement::IpHelper::{GetIpAddrTable, MIB_IPADDRTABLE};
+use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
 };
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::System::Memory::{
+    GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
+};
 
 /// Built-in Windows Settings & System Tools + Start Menu `.lnk` scanner (instant <100ms catalog!).
 pub fn build_installed_app_catalog() -> Vec<InstalledAppEntry> {
@@ -150,12 +156,25 @@ pub fn capture_screen_region_bgra(rect: PhysicalRect) -> Option<Vec<u8>> {
     let byte_len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
     unsafe {
         let h_screen = GetDC(None);
+        if h_screen.0.is_null() {
+            return None;
+        }
         let h_mem = CreateCompatibleDC(h_screen);
+        if h_mem.0.is_null() {
+            ReleaseDC(None, h_screen);
+            return None;
+        }
         let h_bmp = CreateCompatibleBitmap(h_screen, w, h);
+        if h_bmp.0.is_null() {
+            let _ = DeleteDC(h_mem);
+            ReleaseDC(None, h_screen);
+            return None;
+        }
         let old = SelectObject(h_mem, h_bmp);
-        let ok = BitBlt(h_mem, 0, 0, w, h, h_screen, rect.x, rect.y, SRCCOPY).is_ok();
-        let mut bgra = vec![0u8; byte_len];
-        if ok {
+        let blt_ok = BitBlt(h_mem, 0, 0, w, h, h_screen, rect.x, rect.y, SRCCOPY).is_ok();
+        let mut bgra = if blt_ok { vec![0u8; byte_len] } else { Vec::new() };
+        let mut dib_ok = false;
+        if blt_ok {
             let mut bmi = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -168,42 +187,94 @@ pub fn capture_screen_region_bgra(rect: PhysicalRect) -> Option<Vec<u8>> {
                 },
                 ..Default::default()
             };
-            let _ = GetDIBits(h_mem, h_bmp, 0, h as u32, Some(bgra.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
-            for px in bgra.as_chunks_mut::<4>().0 {
-                px[3] = 255;
+            let lines = GetDIBits(
+                h_mem,
+                h_bmp,
+                0,
+                h as u32,
+                Some(bgra.as_mut_ptr() as *mut _),
+                &mut bmi,
+                DIB_RGB_COLORS,
+            );
+            dib_ok = lines > 0;
+            if dib_ok {
+                for px in bgra.as_chunks_mut::<4>().0 {
+                    px[3] = 255;
+                }
             }
         }
         SelectObject(h_mem, old);
         let _ = DeleteObject(h_bmp);
         let _ = DeleteDC(h_mem);
         ReleaseDC(None, h_screen);
-        if ok { Some(bgra) } else { None }
+        if blt_ok && dib_ok {
+            Some(bgra)
+        } else {
+            None
+        }
+    }
+}
+
+/// Samples exact RGB hex at physical cursor coordinate for Eyedropper tool, returning `None` on `CLR_INVALID`.
+pub fn try_sample_screen_pixel_hex(x: i32, y: i32) -> Option<(u8, u8, u8, String)> {
+    unsafe {
+        let hdc = GetDC(None);
+        if hdc.0.is_null() {
+            return None;
+        }
+        let c = GetPixel(hdc, x, y).0;
+        ReleaseDC(None, hdc);
+        if c == CLR_INVALID {
+            return None;
+        }
+        let r = (c & 0xFF) as u8;
+        let g = ((c >> 8) & 0xFF) as u8;
+        let b = ((c >> 16) & 0xFF) as u8;
+        Some((r, g, b, format!("#{r:02X}{g:02X}{b:02X}")))
     }
 }
 
 /// Samples exact RGB hex at physical cursor coordinate for Eyedropper tool.
 pub fn sample_screen_pixel_hex(x: i32, y: i32) -> (u8, u8, u8, String) {
-    unsafe {
-        let hdc = GetDC(None);
-        let c = GetPixel(hdc, x, y).0;
-        ReleaseDC(None, hdc);
-        let r = (c & 0xFF) as u8;
-        let g = ((c >> 8) & 0xFF) as u8;
-        let b = ((c >> 16) & 0xFF) as u8;
-        (r, g, b, format!("#{r:02X}{g:02X}{b:02X}"))
+    try_sample_screen_pixel_hex(x, y).unwrap_or_else(|| (0, 0, 0, "#000000".into()))
+}
+
+/// Native Offline Windows 11 WinRT OCR (`Windows.Media.Ocr`) with error surfacing.
+pub fn recognize_screen_region_ocr_result(rect: PhysicalRect) -> anyhow::Result<Option<String>> {
+    if rect.width <= 0 || rect.height <= 0 {
+        anyhow::bail!("Geçersiz OCR alanı.");
+    }
+    let w = rect.width.clamp(1, 8192);
+    let h = rect.height.clamp(1, 8192);
+    let clamped = PhysicalRect::new(rect.x, rect.y, w, h);
+    let bgra = capture_screen_region_bgra(clamped)
+        .ok_or_else(|| anyhow::anyhow!("Ekran görüntüsü yakalanamadı."))?;
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages()
+        .map_err(|e| anyhow::anyhow!("Windows OCR dil paketi kullanılamıyor: {e}"))?;
+    let ibuf = CryptographicBuffer::CreateFromByteArray(&bgra)
+        .map_err(|e| anyhow::anyhow!("OCR tamponu oluşturulamadı: {e}"))?;
+    let sb = SoftwareBitmap::CreateCopyFromBuffer(&ibuf, BitmapPixelFormat::Bgra8, w, h)
+        .map_err(|e| anyhow::anyhow!("OCR bitmap dönüştürülemedi: {e}"))?;
+    let res = engine
+        .RecognizeAsync(&sb)
+        .map_err(|e| anyhow::anyhow!("OCR başlatılamadı: {e}"))?
+        .get()
+        .map_err(|e| anyhow::anyhow!("OCR işlemi başarısız: {e}"))?;
+    let text = res
+        .Text()
+        .map_err(|e| anyhow::anyhow!("OCR metni okunamadı: {e}"))?
+        .to_string();
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(trimmed.to_string()))
     }
 }
 
 /// Native Offline Windows 11 WinRT OCR (`Windows.Media.Ocr`) on any screen region!
 pub fn recognize_screen_region_ocr(rect: PhysicalRect) -> Option<String> {
-    let bgra = capture_screen_region_bgra(rect)?;
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages().ok()?;
-    let ibuf = CryptographicBuffer::CreateFromByteArray(&bgra).ok()?;
-    let sb = SoftwareBitmap::CreateCopyFromBuffer(&ibuf, BitmapPixelFormat::Bgra8, rect.width, rect.height).ok()?;
-    let res = engine.RecognizeAsync(&sb).ok()?.get().ok()?;
-    let text = res.Text().ok()?.to_string();
-    let trimmed = text.trim();
-    if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
+    recognize_screen_region_ocr_result(rect).ok().flatten()
 }
 
 /// Native 10 FPS Bayer Animated GIF Recorder (zero external ffmpeg/deps!).
@@ -211,8 +282,8 @@ pub fn record_gif_region(rect: PhysicalRect, max_seconds: u32, out_path: &Path, 
     if rect.width <= 0 || rect.height <= 0 {
         anyhow::bail!("Geçersiz kayıt alanı.");
     }
-    let w = (rect.width as u16).clamp(1, 1920);
-    let h = (rect.height as u16).clamp(1, 1080);
+    let w = rect.width.clamp(1, 1920) as u16;
+    let h = rect.height.clamp(1, 1080) as u16;
     let mut file = std::fs::File::create(out_path)?;
     let mut encoder = gif::Encoder::new(&mut file, w, h, &[])?;
     encoder.set_repeat(gif::Repeat::Infinite)?;
@@ -244,6 +315,8 @@ pub fn record_gif_region(rect: PhysicalRect, max_seconds: u32, out_path: &Path, 
 /// Zero-UAC Local LAN QR AirDrop Server (`tiny_http` + vector QR matrix).
 pub struct LanQrShareServer {
     stop: Arc<AtomicBool>,
+    server: Option<Arc<tiny_http::Server>>,
+    downloads: Arc<AtomicUsize>,
     pub active: Option<LanQrShareInfo>,
 }
 
@@ -253,22 +326,57 @@ impl Default for LanQrShareServer {
     }
 }
 
+impl Drop for LanQrShareServer {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn generate_csprng_token_128bit() -> anyhow::Result<String> {
+    let mut buf = [0u8; 16];
+    let status = unsafe { BCryptGenRandom(None, &mut buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    if status.is_err() {
+        anyhow::bail!("CSPRNG token üretilemedi: {status:?}");
+    }
+    let mut out = String::with_capacity(32);
+    for b in buf {
+        out.push_str(&format!("{b:02x}"));
+    }
+    Ok(out)
+}
+
 impl LanQrShareServer {
     pub fn new() -> Self {
         Self {
             stop: Arc::new(AtomicBool::new(false)),
+            server: None,
+            downloads: Arc::new(AtomicUsize::new(0)),
             active: None,
         }
     }
 
+    pub fn download_count(&self) -> usize {
+        self.downloads.load(Ordering::Relaxed)
+    }
+
+    pub fn download_counter(&self) -> Arc<AtomicUsize> {
+        Arc::clone(&self.downloads)
+    }
+
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        if let Some(srv) = self.server.take() {
+            srv.unblock();
+        }
         self.active = None;
     }
 
     pub fn start_sharing(&mut self, file_path: &Path) -> anyhow::Result<LanQrShareInfo> {
         self.stop();
         let meta = std::fs::metadata(file_path)?;
+        if !meta.is_file() {
+            anyhow::bail!("Yalnızca normal dosyalar QR ile paylaşılabilir.");
+        }
         let fname = file_path
             .file_name()
             .and_then(|n| n.to_str())
@@ -276,9 +384,11 @@ impl LanQrShareServer {
             .to_string();
         let size_label = format_size(meta.len());
         let lan_ip = detect_lan_ipv4().unwrap_or_else(|| "127.0.0.1".into());
-        let server = tiny_http::Server::http("0.0.0.0:0").map_err(|e| anyhow::anyhow!("{e}"))?;
+        let server = Arc::new(
+            tiny_http::Server::http("0.0.0.0:0").map_err(|e| anyhow::anyhow!("{e}"))?,
+        );
         let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(8787);
-        let token = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() & 0xFFFF_FFFF);
+        let token = generate_csprng_token_128bit()?;
         let url = format!("http://{lan_ip}:{port}/dl/{token}");
 
         let qr = QrCode::new(url.as_bytes())?;
@@ -290,41 +400,113 @@ impl LanQrShareServer {
             .collect();
 
         let stop = Arc::new(AtomicBool::new(false));
+        let downloads = Arc::new(AtomicUsize::new(0));
         self.stop = Arc::clone(&stop);
+        self.server = Some(Arc::clone(&server));
+        self.downloads = Arc::clone(&downloads);
         let path_owned = file_path.to_path_buf();
         let fname_clone = fname.clone();
         let token_path = format!("/dl/{token}");
+        let active_transfers = Arc::new(AtomicUsize::new(0));
 
         std::thread::Builder::new()
             .name("aurora-qr-airdrop".into())
             .spawn(move || {
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
                 while !stop.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
-                    if let Ok(Some(req)) = server.recv_timeout(std::time::Duration::from_millis(250)) {
-                        if req.url() == token_path {
-                            if let Ok(data) = std::fs::read(&path_owned) {
-                                let safe_name: String = fname_clone
-                                    .chars()
-                                    .map(|c| {
-                                        if c.is_ascii_graphic() && c != '"' && c != '\\' {
-                                            c
-                                        } else {
-                                            '_'
-                                        }
-                                    })
-                                    .collect();
-                                let mut resp = tiny_http::Response::from_data(data);
-                                if let Ok(hdr) = tiny_http::Header::from_bytes(
-                                    b"Content-Disposition",
-                                    format!("attachment; filename=\"{safe_name}\""),
-                                ) {
-                                    resp = resp.with_header(hdr);
-                                }
-                                let _ = req.respond(resp);
+                    match server.recv_timeout(std::time::Duration::from_millis(250)) {
+                        Ok(Some(req)) => {
+                            if !matches!(req.method(), tiny_http::Method::Get) {
+                                let _ = req.respond(
+                                    tiny_http::Response::from_string("Method Not Allowed")
+                                        .with_status_code(405),
+                                );
+                                continue;
                             }
-                        } else {
-                            let _ = req.respond(tiny_http::Response::from_string("Aurora QR AirDrop"));
+                            if req.url() != token_path {
+                                let _ = req.respond(
+                                    tiny_http::Response::from_string("Not Found")
+                                        .with_status_code(404),
+                                );
+                                continue;
+                            }
+                            if active_transfers.load(Ordering::Relaxed) >= 8 {
+                                let _ = req.respond(
+                                    tiny_http::Response::from_string("Too Many Requests")
+                                        .with_status_code(429),
+                                );
+                                continue;
+                            }
+                            let path_c = path_owned.clone();
+                            let fname_c = fname_clone.clone();
+                            let dl_c = Arc::clone(&downloads);
+                            let xfer_c = Arc::clone(&active_transfers);
+                            xfer_c.fetch_add(1, Ordering::Relaxed);
+                            let spawned = std::thread::Builder::new()
+                                .name("aurora-qr-xfer".into())
+                                .spawn(move || {
+                                    let _guard = ActiveTransferGuard(xfer_c);
+                                    match std::fs::File::open(&path_c) {
+                                        Ok(file)
+                                            if file.metadata().map(|m| m.is_file()).unwrap_or(false) =>
+                                        {
+                                            let safe_name: String = fname_c
+                                                .chars()
+                                                .map(|c| {
+                                                    if c.is_ascii_graphic()
+                                                        && c != '"'
+                                                        && c != '\\'
+                                                    {
+                                                        c
+                                                    } else {
+                                                        '_'
+                                                    }
+                                                })
+                                                .collect();
+                                            let mut resp = tiny_http::Response::from_file(file);
+                                            for (k, v) in [
+                                                (
+                                                    "Content-Type".as_bytes(),
+                                                    "application/octet-stream".to_string(),
+                                                ),
+                                                ("X-Content-Type-Options".as_bytes(), "nosniff".into()),
+                                                ("Cache-Control".as_bytes(), "no-store".into()),
+                                                (
+                                                    "Content-Disposition".as_bytes(),
+                                                    format!("attachment; filename=\"{safe_name}\""),
+                                                ),
+                                            ] {
+                                                if let Ok(hdr) = tiny_http::Header::from_bytes(k, v)
+                                                {
+                                                    resp = resp.with_header(hdr);
+                                                }
+                                            }
+                                            if req.respond(resp).is_ok() {
+                                                dl_c.fetch_add(1, Ordering::Relaxed);
+                                            }
+                                        }
+                                        Ok(_) => {
+                                            let _ = req.respond(
+                                                tiny_http::Response::from_string("Not Found")
+                                                    .with_status_code(404),
+                                            );
+                                        }
+                                        Err(_) => {
+                                            let _ = req.respond(
+                                                tiny_http::Response::from_string(
+                                                    "Internal Server Error",
+                                                )
+                                                .with_status_code(500),
+                                            );
+                                        }
+                                    }
+                                });
+                            if spawned.is_err() {
+                                active_transfers.fetch_sub(1, Ordering::Relaxed);
+                            }
                         }
+                        Ok(None) => {}
+                        Err(_) => break,
                     }
                 }
             })
@@ -339,6 +521,13 @@ impl LanQrShareServer {
         };
         self.active = Some(info.clone());
         Ok(info)
+    }
+}
+
+struct ActiveTransferGuard(Arc<AtomicUsize>);
+impl Drop for ActiveTransferGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -360,45 +549,72 @@ pub fn zip_shelf_files(paths: &[String], out_zip: &Path) -> anyhow::Result<u64> 
     Ok(std::fs::metadata(out_zip).map(|m| m.len()).unwrap_or(0))
 }
 
+pub(crate) unsafe fn open_clipboard_retry() -> bool {
+    for attempt in 0..5 {
+        if OpenClipboard(None).is_ok() {
+            return true;
+        }
+        if attempt < 4 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    false
+}
+
 pub fn set_clipboard_text(text: &str) -> bool {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let byte_len = wide.len() * 2;
     unsafe {
-        if OpenClipboard(None).is_err() {
+        if !open_clipboard_retry() {
             return false;
         }
-        let _ = EmptyClipboard();
+        if EmptyClipboard().is_err() {
+            let _ = CloseClipboard();
+            return false;
+        }
         let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, byte_len) else {
             let _ = CloseClipboard();
             return false;
         };
         let ptr = GlobalLock(hmem) as *mut u16;
-        if !ptr.is_null() {
-            std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
-            let _ = GlobalUnlock(hmem);
-            let _ = SetClipboardData(13 /* CF_UNICODETEXT */, windows::Win32::Foundation::HANDLE(hmem.0));
+        if ptr.is_null() {
+            let _ = GlobalFree(hmem);
+            let _ = CloseClipboard();
+            return false;
+        }
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+        let _ = GlobalUnlock(hmem);
+        let ok = SetClipboardData(13 /* CF_UNICODETEXT */, windows::Win32::Foundation::HANDLE(hmem.0)).is_ok();
+        if !ok {
+            let _ = GlobalFree(hmem);
         }
         let _ = CloseClipboard();
-        true
+        ok
     }
 }
 
 pub fn get_clipboard_text() -> Option<String> {
     unsafe {
-        if OpenClipboard(None).is_err() {
+        if !open_clipboard_retry() {
             return None;
         }
         let res = GetClipboardData(13 /* CF_UNICODETEXT */).ok().and_then(|h| {
-            let ptr = GlobalLock(windows::Win32::Foundation::HGLOBAL(h.0)) as *const u16;
+            let hglob = windows::Win32::Foundation::HGLOBAL(h.0);
+            let global_bytes = GlobalSize(hglob);
+            let max_u16 = (global_bytes / 2).min(64_000);
+            if max_u16 == 0 {
+                return None;
+            }
+            let ptr = GlobalLock(hglob) as *const u16;
             if ptr.is_null() {
                 return None;
             }
             let mut len = 0usize;
-            while len < 64_000 && *ptr.add(len) != 0 {
+            while len < max_u16 && *ptr.add(len) != 0 {
                 len += 1;
             }
             let s = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
-            let _ = GlobalUnlock(windows::Win32::Foundation::HGLOBAL(h.0));
+            let _ = GlobalUnlock(hglob);
             Some(s)
         });
         let _ = CloseClipboard();
@@ -406,17 +622,8 @@ pub fn get_clipboard_text() -> Option<String> {
     }
 }
 
-pub fn fetch_live_weather() -> WeatherSnapshot {
-    let url = "https://api.open-meteo.com/v1/forecast?latitude=41.01&longitude=28.97&current=temperature_2m,weather_code";
-    let Ok(resp) = ureq::get(url).timeout(std::time::Duration::from_secs(6)).call() else {
-        return WeatherSnapshot::default();
-    };
-    let Ok(json) = resp.into_json::<serde_json::Value>() else {
-        return WeatherSnapshot::default();
-    };
-    let temp = json["current"]["temperature_2m"].as_f64().unwrap_or(18.0) as f32;
-    let code = json["current"]["weather_code"].as_i64().unwrap_or(0);
-    let cond = match code {
+fn wmo_code_to_tr(code: i64) -> &'static str {
+    match code {
         0 => "Açık",
         1..=3 => "Parçalı Bulutlu",
         45 | 48 => "Sisli",
@@ -425,19 +632,142 @@ pub fn fetch_live_weather() -> WeatherSnapshot {
         80..=82 => "Sağanak",
         95..=99 => "Fırtına",
         _ => "Bulutlu",
+    }
+}
+
+pub fn parse_open_meteo_weather(json: &serde_json::Value, current_hour: u32) -> WeatherSnapshot {
+    let Some(temp) = json["current"]["temperature_2m"].as_f64() else {
+        return WeatherSnapshot::default();
     };
+    let code = json["current"]["weather_code"].as_i64().unwrap_or(0);
+    let feels_like_c = json["current"]["apparent_temperature"]
+        .as_f64()
+        .map(|v| v.round() as i32);
+    let wind_kmh = json["current"]["wind_speed_10m"]
+        .as_f64()
+        .map(|v| v.round().clamp(0.0, u16::MAX as f64) as u16);
+    let humidity_pct = json["current"]["relative_humidity_2m"]
+        .as_f64()
+        .map(|v| v.round().clamp(0.0, 100.0) as u8);
+
+    let mut hourly_forecast = Vec::new();
+    if let (Some(times), Some(temps), Some(codes)) = (
+        json["hourly"]["time"].as_array(),
+        json["hourly"]["temperature_2m"].as_array(),
+        json["hourly"]["weather_code"].as_array(),
+    ) {
+        let len = times.len().min(temps.len()).min(codes.len());
+        let mut started = false;
+        for i in 0..len {
+            let Some(ts) = times[i].as_str() else { continue };
+            let hhmm = ts.split('T').nth(1).unwrap_or(ts);
+            let hh = hhmm
+                .split(':')
+                .next()
+                .and_then(|h| h.parse::<u32>().ok())
+                .unwrap_or(0);
+            if !started && hh >= current_hour {
+                started = true;
+            }
+            if !started {
+                continue;
+            }
+            let Some(htemp) = temps[i].as_f64() else { continue };
+            let hcode = codes[i].as_i64().unwrap_or(0);
+            hourly_forecast.push(WeatherHourEntry {
+                hour: hhmm.chars().take(5).collect(),
+                temp_c: htemp.round() as i32,
+                summary: wmo_code_to_tr(hcode).to_string(),
+            });
+            if hourly_forecast.len() >= 6 {
+                break;
+            }
+        }
+    }
+
     WeatherSnapshot {
         city: "İstanbul".into(),
-        temp_c: temp,
-        condition_tr: cond.into(),
+        temp_c: temp as f32,
+        condition_tr: wmo_code_to_tr(code).into(),
         valid: true,
+        feels_like_c,
+        wind_kmh,
+        humidity_pct,
+        hourly_forecast,
+    }
+}
+
+pub fn fetch_live_weather() -> WeatherSnapshot {
+    let url = "https://api.open-meteo.com/v1/forecast?latitude=41.01&longitude=28.97&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,weather_code&forecast_days=1&timezone=auto";
+    let Ok(resp) = ureq::get(url).timeout(std::time::Duration::from_secs(6)).call() else {
+        return WeatherSnapshot::default();
+    };
+    let Ok(json) = resp.into_json::<serde_json::Value>() else {
+        return WeatherSnapshot::default();
+    };
+    let cur_hour = chrono::Local::now().hour();
+    parse_open_meteo_weather(&json, cur_hour)
+}
+
+fn detect_lan_ipv4_adapters() -> Option<String> {
+    unsafe {
+        let mut size = 0u32;
+        let _ = GetIpAddrTable(None, &mut size, false);
+        if size == 0 || size > 4 * 1024 * 1024 {
+            return None;
+        }
+        let mut buf = vec![0u8; size as usize];
+        let table_ptr = buf.as_mut_ptr() as *mut MIB_IPADDRTABLE;
+        if GetIpAddrTable(Some(table_ptr), &mut size, false) != 0 {
+            return None;
+        }
+        let num = (*table_ptr).dwNumEntries as usize;
+        let rows_ptr = (*table_ptr).table.as_ptr();
+        let rows = std::slice::from_raw_parts(rows_ptr, num);
+
+        let mut best_192_168: Option<String> = None;
+        let mut best_other_private: Option<String> = None;
+        let mut best_non_loopback: Option<String> = None;
+
+        for row in rows {
+            let ip = Ipv4Addr::from(u32::from_be(row.dwAddr));
+            // Skip disconnected/transient/loopback/APIPA addresses (MIB_IPADDR_DISCONNECTED = 0x0008, MIB_IPADDR_DELETED = 0x0004)
+            if (row.wType & 0x000C) != 0 || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() {
+                continue;
+            }
+            let s = ip.to_string();
+            let oct = ip.octets();
+            if oct[0] == 192 && oct[1] == 168 && best_192_168.is_none() {
+                best_192_168 = Some(s.clone());
+            } else if ip.is_private() && best_other_private.is_none() {
+                best_other_private = Some(s.clone());
+            } else if best_non_loopback.is_none() {
+                best_non_loopback = Some(s);
+            }
+        }
+        best_192_168.or(best_other_private).or(best_non_loopback)
     }
 }
 
 fn detect_lan_ipv4() -> Option<String> {
-    let sock = UdpSocket::bind("0.0.0.0:0").ok()?;
-    sock.connect("8.8.8.8:80").ok()?;
-    Some(sock.local_addr().ok()?.ip().to_string())
+    // Prefer default-route interface when online/LAN-routed; fall back to offline GetIpAddrTable
+    for probe in ["192.168.0.1:80", "10.0.0.1:80", "8.8.8.8:80"] {
+        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect(probe).is_ok() {
+                if let Ok(addr) = sock.local_addr() {
+                    let ip = addr.ip();
+                    if !ip.is_loopback() && !ip.is_unspecified() {
+                        if let std::net::IpAddr::V4(v4) = ip {
+                            if !v4.is_link_local() {
+                                return Some(v4.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    detect_lan_ipv4_adapters()
 }
 
 pub fn format_size(bytes: u64) -> String {
@@ -447,5 +777,98 @@ pub fn format_size(bytes: u64) -> String {
         format!("{:.1} KB", bytes as f64 / 1024.0)
     } else {
         format!("{bytes} B")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    #[test]
+    fn parse_open_meteo_weather_extracts_submetrics_and_hourly_forecast() {
+        let mut times = Vec::new();
+        let mut temps = Vec::new();
+        let mut codes = Vec::new();
+        for h in 0..24u32 {
+            times.push(format!("2026-12-01T{h:02}:00"));
+            temps.push(10.0 + h as f64 * 0.5);
+            codes.push(if h % 2 == 0 { 0 } else { 3 });
+        }
+        let sample = serde_json::json!({
+            "current": {
+                "temperature_2m": 18.4,
+                "apparent_temperature": 16.7,
+                "wind_speed_10m": 14.3,
+                "relative_humidity_2m": 62,
+                "weather_code": 2
+            },
+            "hourly": {
+                "time": times,
+                "temperature_2m": temps,
+                "weather_code": codes
+            }
+        });
+        let w = parse_open_meteo_weather(&sample, 10);
+        assert!(w.valid);
+        assert!((w.temp_c - 18.4).abs() < 0.01);
+        assert_eq!(w.feels_like_c, Some(17));
+        assert_eq!(w.wind_kmh, Some(14));
+        assert_eq!(w.humidity_pct, Some(62));
+        assert_eq!(w.hourly_forecast.len(), 6);
+        assert_eq!(w.hourly_forecast[0].hour, "10:00");
+        assert_eq!(w.hourly_forecast[5].hour, "15:00");
+    }
+
+    #[test]
+    fn qr_server_enforces_is_file_get_only_token_and_download_counter() {
+        let mut srv = LanQrShareServer::default();
+        let dir = std::env::temp_dir().join(format!("aurora_qr_sec_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        assert!(srv.start_sharing(&dir).is_err(), "directories must be rejected");
+
+        let file_path = dir.join("sample.bin");
+        let payload = b"aurora-qr-bytes-payload";
+        std::fs::write(&file_path, payload).unwrap();
+
+        let info = srv.start_sharing(&file_path).expect("QR server starts for file");
+        let without_scheme = info.url.trim_start_matches("http://");
+        let (host_port, req_path) = without_scheme.split_once('/').unwrap();
+        let port: u16 = host_port.rsplit(':').next().unwrap().parse().unwrap();
+        let req_path = format!("/{req_path}");
+        let addr = format!("127.0.0.1:{port}");
+
+        // Wrong method -> 405
+        {
+            let mut s = TcpStream::connect(&addr).unwrap();
+            let _ = write!(s, "POST {req_path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let mut resp = String::new();
+            let _ = s.read_to_string(&mut resp);
+            assert!(resp.starts_with("HTTP/1.1 405") || resp.starts_with("HTTP/1.0 405"), "{resp}");
+        }
+        // Wrong token -> 404
+        {
+            let mut s = TcpStream::connect(&addr).unwrap();
+            let _ = write!(s, "GET /wrong-token HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let mut resp = String::new();
+            let _ = s.read_to_string(&mut resp);
+            assert!(resp.starts_with("HTTP/1.1 404") || resp.starts_with("HTTP/1.0 404"), "{resp}");
+        }
+        // Valid GET -> 200 + nosniff + attachment + download count increments
+        {
+            let mut s = TcpStream::connect(&addr).unwrap();
+            let _ = write!(s, "GET {req_path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let mut resp = Vec::new();
+            let _ = s.read_to_end(&mut resp);
+            let txt = String::from_utf8_lossy(&resp);
+            assert!(txt.contains("200 OK"), "{txt}");
+            assert!(txt.to_ascii_lowercase().contains("x-content-type-options: nosniff"), "{txt}");
+            assert!(txt.to_ascii_lowercase().contains("application/octet-stream"), "{txt}");
+            assert!(txt.contains("aurora-qr-bytes-payload"), "{txt}");
+        }
+        assert_eq!(srv.download_count(), 1);
+        srv.stop();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

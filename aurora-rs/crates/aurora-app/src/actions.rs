@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use aurora_core::{AppWindowEntry, DockAppGroup, PinnedShortcut};
+use aurora_win32::{extract_title_unread_badge, AppWpnBadge};
 
 pub fn update_stable_orders(
     open_windows: &[AppWindowEntry],
@@ -291,6 +292,363 @@ pub fn user_known_folder(name: &str) -> PathBuf {
     profile.join(name)
 }
 
+/// Returns `true` for Windows internal toast/system handlers that do not represent a user Dock app.
+pub fn is_system_noise_primary_id(primary_id: &str) -> bool {
+    let low = primary_id.trim().to_ascii_lowercase();
+    if low.is_empty() {
+        return true;
+    }
+    const SYSTEM_PREFIXES: &[&str] = &[
+        "windows.systemtoast.",
+        "windows.actioncenter.",
+        "windows.system.",
+        "microsoftwindows.client.",
+        "microsoft.windows.shellexperiencehost",
+        "microsoft.windows.startmenuexperiencehost",
+        "microsoft.aad.brokerplugin",
+        "microsoft.lockapp",
+        "microsoft.connecteddeviceplatform",
+        "notifyicongeneratedaumid_",
+        "consentcoordinator",
+    ];
+    SYSTEM_PREFIXES.iter().any(|p| low.starts_with(p))
+}
+
+fn compact_alnum(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+fn extract_pid_tokens(pid_low: &str) -> Vec<String> {
+    const NOISE: &[&str] = &[
+        "com", "org", "net", "app", "desktop", "electron", "squirrel", "microsoft", "windows",
+        "google", "software", "stable", "release", "root", "exe", "client", "main", "helper",
+        "service", "host", "inc", "corp", "ltd", "llc", "browser", "web",
+    ];
+    let mut out = Vec::new();
+    for raw in pid_low.split(['.', '_', '!', '/', '\\', '-', ':', ' ', '\t']) {
+        let tok = compact_alnum(raw);
+        if tok.len() >= 3 && !NOISE.contains(&tok.as_str()) && !tok.bytes().all(|b| b.is_ascii_digit()) {
+            out.push(tok);
+        }
+    }
+    out
+}
+
+fn push_candidate_aliases(out: &mut Vec<String>, raw_key: &str) {
+    let compact = compact_alnum(raw_key);
+    if compact.len() < 3 {
+        return;
+    }
+    out.push(compact.clone());
+    match compact.as_str() {
+        "code" => {
+            out.push("visualstudiocode".into());
+            out.push("vscode".into());
+        }
+        "msteams" | "teams" => {
+            out.push("teams".into());
+            out.push("msteams".into());
+        }
+        "olk" | "outlook" => {
+            out.push("outlook".into());
+        }
+        "msedge" => {
+            out.push("microsoftedge".into());
+            out.push("edge".into());
+        }
+        "onedrive" => {
+            out.push("skydrive".into());
+            out.push("onedrivesync".into());
+        }
+        "yourphone" | "phoneexperiencehost" => {
+            out.push("yourphone".into());
+        }
+        "windowsterminal" | "wt" => {
+            out.push("windowsterminal".into());
+        }
+        "whatsapp" => {
+            out.push("whatsappdesktop".into());
+        }
+        _ => {}
+    }
+}
+
+fn group_candidate_keys(g: &DockAppGroup) -> Vec<String> {
+    let mut keys = Vec::new();
+    push_candidate_aliases(&mut keys, &g.group_key);
+
+    let exe_trim = g.executable_path.trim();
+    if !exe_trim.is_empty() && !exe_trim.to_ascii_lowercase().starts_with("appsfolder:") {
+        let stem = std::path::Path::new(exe_trim)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        push_candidate_aliases(&mut keys, stem);
+    }
+
+    for w in &g.windows {
+        push_candidate_aliases(&mut keys, &w.process_name);
+    }
+
+    for word in g.display_name.split_whitespace() {
+        push_candidate_aliases(&mut keys, word);
+    }
+    push_candidate_aliases(&mut keys, &g.display_name);
+
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// Scores how strongly a Windows notification `PrimaryId` / AUMID matches a `DockAppGroup` (0 = no match, 100 = exact AUMID).
+pub fn match_primary_id_to_group(g: &DockAppGroup, primary_id: &str) -> u8 {
+    if is_system_noise_primary_id(primary_id) {
+        return 0;
+    }
+    let pid_trim = primary_id.trim();
+    let pid_low = pid_trim.to_ascii_lowercase();
+
+    // Tier 1 (100): Exact AUMID match on group or any open window
+    let aumids = g
+        .aumid
+        .as_deref()
+        .into_iter()
+        .chain(g.windows.iter().filter_map(|w| w.aumid.as_deref()));
+    for au in aumids {
+        if au.trim().eq_ignore_ascii_case(&pid_low) {
+            return 100;
+        }
+    }
+
+    // Tier 2 (90): Package Family Name match before '!'
+    if let Some((pid_pfn, _)) = pid_low.split_once('!') {
+        if pid_pfn.len() >= 4 {
+            let group_aumids = g
+                .aumid
+                .as_deref()
+                .into_iter()
+                .chain(g.windows.iter().filter_map(|w| w.aumid.as_deref()));
+            for au in group_aumids {
+                if let Some((g_pfn, _)) = au.trim().to_ascii_lowercase().split_once('!') {
+                    if g_pfn == pid_pfn {
+                        return 90;
+                    }
+                }
+            }
+        }
+    }
+
+    // Tier 3 (80): Executable path / stem in PrimaryId (e.g. `{GUID}/Vendor/App/App.exe`)
+    if pid_low.ends_with(".exe") || pid_trim.contains('\\') || pid_trim.contains('/') {
+        let leaf = pid_trim.rsplit(['/', '\\']).next().unwrap_or(pid_trim);
+        let stem_raw = leaf
+            .strip_suffix(".exe")
+            .or_else(|| leaf.strip_suffix(".EXE"))
+            .unwrap_or(leaf);
+        let stem_key = canonical_app_key(&stem_raw.trim().to_ascii_lowercase());
+        if !stem_key.is_empty() {
+            let exe_key = normalize_group_key(&g.executable_path, "");
+            if g.group_key == stem_key
+                || exe_key == stem_key
+                || g.windows
+                    .iter()
+                    .any(|w| normalize_group_key(&w.process_name, "") == stem_key)
+            {
+                return 80;
+            }
+        }
+    }
+
+    // Tier 4 (75 / 65): General token, compact-prefix & alias match
+    let pid_tokens = extract_pid_tokens(&pid_low);
+    if pid_tokens.is_empty() {
+        return 0;
+    }
+    let candidates = group_candidate_keys(g);
+    for cand in &candidates {
+        if cand.len() >= 3 && pid_tokens.iter().any(|tok| tok == cand) {
+            return 75;
+        }
+    }
+    for cand in &candidates {
+        if cand.len() >= 4
+            && pid_tokens
+                .iter()
+                .any(|tok| tok.starts_with(cand.as_str()) || cand.starts_with(tok.as_str()))
+        {
+            return 65;
+        }
+    }
+    0
+}
+
+/// Resolves a Windows `PrimaryId` to the single highest-scoring `DockAppGroup` (minimum score 60).
+pub fn resolve_best_group_key_for_primary_id<'a>(
+    groups: &'a [DockAppGroup],
+    primary_id: &str,
+) -> Option<&'a str> {
+    let mut best: Option<(u8, &'a str)> = None;
+    for g in groups {
+        let score = match_primary_id_to_group(g, primary_id);
+        if score >= 60 && best.is_none_or(|(bs, _)| score > bs) {
+            best = Some((score, g.group_key.as_str()));
+        }
+    }
+    best.map(|(_, k)| k)
+}
+
+/// Combines Layer 1 (`wpndatabase.db` badges), Layer 2 (window title unread prefixes), and Layer 3
+/// (live session toast counts) per Dock group. When an app leaves an older `wpndatabase.db` badge
+/// and later sends newer toasts (>5s after the badge timestamp) without updating the badge row,
+/// those newer toasts increment the badge cleanly without double-counting co-occurring updates.
+pub fn is_notification_app_muted(
+    muted_apps: &[String],
+    app_key_or_name: &str,
+    primary_id: &str,
+) -> bool {
+    if muted_apps.is_empty() {
+        return false;
+    }
+    let norm_name = normalize_group_key(app_key_or_name, app_key_or_name);
+    let raw_low = app_key_or_name.trim().to_ascii_lowercase();
+    let pid_low = primary_id.trim().to_ascii_lowercase();
+    muted_apps.iter().any(|m| {
+        let mk = m.trim().to_ascii_lowercase();
+        if mk.is_empty() {
+            return false;
+        }
+        let mk_norm = normalize_group_key(&mk, &mk);
+        mk == raw_low
+            || mk == norm_name
+            || (!mk_norm.is_empty() && mk_norm == norm_name)
+            || (!pid_low.is_empty() && (pid_low == mk || pid_low.contains(&mk)))
+    })
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn compute_dock_group_badges(
+    groups: &[DockAppGroup],
+    wpn_badges: &[AppWpnBadge],
+    live_toast_unread: &HashMap<String, Vec<(i64, i64)>>,
+    acknowledged_stale_badges: &HashMap<String, (i64, i64, Option<u32>, bool)>,
+) -> HashMap<String, (u32, bool)> {
+    compute_dock_group_badges_with_muted(
+        groups,
+        wpn_badges,
+        live_toast_unread,
+        acknowledged_stale_badges,
+        &[],
+    )
+}
+
+pub fn compute_dock_group_badges_with_muted(
+    groups: &[DockAppGroup],
+    wpn_badges: &[AppWpnBadge],
+    live_toast_unread: &HashMap<String, Vec<(i64, i64)>>,
+    acknowledged_stale_badges: &HashMap<String, (i64, i64, Option<u32>, bool)>,
+    muted_apps: &[String],
+) -> HashMap<String, (u32, bool)> {
+    const COINCIDENCE_WINDOW_FT: i64 = 5 * 10_000_000;
+
+    let mut wpn_by_group: HashMap<&str, (u32, bool, i64)> = HashMap::new();
+    for b in wpn_badges {
+        let pid_key = b.primary_id.trim().to_ascii_lowercase();
+        if is_notification_app_muted(muted_apps, &pid_key, &pid_key) {
+            continue;
+        }
+        if acknowledged_stale_badges
+            .get(&pid_key)
+            .is_some_and(|sig| *sig == (b.row_id, b.arrival_ft, b.count, b.is_dot))
+        {
+            continue;
+        }
+        if let Some(gkey) = resolve_best_group_key_for_primary_id(groups, &b.primary_id) {
+            let entry = wpn_by_group.entry(gkey).or_insert((0, false, 0));
+            if let Some(c) = b.count {
+                entry.0 = entry.0.max(c.min(999));
+            }
+            if b.is_dot {
+                entry.1 = true;
+            }
+            entry.2 = entry.2.max(b.arrival_ft);
+        }
+    }
+
+    let mut toast_fts_by_group: HashMap<&str, Vec<i64>> = HashMap::new();
+    for (pid_key, events) in live_toast_unread {
+        if events.is_empty() || is_notification_app_muted(muted_apps, pid_key, pid_key) {
+            continue;
+        }
+        if let Some(gkey) = resolve_best_group_key_for_primary_id(groups, pid_key) {
+            let list = toast_fts_by_group.entry(gkey).or_default();
+            for &(_, ft) in events {
+                list.push(ft);
+            }
+        }
+    }
+
+    let mut out = HashMap::new();
+    for g in groups {
+        if is_notification_app_muted(muted_apps, &g.group_key, &g.display_name) {
+            continue;
+        }
+        let mut title_count = 0u32;
+        let mut title_dot = false;
+        for w in &g.windows {
+            let (wc, wd) = extract_title_unread_badge(&w.title);
+            if wc > 0 {
+                title_count = title_count.saturating_add(wc).min(999);
+            }
+            if wd {
+                title_dot = true;
+            }
+        }
+
+        let (wpn_count, wpn_dot, latest_badge_ft) = wpn_by_group
+            .get(g.group_key.as_str())
+            .copied()
+            .unwrap_or((0, false, 0));
+
+        let toast_total = if g.has_active {
+            0
+        } else {
+            toast_fts_by_group
+                .get(g.group_key.as_str())
+                .map(|v| v.len() as u32)
+                .unwrap_or(0)
+        };
+        let toast_extra = if g.has_active {
+            0
+        } else if wpn_count > 0 && latest_badge_ft > 0 {
+            toast_fts_by_group
+                .get(g.group_key.as_str())
+                .map(|v| {
+                    v.iter()
+                        .filter(|&&ft| ft > latest_badge_ft.saturating_add(COINCIDENCE_WINDOW_FT))
+                        .count() as u32
+                })
+                .unwrap_or(0)
+        } else {
+            toast_total
+        };
+
+        let combined_os = if wpn_count > 0 {
+            wpn_count.saturating_add(toast_extra)
+        } else {
+            toast_total
+        };
+        let final_count = combined_os.max(title_count).min(999);
+        let final_dot = final_count == 0 && (wpn_dot || title_dot);
+        if final_count > 0 || final_dot {
+            out.insert(g.group_key.clone(), (final_count, final_dot));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,5 +730,319 @@ mod tests {
         let g = build_dock_groups_ordered(&pinned, &scan2, None, &running_order, &win_order);
         let keys: Vec<&str> = g.iter().map(|x| x.group_key.as_str()).collect();
         assert_eq!(keys, vec!["spotify", "chrome", "notepad"]);
+    }
+
+    fn mk_group(
+        key: &str,
+        name: &str,
+        exe: &str,
+        aumid: Option<&str>,
+        windows: Vec<AppWindowEntry>,
+        has_active: bool,
+    ) -> DockAppGroup {
+        DockAppGroup {
+            group_key: key.into(),
+            display_name: name.into(),
+            executable_path: exe.into(),
+            is_pinned: true,
+            pin_id: Some(format!("pin-{key}")),
+            has_active,
+            needs_attention: false,
+            progress_percent: None,
+            aumid: aumid.map(str::to_string),
+            audio_pid: None,
+            audio_volume: None,
+            audio_muted: false,
+            windows,
+        }
+    }
+
+    #[test]
+    fn dock_badges_resolve_whatsapp_teams_and_general_apps_without_double_counting() {
+        let mut teams_win = mk_win(201, "ms-teams", "(3) Sohbet | Microsoft Teams", false);
+        teams_win.aumid = Some("MSTeams_8wekyb3d8bbwe!MSTeams".into());
+
+        let groups = vec![
+            mk_group(
+                "whatsapp",
+                "WhatsApp",
+                "appsfolder:5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
+                Some("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"),
+                vec![],
+                false,
+            ),
+            mk_group(
+                "ms-teams",
+                "Microsoft Teams",
+                "appsfolder:MSTeams_8wekyb3d8bbwe!MSTeams",
+                Some("MSTeams_8wekyb3d8bbwe!MSTeams"),
+                vec![teams_win],
+                false,
+            ),
+            mk_group(
+                "discord",
+                "Discord",
+                r"C:\Users\Test\AppData\Local\Discord\Discord.exe",
+                None,
+                vec![mk_win(301, "discord", "#general - Discord", false)],
+                false,
+            ),
+            mk_group(
+                "antigravity",
+                "Antigravity",
+                r"C:\Apps\Antigravity.exe",
+                None,
+                vec![mk_win(401, "antigravity", "ProjectAurora - Antigravity", false)],
+                false,
+            ),
+            mk_group(
+                "opera",
+                "Opera GX",
+                r"C:\Apps\opera.exe",
+                None,
+                vec![mk_win(501, "opera", "Opera GX", false)],
+                false,
+            ),
+            mk_group(
+                "code",
+                "VS Code",
+                r"C:\Apps\Code.exe",
+                None,
+                vec![mk_win(601, "code", "Visual Studio Code", false)],
+                false,
+            ),
+            mk_group(
+                "slack",
+                "Slack",
+                r"C:\Apps\slack.exe",
+                None,
+                vec![mk_win(701, "slack", "• Engineering - Slack", false)],
+                false,
+            ),
+            mk_group(
+                "telegram",
+                "Telegram",
+                r"C:\Apps\Telegram.exe",
+                None,
+                vec![],
+                false,
+            ),
+            mk_group(
+                "mymail",
+                "MyMail",
+                r"C:\Program Files\Vendor\MyMail\MyMail.exe",
+                None,
+                vec![],
+                false,
+            ),
+        ];
+
+        let badge_ft = 1_000_000_000_000i64;
+        let wpn_badges = vec![AppWpnBadge {
+            row_id: 16524,
+            primary_id: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into(),
+            count: Some(2),
+            is_dot: false,
+            arrival_ft: badge_ft,
+            boot_id: 100,
+        }];
+
+        let mut live_toast_unread: HashMap<String, Vec<(i64, i64)>> = HashMap::new();
+        live_toast_unread.insert("msteams_8wekyb3d8bbwe!msteams".into(), vec![(101, badge_ft)]);
+        live_toast_unread.insert(
+            "com.squirrel.discord.discord".into(),
+            vec![(201, badge_ft), (202, badge_ft + 10_000_000)],
+        );
+        live_toast_unread.insert("electron.app.antigravity".into(), vec![(301, badge_ft)]);
+        live_toast_unread.insert(
+            "operasoftware.operagxwebbrowser.1772755530".into(),
+            vec![(401, badge_ft)],
+        );
+        live_toast_unread.insert("microsoft.visualstudiocode".into(), vec![(501, badge_ft)]);
+        live_toast_unread.insert(
+            "telegram.telegramdesktop".into(),
+            vec![(601, badge_ft), (602, badge_ft + 1), (603, badge_ft + 2)],
+        );
+        live_toast_unread.insert(
+            "{6d809377-6af0-444b-8957-a377f02200e}/vendor/mymail/mymail.exe".into(),
+            vec![(701, badge_ft)],
+        );
+        // System noise must never match any Dock group
+        live_toast_unread.insert("windows.systemtoast.windowstip".into(), vec![(801, badge_ft)]);
+        live_toast_unread.insert("notifyicongeneratedaumid_12345".into(), vec![(802, badge_ft)]);
+
+        let ack_empty = HashMap::new();
+        let badges = compute_dock_group_badges(&groups, &wpn_badges, &live_toast_unread, &ack_empty);
+        assert_eq!(badges.get("whatsapp"), Some(&(2, false)));
+        // Teams has title=3 AND toast=1 -> max(3, 1) == 3 (no double-counting!)
+        assert_eq!(badges.get("ms-teams"), Some(&(3, false)));
+        assert_eq!(badges.get("discord"), Some(&(2, false)));
+        assert_eq!(badges.get("antigravity"), Some(&(1, false)));
+        assert_eq!(badges.get("opera"), Some(&(1, false)));
+        assert_eq!(badges.get("code"), Some(&(1, false)));
+        assert_eq!(badges.get("slack"), Some(&(0, true)));
+        assert_eq!(badges.get("telegram"), Some(&(3, false)));
+        assert_eq!(badges.get("mymail"), Some(&(1, false)));
+        assert_eq!(badges.len(), 9);
+    }
+
+    #[test]
+    fn active_foreground_group_clears_toast_badge_while_preserving_os_badge() {
+        let mut wa_win = mk_win(101, "whatsapp", "WhatsApp", true);
+        wa_win.aumid = Some("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into());
+        let groups = vec![
+            mk_group(
+                "whatsapp",
+                "WhatsApp",
+                "appsfolder:5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
+                Some("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"),
+                vec![wa_win],
+                true,
+            ),
+            mk_group(
+                "discord",
+                "Discord",
+                r"C:\Apps\Discord.exe",
+                None,
+                vec![mk_win(201, "discord", "Discord", true)],
+                true,
+            ),
+        ];
+
+        let wpn_badges = vec![AppWpnBadge {
+            row_id: 16524,
+            primary_id: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into(),
+            count: Some(2),
+            is_dot: false,
+            arrival_ft: 1_000_000_000_000,
+            boot_id: 200,
+        }];
+        let mut live_toast_unread: HashMap<String, Vec<(i64, i64)>> = HashMap::new();
+        live_toast_unread.insert(
+            "com.squirrel.discord.discord".into(),
+            vec![(1, 1_000_000_000_000), (2, 1_000_010_000_000)],
+        );
+
+        let ack_empty = HashMap::new();
+        let badges = compute_dock_group_badges(&groups, &wpn_badges, &live_toast_unread, &ack_empty);
+        // Active Discord clears Layer 3 toast count
+        assert!(!badges.contains_key("discord"));
+        // Active WhatsApp preserves OS-managed Layer 1 wpn_badge until WhatsApp itself clears it
+        assert_eq!(badges.get("whatsapp"), Some(&(2, false)));
+    }
+
+    #[test]
+    fn stale_whatsapp_badge_increments_on_newer_toasts_and_dedups_coincident_badge_updates() {
+        let groups = vec![mk_group(
+            "whatsapp",
+            "WhatsApp",
+            "appsfolder:5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
+            Some("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"),
+            vec![],
+            false,
+        )];
+
+        let yesterday_ft = 134_405_502_073_506_282i64;
+        let today_ft_1 = 134_406_187_046_955_492i64;
+        let today_ft_2 = today_ft_1 + 120 * 10_000_000;
+
+        let stale_badge = vec![AppWpnBadge {
+            row_id: 16524,
+            primary_id: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into(),
+            count: Some(2),
+            is_dot: false,
+            arrival_ft: yesterday_ft,
+            boot_id: 100,
+        }];
+        let ack_empty = HashMap::new();
+
+        // 1. Stale badge=2 (yesterday) + 1 new toast today -> badge becomes 3!
+        let mut toasts = HashMap::new();
+        toasts.insert(
+            "5319275a.whatsappdesktop_cv1g1gvanyjgm!app".into(),
+            vec![(16547, today_ft_1)],
+        );
+        let b1 = compute_dock_group_badges(&groups, &stale_badge, &toasts, &ack_empty);
+        assert_eq!(b1.get("whatsapp"), Some(&(3, false)));
+
+        // 2. Second new toast arrives while badge row is still stale=2 -> badge becomes 4!
+        toasts
+            .get_mut("5319275a.whatsappdesktop_cv1g1gvanyjgm!app")
+            .unwrap()
+            .push((16547, today_ft_2));
+        let b2 = compute_dock_group_badges(&groups, &stale_badge, &toasts, &ack_empty);
+        assert_eq!(b2.get("whatsapp"), Some(&(4, false)));
+
+        // 3. WhatsApp finally updates its own badge row to 4 at today_ft_2 -> stays 4 (NO double-counting!)
+        let updated_badge = vec![AppWpnBadge {
+            row_id: 16550,
+            primary_id: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into(),
+            count: Some(4),
+            is_dot: false,
+            arrival_ft: today_ft_2,
+            boot_id: 200,
+        }];
+        let b3 = compute_dock_group_badges(&groups, &updated_badge, &toasts, &ack_empty);
+        assert_eq!(b3.get("whatsapp"), Some(&(4, false)));
+
+        // 4. Acknowledged pre-reboot stale badge is hidden; newer badge row immediately reappears
+        let mut ack = HashMap::new();
+        ack.insert(
+            "5319275a.whatsappdesktop_cv1g1gvanyjgm!app".into(),
+            (16524, yesterday_ft, Some(2), false),
+        );
+        let empty_toasts = HashMap::new();
+        let b4 = compute_dock_group_badges(&groups, &stale_badge, &empty_toasts, &ack);
+        assert!(!b4.contains_key("whatsapp"));
+        let b5 = compute_dock_group_badges(&groups, &updated_badge, &empty_toasts, &ack);
+        assert_eq!(b5.get("whatsapp"), Some(&(4, false)));
+    }
+
+    #[test]
+    fn compute_dock_group_badges_with_muted_suppresses_muted_apps_only() {
+        let groups = vec![
+            mk_group(
+                "whatsapp",
+                "WhatsApp",
+                r"C:\Apps\WhatsApp.exe",
+                Some("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"),
+                vec![],
+                false,
+            ),
+            mk_group(
+                "discord",
+                "Discord",
+                r"C:\Apps\Discord.exe",
+                None,
+                vec![mk_win(101, "discord", "General - Discord", false)],
+                false,
+            ),
+        ];
+        let badges = vec![
+            AppWpnBadge {
+                row_id: 1,
+                primary_id: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into(),
+                count: Some(3),
+                is_dot: false,
+                arrival_ft: 1000,
+                boot_id: 1,
+            },
+            AppWpnBadge {
+                row_id: 2,
+                primary_id: "com.squirrel.discord.discord".into(),
+                count: Some(5),
+                is_dot: false,
+                arrival_ft: 1000,
+                boot_id: 1,
+            },
+        ];
+        let mut toasts = HashMap::new();
+        toasts.insert("5319275a.whatsappdesktop_cv1g1gvanyjgm!app".into(), vec![(10, 2000)]);
+        let ack = HashMap::new();
+        let muted = vec!["whatsapp".to_string()];
+
+        let res = compute_dock_group_badges_with_muted(&groups, &badges, &toasts, &ack, &muted);
+        assert!(!res.contains_key("whatsapp"), "muted app badge must be suppressed");
+        assert_eq!(res.get("discord"), Some(&(5, false)));
     }
 }

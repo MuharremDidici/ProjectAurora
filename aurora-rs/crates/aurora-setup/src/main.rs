@@ -9,7 +9,8 @@ use aurora_render::{CompositionSurface, FontFamily, GpuContext, IconKind, Painte
 use aurora_win32::{enable_per_monitor_dpi_v2, restore_taskbar_standalone};
 use parking_lot::Mutex;
 use windows::core::{w, Interface, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
 };
@@ -18,22 +19,26 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{
-    RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
-    HKEY_CURRENT_USER, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
+    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegOpenKeyExW,
+    RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE,
+    REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
 use windows::Win32::UI::Shell::{IShellLinkW, SHChangeNotify, ShellLink, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetSystemMetrics, LoadCursorW,
     PeekMessageW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, SetWindowPos,
-    TranslateMessage, GWLP_USERDATA, HWND_TOP, IDC_ARROW, MSG, PM_REMOVE, SM_CXSCREEN,
-    SM_CYSCREEN, SWP_SHOWWINDOW, WM_DESTROY, WM_LBUTTONDOWN, WM_MOUSEMOVE, WNDCLASSW,
-    WS_EX_NOREDIRECTIONBITMAP, WS_POPUP,
+    TranslateMessage, GWLP_USERDATA, HTCAPTION, HWND_TOP, IDC_ARROW, MSG, PM_REMOVE, SM_CXSCREEN,
+    SM_CYSCREEN, SWP_SHOWWINDOW, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE,
+    WM_NCHITTEST, WNDCLASSW, WS_EX_NOREDIRECTIONBITMAP, WS_POPUP,
 };
 
 static EMBEDDED_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/aurora.exe.zst"));
+static EMBEDDED_WEBVIEW2_DLL_ZST: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/WebView2Loader.dll.zst"));
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WizardStage {
@@ -93,6 +98,59 @@ fn is_silent_or_update_mode(args: &[String]) -> bool {
     })
 }
 
+fn is_existing_installation() -> bool {
+    if install_dir().join("aurora.exe").exists() {
+        return true;
+    }
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ProjectAurora"),
+            0,
+            KEY_QUERY_VALUE,
+            &mut hkey,
+        )
+        .is_ok()
+        {
+            let _ = RegCloseKey(hkey);
+            return true;
+        }
+    }
+    false
+}
+
+fn detect_existing_auto_start_pref() -> bool {
+    if !is_existing_installation() {
+        return true;
+    }
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+            0,
+            KEY_QUERY_VALUE,
+            &mut hkey,
+        )
+        .is_ok()
+        {
+            let has_val =
+                RegQueryValueExW(hkey, w!("ProjectAurora"), None, None, None, None).is_ok();
+            let _ = RegCloseKey(hkey);
+            return has_val;
+        }
+    }
+    false
+}
+
+fn detect_existing_desktop_shortcut_pref() -> bool {
+    if !is_existing_installation() {
+        return true;
+    }
+    desktop_shortcut_path().exists()
+}
+
 fn main() {
     enable_per_monitor_dpi_v2();
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
@@ -106,7 +164,9 @@ fn main() {
         return;
     }
     if is_silent_or_update_mode(&args) {
-        if perform_install(true, true, |_| {}).is_err() {
+        let keep_autostart = detect_existing_auto_start_pref();
+        let keep_desktop_lnk = detect_existing_desktop_shortcut_pref();
+        if perform_install(keep_autostart, keep_desktop_lnk, |_| {}).is_err() {
             std::process::exit(1);
         }
         if !args.iter().any(|a| a.eq_ignore_ascii_case("--no-launch")) {
@@ -185,7 +245,7 @@ fn write_binary_with_retry(target_exe: &Path, bytes: &[u8]) -> anyhow::Result<()
                     stop_running_aurora_processes();
                 }
                 // Try rename-aside strategy for locked running binaries on Windows
-                let old_tmp = target_exe.with_extension("exe.old");
+                let old_tmp = target_exe.with_extension("old");
                 let _ = std::fs::remove_file(&old_tmp);
                 if std::fs::rename(target_exe, &old_tmp).is_ok()
                     && std::fs::write(target_exe, bytes).is_ok()
@@ -233,14 +293,25 @@ fn perform_install<F: Fn(u8)>(auto_start: bool, desktop_lnk: bool, on_progress: 
     if !EMBEDDED_ZST.is_empty() {
         let decompressed = zstd::stream::decode_all(EMBEDDED_ZST)?;
         write_binary_with_retry(&target_exe, &decompressed)?;
+        if !EMBEDDED_WEBVIEW2_DLL_ZST.is_empty() {
+            let dll_bytes = zstd::stream::decode_all(EMBEDDED_WEBVIEW2_DLL_ZST)?;
+            let target_dll = dir.join("WebView2Loader.dll");
+            write_binary_with_retry(&target_dll, &dll_bytes)?;
+        }
     } else {
         // Fallback when running dev installer beside target/release/aurora.exe
-        let beside = std::env::current_exe()
+        let beside_dir = std::env::current_exe()
             .ok()
-            .and_then(|p| p.parent().map(|d| d.join("aurora.exe")));
-        if let Some(src) = beside.filter(|p| p.exists()) {
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+        let beside_exe = beside_dir.as_ref().map(|d| d.join("aurora.exe"));
+        if let Some(src) = beside_exe.filter(|p| p.exists()) {
             let raw = std::fs::read(src)?;
             write_binary_with_retry(&target_exe, &raw)?;
+            if let Some(dll_src) = beside_dir.map(|d| d.join("WebView2Loader.dll")).filter(|p| p.exists()) {
+                let dll_raw = std::fs::read(dll_src)?;
+                let target_dll = dir.join("WebView2Loader.dll");
+                write_binary_with_retry(&target_dll, &dll_raw)?;
+            }
         } else {
             anyhow::bail!("Gömülü aurora.exe paketi bulunamadı.");
         }
@@ -297,6 +368,7 @@ fn perform_uninstall() -> anyhow::Result<()> {
         .is_ok()
         {
             let _ = RegDeleteValueW(hkey, w!("ProjectAurora"));
+            let _ = RegCloseKey(hkey);
         }
         let _ = RegDeleteTreeW(
             HKEY_CURRENT_USER,
@@ -307,7 +379,33 @@ fn perform_uninstall() -> anyhow::Result<()> {
 
     let dir = install_dir();
     let _ = std::fs::remove_file(dir.join("aurora.exe"));
+    let _ = std::fs::remove_file(dir.join("WebView2Loader.dll"));
+    let _ = std::fs::remove_file(dir.join("Windows-Gorev-Cubugunu-Geri-Getir.cmd"));
+    let uninst_path = dir.join("uninstall.exe");
+    if std::fs::remove_file(&uninst_path).is_err() && uninst_path.exists() {
+        schedule_self_delete(&uninst_path, &dir);
+    }
+    let _ = std::fs::remove_dir(&dir);
     Ok(())
+}
+
+fn schedule_self_delete(uninst_exe: &Path, dir: &Path) {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    let _ = std::process::Command::new("cmd.exe")
+        .args([
+            "/C",
+            "ping -n 2 127.0.0.1 >nul & del /f /q \"%AURORA_UNINST_EXE%\" >nul 2>&1 & rmdir \"%AURORA_UNINST_DIR%\" >nul 2>&1",
+        ])
+        .env("AURORA_UNINST_EXE", uninst_exe)
+        .env("AURORA_UNINST_DIR", dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .spawn();
 }
 
 fn create_shell_shortcut(lnk_path: &Path, target_exe: &Path, desc: &str) -> anyhow::Result<()> {
@@ -371,6 +469,7 @@ fn write_hkcu_registry(dir: &Path, target_exe: &Path, auto_start: bool) {
             let one: u32 = 1;
             let _ = RegSetValueExW(hkey, w!("NoModify"), 0, REG_DWORD, Some(&one.to_le_bytes()));
             let _ = RegSetValueExW(hkey, w!("NoRepair"), 0, REG_DWORD, Some(&one.to_le_bytes()));
+            let _ = RegCloseKey(hkey);
         }
 
         let mut run_key = HKEY::default();
@@ -392,6 +491,7 @@ fn write_hkcu_registry(dir: &Path, target_exe: &Path, auto_start: bool) {
             } else {
                 let _ = RegDeleteValueW(run_key, w!("ProjectAurora"));
             }
+            let _ = RegCloseKey(run_key);
         }
     }
 }
@@ -412,10 +512,45 @@ fn launch_installed_aurora() {
     }
 }
 
-struct GuiClickEvent {
-    mx: f32,
-    my: f32,
-    clicked: bool,
+enum GuiEvent {
+    Pointer { mx: f32, my: f32, clicked: bool },
+    Key(u16),
+}
+
+fn trigger_primary_action(
+    state: &mut WizardState,
+    progress_atomic: &Arc<AtomicU8>,
+    done_atomic: &Arc<AtomicBool>,
+    err_msg: &Arc<Mutex<Option<String>>>,
+) -> bool {
+    match state.stage {
+        WizardStage::Ready => {
+            state.stage = WizardStage::Installing;
+            state.status_line = "Project Aurora kuruluyor ve eski veriler korunuyor...".into();
+            let p_a = progress_atomic.clone();
+            let d_a = done_atomic.clone();
+            let e_m = err_msg.clone();
+            let a_s = state.auto_start;
+            let d_s = state.desktop_shortcut;
+            std::thread::spawn(move || {
+                if let Err(e) = perform_install(a_s, d_s, |pct| p_a.store(pct, Ordering::Relaxed)) {
+                    *e_m.lock() = Some(e.to_string());
+                }
+                d_a.store(true, Ordering::Relaxed);
+            });
+            true
+        }
+        WizardStage::Done => {
+            launch_installed_aurora();
+            state.close_requested = true;
+            false
+        }
+        WizardStage::Error => {
+            state.close_requested = true;
+            false
+        }
+        WizardStage::Installing => false,
+    }
 }
 
 fn run_installer_gui() -> anyhow::Result<()> {
@@ -426,7 +561,7 @@ fn run_installer_gui() -> anyhow::Result<()> {
     let x = (sx - w) / 2;
     let y = (sy - h) / 2;
 
-    let events = Arc::new(Mutex::new(Vec::<GuiClickEvent>::new()));
+    let events = Arc::new(Mutex::new(Vec::<GuiEvent>::new()));
     let ev_box = Box::into_raw(Box::new(events.clone()));
 
     let hwnd = unsafe {
@@ -465,8 +600,8 @@ fn run_installer_gui() -> anyhow::Result<()> {
 
     let mut state = WizardState {
         stage: WizardStage::Ready,
-        auto_start: true,
-        desktop_shortcut: true,
+        auto_start: detect_existing_auto_start_pref(),
+        desktop_shortcut: detect_existing_desktop_shortcut_pref(),
         progress_pct: 0,
         status_line: "Saf Rust Motoru • Paylaşımlı Ultra-Hafif Arayüz • Sıfır UAC".into(),
         hover_btn: None,
@@ -495,56 +630,61 @@ fn run_installer_gui() -> anyhow::Result<()> {
             }
         }
 
-        let drained: Vec<GuiClickEvent> = {
+        let drained: Vec<GuiEvent> = {
             let mut g = events.lock();
             std::mem::take(&mut *g)
         };
         for ev in drained {
-            let next_hov = if btn_close.contains(ev.mx, ev.my) {
-                Some("close")
-            } else if btn_primary.contains(ev.mx, ev.my) {
-                Some("primary")
-            } else if state.stage == WizardStage::Ready && chk_start.contains(ev.mx, ev.my) {
-                Some("start")
-            } else if state.stage == WizardStage::Ready && chk_desk.contains(ev.mx, ev.my) {
-                Some("desk")
-            } else {
-                None
-            };
-            if next_hov != state.hover_btn {
-                state.hover_btn = next_hov;
-                dirty = true;
-            }
-            if ev.clicked {
-                match next_hov {
-                    Some("close") => state.close_requested = true,
-                    Some("start") => { state.auto_start = !state.auto_start; dirty = true; }
-                    Some("desk") => { state.desktop_shortcut = !state.desktop_shortcut; dirty = true; }
-                    Some("primary") => match state.stage {
-                        WizardStage::Ready => {
-                            state.stage = WizardStage::Installing;
-                            state.status_line = "Project Aurora kuruluyor ve eski veriler korunuyor...".into();
-                            let p_a = progress_atomic.clone();
-                            let d_a = done_atomic.clone();
-                            let e_m = err_msg.clone();
-                            let a_s = state.auto_start;
-                            let d_s = state.desktop_shortcut;
-                            std::thread::spawn(move || {
-                                if let Err(e) = perform_install(a_s, d_s, |pct| p_a.store(pct, Ordering::Relaxed)) {
-                                    *e_m.lock() = Some(e.to_string());
-                                }
-                                d_a.store(true, Ordering::Relaxed);
-                            });
-                            dirty = true;
+            match ev {
+                GuiEvent::Key(vk) => {
+                    if vk == VK_ESCAPE.0 && state.stage != WizardStage::Installing {
+                        state.close_requested = true;
+                    } else if vk == VK_RETURN.0
+                        && trigger_primary_action(&mut state, &progress_atomic, &done_atomic, &err_msg)
+                    {
+                        dirty = true;
+                    }
+                }
+                GuiEvent::Pointer { mx, my, clicked } => {
+                    let next_hov = if btn_close.contains(mx, my) {
+                        Some("close")
+                    } else if btn_primary.contains(mx, my) {
+                        Some("primary")
+                    } else if state.stage == WizardStage::Ready && chk_start.contains(mx, my) {
+                        Some("start")
+                    } else if state.stage == WizardStage::Ready && chk_desk.contains(mx, my) {
+                        Some("desk")
+                    } else {
+                        None
+                    };
+                    if next_hov != state.hover_btn {
+                        state.hover_btn = next_hov;
+                        dirty = true;
+                    }
+                    if clicked {
+                        match next_hov {
+                            Some("close") => state.close_requested = true,
+                            Some("start") => {
+                                state.auto_start = !state.auto_start;
+                                dirty = true;
+                            }
+                            Some("desk") => {
+                                state.desktop_shortcut = !state.desktop_shortcut;
+                                dirty = true;
+                            }
+                            Some("primary")
+                                if trigger_primary_action(
+                                    &mut state,
+                                    &progress_atomic,
+                                    &done_atomic,
+                                    &err_msg,
+                                ) =>
+                            {
+                                dirty = true;
+                            }
+                            _ => {}
                         }
-                        WizardStage::Done => {
-                            launch_installed_aurora();
-                            state.close_requested = true;
-                        }
-                        WizardStage::Error => state.close_requested = true,
-                        WizardStage::Installing => {}
-                    },
-                    _ => {}
+                    }
                 }
             }
         }
@@ -592,8 +732,13 @@ fn run_installer_gui() -> anyhow::Result<()> {
                 let info = RectF::new(28.0, 86.0, w as f32 - 56.0, 86.0);
                 p.fill_rounded_rect(info, 12.0, theme.inset_bg);
                 p.stroke_rounded_rect(info, 12.0, theme.border_subtle, 1.0, false);
-                p.draw_text("• Saf Rust + Tek Paylaşımlı WebView2: Sıfır .NET 10, Sıfır Harici DLL", RectF::new(info.x + 14.0, info.y + 10.0, info.w - 28.0, 20.0), 11.0, 600, theme.text_primary, FontFamily::Ui, TextAlign::Left, true, false);
-                p.draw_text("• 10 Kabuk Mimarisi, Dinamik Ada, 20 Tema, 10 Masaüstü & 14 Dock Widget'ı", RectF::new(info.x + 14.0, info.y + 34.0, info.w - 28.0, 20.0), 11.0, 500, theme.text_secondary, FontFamily::Ui, TextAlign::Left, true, false);
+                let runtime_line = if EMBEDDED_WEBVIEW2_DLL_ZST.is_empty() {
+                    "• Saf Rust + Tek Paylaşımlı WebView2: Sıfır .NET 10, Sıfır Harici DLL"
+                } else {
+                    "• Saf Rust + Tek Paylaşımlı WebView2: Sıfır .NET 10, Tek Paket Kurulum"
+                };
+                p.draw_text(runtime_line, RectF::new(info.x + 14.0, info.y + 10.0, info.w - 28.0, 20.0), 11.0, 600, theme.text_primary, FontFamily::Ui, TextAlign::Left, true, false);
+                p.draw_text("• 10 Kabuk Mimarisi, 8 Ada Stili, 26 Tema, 28 Masaüstü & 15 Dock Widget'ı", RectF::new(info.x + 14.0, info.y + 34.0, info.w - 28.0, 20.0), 11.0, 500, theme.text_secondary, FontFamily::Ui, TextAlign::Left, true, false);
                 p.draw_text("• Yönetici izni (UAC) gerekmez • v2.x / v3.x+ verileriniz %100 korunur", RectF::new(info.x + 14.0, info.y + 56.0, info.w - 28.0, 20.0), 11.0, 500, theme.success, FontFamily::Ui, TextAlign::Left, true, false);
 
                 if state.stage == WizardStage::Ready {
@@ -643,17 +788,41 @@ fn run_installer_gui() -> anyhow::Result<()> {
 }
 
 unsafe extern "system" fn setup_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let ptr = windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Arc<Mutex<Vec<GuiClickEvent>>>;
+    let ptr = windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(hwnd, GWLP_USERDATA)
+        as *const Arc<Mutex<Vec<GuiEvent>>>;
     match msg {
         WM_DESTROY => {
             PostQuitMessage(0);
+            return LRESULT(0);
+        }
+        WM_NCHITTEST => {
+            let raw = lparam.0 as u32;
+            let mut pt = POINT {
+                x: (raw & 0xFFFF) as i16 as i32,
+                y: ((raw >> 16) & 0xFFFF) as i16 as i32,
+            };
+            if ScreenToClient(hwnd, &mut pt).as_bool()
+                && pt.y >= 0
+                && pt.y <= 78
+                && pt.x >= 0
+                && pt.x < 488
+            {
+                return LRESULT(HTCAPTION as isize);
+            }
+        }
+        WM_KEYDOWN if !ptr.is_null() => {
+            (*ptr).lock().push(GuiEvent::Key(wparam.0 as u16));
             return LRESULT(0);
         }
         WM_MOUSEMOVE | WM_LBUTTONDOWN if !ptr.is_null() => {
             let raw = lparam.0 as u32;
             let mx = (raw & 0xFFFF) as i16 as f32;
             let my = ((raw >> 16) & 0xFFFF) as i16 as f32;
-            (*ptr).lock().push(GuiClickEvent { mx, my, clicked: msg == WM_LBUTTONDOWN });
+            (*ptr).lock().push(GuiEvent::Pointer {
+                mx,
+                my,
+                clicked: msg == WM_LBUTTONDOWN,
+            });
             return LRESULT(0);
         }
         _ => {}

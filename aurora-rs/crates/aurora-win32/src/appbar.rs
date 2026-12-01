@@ -13,17 +13,16 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetAsyncKeyState, VK_MENU};
 use windows::Win32::UI::Shell::{
     SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABM_GETSTATE, ABM_NEW, ABM_QUERYPOS,
-    ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA,
+    ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE, ABN_POSCHANGED, ABS_AUTOHIDE, APPBARDATA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, EnumWindows, FindWindowExW, FindWindowW,
     GetClassNameW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
     IsWindowVisible, IsZoomed, RegisterClassW, RegisterWindowMessageW, SendNotifyMessageW,
     SetLayeredWindowAttributes, SetWindowPos, ShowWindow, ShowWindowAsync, SystemParametersInfoW,
-    GWL_EXSTYLE,
-    HWND_BROADCAST, HWND_BOTTOM, LWA_ALPHA, SPI_SETWORKAREA, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_SETTINGCHANGE,
+    GWL_EXSTYLE, HWND_BOTTOM, HWND_BROADCAST, LWA_ALPHA, SPIF_SENDCHANGE, SPI_SETWORKAREA,
+    SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSENDCHANGING,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, WM_SETTINGCHANGE,
     WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
@@ -130,7 +129,7 @@ impl NativeAppBarManager {
             let trays = enumerate_all_tray_windows();
             for h in &trays {
                 let _ = EnableWindow(*h, true);
-                let _ = ShowWindow(*h, SW_SHOW);
+                let _ = ShowWindowAsync(*h, SW_SHOW);
                 let _ = SetWindowPos(
                     *h,
                     None,
@@ -138,17 +137,19 @@ impl NativeAppBarManager {
                     0,
                     0,
                     0,
-                    SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
                 );
             }
             let primary = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default();
-            let mut abd = APPBARDATA {
-                cbSize: std::mem::size_of::<APPBARDATA>() as u32,
-                hWnd: primary,
-                lParam: LPARAM(self.original_state as isize),
-                ..Default::default()
-            };
-            SHAppBarMessage(ABM_SETSTATE, &mut abd);
+            if !primary.0.is_null() {
+                let mut abd = APPBARDATA {
+                    cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                    hWnd: primary,
+                    lParam: LPARAM(self.original_state as isize),
+                    ..Default::default()
+                };
+                SHAppBarMessage(ABM_SETSTATE, &mut abd);
+            }
 
             if (self.original_state as u32 & ABS_AUTOHIDE) == 0 {
                 self.restore_saved_work_areas();
@@ -248,7 +249,7 @@ impl NativeAppBarManager {
                                 SPI_SETWORKAREA,
                                 0,
                                 Some(&mut full as *mut _ as *mut _),
-                                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+                                SPIF_SENDCHANGE,
                             );
                         }
                     }
@@ -315,7 +316,7 @@ impl NativeAppBarManager {
                             SPI_SETWORKAREA,
                             0,
                             Some(&mut full as *mut _ as *mut _),
-                            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+                            SPIF_SENDCHANGE,
                         );
                     }
                 }
@@ -347,7 +348,7 @@ impl NativeAppBarManager {
                         SPI_SETWORKAREA,
                         0,
                         Some(&mut rc as *mut _ as *mut _),
-                        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+                        SPIF_SENDCHANGE,
                     );
                 }
             }
@@ -488,7 +489,7 @@ impl NativeAppBarManager {
                     SPI_SETWORKAREA,
                     0,
                     Some(&mut rc as *mut _ as *mut _),
-                    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+                    SPIF_SENDCHANGE,
                 );
             }
         }
@@ -595,6 +596,18 @@ fn ensure_appbar_window_class() {
 }
 
 unsafe extern "system" fn appbar_slot_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if msg >= 0x0400 && wparam.0 == ABN_POSCHANGED as usize {
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_BOTTOM,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS,
+        );
+        return LRESULT(0);
+    }
     DefWindowProcW(hwnd, msg, wparam, lparam)
 }
 
@@ -635,18 +648,26 @@ pub unsafe fn enumerate_all_tray_windows() -> Vec<HWND> {
     list
 }
 
-/// Checks whether a given HWND belongs to the Windows native taskbar.
+/// Checks whether a given HWND belongs to the Windows native taskbar without heap allocation.
 ///
 /// # Safety
 /// Caller must pass a valid or null `HWND`.
 pub unsafe fn is_native_taskbar_window(hwnd: HWND) -> bool {
+    const SHELL_TRAY_UTF16: [u16; 13] = [
+        b'S' as u16, b'h' as u16, b'e' as u16, b'l' as u16, b'l' as u16, b'_' as u16,
+        b'T' as u16, b'r' as u16, b'a' as u16, b'y' as u16, b'W' as u16, b'n' as u16,
+        b'd' as u16,
+    ];
+    const SHELL_SEC_UTF16: [u16; 22] = [
+        b'S' as u16, b'h' as u16, b'e' as u16, b'l' as u16, b'l' as u16, b'_' as u16,
+        b'S' as u16, b'e' as u16, b'c' as u16, b'o' as u16, b'n' as u16, b'd' as u16,
+        b'a' as u16, b'r' as u16, b'y' as u16, b'T' as u16, b'r' as u16, b'a' as u16,
+        b'y' as u16, b'W' as u16, b'n' as u16, b'd' as u16,
+    ];
     let mut buf = [0u16; 64];
     let len = GetClassNameW(hwnd, &mut buf) as usize;
-    if len == 0 {
-        return false;
-    }
-    let cls = String::from_utf16_lossy(&buf[..len]);
-    cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd"
+    let slice = &buf[..len.min(buf.len())];
+    slice == SHELL_TRAY_UTF16 || slice == SHELL_SEC_UTF16
 }
 
 unsafe fn hide_tray_window(hwnd: HWND) {
@@ -696,6 +717,51 @@ pub fn is_work_area_edge_mismatched(
 pub fn restore_taskbar_standalone() {
     let mut mgr = NativeAppBarManager::new();
     mgr.restore_native_taskbar();
+    unsafe {
+        let mut tray_rects: Vec<RECT> = Vec::new();
+        for h in enumerate_all_tray_windows() {
+            if IsWindowVisible(h).as_bool() {
+                let mut tr = RECT::default();
+                if GetWindowRect(h, &mut tr).is_ok() && tr.right > tr.left && tr.bottom > tr.top {
+                    tray_rects.push(tr);
+                }
+            }
+        }
+        for m in enumerate_monitors() {
+            let b = m.descriptor.bounds;
+            let mut wa = RECT {
+                left: b.x,
+                top: b.y,
+                right: b.right(),
+                bottom: b.bottom(),
+            };
+            for tr in &tray_rects {
+                let cx = (tr.left + tr.right) / 2;
+                let cy = (tr.top + tr.bottom) / 2;
+                if b.contains(cx, cy) {
+                    let tw = tr.right - tr.left;
+                    let th = tr.bottom - tr.top;
+                    if tw >= b.width - 8 && tr.top >= b.y + b.height / 2 {
+                        wa.bottom = tr.top.min(wa.bottom);
+                    } else if tw >= b.width - 8 && tr.bottom <= b.y + b.height / 2 {
+                        wa.top = tr.bottom.max(wa.top);
+                    } else if th >= b.height - 8 && tr.left <= b.x + b.width / 2 {
+                        wa.left = tr.right.max(wa.left);
+                    } else if th >= b.height - 8 && tr.right >= b.x + b.width / 2 {
+                        wa.right = tr.left.min(wa.right);
+                    }
+                }
+            }
+            if wa.right > wa.left && wa.bottom > wa.top {
+                let _ = SystemParametersInfoW(
+                    SPI_SETWORKAREA,
+                    0,
+                    Some(&mut wa as *mut _ as *mut _),
+                    SPIF_SENDCHANGE,
+                );
+            }
+        }
+    }
 }
 
 #[cfg(test)]

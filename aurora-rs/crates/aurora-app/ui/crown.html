@@ -945,20 +945,53 @@ textarea.scratchpad:focus { border-color: var(--accent-1); }
 }
 .cp-slot {
     display: flex; flex-direction: column; align-items: center; gap: 3px;
-    padding: 4px 3px; border-radius: 8px;
+    padding: 5px 4px; border-radius: 9px;
     background: var(--bg-card); border: 1px solid var(--border-subtle);
-    cursor: pointer; transition: border-color 0.14s;
+    color: var(--text-1); font-family: var(--font);
+    cursor: pointer; transition: border-color 0.14s, background 0.14s, transform 0.12s;
 }
 .cp-slot:hover { border-color: var(--accent-ring); }
-.cp-slot input[type=color] {
-    width: 24px; height: 18px; padding: 0; border: none;
-    background: transparent; cursor: pointer; border-radius: 4px;
+.cp-slot.active {
+    border-color: var(--accent-1);
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 1px var(--accent-ring);
 }
-.cp-slot input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
-.cp-slot input[type=color]::-webkit-color-swatch {
-    border: 1px solid rgba(255,255,255,0.28); border-radius: 4px;
+.cp-swatch {
+    width: 26px; height: 18px; border-radius: 5px;
+    border: 1px solid rgba(255,255,255,0.28);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
 }
+body.mode-light .cp-swatch { border-color: rgba(15,23,42,0.22); }
 .cp-lbl { font-size: 9px; font-weight: 700; color: var(--text-2); white-space: nowrap; }
+.inline-cp-pop {
+    margin-top: 4px; padding: 10px; border-radius: 12px;
+    background: var(--bg-inset); border: 1px solid var(--border-rim);
+    display: flex; flex-direction: column; gap: 8px;
+}
+.inline-cp-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 11px; font-weight: 700;
+}
+.inline-cp-canvas-wrap {
+    position: relative; width: 100%; height: 112px; border-radius: 9px;
+    overflow: hidden; border: 1px solid var(--border-rim); cursor: crosshair;
+}
+.inline-cp-canvas-wrap canvas { width: 100%; height: 100%; display: block; }
+.inline-cp-hue-wrap {
+    position: relative; width: 100%; height: 14px; border-radius: 99px;
+    overflow: hidden; border: 1px solid var(--border-rim); cursor: ew-resize;
+}
+.inline-cp-hue-wrap canvas { width: 100%; height: 100%; display: block; }
+.inline-cp-row {
+    display: flex; align-items: center; gap: 7px;
+}
+.inline-cp-hex {
+    width: 84px; height: 26px; padding: 0 8px; border-radius: 7px;
+    border: 1px solid var(--border-rim); background: var(--bg-card); color: var(--text-1);
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    outline: none; user-select: text; text-transform: uppercase;
+}
+.inline-cp-hex:focus { border-color: var(--accent-1); }
 .wcag-pill {
     font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 99px;
     background: rgba(52,211,153,0.14); color: var(--success);
@@ -1679,6 +1712,17 @@ body.style-spatial-vision .tab.active {
     border: 1px solid rgba(255, 255, 255, 0.44);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.56), 0 6px 18px -6px rgba(0, 0, 0, 0.40);
 }
+body.mode-light.style-spatial-vision .tabs {
+    background: rgba(15, 23, 42, 0.06);
+    border-color: rgba(15, 23, 42, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+body.mode-light.style-spatial-vision .tab.active {
+    background: rgba(255, 255, 255, 0.90);
+    color: #0F172A;
+    border-color: rgba(15, 23, 42, 0.16);
+    box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
 body.style-spatial-vision .card {
     border-radius: 22px;
     background: rgba(255, 255, 255, 0.065);
@@ -2073,6 +2117,73 @@ body.mode-light .wg-thumb.sk-matrix {
     font-family: var(--font-mono); font-size: 11px; outline: none; user-select: text;
 }
 .ai-key-inp:focus { border-color: var(--accent-1); }
+.diag-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+}
+.diag-pill {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 9px; border-radius: 9px;
+    background: var(--bg-inset); border: 1px solid var(--border-subtle);
+    font-size: 11px; font-weight: 600;
+}
+.diag-dot {
+    width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
+    background: var(--success); box-shadow: 0 0 6px var(--success);
+}
+.diag-dot.warn { background: var(--warning); box-shadow: 0 0 6px var(--warning); }
+.diag-dot.err { background: var(--danger); box-shadow: 0 0 6px var(--danger); }
+.kbd-cheatsheet {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+}
+.kbd-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 9px; border-radius: 9px;
+    background: var(--bg-inset); border: 1px solid var(--border-subtle);
+    font-size: 10.5px; color: var(--text-2);
+}
+.kbd-item strong { color: var(--text-1); font-weight: 700; }
+.kbd-cap {
+    font-family: var(--font-mono); font-size: 9.8px; font-weight: 700;
+    padding: 2px 6px; border-radius: 6px; white-space: nowrap;
+    background: var(--bg-card); border: 1px solid var(--border-rim); color: var(--accent-1);
+}
+.prof-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 10px; border-radius: 10px;
+    background: var(--bg-inset); border: 1px solid var(--border-subtle);
+}
+.prof-card.active { border-color: var(--accent-1); background: var(--accent-soft); }
+.prof-editor {
+    padding: 10px; border-radius: 11px;
+    background: var(--bg-inset); border: 1px solid var(--accent-ring);
+    display: flex; flex-direction: column; gap: 8px;
+}
+.prof-form-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
+}
+.prof-inp {
+    height: 28px; padding: 0 9px; border-radius: 8px;
+    border: 1px solid var(--border-rim); background: var(--bg-card); color: var(--text-1);
+    font-family: var(--font); font-size: 11px; outline: none; user-select: text;
+    width: 100%; box-sizing: border-box;
+}
+.prof-inp:focus { border-color: var(--accent-1); }
+.notif-search-inp {
+    width: 100%; height: 29px; padding: 0 10px; border-radius: 9px;
+    border: 1px solid var(--border-rim); background: var(--bg-inset); color: var(--text-1);
+    font-family: var(--font); font-size: 11.5px; outline: none; user-select: text;
+    box-sizing: border-box;
+}
+.notif-search-inp:focus { border-color: var(--accent-1); }
+.notif-filter-row {
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+}
+.muted-app-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 9px; border-radius: 9px;
+    background: var(--bg-inset); border: 1px solid var(--border-subtle);
+    font-size: 11px;
+}
 
 /* ========== v8.1 8 FLAGSHIP DYNAMIC ISLAND FORM FACTORS, CONCAVE EARS, TWIN-SPLIT & MICRO-DECK ========== */
 .crown-row {
@@ -2640,7 +2751,7 @@ body.mode-light .wg-thumb.sk-neoglass {
                 <div class="power-strip">
                     <div style="display:flex;gap:5px;flex-wrap:wrap;">
                         <button class="pill-btn accent" onclick="openSettingsModal('appearance');" id="pwAuroraSettings" title="Aurora Görünüm, Görev Çubuğu ve Widget Ayarları"></button>
-                        <button class="pill-btn" onclick="openSettingsModal('widgets');" id="pwWidgets" title="10 Özelleştirilebilir Masaüstü Widget'ı ve AI Kota"></button>
+                        <button class="pill-btn" onclick="openSettingsModal('widgets');" id="pwWidgets" title="24 Özelleştirilebilir Masaüstü Widget'ı ve AI Kota"></button>
                         <button class="pill-btn" onclick="openToolsModal('shelf');" id="pwTools" title="Pano Kasası, Dosya Rafı, OCR ve Sistem Araçları"></button>
                         <button class="pill-btn" onclick="send('showDesktop');closeOmni();" id="pwDesktop"></button>
                         <button class="pill-btn" onclick="closeOmni();send('startScreenOcr');" id="pwOcr" title="Ekrandaki herhangi bir görsel veya videodan metin kopyala (Çevrimdışı OCR)"></button>
@@ -2891,7 +3002,7 @@ function seekCrownMedia(e, trackEl, durSecs) {
     }
     send('mediaSeek', { positionSecs: sec });
 }
-function notifyMetricsVisible() { send('setMetricsActive', { active: Boolean(expanded && (activeTab === 'metrics' || (deckMode === 'tools' && activeTab === 'metrics'))) }); }
+function notifyMetricsVisible() { send('setMetricsActive', { active: Boolean(expanded && deckMode === 'tools' && activeTab === 'metrics') }); }
 let omniOpen = false;
 let trayOpen = false;
 let calOpen = false;
@@ -2910,19 +3021,79 @@ let dragDropZone = 'shelf';
 let liveGifRec = null;
 let armedKillProcKey = null;
 let armedKillProcTimer = null;
+let armedConfirmKey = null;
+let armedConfirmTimer = null;
 let omniIdx = 0;
 let currentOmniItems = [];
-let scratchText = '';
+let scratchText = null;
+let scratchSaveTimer = null;
 let clipQuery = '';
 let clipFilter = 'all';
+let notifQuery = '';
+let notifAppFilter = '';
+let notifHistoryResults = null;
+let notifSearchTimer = null;
 let lastExpandedSig = '';
 let lastDropletSig = '';
+let lastMicroDeckSig = '';
+let activeColorSlot = null;
+let hsvState = { h: 200, s: 0.77, v: 0.97 };
+let editingProfileId = null; // null = closed, '__new__' = creating, else profile id
+let profileDraft = null;
 let activeOsd = null;
 let osdHideTimer = null;
 let toastTimer = null;
 
 function send(action, payload = {}) {
     window.chrome.webview.postMessage({ action, ...payload });
+}
+
+function showLocalFeedbackToast(title, body) {
+    const t = document.getElementById('toast');
+    if (!t) return;
+    t.innerHTML = `<span style="color:var(--accent-1);font-size:15px;font-weight:800;">✦</span><div style="min-width:0;flex:1;"><strong>${escHtml(title)}</strong><div style="font-size:11.5px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;">${escHtml(body)}</div></div>`;
+    t.onclick = null;
+    t.className = 'glass-shell show';
+    scheduleHitRects();
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = 'glass-shell'; t.onclick = null; scheduleHitRects(); }, 3200);
+}
+
+function queueSaveScratchpad(text) {
+    scratchText = text;
+    clearTimeout(scratchSaveTimer);
+    scratchSaveTimer = setTimeout(() => {
+        scratchSaveTimer = null;
+        send('saveScratchpad', { text: scratchText ?? '' });
+    }, 300);
+}
+
+function flushSaveScratchpad() {
+    if (scratchSaveTimer !== null) {
+        clearTimeout(scratchSaveTimer);
+        scratchSaveTimer = null;
+        send('saveScratchpad', { text: scratchText ?? '' });
+    }
+}
+
+function armTwoStepConfirm(key, onConfirmed) {
+    if (armedConfirmKey === key) {
+        armedConfirmKey = null;
+        clearTimeout(armedConfirmTimer);
+        onConfirmed();
+        return;
+    }
+    armedConfirmKey = key;
+    clearTimeout(armedConfirmTimer);
+    lastExpandedSig = '';
+    renderAll();
+    armedConfirmTimer = setTimeout(() => {
+        if (armedConfirmKey === key) {
+            armedConfirmKey = null;
+            lastExpandedSig = '';
+            renderAll();
+        }
+    }, 3500);
 }
 
 function closeAllSubPopups() {
@@ -3130,21 +3301,188 @@ function applyThemeVars(t) {
     syncStudioCustomizerReadouts(t);
 }
 
+function rgbToHsv(r, g, b) {
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+    const d = max - min;
+    let h = 0;
+    if (d !== 0) {
+        if (max === rn) h = ((gn - bn) / d) % 6;
+        else if (max === gn) h = (bn - rn) / d + 2;
+        else h = (rn - gn) / d + 4;
+        h *= 60;
+        if (h < 0) h += 360;
+    }
+    const s = max === 0 ? 0 : d / max;
+    return { h, s, v: max };
+}
+
+function hsvToRgb(h, s, v) {
+    const c = v * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = v - c;
+    let rp = 0, gp = 0, bp = 0;
+    if (h < 60) [rp, gp, bp] = [c, x, 0];
+    else if (h < 120) [rp, gp, bp] = [x, c, 0];
+    else if (h < 180) [rp, gp, bp] = [0, c, x];
+    else if (h < 240) [rp, gp, bp] = [0, x, c];
+    else if (h < 300) [rp, gp, bp] = [x, 0, c];
+    else [rp, gp, bp] = [c, 0, x];
+    return [Math.round((rp + m) * 255), Math.round((gp + m) * 255), Math.round((bp + m) * 255)];
+}
+
+function rgbToHex(r, g, b) {
+    return '#' + [r, g, b].map(x => Math.max(0, Math.min(255, x)).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
+function openInlineColorSlot(slot) {
+    if (activeColorSlot === slot) {
+        activeColorSlot = null;
+        lastExpandedSig = '';
+        renderAll();
+        return;
+    }
+    activeColorSlot = slot;
+    const hex = state?.theme?.colors?.[slot] || '#38BDF8';
+    const [r, g, b] = parseHexRgb(hex, [56, 189, 248]);
+    hsvState = rgbToHsv(r, g, b);
+    lastExpandedSig = '';
+    renderAll();
+}
+
+function drawInlineColorCanvases() {
+    const sv = document.getElementById('cpSvCanvas');
+    const hue = document.getElementById('cpHueCanvas');
+    if (!sv || !hue) return;
+    const sctx = sv.getContext('2d');
+    const w = sv.width, h = sv.height;
+    sctx.fillStyle = `hsl(${hsvState.h.toFixed(1)}, 100%, 50%)`;
+    sctx.fillRect(0, 0, w, h);
+    const wg = sctx.createLinearGradient(0, 0, w, 0);
+    wg.addColorStop(0, '#FFFFFF');
+    wg.addColorStop(1, 'rgba(255,255,255,0)');
+    sctx.fillStyle = wg;
+    sctx.fillRect(0, 0, w, h);
+    const bg = sctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, 'rgba(0,0,0,0)');
+    bg.addColorStop(1, '#000000');
+    sctx.fillStyle = bg;
+    sctx.fillRect(0, 0, w, h);
+    const mx = Math.max(4, Math.min(w - 4, hsvState.s * w));
+    const my = Math.max(4, Math.min(h - 4, (1 - hsvState.v) * h));
+    sctx.beginPath();
+    sctx.arc(mx, my, 5.5, 0, Math.PI * 2);
+    sctx.strokeStyle = '#FFFFFF';
+    sctx.lineWidth = 2;
+    sctx.stroke();
+    sctx.beginPath();
+    sctx.arc(mx, my, 6.8, 0, Math.PI * 2);
+    sctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    sctx.lineWidth = 1;
+    sctx.stroke();
+
+    const hctx = hue.getContext('2d');
+    const hw = hue.width, hh = hue.height;
+    const hg = hctx.createLinearGradient(0, 0, hw, 0);
+    for (let i = 0; i <= 6; i++) hg.addColorStop(i / 6, `hsl(${i * 60}, 100%, 50%)`);
+    hctx.fillStyle = hg;
+    hctx.fillRect(0, 0, hw, hh);
+    const hx = Math.max(2, Math.min(hw - 2, (hsvState.h / 360) * hw));
+    hctx.fillStyle = '#FFFFFF';
+    hctx.fillRect(hx - 2, 0, 4, hh);
+    hctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    hctx.lineWidth = 1;
+    hctx.strokeRect(hx - 2, 0.5, 4, hh - 1);
+}
+
+function wireInlineColorPicker() {
+    const sv = document.getElementById('cpSvCanvas');
+    const hue = document.getElementById('cpHueCanvas');
+    const hexInp = document.getElementById('cpHexInput');
+    if (!sv || !hue || !activeColorSlot) return;
+    drawInlineColorCanvases();
+
+    const applyHsv = () => {
+        const [r, g, b] = hsvToRgb(hsvState.h, hsvState.s, hsvState.v);
+        const hex = rgbToHex(r, g, b);
+        if (hexInp && document.activeElement !== hexInp) hexInp.value = hex;
+        const prev = document.getElementById('cpInlinePreview');
+        if (prev) prev.style.background = hex;
+        drawInlineColorCanvases();
+        queueThemeColorPatch({ [activeColorSlot]: hex });
+    };
+
+    const pickSv = (e) => {
+        const r = sv.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        hsvState.s = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+        hsvState.v = Math.max(0, Math.min(1, 1 - (e.clientY - r.top) / r.height));
+        applyHsv();
+    };
+    sv.onpointerdown = (e) => {
+        e.preventDefault();
+        sv.setPointerCapture?.(e.pointerId);
+        pickSv(e);
+        const onMove = (ev) => pickSv(ev);
+        const onUp = () => { sv.removeEventListener('pointermove', onMove); sv.removeEventListener('pointerup', onUp); };
+        sv.addEventListener('pointermove', onMove);
+        sv.addEventListener('pointerup', onUp);
+    };
+
+    const pickHue = (e) => {
+        const r = hue.getBoundingClientRect();
+        if (r.width <= 0) return;
+        hsvState.h = Math.max(0, Math.min(359.9, ((e.clientX - r.left) / r.width) * 360));
+        applyHsv();
+    };
+    hue.onpointerdown = (e) => {
+        e.preventDefault();
+        hue.setPointerCapture?.(e.pointerId);
+        pickHue(e);
+        const onMove = (ev) => pickHue(ev);
+        const onUp = () => { hue.removeEventListener('pointermove', onMove); hue.removeEventListener('pointerup', onUp); };
+        hue.addEventListener('pointermove', onMove);
+        hue.addEventListener('pointerup', onUp);
+    };
+
+    if (hexInp) {
+        hexInp.oninput = () => {
+            const raw = hexInp.value.trim();
+            const clean = raw.startsWith('#') ? raw : ('#' + raw);
+            if (/^#[0-9a-fA-F]{6}$/.test(clean)) {
+                const [r, g, b] = parseHexRgb(clean, [56, 189, 248]);
+                hsvState = rgbToHsv(r, g, b);
+                const prev = document.getElementById('cpInlinePreview');
+                if (prev) prev.style.background = clean.toUpperCase();
+                drawInlineColorCanvases();
+                queueThemeColorPatch({ [activeColorSlot]: clean.toUpperCase() });
+            }
+        };
+    }
+}
+
 function syncStudioCustomizerReadouts(t) {
     if (!t || !expanded || !(deckMode === 'settings' && settingsSection === 'appearance')) return;
     const c = t.colors || {};
     const map = {
-        cpAccent1: c.accentPrimary,
-        cpAccent2: c.accentSecondary,
-        cpSurface1: c.surface1,
-        cpSurface2: c.surface2,
-        cpText1: c.textPrimary
+        cpSwatch_accentPrimary: c.accentPrimary,
+        cpSwatch_accentSecondary: c.accentSecondary,
+        cpSwatch_surface1: c.surface1,
+        cpSwatch_surface2: c.surface2,
+        cpSwatch_textPrimary: c.textPrimary
     };
     for (const [id, val] of Object.entries(map)) {
         const el = document.getElementById(id);
-        if (el && document.activeElement !== el && typeof val === 'string' && val.startsWith('#') && val.length >= 7) {
-            el.value = val.slice(0, 7).toLowerCase();
+        if (el && typeof val === 'string' && val.startsWith('#') && val.length >= 7) {
+            el.style.background = val.slice(0, 7);
         }
+    }
+    if (activeColorSlot && typeof c[activeColorSlot] === 'string') {
+        const curHex = c[activeColorSlot].slice(0, 7).toUpperCase();
+        const hexInp = document.getElementById('cpHexInput');
+        if (hexInp && document.activeElement !== hexInp) hexInp.value = curHex;
+        const prev = document.getElementById('cpInlinePreview');
+        if (prev) prev.style.background = curHex;
     }
     const opEl = document.getElementById('cpOpacityRange');
     const opPct = Math.round((t.surfaceOpacity ?? 0.92) * 100);
@@ -3250,6 +3588,7 @@ function toggleNotifPopup() {
     if (next) {
         crownHovered = true;
         send('markNotificationsRead');
+        send('searchNotificationHistory', { query: notifQuery || '', appFilter: notifAppFilter || '' });
     }
     renderAll();
     syncFocusDemand();
@@ -3283,7 +3622,11 @@ function closeOmni() {
 }
 
 function escHtml(s) {
-    return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function escJsAttr(s) {
+    return escHtml(String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
 }
 
 function computeExpandedDeckSignature() {
@@ -3301,7 +3644,11 @@ function computeExpandedDeckSignature() {
         core.themeCategoryFilter = themeCategoryFilter;
         core.themeModeFilter = themeModeFilter;
         core.widgetStudioTab = widgetStudioTab;
+        core.expandedDockWidgetKind = expandedDockWidgetKind;
         core.gallerySkinPreset = gallerySkinPreset;
+        core.activeColorSlot = activeColorSlot;
+        core.editingProfileId = editingProfileId;
+        core.armedConfirmKey = armedConfirmKey;
         core.settings = [
             state.shellArchitecture, state.islandStyle, state.islandIdleMode,
             state.islandBtPopin, state.islandPrivacyGuard,
@@ -3313,6 +3660,7 @@ function computeExpandedDeckSignature() {
             state.dockStartStyle, state.dockSilhouette, state.dockIndicatorStyle,
             state.notificationMode, state.ecoModeAuto, state.ecoModeActive,
             state.dayThemeId, state.nightThemeId, state.widgetsEnabled, state.widgetsLocked,
+            state.widgetsSnapGrid, state.canUndoWidgets,
             state.widgetEditMode, state.crownPinned,
             state.hardwareOsdEnabled, state.altDragEnabled,
             state.showClockSeconds, state.snapZonesEnabled,
@@ -3323,9 +3671,11 @@ function computeExpandedDeckSignature() {
             state.dockEmptyMidClickAction, state.dockScrubGestures, state.dockPerAppAudio,
             state.updateStatus, state.updateAvailable, state.updateLatestVersion,
             state.updateDownloading, state.updateDownloadPercent, state.autoCheckUpdatesEnabled,
-            (state.profiles || []).map(p => `${p.id}:${p.active ? 1 : 0}`),
+            state.mutedNotificationApps,
+            state.diagnostics,
+            (state.profiles || []).map(p => `${p.id}:${p.name}:${p.active?1:0}:${p.themeId||''}:${p.focusModeEnabled?1:0}:${p.dockMode||''}:${p.widgetsEnabled!==false?1:0}:${p.description||''}`),
             (state.dockWidgets || []).map(w => `${w.kind}:${w.enabled?1:0}:${w.zone||w.slot}:${w.order||0}:${w.variant}:${w.size||'normal'}:${w.styleMode||'pill'}:${w.wheelAction||'default'}`),
-            (state.widgets || []).map(w => `${w.id}:${w.kind}:${w.variant}:${w.size}:${w.pinnedTop?1:0}`),
+            (state.widgets || []).map(w => `${w.id}:${w.kind}:${w.variant}:${w.skin||''}:${w.size}:${w.pinnedTop?1:0}`),
             (state.aiConfigs || []).map(c => `${c.provider}:${c.planName}:${c.windowLimit}:${c.windowMinutes}:${c.hasApiKey?1:0}:${c.manualUsed}`),
             (state.aiSnapshots || []).map(s => `${s.provider}:${s.sourceBadge}:${s.remainingPercent}:${s.primaryLabel}`)
         ];
@@ -3351,28 +3701,16 @@ function computeExpandedDeckSignature() {
         core.mic = state.mic;
         core.outs = (state.audioOutputs || []).map(e => `${e.id}:${e.isDefault ? 1 : 0}`);
         core.sessions = state.audioSessions;
+        core.perAppRoutingSupported = state.perAppRoutingSupported;
         core.bright = state.brightness;
         core.bat = state.battery;
         core.media = state.media ? `${state.media.title}|${state.media.isPlaying}` : null;
-    } else if (activeTab === 'metrics') {
+    } else {
         core.metrics = state.metrics;
+        core.armedKillProcKey = armedKillProcKey;
         core.topProcs = (state.topProcesses || []).map(p => `${p.name}:${p.memoryMb}`);
         core.weather = state.weather;
         core.notifs = (state.notifications || []).map(n => n.id);
-    } else {
-        core.studio = [
-            state.dockMagnification, state.nativeTaskbarHidden, state.dockMode,
-            state.dockBarLayout, state.reserveDockWorkArea,
-            state.dockDensity, state.dockEdge, state.dockScalePercent, state.dockOffsetPercent,
-            state.hardwareOsdEnabled, state.altDragEnabled,
-            state.showClockSeconds, state.snapZonesEnabled,
-            state.snapZonePreset, state.perMonitorFilter, state.dwmLivePreview,
-            state.sysNotifBridge, state.winKeyOmni, state.omniHotkeyPreset,
-            state.startupEnabled, state.updateStatus, state.updateAvailable, state.updateLatestVersion,
-            state.updateDownloading, state.updateDownloadPercent, state.autoCheckUpdatesEnabled,
-            state.updateDownloadUrl,
-            (state.profiles || []).map(p => `${p.id}:${p.active ? 1 : 0}`)
-        ];
     }
     return JSON.stringify(core);
 }
@@ -3622,7 +3960,7 @@ function buildMicroDeckHtml() {
                 <button class="pill-btn" style="height:28px;padding:0 6px;font-size:10px;justify-content:center;" onclick="crownHovered=false;microDeckOpen=false;renderAll();syncFocusDemand();send('launchPath',{path:'ms-screenclip:'});">${SVG.scissors}<span>Alıntı</span></button>
                 <button class="pill-btn" style="height:28px;padding:0 6px;font-size:10px;justify-content:center;" onclick="crownHovered=false;microDeckOpen=false;renderAll();syncFocusDemand();send('pickAndShareQr');">${SVG.qr}<span>QR</span></button>
             </div>
-            <textarea id="stageScratch" class="stage-scratch" placeholder="Hızlı karalama notu (otomatik kaydedilir)..." onfocus="send('requestInteractiveFocus')" onblur="if(!isAnyPopupOpen())send('releaseInteractiveFocus')" oninput="scratchText=this.value;send('saveScratchpad',{text:this.value});">${escHtml(scratchText || state.scratchpad || '')}</textarea>
+            <textarea id="stageScratch" class="stage-scratch" placeholder="Hızlı karalama notu (otomatik kaydedilir)..." onfocus="send('requestInteractiveFocus')" onblur="flushSaveScratchpad();if(!isAnyPopupOpen())send('releaseInteractiveFocus')" oninput="queueSaveScratchpad(this.value);">${escHtml(scratchText !== null ? scratchText : (state.scratchpad || ''))}</textarea>
         `;
     } else {
         body = `
@@ -3781,20 +4119,20 @@ function renderAll() {
         updateCrownWing(false);
         crown.onclick = null;
         lastDropletSig = '';
+        lastMicroDeckSig = '';
         const sig = computeExpandedDeckSignature();
         if (!crown.classList.contains('expanded') || sig !== lastExpandedSig) {
             const prevClipScroll = document.getElementById('clipVaultList')?.scrollTop || 0;
             const prevDeckScroll = crown.querySelector('.deck-body')?.scrollTop || 0;
+            const prevPaneScroll = crown.querySelector('.settings-pane')?.scrollTop || 0;
             lastExpandedSig = sig;
             crown.className = 'glass-shell expanded';
             crown.innerHTML = buildExpandedDeckHtml();
             const sp = document.getElementById('scratchArea');
             if (sp) {
-                sp.value = scratchText || state.scratchpad || '';
-                sp.addEventListener('input', e => {
-                    scratchText = e.target.value;
-                    send('saveScratchpad', { text: scratchText });
-                });
+                sp.value = scratchText !== null ? scratchText : (state.scratchpad || '');
+                sp.addEventListener('input', e => queueSaveScratchpad(e.target.value));
+                sp.addEventListener('blur', flushSaveScratchpad);
             }
             const cs = document.getElementById('clipSearchInput');
             if (cs) {
@@ -3804,10 +4142,15 @@ function renderAll() {
                     if (listEl) listEl.innerHTML = buildClipboardListHtml(state.clipboard || []);
                 });
             }
+            wireInlineColorPicker();
             const newClipList = document.getElementById('clipVaultList');
             if (newClipList && prevClipScroll > 0) newClipList.scrollTop = prevClipScroll;
             const newDeckBody = crown.querySelector('.deck-body');
             if (newDeckBody && prevDeckScroll > 0) newDeckBody.scrollTop = prevDeckScroll;
+            const newSettingsPane = crown.querySelector('.settings-pane');
+            if (newSettingsPane && prevPaneScroll > 0) newSettingsPane.scrollTop = prevPaneScroll;
+        } else if (deckMode === 'settings' && settingsSection === 'appearance' && activeColorSlot) {
+            wireInlineColorPicker();
         }
     } else {
         lastExpandedSig = '';
@@ -3816,6 +4159,7 @@ function renderAll() {
         updateCrownWing(false);
         crown.onclick = null;
         lastDropletSig = '';
+        lastMicroDeckSig = '';
         crown.className = 'glass-shell pill drag-over';
         crown.innerHTML = `
             <div class="drop-targets-row">
@@ -3834,6 +4178,7 @@ function renderAll() {
             updateCrownWing(false);
             crown.onclick = null;
             lastDropletSig = '';
+            lastMicroDeckSig = '';
             crown.className = 'glass-shell droplet rec-live';
             crown.innerHTML = `
                 <span class="rec-dot"></span>
@@ -3845,9 +4190,30 @@ function renderAll() {
             crown.onclick = null;
             lastDropletSig = '';
             document.body.classList.toggle('eco-mode', Boolean(state.ecoModeActive));
-            crown.className = 'glass-shell live-stage';
-            crown.innerHTML = buildMicroDeckHtml();
+            const curIsl = normalizeIslandStyle(state.islandStyle);
+            const mSig = JSON.stringify({
+                tab: microDeckTab,
+                isl: curIsl,
+                pin: crownPinned,
+                eco: Boolean(state.ecoModeActive),
+                m: state.media ? `${state.media.title}|${state.media.artist}|${state.media.isPlaying}|${state.media.durationSecs}|${state.media.artwork ? state.media.artwork.length : 0}` : '',
+                f: state.focus ? `${state.focus.running}|${state.focus.label}` : '',
+                aw: state.awake ? `${state.awake.active}|${state.awake.shortLabel}` : '',
+                win: state.activeWindow ? `${state.activeWindow.hwnd}|${state.activeWindow.title}|${state.activeWindow.isTopMost}` : '',
+                outs: (state.audioOutputs || []).slice(0, 3).map(o => `${o.id}:${o.isDefault ? 1 : 0}`),
+                clips: (state.clipboard || []).slice(0, 4).map(c => `${c.id}:${c.time}`),
+                shelf: (state.dropShelf || []).slice(0, 4).map(f => f.path),
+                vd: (state.virtualDesktop?.list || []).slice(0, 4).map(d => `${d.index}:${d.current ? 1 : 0}:${d.name}`)
+            });
+            if (!crown.classList.contains('live-stage') || mSig !== lastMicroDeckSig) {
+                lastMicroDeckSig = mSig;
+                crown.className = 'glass-shell live-stage';
+                crown.innerHTML = buildMicroDeckHtml();
+            } else if (microDeckTab === 'live') {
+                updateCrownLiveMediaSeek();
+            }
         } else if (!isAnyPopupOpen() || omniOpen) {
+            lastMicroDeckSig = '';
             crown.onclick = () => { crownHovered = true; microDeckTab = 'live'; renderAll(); };
             const islandMode = state.crownVisibilityMode || 'Dynamic';
             const idleMode = state.islandIdleMode || 'media-ambient';
@@ -3886,6 +4252,14 @@ function renderAll() {
             } else if (liveNotifMorph) {
                 updateCrownWing(false);
                 lastDropletSig = '';
+                const morphId = liveNotifMorph.nId || '';
+                crown.onclick = morphId ? () => {
+                    clearTimeout(notifMorphTimer);
+                    liveNotifMorph = null;
+                    crownHovered = false;
+                    renderAll();
+                    activateNotificationById(morphId);
+                } : null;
                 crown.className = 'glass-shell droplet notif-morph';
                 crown.innerHTML = `
                     <span style="color:var(--accent-1);display:inline-flex;">${SVG.bell}</span>
@@ -3893,8 +4267,8 @@ function renderAll() {
                         <div style="font-size:11.5px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(liveNotifMorph.title)}</div>
                         <div style="font-size:10px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(liveNotifMorph.body)}</div>
                     </div>
-                    ${liveNotifMorph.nId ? `<button class="pill-btn accent" style="height:22px;padding:0 8px;font-size:10px;" onclick="event.stopPropagation();const id='${escHtml(liveNotifMorph.nId)}';liveNotifMorph=null;activateNotificationById(id);">Aç</button>` : ''}
-                    <button class="micro-btn" style="width:22px;height:22px;" onclick="event.stopPropagation();liveNotifMorph=null;renderAll();">${SVG.close}</button>
+                    ${morphId ? `<button class="pill-btn accent" style="height:22px;padding:0 8px;font-size:10px;" data-act="open-morph-notif" data-notif-id="${escHtml(morphId)}">Aç</button>` : ''}
+                    <button class="micro-btn" style="width:22px;height:22px;" onclick="event.stopPropagation();clearTimeout(notifMorphTimer);liveNotifMorph=null;crownHovered=false;renderAll();">${SVG.close}</button>
                 `;
             } else if (islandMode === 'Hidden' || (islandMode === 'AlertsOnly' && !hasLiveActivity)) {
                 updateCrownWing(false);
@@ -3981,6 +4355,7 @@ function renderAll() {
                         ${buildNothingGlyphArcSvg(glyphLevel)}
                         ${privGuard ? '<span class="priv-pulse"></span>' : ''}
                         <span style="font-size:10.5px;font-weight:700;letter-spacing:0.04em;max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(glyphMain)}</span>
+                        ${privGuard && micLive ? `<button class="pill-btn" style="height:18px;padding:0 6px;font-size:9px;border-color:var(--danger);color:var(--danger);" onclick="event.stopPropagation();send('toggleMicMute')">Sustur</button>` : ''}
                         <span class="drop-time num" style="font-size:10.5px;">${escHtml(state.clock)}</span>
                         ${wtTemp && !privGuard ? `<span style="font-size:10px;opacity:0.75;" class="num">${wtTemp}</span>` : ''}
                     `;
@@ -4002,6 +4377,7 @@ function renderAll() {
                             <div class="strip-sub">${escHtml(stripSub)}</div>
                         </div>
                         <div class="strip-tools" onclick="event.stopPropagation()">
+                            ${privGuard && micLive ? `<button class="pill-btn" style="height:20px;padding:0 7px;font-size:9.5px;border-color:var(--danger);color:var(--danger);" onclick="event.stopPropagation();send('toggleMicMute')">Sustur</button>` : ''}
                             ${(media && media.isPlaying) ? `
                                 <button class="strip-tool-btn" onclick="event.stopPropagation();send('mediaCmd',{cmd:'prev'})" title="Önceki">${SVG.prev}</button>
                                 <button class="strip-tool-btn active" onclick="event.stopPropagation();send('mediaCmd',{cmd:'playpause'})" title="Oynat / Duraklat">${SVG.pause}</button>
@@ -4043,7 +4419,6 @@ function renderAll() {
         }
     }
 
-    reportHitRects();
     scheduleHitRects();
 }
 
@@ -4060,7 +4435,7 @@ const WIDGET_GALLERY_ITEMS = [
     { kind: 'daily-brief', name: 'Günlük Özet (Daily Brief)', desc: 'Editoryal selamlama, tarih, hava durumu, bekleyen görevler ve 1-tık günlük araçlar', variant: 'brief', size: 'M' },
     { kind: 'clock', name: 'Saat Stüdyosu (Editoryal & Krono)', desc: 'Editorial Hero, Swiss Chrono, Split-Flap, Dot-Matrix, Solar Orbit, Dev Hex', variant: 'editorial-hero', size: 'M' },
     { kind: 'world-clock', name: 'Dünya Saatleri (4 Şehir)', desc: 'İstanbul, Londra, New York ve Tokyo canlı saatleri & gündüz/gece göstergesi', variant: 'cities', size: 'M' },
-    { kind: 'media', name: 'Medya Stüdyo (Stüdyo Şerit & Pikap)', desc: 'Sınırız Studio Strip, Pikap Plak, Poster, Kaset Teyp, TP-7 Makara ve Ambient', variant: 'studio-strip', size: 'M' },
+    { kind: 'media', name: 'Medya Stüdyo (Stüdyo Şerit & Pikap)', desc: 'Sınırsız Studio Strip, Pikap Plak, Poster, Kaset Teyp, TP-7 Makara ve Ambient', variant: 'studio-strip', size: 'M' },
     { kind: 'studio-strip', name: 'Medya Stüdyo Şeridi', desc: 'Yatay şeffaf medya barı, canlı sarıcı, oynat/duraklat ve ses seviyesi', variant: 'strip', size: 'L' },
     { kind: 'battery', name: 'Pil & BT Çoklu Halka (Multi-Ring)', desc: 'Laptop ve bağlı BT kulaklık/fare için dairesel pil halkaları', variant: 'multi-ring', size: 'M' },
     { kind: 'ai-quota', name: 'AI Kota Stüdyosu', desc: 'ChatGPT, Gemini ve Claude marka amblemli canlı API / CLI / sayaç kotası', variant: 'cards', size: 'L' },
@@ -4068,10 +4443,10 @@ const WIDGET_GALLERY_ITEMS = [
     { kind: 'forecast-strip', name: 'Hava Tahmin Şeridi', desc: 'Güncel hava durumu ve saatlik vektör tahmin şeridi', variant: 'strip', size: 'M' },
     { kind: 'system', name: 'Sistem Kokpiti (Cockpit)', desc: 'Çift SVG radyal CPU/RAM kadranı, sparkline, ağ akışı ve disk çubukları', variant: 'cockpit', size: 'M' },
     { kind: 'calendar', name: 'Takvim & Ajanda (2)', desc: 'Tam Aylık İnteraktif Takvim Izgarası veya Mimari Gün & Ajanda Kartı', variant: 'month', size: 'M' },
-    { kind: 'audio-mixer', name: 'Uygulama Ses Mikseri', desc: 'Masaüstünden her uygulamanın sesini ayrı kaydırıcıyla anında ayarla ve sustur', variant: 'bars', size: 'M' },
+    { kind: 'audio-mixer', name: 'Uygulama Ses Mikseri', desc: 'Masaüstünden her uygulamanın sesini ayrı kaydırıcıyla anında ayarla ve sustur', variant: 'mixer', size: 'M' },
     { kind: 'focus-rings', name: 'Odak Aktivite Halkaları', desc: 'Günlük odak dakikası, görev tamamlama ve üretkenlik hedefleri (3 halka)', variant: 'rings', size: 'S' },
-    { kind: 'photo-frame', name: 'Sanat Fotoğraf Çerçevesi', desc: 'Seçtiğiniz fotoğrafı ince cam paspartu çerçevede sergiler', variant: 'gallery', size: 'M' },
-    { kind: 'quick-drop', name: 'Masaüstü Pano & Dosya', desc: 'Son kopyalanan metinler ve dosya rafına masaüstünden 1-tık kopyala/aç', variant: 'cards', size: 'M' },
+    { kind: 'photo-frame', name: 'Sanat Fotoğraf Çerçevesi', desc: 'Seçtiğiniz fotoğrafı ince cam paspartu çerçevede sergiler', variant: 'gallery-mat', size: 'M' },
+    { kind: 'quick-drop', name: 'Masaüstü Pano & Dosya', desc: 'Son kopyalanan metinler ve dosya rafına masaüstünden 1-tık kopyala/aç', variant: 'drop', size: 'M' },
     { kind: 'notes', name: 'Hızlı Not Defteri', desc: 'Masaüstünde doğrudan yazılabilen otomatik kayıtlı not kartı', variant: 'glass', size: 'M' },
     { kind: 'pomodoro', name: 'Odak Zamanlayıcı', desc: '25 dk odak seansı, ilerleme çubuğu ve tek tık başlat/sıfırla', variant: 'ring', size: 'S' },
     { kind: 'launcher', name: 'Hızlı Başlatıcı', desc: 'Sabitli uygulamalara masaüstünden 1 tık güvenli erişim', variant: 'grid', size: 'M' },
@@ -4237,9 +4612,16 @@ function openToolsModal(tab) {
 }
 
 function saveAiKeyFromInput(provider) {
-    const inp = document.getElementById('aiKey_' + provider);
+    const inp = Array.from(document.querySelectorAll('.ai-key-inp')).find(el => el.dataset.provider === provider)
+        || document.getElementById('aiKey_' + provider);
     if (!inp) return;
-    send('saveAiApiKey', { provider, apiKey: inp.value.trim() });
+    const val = inp.value.trim();
+    if (!val) {
+        inp.focus();
+        showLocalFeedbackToast('Anahtar Boş', 'Kayıtlı anahtarı silmek için "Sil" düğmesini kullanın.');
+        return;
+    }
+    send('saveAiApiKey', { provider, apiKey: val });
     inp.value = '';
 }
 
@@ -4301,7 +4683,7 @@ function buildExpandedDeckHtml() {
 
     // DEFAULT: Apple / Linear 6-Section Sidebar Settings ("Aurora Ayarlar")
     const navItems = [
-        ['appearance', SVG.palette, 'Tasarım Galerisi & 26 Tema'],
+        ['appearance', SVG.palette, `Tasarım Galerisi & ${getThemesList().length} Tema`],
         ['taskbar', SVG.layers, 'Görev Çubuğu & Akış'],
         ['widgets', SVG.grid, 'Widget Stüdyosu'],
         ['island', SVG.sparkles, 'Dinamik Ada Stüdyosu'],
@@ -4313,7 +4695,7 @@ function buildExpandedDeckHtml() {
             <div style="display:flex;align-items:center;gap:9px;">
                 <div class="orb" onclick="openOmni()" title="Başlat & Ara">✦</div>
                 <div>
-                    <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.015em;">Aurora Ayarlar <span style="font-size:10.5px;font-weight:700;color:var(--accent-1);">v${escHtml(state.version || '8.1.0')}</span></div>
+                    <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.015em;">Aurora Ayarlar <span style="font-size:10.5px;font-weight:700;color:var(--accent-1);">v${escHtml(state.version || '8.3.0')}</span></div>
                     <div style="font-size:10.5px;color:var(--text-2);">8 Dock · 8 Dinamik Ada · ${getThemesList().length} Tema · Her değişiklik anında canlı uygulanır</div>
                 </div>
             </div>
@@ -4483,18 +4865,18 @@ function buildSettingsSectionHtml() {
                 </div>
                 <div class="theme-gallery" style="grid-template-columns:repeat(4,minmax(0,1fr));">
                     ${filteredThemes.map(th => `
-                        <div class="theme-card ${th.id===t.id?'active':''}" onclick="send('applyTheme',{id:'${th.id}'})" title="${escHtml(th.desc)}">
-                            <div class="theme-mini tm-${th.visualStyle || 'liquid-glass'}" style="background:linear-gradient(155deg,${th.surface1},${th.surface2});${th.visualStyle==='cyber-prism'?`border-top-color:${th.accent};`:''}">
-                                <div class="theme-mini-crown" style="background:${th.accent};"></div>
-                                <div class="theme-mini-dock" style="background:${th.isLight?'rgba(255,255,255,0.88)':'rgba(255,255,255,0.08)'};${th.visualStyle==='cyber-prism'?`border-top-color:${th.accent};`:''}">
-                                    <span class="theme-mini-dot" style="background:${th.accent};"></span>
-                                    <span class="theme-mini-dot" style="background:${th.accent2};"></span>
+                        <div class="theme-card ${th.id===t.id?'active':''}" data-act="apply-theme" data-theme-id="${escHtml(th.id)}" title="${escHtml(th.desc)}">
+                            <div class="theme-mini tm-${escHtml(th.visualStyle || 'liquid-glass')}" style="background:linear-gradient(155deg,${escHtml(th.surface1)},${escHtml(th.surface2)});${th.visualStyle==='cyber-prism'?`border-top-color:${escHtml(th.accent)};`:''}">
+                                <div class="theme-mini-crown" style="background:${escHtml(th.accent)};"></div>
+                                <div class="theme-mini-dock" style="background:${th.isLight?'rgba(255,255,255,0.88)':'rgba(255,255,255,0.08)'};${th.visualStyle==='cyber-prism'?`border-top-color:${escHtml(th.accent)};`:''}">
+                                    <span class="theme-mini-dot" style="background:${escHtml(th.accent)};"></span>
+                                    <span class="theme-mini-dot" style="background:${escHtml(th.accent2)};"></span>
                                     <span class="theme-mini-dot" style="background:${th.isLight?'#1E293B':'#E2E8F0'};opacity:0.7;"></span>
                                 </div>
                             </div>
                             <div class="theme-card-meta">
                                 <span class="theme-card-name">${escHtml(th.name)}</span>
-                                <span class="theme-swatch-strip"><i style="background:${th.surface1};"></i><i style="background:${th.surface2};"></i><i style="background:${th.accent};"></i><i style="background:${th.accent2};"></i></span>
+                                <span class="theme-swatch-strip"><i style="background:${escHtml(th.surface1)};"></i><i style="background:${escHtml(th.surface2)};"></i><i style="background:${escHtml(th.accent)};"></i><i style="background:${escHtml(th.accent2)};"></i></span>
                             </div>
                             <div class="theme-card-meta">
                                 <span class="theme-card-tag">${escHtml(th.styleTag || th.mode)}</span>
@@ -4530,19 +4912,44 @@ function buildSettingsSectionHtml() {
                     <div style="display:flex;gap:5px;align-items:center;">
                         <button class="pill-btn accent" style="height:22px;font-size:10px;padding:0 9px;" onclick="send('syncWallpaperAccent')" title="Masaüstü duvar kağıdından WCAG AA+ uyumlu vurgu renkleri çıkar">${SVG.palette}<span>Duvar Kağıdından Renk Al</span></button>
                         <span id="cpWcagBadge" class="wcag-pill num ${t.meetsWcagAA===false?'warn':''}">${wcagRatio}:1 ${t.meetsWcagAA===false?'Düşük':'AA✓'}</span>
-                        <button id="cpResetBtn" class="pill-btn" style="height:21px;font-size:10px;display:${t.hasCustomColors?'inline-flex':'none'};" onclick="send('resetThemeColors',{themeId:'${t.id}'})">Sıfırla</button>
+                        <button id="cpResetBtn" class="pill-btn" style="height:21px;font-size:10px;display:${t.hasCustomColors?'inline-flex':'none'};" data-act="reset-theme-colors" data-theme-id="${escHtml(t.id || '')}">Sıfırla</button>
                     </div>
                 </div>
                 <div class="swatch-row">
-                    ${CURATED_ACCENT_PRESETS.map(p => `<button class="swatch-btn" style="background:linear-gradient(135deg,${p.a1},${p.a2});" title="${p.name}" onclick="applyAccentPreset('${p.a1}','${p.a2}')"></button>`).join('')}
+                    ${CURATED_ACCENT_PRESETS.map(p => `<button class="swatch-btn" style="background:linear-gradient(135deg,${p.a1},${p.a2});" title="${escHtml(p.name)}" onclick="applyAccentPreset('${p.a1}','${p.a2}')"></button>`).join('')}
                 </div>
                 <div class="color-pickers-grid">
-                    <label class="cp-slot"><input id="cpAccent1" type="color" value="${(c.accentPrimary||'#38BDF8').slice(0,7)}" oninput="queueThemeColorPatch({accentPrimary:this.value})"/><span class="cp-lbl">Ana Vurgu</span></label>
-                    <label class="cp-slot"><input id="cpAccent2" type="color" value="${(c.accentSecondary||'#818CF8').slice(0,7)}" oninput="queueThemeColorPatch({accentSecondary:this.value})"/><span class="cp-lbl">İkinci</span></label>
-                    <label class="cp-slot"><input id="cpSurface1" type="color" value="${(c.surface1||'#0F172A').slice(0,7)}" oninput="queueThemeColorPatch({surface1:this.value})"/><span class="cp-lbl">Yüzey 1</span></label>
-                    <label class="cp-slot"><input id="cpSurface2" type="color" value="${(c.surface2||'#162038').slice(0,7)}" oninput="queueThemeColorPatch({surface2:this.value})"/><span class="cp-lbl">Yüzey 2</span></label>
-                    <label class="cp-slot"><input id="cpText1" type="color" value="${(c.textPrimary||'#F8FAFC').slice(0,7)}" oninput="queueThemeColorPatch({textPrimary:this.value})"/><span class="cp-lbl">Metin</span></label>
+                    ${[
+                        ['accentPrimary', 'Ana Vurgu', (c.accentPrimary||'#38BDF8').slice(0,7)],
+                        ['accentSecondary', 'İkinci', (c.accentSecondary||'#818CF8').slice(0,7)],
+                        ['surface1', 'Yüzey 1', (c.surface1||'#0F172A').slice(0,7)],
+                        ['surface2', 'Yüzey 2', (c.surface2||'#162038').slice(0,7)],
+                        ['textPrimary', 'Metin', (c.textPrimary||'#F8FAFC').slice(0,7)]
+                    ].map(([slotKey, slotLbl, hexVal]) => `
+                        <button type="button" class="cp-slot ${activeColorSlot===slotKey?'active':''}" data-act="select-color-slot" data-color-slot="${slotKey}">
+                            <span id="cpSwatch_${slotKey}" class="cp-swatch" style="background:${escHtml(hexVal)};"></span>
+                            <span class="cp-lbl">${slotLbl}</span>
+                        </button>
+                    `).join('')}
                 </div>
+                ${activeColorSlot ? (() => {
+                    const slotNames = { accentPrimary: 'Ana Vurgu', accentSecondary: 'İkinci Vurgu', surface1: 'Yüzey 1', surface2: 'Yüzey 2', textPrimary: 'Ana Metin' };
+                    const curHex = (c[activeColorSlot] || '#38BDF8').slice(0, 7).toUpperCase();
+                    return `
+                    <div class="inline-cp-pop">
+                        <div class="inline-cp-head">
+                            <span>Satır İçi Renk Seçici · ${escHtml(slotNames[activeColorSlot] || activeColorSlot)}</span>
+                            <button type="button" class="micro-btn" style="width:20px;height:20px;" data-act="close-color-slot" title="Renk Seçiciyi Kapat">${SVG.close}</button>
+                        </div>
+                        <div class="inline-cp-canvas-wrap"><canvas id="cpSvCanvas" width="320" height="112"></canvas></div>
+                        <div class="inline-cp-hue-wrap"><canvas id="cpHueCanvas" width="320" height="14"></canvas></div>
+                        <div class="inline-cp-row">
+                            <span id="cpInlinePreview" class="cp-swatch" style="width:32px;height:26px;background:${escHtml(curHex)};"></span>
+                            <input id="cpHexInput" class="inline-cp-hex" type="text" maxlength="7" value="${escHtml(curHex)}" placeholder="#38BDF8" />
+                            <span style="font-size:10px;color:var(--text-2);flex:1;">Odak kaybetmeden canlı güncellenir</span>
+                        </div>
+                    </div>`;
+                })() : ''}
                 <div class="slider-row" style="margin-bottom:0;">
                     <span style="font-size:11px;font-weight:700;color:var(--text-2);">Cam Opaklığı</span>
                     <input id="cpOpacityRange" type="range" min="55" max="100" value="${opPct}" oninput="onThemeOpacitySlide(this.value)"/>
@@ -4805,23 +5212,29 @@ function buildSettingsSectionHtml() {
                         <div><div class="sp-row-lbl">Yerleşimi Kilitle</div><div class="sp-row-desc">Widget'ların yanlışlıkla sürüklenmesini engeller. Sağ tık ile stil yine değişir.</div></div>
                         ${buildToggleSwitch(Boolean(state.widgetsLocked), "send('toggleWidgetsLocked')")}
                     </div>
+                    <div class="sp-row">
+                        <div><div class="sp-row-lbl">16px Manyetik Izgara (Snap Grid)</div><div class="sp-row-desc">Düzenleme modunda widget'ları 16px hizalı ızgaraya yapıştırır (Shift ile serbest).</div></div>
+                        ${buildToggleSwitch(state.widgetsSnapGrid !== false, "send('toggleWidgetsSnapGrid')")}
+                    </div>
                     <div style="display:flex;gap:7px;flex-wrap:wrap;padding-top:4px;">
                         <button class="pill-btn accent" onclick="send('setWidgetEditMode',{active:true})">${SVG.moveWin}<span>Masaüstünde Sürükle & Düzenle</span></button>
-                        <button class="pill-btn" onclick="send('resetDesktopWidgets')">${SVG.refresh}<span>Varsayılana Sıfırla (Saat + Pil)</span></button>
+                        <button class="pill-btn" ${state.canUndoWidgets ? '' : 'disabled style="opacity:0.45;"'} onclick="send('undoDesktopWidgetsLayout')">${SVG.restart}<span>Geri Al</span></button>
+                        <button class="pill-btn" onclick="send('clampDesktopWidgets')" title="Ekran dışında kalan widget'ları görünür alana toplar">${SVG.snapC}<span>Ekran İçi Topla</span></button>
+                        <button class="pill-btn ${armedConfirmKey==='resetDesktopWidgets'?'danger-arm':''}" onclick="armTwoStepConfirm('resetDesktopWidgets',()=>send('resetDesktopWidgets'))">${SVG.refresh}<span>${armedConfirmKey==='resetDesktopWidgets' ? 'Emin misiniz?' : 'Varsayılana Sıfırla (Saat + Pil)'}</span></button>
                     </div>
                 </div>
                 <div class="sp-group">
                     <div class="sp-group-title"><span>1-Tık Widget Paketleri (6 Küratörlü Masaüstü Paketi)</span></div>
                     <div class="bundle-row">
                         <button class="bundle-btn" onclick="send('applyWidgetPreset',{preset:'atelier-showcase'})">
-                            <div class="bundle-wire"><span class="bundle-wire-pill">Günlük Özet</span><span class="bundle-wire-pill">Stüdyo Medya</span><span class="bundle-wire-pill">Pil Halka</span></div>
+                            <div class="bundle-wire"><span class="bundle-wire-pill">Günlük Özet</span><span class="bundle-wire-pill">Stüdyo Medya</span><span class="bundle-wire-pill">Kokpit</span></div>
                             <strong>Atelier Showcase (Önerilen)</strong>
-                            <span>Günlük Özet, Stüdyo Medya, Editoryal Saat ve Çoklu Pil Halkası</span>
+                            <span>6 Pro Widget: Günlük Özet, Krono Saat, Stüdyo Medya, Hava, Pil Halkası & Kokpit</span>
                         </button>
                         <button class="bundle-btn" onclick="send('applyWidgetPreset',{preset:'minimal-studio'})">
                             <div class="bundle-wire"><span class="bundle-wire-pill">Günlük Özet</span><span class="bundle-wire-pill">Editoryal Saat</span><span class="bundle-wire-pill">Medya</span></div>
                             <strong>Minimal Stüdyo</strong>
-                            <span>Günlük Özet, Editoryal Saat ve sınırız medya şeridi</span>
+                            <span>Günlük Özet, Editoryal Saat ve çerçevesiz medya şeridi</span>
                         </button>
                         <button class="bundle-btn" onclick="send('applyWidgetPreset',{preset:'dev-cockpit'})">
                             <div class="bundle-wire"><span class="bundle-wire-pill">Kokpit CPU/RAM</span><span class="bundle-wire-pill">AI Kota</span><span class="bundle-wire-pill">Dünya Saati</span></div>
@@ -4838,9 +5251,9 @@ function buildSettingsSectionHtml() {
                             <strong>Medya Salonu</strong>
                             <span>Stüdyo medya şeridi, poster çalar, mikser ve çoklu pil halkası</span>
                         </button>
-                        <button class="bundle-btn" onclick="send('applyWidgetPreset',{preset:'clean'})">
+                        <button class="bundle-btn ${armedConfirmKey==='cleanPreset'?'danger-arm':''}" onclick="armTwoStepConfirm('cleanPreset',()=>send('applyWidgetPreset',{preset:'clean'}))">
                             <div class="bundle-wire"><span style="font-size:9px;color:var(--text-2);opacity:0.75;">Saf Masaüstü Tuvali · 0 Widget</span></div>
-                            <strong>Temiz Masaüstü</strong>
+                            <strong>${armedConfirmKey==='cleanPreset' ? 'Emin misiniz? (Tekrar Tıkla)' : 'Temiz Masaüstü'}</strong>
                             <span>Tüm masaüstü widget'larını kaldırıp saf duvar kağıdına geç</span>
                         </button>
                     </div>
@@ -4850,7 +5263,8 @@ function buildSettingsSectionHtml() {
                     <div class="sp-group-title"><span>Masaüstündeki Aktif Widget'lar (${activeW.length}) — Arketip & Boyut</span></div>
                     ${activeW.map(w => {
                         const meta = WIDGET_GALLERY_ITEMS.find(x => x.kind === w.kind);
-                        const curSkin = w.skin || 'glass';
+                        const curSkin = (w.skin === 'neoglass' ? 'acrylic' : w.skin) || 'glass';
+                        const widAttr = escHtml(w.id);
                         return `
                         <div class="wg-active-row">
                             <div style="min-width:120px;">
@@ -4859,14 +5273,14 @@ function buildSettingsSectionHtml() {
                             </div>
                             <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
                                 <div class="seg-group" style="padding:2px;">
-                                    ${WIDGET_SKINS.map(sk => `<button class="seg-btn ${curSkin===sk.id?'active':''}" style="padding:2px 6px;font-size:9.5px;" onclick="send('updateDesktopWidget',{id:'${w.id}',skin:'${sk.id}'})">${sk.name}</button>`).join('')}
+                                    ${WIDGET_SKINS.map(sk => `<button class="seg-btn ${curSkin===sk.id?'active':''}" style="padding:2px 6px;font-size:9.5px;" data-act="set-widget-skin" data-wid="${widAttr}" data-skin="${escHtml(sk.id)}">${escHtml(sk.name)}</button>`).join('')}
                                 </div>
                                 <div class="seg-group" style="padding:2px;">
-                                    ${['S','M','L'].map(sz => `<button class="seg-btn ${w.size===sz?'active':''}" style="padding:2px 6px;font-size:9.5px;" onclick="send('updateDesktopWidget',{id:'${w.id}',size:'${sz}'})">${sz}</button>`).join('')}
+                                    ${['S','M','L'].map(sz => `<button class="seg-btn ${w.size===sz?'active':''}" style="padding:2px 6px;font-size:9.5px;" data-act="set-widget-size" data-wid="${widAttr}" data-size="${sz}">${sz}</button>`).join('')}
                                 </div>
-                                ${w.kind === 'photo-frame' ? `<button class="pill-btn accent" style="height:24px;padding:0 8px;font-size:9.5px;" onclick="send('pickWidgetPhoto',{id:'${w.id}'})">Fotoğraf</button>` : ''}
-                                <button class="micro-btn ${w.pinnedTop?'active':''}" style="width:24px;height:24px;" title="Her Zaman Üstte" onclick="send('updateDesktopWidget',{id:'${w.id}',pinnedTop:${!w.pinnedTop}})">${SVG.pin}</button>
-                                <button class="micro-btn danger" style="width:24px;height:24px;" title="Masaüstünden Kaldır" onclick="send('removeDesktopWidget',{id:'${w.id}'})">${SVG.trash}</button>
+                                ${w.kind === 'photo-frame' ? `<button class="pill-btn accent" style="height:24px;padding:0 8px;font-size:9.5px;" data-act="pick-widget-photo" data-wid="${widAttr}">Fotoğraf</button>` : ''}
+                                <button class="micro-btn ${w.pinnedTop?'active':''}" style="width:24px;height:24px;" title="Her Zaman Üstte" data-act="toggle-widget-pin" data-wid="${widAttr}" data-pinned="${w.pinnedTop?'1':'0'}">${SVG.pin}</button>
+                                <button class="micro-btn danger" style="width:24px;height:24px;" title="Masaüstünden Kaldır" data-act="remove-widget" data-wid="${widAttr}">${SVG.trash}</button>
                             </div>
                         </div>`;
                     }).join('')}
@@ -4875,19 +5289,19 @@ function buildSettingsSectionHtml() {
                     <div class="sp-group-title" style="flex-wrap:wrap;">
                         <span>Görsel Widget Galerisi (${WIDGET_GALLERY_ITEMS.length} Pro Widget · 6 Arketip)</span>
                         <div class="seg-group" style="padding:2px;" title="Yeni eklenecek widget tasarım arketipi">
-                            ${WIDGET_SKINS.map(sk => `<button class="seg-btn ${gallerySkinPreset===sk.id?'active':''}" style="padding:3px 7px;font-size:10px;" onclick="gallerySkinPreset='${sk.id}';lastExpandedSig='';renderAll();">${sk.name}</button>`).join('')}
+                            ${WIDGET_SKINS.map(sk => `<button class="seg-btn ${gallerySkinPreset===sk.id?'active':''}" style="padding:3px 7px;font-size:10px;" onclick="gallerySkinPreset='${escJsAttr(sk.id)}';lastExpandedSig='';renderAll();">${escHtml(sk.name)}</button>`).join('')}
                         </div>
                     </div>
                     <div class="wg-vgrid">
                         ${WIDGET_GALLERY_ITEMS.map(item => `
                             <div class="wg-vcard">
-                                <div class="wg-thumb sk-${gallerySkinPreset}">${buildWidgetMiniPreview(item.kind)}</div>
+                                <div class="wg-thumb sk-${escHtml(gallerySkinPreset)}">${buildWidgetMiniPreview(item.kind)}</div>
                                 <div class="wg-vfoot">
                                     <div style="min-width:0;">
                                         <strong>${escHtml(item.name)}</strong>
                                         <span>${escHtml(item.desc)}</span>
                                     </div>
-                                    <button class="pill-btn accent" style="height:26px;padding:0 10px;font-size:10.5px;flex-shrink:0;" onclick="send('addDesktopWidget',{kind:'${item.kind}',variant:'${item.variant}',skin:'${gallerySkinPreset}',size:'${item.size}'})">+ Ekle</button>
+                                    <button class="pill-btn accent" style="height:26px;padding:0 10px;font-size:10.5px;flex-shrink:0;" data-act="add-desktop-widget" data-kind="${escHtml(item.kind)}" data-variant="${escHtml(item.variant)}" data-size="${escHtml(item.size)}">+ Ekle</button>
                                 </div>
                             </div>
                         `).join('')}
@@ -4905,24 +5319,25 @@ function buildSettingsSectionHtml() {
                 ${aiCfgs.map(cfg => {
                     const snap = aiSnaps.find(s => s.provider === cfg.provider);
                     const nameMap = { openai: 'ChatGPT / OpenAI', gemini: 'Google Gemini', claude: 'Anthropic Claude' };
+                    const provAttr = escHtml(cfg.provider);
                     return `
                     <div class="ai-cfg-card">
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
                             <div style="display:flex;align-items:center;gap:7px;">
                                 <span class="ai-brand-mark">${aiBrandMap[cfg.provider] || SVG.sparkles}</span>
-                                <strong style="font-size:12px;">${nameMap[cfg.provider] || cfg.provider}</strong>
+                                <strong style="font-size:12px;">${escHtml(nameMap[cfg.provider] || cfg.provider)}</strong>
                                 <span style="font-size:10.5px;color:var(--accent-1);font-weight:700;">${escHtml(snap?.sourceBadge || (cfg.hasApiKey ? 'API Hazır' : 'CLI / Sayaç'))}</span>
                             </div>
                             <div style="display:flex;gap:5px;align-items:center;">
                                 <span class="num" style="font-size:10.5px;color:var(--text-2);">Limit: ${cfg.windowLimit} / ${Math.round(cfg.windowMinutes/60)}s</span>
-                                <button class="pill-btn" style="height:22px;font-size:10px;padding:0 7px;" onclick="send('bumpAiManualUsage',{provider:'${cfg.provider}',delta:1})">+1</button>
-                                <button class="pill-btn subtle" style="height:22px;font-size:10px;padding:0 7px;" onclick="send('resetAiManualUsage',{provider:'${cfg.provider}'})">Sıfırla</button>
+                                <button class="pill-btn" style="height:22px;font-size:10px;padding:0 7px;" data-act="bump-ai-usage" data-provider="${provAttr}">+1</button>
+                                <button class="pill-btn subtle" style="height:22px;font-size:10px;padding:0 7px;" data-act="reset-ai-usage" data-provider="${provAttr}">Sıfırla</button>
                             </div>
                         </div>
                         <div style="display:flex;gap:6px;align-items:center;">
-                            <input id="aiKey_${cfg.provider}" class="ai-key-inp" type="password" placeholder="${cfg.hasApiKey ? 'DPAPI Şifreli Anahtar Kayıtlı (Güncellemek için yazın)' : 'İsteğe bağlı API anahtarı (sk-... / AIza...)'}"/>
-                            <button class="pill-btn accent" style="height:28px;font-size:10.5px;" onclick="saveAiKeyFromInput('${cfg.provider}')">Kaydet</button>
-                            ${cfg.hasApiKey ? `<button class="pill-btn" style="height:28px;font-size:10.5px;color:var(--danger);border-color:var(--danger);" onclick="send('saveAiApiKey',{provider:'${cfg.provider}',apiKey:''})">Sil</button>` : ''}
+                            <input id="aiKey_${provAttr}" data-provider="${provAttr}" class="ai-key-inp" type="password" placeholder="${cfg.hasApiKey ? 'DPAPI Şifreli Anahtar Kayıtlı (Güncellemek için yazın)' : 'İsteğe bağlı API anahtarı (sk-... / AIza...)'}"/>
+                            <button class="pill-btn accent" style="height:28px;font-size:10.5px;" data-act="save-ai-key" data-provider="${provAttr}">Kaydet</button>
+                            ${cfg.hasApiKey ? `<button class="pill-btn" style="height:28px;font-size:10.5px;color:var(--danger);border-color:var(--danger);" data-act="delete-ai-key" data-provider="${provAttr}">Sil</button>` : ''}
                         </div>
                     </div>`;
                 }).join('')}
@@ -4998,15 +5413,48 @@ function buildSettingsSectionHtml() {
                     ${buildToggleSwitch(Boolean(state.crownPinned), "send('toggleCrownPinned')")}
                 </div>
             </div>
+            <div class="sp-group">
+                <div class="sp-group-title">
+                    <span>Susturulan Bildirim Uygulamaları (${(state.mutedNotificationApps || []).length})</span>
+                </div>
+                <div style="font-size:10.5px;color:var(--text-2);line-height:1.35;">
+                    Susturulan uygulamalar Dock rozetlerini ve Aurora bildirim açılırlarını tetiklemez (Windows İşlem Merkezi korunur).
+                </div>
+                ${(state.mutedNotificationApps || []).length === 0
+                    ? `<div style="font-size:11px;color:var(--text-2);padding:4px 0;">Henüz susturulan uygulama yok — Bildirim Merkezi'nden herhangi bir uygulamayı tek tıkla susturabilirsiniz.</div>`
+                    : `<div style="display:flex;flex-direction:column;gap:5px;">
+                        ${(state.mutedNotificationApps || []).map(appKey => `
+                            <div class="muted-app-row">
+                                <span style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(appKey)}</span>
+                                <button class="pill-btn" style="height:23px;padding:0 9px;font-size:10px;" data-act="toggle-mute-notif-app" data-app-key="${escHtml(appKey)}">Sesi Aç</button>
+                            </div>
+                        `).join('')}
+                    </div>`}
+            </div>
         `;
     }
 
     if (settingsSection === 'windows') {
         const sp = state.snapZonePreset || 'code6535';
+        const profiles = state.profiles || [];
+        const themesList = getThemesList();
+        const omniKey = state.omniHotkeyPreset || 'Alt+Space';
+        const shortcuts = [
+            ['OmniSearch Başlat', omniKey],
+            ['Kontrol Merkezi', 'Ctrl+Alt+A'],
+            ['Ayarlar & Stüdyo', 'Ctrl+Alt+S'],
+            ['Pencere / Dock Taşı', 'Alt + Sol Tık'],
+            ['Pencere / Dock Boyut', 'Alt + Sağ Tık'],
+            ['Cam Snap Bölgeleri', 'Shift + Sürükle'],
+            ['Uygulama Ses (Dock)', 'Alt + Tekerlek'],
+            ['Ses / Parlaklık Scrub', 'Durum Hapı Sürükle'],
+            ['Bildirim Merkezi', 'Win + N / Sağ Alt'],
+            ['Kapat / Geri Dön', 'ESC']
+        ];
         return `
             <div>
-                <div class="sp-title">Pencere Yönetimi & Kısayollar</div>
-                <div class="sp-sub">Pencereleri klavye ve fare hareketleriyle anında hizalayın; çalışma profilleri arasında geçiş yapın.</div>
+                <div class="sp-title">Pencere Yönetimi, Profiller & Kısayollar</div>
+                <div class="sp-sub">Pencereleri klavye ve fare hareketleriyle anında hizalayın; çalışma profillerini düzenleyin.</div>
             </div>
             <div class="sp-group">
                 <div class="sp-row">
@@ -5015,7 +5463,7 @@ function buildSettingsSectionHtml() {
                 </div>
                 <div class="sp-row">
                     <div><div class="sp-row-lbl">Başlat & Arama Kısayol Tuşu</div><div class="sp-row-desc">Klavyeden anında arama penceresini açar.</div></div>
-                    <button class="pill-btn" onclick="send('cycleOmniHotkey')">${SVG.bolt}<span>${escHtml(state.omniHotkeyPreset || 'Alt+Space')}</span></button>
+                    <button class="pill-btn" onclick="send('cycleOmniHotkey')">${SVG.bolt}<span>${escHtml(omniKey)}</span></button>
                 </div>
                 <div class="sp-row">
                     <div><div class="sp-row-lbl">Sol Alt + Sürükle Pencere Taşı / Boyutlandır</div><div class="sp-row-desc">Türkçe AltGr (@, €) ve Alt+Tab kesinlikle korunur.</div></div>
@@ -5036,21 +5484,92 @@ function buildSettingsSectionHtml() {
                 </div>
             </div>
             <div class="sp-group">
-                <div class="sp-group-title"><span>Çalışma Profilleri</span></div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    ${(state.profiles || []).map(p => `
-                        <button class="pill-btn ${p.active?'accent':''}" onclick="send('switchProfile',{id:'${p.id}'})">${SVG.bolt}<span>${escHtml(p.name)}</span></button>
-                    `).join('')}
+                <div class="sp-group-title">
+                    <span>Çalışma Profilleri (${profiles.length})</span>
+                    <button class="pill-btn accent" style="height:23px;font-size:10px;padding:0 9px;" data-act="new-profile">${SVG.plus}<span>Yeni Profil</span></button>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                    ${profiles.map(p => {
+                        const pidAttr = escHtml(p.id);
+                        const thMeta = themesList.find(x => x.id === p.themeId);
+                        const dmLabel = p.dockMode === 'SmartDodge' ? 'Yüzen' : (p.dockMode === 'AutoHide' ? 'Oto-Gizle' : (p.dockMode === 'AlwaysVisible' ? 'Sabit' : ''));
+                        const metaParts = [thMeta?.name || p.themeId, dmLabel, p.focusModeEnabled ? 'Odak Açık' : '', p.widgetsEnabled === false ? 'Widget Kapalı' : ''].filter(Boolean);
+                        return `
+                        <div class="prof-card ${p.active?'active':''}">
+                            <div style="flex:1;min-width:0;cursor:pointer;" data-act="switch-profile" data-profile-id="${pidAttr}">
+                                <div style="display:flex;align-items:center;gap:6px;">
+                                    <strong style="font-size:12px;">${escHtml(p.name)}</strong>
+                                    ${p.active ? `<span style="font-size:9.5px;font-weight:800;color:var(--accent-1);">● Aktif</span>` : ''}
+                                </div>
+                                <div style="font-size:10px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(p.description || metaParts.join(' · ') || 'Tek tıkla geçiş')}</div>
+                            </div>
+                            <div style="display:flex;gap:4px;align-items:center;flex-shrink:0;">
+                                <button class="pill-btn ${p.active?'accent':''}" style="height:23px;padding:0 8px;font-size:10px;" data-act="switch-profile" data-profile-id="${pidAttr}">${p.active ? 'Aktif' : 'Seç'}</button>
+                                <button class="micro-btn" style="width:23px;height:23px;" title="Profili Düzenle" data-act="edit-profile" data-profile-id="${pidAttr}">${SVG.sliders}</button>
+                                ${profiles.length > 1 ? `<button class="micro-btn danger" style="width:23px;height:23px;" title="Profili Sil" data-act="delete-profile" data-profile-id="${pidAttr}">${SVG.trash}</button>` : ''}
+                            </div>
+                        </div>`;
+                    }).join('')}
+                </div>
+                ${editingProfileId !== null && profileDraft ? `
+                <div class="prof-editor">
+                    <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:800;">
+                        <span>${editingProfileId === '__new__' ? 'Yeni Çalışma Profili' : 'Profili Düzenle'}</span>
+                        <button class="micro-btn" style="width:20px;height:20px;" data-act="cancel-profile-edit">${SVG.close}</button>
+                    </div>
+                    <div class="prof-form-grid">
+                        <div>
+                            <div style="font-size:9.5px;color:var(--text-2);margin-bottom:3px;font-weight:700;">Profil Adı</div>
+                            <input id="profNameInp" class="prof-inp" type="text" value="${escHtml(profileDraft.name)}" placeholder="Örn: Derin Odak" />
+                        </div>
+                        <div>
+                            <div style="font-size:9.5px;color:var(--text-2);margin-bottom:3px;font-weight:700;">Açıklama</div>
+                            <input id="profDescInp" class="prof-inp" type="text" value="${escHtml(profileDraft.description || '')}" placeholder="Kısa özet..." />
+                        </div>
+                        <div>
+                            <div style="font-size:9.5px;color:var(--text-2);margin-bottom:3px;font-weight:700;">Tema</div>
+                            <select id="profThemeSel" class="prof-inp">
+                                ${themesList.map(th => `<option value="${escHtml(th.id)}" ${profileDraft.themeId===th.id?'selected':''}>${escHtml(th.name)} (${escHtml(th.mode)})</option>`).join('')}
+                            </select>
+                        </div>
+                        <div>
+                            <div style="font-size:9.5px;color:var(--text-2);margin-bottom:3px;font-weight:700;">Dock Modu</div>
+                            <select id="profDockSel" class="prof-inp">
+                                <option value="AlwaysVisible" ${profileDraft.dockMode==='AlwaysVisible'?'selected':''}>Sabit Çubuk</option>
+                                <option value="SmartDodge" ${profileDraft.dockMode==='SmartDodge'?'selected':''}>Yüzen Akıllı</option>
+                                <option value="AutoHide" ${profileDraft.dockMode==='AutoHide'?'selected':''}>Oto-Gizle</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:2px;">
+                        <div style="display:flex;gap:12px;align-items:center;font-size:11px;font-weight:600;">
+                            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input id="profFocusChk" type="checkbox" ${profileDraft.focusModeEnabled?'checked':''}/> Odak / Sessiz Mod</label>
+                            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input id="profWidgetsChk" type="checkbox" ${profileDraft.widgetsEnabled!==false?'checked':''}/> Masaüstü Widget'ları</label>
+                        </div>
+                        <div style="display:flex;gap:6px;">
+                            <button class="pill-btn subtle" style="height:26px;font-size:10.5px;" data-act="cancel-profile-edit">Vazgeç</button>
+                            <button class="pill-btn accent" style="height:26px;font-size:10.5px;" data-act="save-profile-edit">Kaydet</button>
+                        </div>
+                    </div>
+                </div>` : ''}
+            </div>
+            <div class="sp-group">
+                <div class="sp-group-title"><span>Tüm Klavye & Fare Kısayolları</span></div>
+                <div class="kbd-cheatsheet">
+                    ${shortcuts.map(([lbl, key]) => `<div class="kbd-item"><strong>${escHtml(lbl)}</strong><span class="kbd-cap">${escHtml(key)}</span></div>`).join('')}
                 </div>
             </div>
         `;
     }
 
     // Section 6: System & Updates
+    const diag = state.diagnostics || null;
+    const hks = Array.isArray(diag?.hotkeys) ? diag.hotkeys : [];
+    const hkOkCount = hks.filter(h => h.ok).length;
     return `
         <div>
             <div class="sp-title">Sistem, Eco Guard & Güncelleme</div>
-            <div class="sp-sub">Project Aurora v${escHtml(state.version || '5.0.0')} — Saf Rust + Tek Paylaşımlı WebView2 Motoru.</div>
+            <div class="sp-sub">Project Aurora v${escHtml(state.version || '8.3.0')} — Saf Rust + Tek Paylaşımlı WebView2 Motoru.</div>
         </div>
         <div class="sp-group">
             <div class="sp-row">
@@ -5071,10 +5590,52 @@ function buildSettingsSectionHtml() {
             </div>
         </div>
         <div class="sp-group">
+            <div class="sp-group-title">
+                <span>Sistem Sağlığı, Tanılama & Kendi Kendini Onarma</span>
+                <button class="pill-btn accent" style="height:22px;font-size:10px;padding:0 9px;" onclick="send('runSelfHeal',{target:'all'})">${SVG.refresh}<span>Tümünü Onar</span></button>
+            </div>
+            <div class="diag-grid">
+                <div class="diag-pill">
+                    <span>Klavye Hook</span>
+                    <span style="display:inline-flex;align-items:center;gap:5px;"><span class="diag-dot ${diag ? (diag.kbdHookOk ? '' : 'err') : 'warn'}"></span>${diag ? (diag.kbdHookOk ? 'Aktif' : 'Hata') : 'Hazır'}</span>
+                </div>
+                <div class="diag-pill">
+                    <span>Fare Hook</span>
+                    <span style="display:inline-flex;align-items:center;gap:5px;"><span class="diag-dot ${diag ? (diag.mouseHookOk ? '' : 'err') : 'warn'}"></span>${diag ? (diag.mouseHookOk ? 'Aktif' : 'Hata') : 'Hazır'}</span>
+                </div>
+                <div class="diag-pill">
+                    <span>Global Kısayollar</span>
+                    <span class="num" style="display:inline-flex;align-items:center;gap:5px;"><span class="diag-dot ${hks.length && hkOkCount < hks.length ? 'warn' : ''}"></span>${hks.length ? `${hkOkCount}/${hks.length} OK` : 'Aktif'}</span>
+                </div>
+                <div class="diag-pill">
+                    <span>WebView2 Yüzeyler</span>
+                    <span class="num" style="display:inline-flex;align-items:center;gap:5px;"><span class="diag-dot ${diag && diag.widgetsReady === false ? 'warn' : ''}"></span>${diag ? `1+${diag.dockReadyCount ?? 0}/${diag.dockTotalCount ?? 0} · W:${diag.widgetsReady?'✓':'...'}` : 'Hazır'}</span>
+                </div>
+                <div class="diag-pill">
+                    <span>Taskbar AppBar</span>
+                    <span style="display:inline-flex;align-items:center;gap:5px;"><span class="diag-dot"></span>${diag?.nativeTaskbarSuppressed ? 'Bastırıldı' : 'Standart'}</span>
+                </div>
+                <div class="diag-pill">
+                    <span>SQLite & Güvenli Mod</span>
+                    <span style="display:inline-flex;align-items:center;gap:5px;"><span class="diag-dot ${(diag?.dbRecovery || diag?.safeMode) ? 'warn' : ''}"></span>${diag?.safeMode ? 'Güvenli Mod' : (diag?.dbRecovery ? 'Kurtarıldı' : 'Sağlıklı')}</span>
+                </div>
+            </div>
+            ${hks.length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;">
+                ${hks.map(h => `<span class="dw-meta-tag" style="${h.ok ? '' : 'color:var(--danger);border-color:var(--danger);'}">${escHtml(h.label)}: ${h.ok ? '✓' : '✗'}</span>`).join('')}
+            </div>` : ''}
+            ${diag?.logsPath ? `<div style="font-size:10px;color:var(--text-2);font-family:var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(diag.logsPath)}">Günlük: ${escHtml(diag.logsPath)}</div>` : ''}
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="pill-btn" style="height:25px;font-size:10.5px;" onclick="send('runSelfHeal',{target:'hotkeys'})">${SVG.bolt}<span>Kısayolları Yenile</span></button>
+                <button class="pill-btn" style="height:25px;font-size:10.5px;" onclick="send('runSelfHeal',{target:'taskbar'})">${SVG.desktop}<span>Görev Çubuğunu Eşitle</span></button>
+                <button class="pill-btn" style="height:25px;font-size:10.5px;" onclick="send('runSelfHeal',{target:'iconCache'})">${SVG.trash}<span>İkon Önbelleğini Temizle</span></button>
+                <button class="pill-btn" style="height:25px;font-size:10.5px;" onclick="send('openLogsFolder')">${SVG.folder}<span>Günlük Klasörünü Aç</span></button>
+            </div>
+        </div>
+        <div class="sp-group">
             <div class="sp-group-title"><span>Yedekleme & Güncelleme</span></div>
             <div style="display:flex;gap:7px;flex-wrap:wrap;">
-                <button class="pill-btn" onclick="send('exportBackup')">${SVG.exportPkg}<span>Tüm Ayar & Widget'ları Yedekle</span></button>
-                <button class="pill-btn" onclick="send('importBackup')">${SVG.inbox}<span>Yedekten Geri Yükle</span></button>
+                <button class="pill-btn" onclick="send('exportBackupDialog')">${SVG.exportPkg}<span>Yedek Dosyası Kaydet...</span></button>
+                <button class="pill-btn" onclick="send('importBackupDialog')">${SVG.inbox}<span>Yedekten Geri Yükle...</span></button>
                 <button class="pill-btn" ${state.updateDownloading?'disabled':''} onclick="send('checkForUpdates')">${SVG.refresh}<span>${escHtml(state.updateStatus || 'Güncelleme Kontrol Et')}</span></button>
                 ${state.updateAvailable ? `<button class="pill-btn accent" onclick="send('installAvailableUpdate')">İndir ve Güncelle (v${escHtml(state.updateLatestVersion||'')})</button>` : ''}
                 ${state.repoUrl ? `<button class="pill-btn subtle" onclick="send('openUri',{uri:state.repoUrl})">GitHub ↗</button>` : ''}
@@ -5215,22 +5776,15 @@ function buildControlTab() {
                         </div>
                     </div>
                     ${sessions.length === 0 ? `<div style="font-size:11.5px;color:var(--text-2);">Şu an ses çalan aktif uygulama oturumu yok.</div>` :
-                      sessions.slice(0, 4).map(s => {
-                        const outs = state.audioOutputs || [];
-                        const showRoute = Boolean(state.perAppRoutingSupported) && outs.length > 1;
-                        const curDev = (s.routedDeviceId || '').toLowerCase();
-                        return `
-                        <div class="slider-row" style="margin-bottom:6px;gap:6px;">
-                            <span style="width:76px;font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(s.name)}">${escHtml(s.name)}</span>
-                            <input type="range" min="0" max="100" value="${s.volume}" oninput="send('setAppVolume',{pid:${s.pid},value:+this.value})" />
-                            <span class="num" style="width:30px;text-align:right;font-size:10.5px;">%${s.volume}</span>
-                            ${showRoute ? `
-                                <select class="app-route-sel" onchange="routeAppAudioByIdx(${s.pid}, this.value)" title="Bu uygulamanın ses çıkış cihazını bağımsız yönlendir">
-                                    <option value="-1" ${!curDev ? 'selected' : ''}>Varsayılan</option>
-                                    ${outs.map((ep, idx) => `<option value="${idx}" ${curDev && (ep.id || '').toLowerCase() === curDev ? 'selected' : ''}>${escHtml(ep.name)}</option>`).join('')}
-                                </select>` : ''}
-                        </div>`;
-                      }).join('')}
+                      sessions.slice(0, 8).map(s => `
+                        <div class="slider-row" style="margin-bottom:5px;gap:6px;">
+                            <button class="micro-btn ${s.muted ? 'danger' : ''}" style="width:22px;height:22px;flex-shrink:0;" data-act="toggle-app-mute" data-pid="${Number(s.pid)}" title="${s.muted ? 'Sesini Aç' : 'Uygulamayı Sustur'}">${s.muted ? SVG.mute : SVG.vol}</button>
+                            <span style="width:82px;font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${s.muted?'opacity:0.55;text-decoration:line-through;':''}" title="${escHtml(s.name)}">${escHtml(s.name)}</span>
+                            <input type="range" min="0" max="100" value="${s.volume}" oninput="send('setAppVolume',{pid:${Number(s.pid)},value:+this.value})" />
+                            <span class="num" style="width:32px;text-align:right;font-size:10.5px;${s.muted?'color:var(--danger);':''}">${s.muted ? 'Sessiz' : '%' + s.volume}</span>
+                        </div>`).join('')}
+                    ${sessions.length > 0 && !state.perAppRoutingSupported && (state.audioOutputs || []).length > 1
+                        ? `<div style="font-size:9.5px;color:var(--text-2);margin-top:4px;">Not: Uygulama bazlı çıkış yönlendirme için Windows Sistem &gt; Ses Karıştırıcı kullanın.</div>` : ''}
                 </div>
             </div>
         </div>
@@ -5427,244 +5981,6 @@ function buildMetricsTab() {
                             ${n.body ? `<div style="color:var(--text-2);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:1px;">${escHtml(n.body)}</div>` : ''}
                         </div>
                     `).join('') || `<div style="font-size:11.5px;color:var(--text-2);">Aktif bildirim yok.</div>`}
-                </div>
-            </div>
-        </div>
-    `;
-}
-
-function buildStudioTab() {
-    const curT = state.theme || {};
-    const c = curT.colors || {};
-    const a1Val = (c.accentPrimary || '#38BDF8').slice(0, 7).toLowerCase();
-    const a2Val = (c.accentSecondary || '#818CF8').slice(0, 7).toLowerCase();
-    const s1Val = (c.surface1 || '#0F172A').slice(0, 7).toLowerCase();
-    const s2Val = (c.surface2 || '#162038').slice(0, 7).toLowerCase();
-    const t1Val = (c.textPrimary || '#F8FAFC').slice(0, 7).toLowerCase();
-    const opPct = Math.round((curT.surfaceOpacity ?? 0.92) * 100);
-    const ratio = typeof curT.contrastRatio === 'number' ? curT.contrastRatio.toFixed(1) : '14.0';
-    const wcagOk = curT.meetsWcagAA !== false;
-    const isPinnedBar = state.dockMode === 'AlwaysVisible';
-
-    return `
-        <div class="bento-grid">
-            <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:6px;">
-                <div>
-                    <div class="card-title">
-                        <span class="card-title-l">${SVG.palette}<span>2026 Tema Mimarileri</span></span>
-                        <span class="studio-tip">${escHtml(curT.styleTag || 'Modern Cam')}</span>
-                    </div>
-                    <div class="theme-gallery">
-                        ${getThemesList().map(t => {
-                            const active = curT.id === t.id;
-                            const vs = t.visualStyle || 'liquid-glass';
-                            const s1 = active ? (c.surface1 || t.surface1) : (t.surface1 || '#0F172A');
-                            const s2 = active ? (c.surface2 || t.surface2) : (t.surface2 || '#162038');
-                            const ac1 = active ? (c.accentPrimary || t.accent) : (t.accent || '#38BDF8');
-                            const ac2 = active ? (c.accentSecondary || t.accent2) : (t.accent2 || ac1);
-                            let miniBg = `background:linear-gradient(145deg,${s1},${s2});`;
-                            if (vs === 'mono-matrix') {
-                                miniBg = `background:radial-gradient(rgba(255,255,255,0.22) 1px, transparent 1px) 0 0 / 6px 6px, linear-gradient(145deg,${s1},${s2});`;
-                            } else if (vs === 'cyber-prism') {
-                                miniBg = `background:linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px) 0 0 / 8px 8px, linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px) 0 0 / 8px 8px, linear-gradient(145deg,${s1},${s2});border-top-color:${ac1};`;
-                            } else if (vs === 'bento-silk') {
-                                miniBg = `background:linear-gradient(180deg,${s2},${s1});`;
-                            }
-                            const miniDockBg = vs === 'bento-silk' ? '#FFFFFF' : s2;
-                            const miniCrownBg = vs === 'bento-silk' ? '#FFFFFF' : ac1;
-                            return `
-                            <div class="theme-card ${active ? 'active' : ''}" onclick="send('applyTheme',{id:'${t.id}'})" title="${escHtml(t.desc || t.name)}">
-                                <div class="theme-mini tm-${escHtml(vs)}" style="${miniBg}">
-                                    <div class="theme-mini-crown" style="background:${miniCrownBg};"></div>
-                                    <div class="theme-mini-dock" style="background:${miniDockBg};border-color:${vs==='cyber-prism'?ac1:(vs==='bento-silk'?'rgba(20,22,26,0.14)':'rgba(255,255,255,0.22)')};">
-                                        <span class="theme-mini-dot" style="background:${ac1};"></span>
-                                        <span class="theme-mini-dot" style="background:${ac2};"></span>
-                                        <span class="theme-mini-dot" style="background:${t.isLight ? '#14161A' : '#E2E8F0'};opacity:0.75;"></span>
-                                    </div>
-                                </div>
-                                <div class="theme-card-meta">
-                                    <span class="theme-card-name">${escHtml(t.name)}</span>
-                                    <span class="theme-card-tag">${escHtml(t.styleTag || t.mode)}</span>
-                                </div>
-                            </div>`;
-                        }).join('')}
-                    </div>
-
-                    <div class="color-studio">
-                        <div class="studio-sec-lbl" style="margin-bottom:0;">
-                            <span>Tema Renklerini Özelleştir</span>
-                            <div style="display:inline-flex;align-items:center;gap:5px;">
-                                <span id="cpWcagBadge" class="wcag-pill num ${wcagOk ? '' : 'warn'}" title="Metin / Yüzey okunabilirlik kontrast oranı">${ratio}:1 ${wcagOk ? 'AA✓' : 'Düşük'}</span>
-                                <button id="cpResetBtn" class="pill-btn" style="height:20px;padding:0 7px;font-size:9.5px;display:${curT.hasCustomColors ? 'inline-flex' : 'none'};" onclick="send('resetThemeColors',{themeId:'${escHtml(curT.id || '')}'})" title="Aktif temayı kendi varsayılan renklerine döndür">
-                                    Sıfırla
-                                </button>
-                            </div>
-                        </div>
-                        <div class="swatch-row">
-                            ${CURATED_ACCENT_PRESETS.map(sw => `
-                                <button class="swatch-btn" title="${sw.name}" style="background:linear-gradient(135deg,${sw.a1},${sw.a2});" onclick="applyAccentPreset('${sw.a1}','${sw.a2}')"></button>
-                            `).join('')}
-                        </div>
-                        <div class="color-pickers-grid">
-                            <label class="cp-slot" title="Ana Vurgu Rengi">
-                                <input id="cpAccent1" type="color" value="${a1Val}" oninput="queueThemeColorPatch({accentPrimary:this.value})" />
-                                <span class="cp-lbl">Vurgu 1</span>
-                            </label>
-                            <label class="cp-slot" title="İkincil Vurgu Rengi">
-                                <input id="cpAccent2" type="color" value="${a2Val}" oninput="queueThemeColorPatch({accentSecondary:this.value})" />
-                                <span class="cp-lbl">Vurgu 2</span>
-                            </label>
-                            <label class="cp-slot" title="Ana Yüzey Rengi">
-                                <input id="cpSurface1" type="color" value="${s1Val}" oninput="queueThemeColorPatch({surface1:this.value})" />
-                                <span class="cp-lbl">Yüzey 1</span>
-                            </label>
-                            <label class="cp-slot" title="İkincil Yüzey Rengi">
-                                <input id="cpSurface2" type="color" value="${s2Val}" oninput="queueThemeColorPatch({surface2:this.value})" />
-                                <span class="cp-lbl">Yüzey 2</span>
-                            </label>
-                            <label class="cp-slot" title="Birincil Metin Rengi">
-                                <input id="cpText1" type="color" value="${t1Val}" oninput="queueThemeColorPatch({textPrimary:this.value})" />
-                                <span class="cp-lbl">Metin</span>
-                            </label>
-                        </div>
-                        <div class="slider-row" style="margin-bottom:0;gap:7px;">
-                            <span style="font-size:10px;font-weight:700;color:var(--text-2);width:54px;">Opaklık</span>
-                            <input id="cpOpacityRange" type="range" min="55" max="100" value="${opPct}" oninput="onThemeOpacitySlide(this.value)" />
-                            <span id="cpOpacityLbl" class="num" style="width:32px;text-align:right;font-size:10px;color:var(--text-2);">%${opPct}</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
-                <div>
-                    <div class="card-title" style="margin-bottom:6px;">
-                        <span class="card-title-l">${SVG.monitor}<span>Sabit Bar & Dock</span></span>
-                        <span class="studio-tip">Pin: Sabit Bar ↔ Kaçınma</span>
-                    </div>
-                    <div class="slider-row" style="margin-bottom:6px;" title="Simgeleri sağa/sola kaydırmadan (0px hedef sapması) sadece yukarı/yana yükselterek vurgular">
-                        <span style="font-size:11px;width:96px;color:var(--text-1);font-weight:600;">Simge Hover</span>
-                        <input type="range" min="0" max="80" value="${state.dockMagnification}" oninput="send('setMagnification',{value:+this.value})" />
-                        <span class="num" style="width:32px;text-align:right;font-size:11px;color:var(--text-2);">%${state.dockMagnification}</span>
-                    </div>
-                    <div class="studio-chip-row">
-                        <button class="pill-btn ${isPinnedBar?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('cycleDockVisibilityMode')" title="Sabit Bar (uçtan uca ince bar) / Akıllı Kaçınma (yüzen pill, %100 tam ekran) / Oto-Gizle">
-                            ${SVG.pin}<span>Mod: ${state.dockMode==='SmartDodge' ? 'Akıllı Kaçınma' : (state.dockMode==='AutoHide' ? 'Oto-Gizle' : 'Sabit Bar')}</span>
-                        </button>
-                        <button class="pill-btn ${state.dockBarLayout==='Split3Zone'?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('toggleDockBarLayout')" title="Sabit Bar modunda ikon yerleşimi: Merkez Odaklı veya 3 Bölgeli (Sol Ara / Orta Uygulamalar / Sağ Araçlar)">
-                            ${SVG.grid}<span>Bar: ${state.dockBarLayout==='Split3Zone' ? '3 Bölgeli' : 'Merkez'}</span>
-                        </button>
-                        <button class="pill-btn ${(state.dockEdge && state.dockEdge!=='Bottom') || (state.dockOffsetPercent && state.dockOffsetPercent!==0)?'accent':''}" style="height:24px;font-size:10.5px;" onclick="cycleDockEdge()" title="Dock kenar konumunu değiştir (veya Dock üzerinde Alt+Sol Tık ile sürükleyip Alt/Sol/Sağ kenara bırak)">
-                            ${SVG.snapL}<span>Konum: ${state.dockEdge==='Left' ? 'Sol' : (state.dockEdge==='Right' ? 'Sağ' : 'Alt')}</span>
-                        </button>
-                        <button class="pill-btn ${(state.dockDensity!=='Standard' || (state.dockScalePercent && state.dockScalePercent!==100))?'accent':''}" style="height:24px;font-size:10.5px;" onclick="cycleDockDensity()" title="Dock yoğunluğunu değiştir (Alt+Sağ Tık Sürükle ile canlı %75–%135 ölçeklenebilir)">
-                            ${SVG.sliders}<span>Boyut: ${(state.dockScalePercent && state.dockScalePercent!==100) ? ('%' + state.dockScalePercent) : (state.dockDensity==='Compact' ? 'Kompakt' : (state.dockDensity==='Cozy' ? 'Geniş' : 'Standart'))}</span>
-                        </button>
-                        <button class="pill-btn ${state.reserveDockWorkArea!==false && isPinnedBar?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('toggleReserveDockWorkArea')" title="Sabit Bar modunda tam ekran pencereler barın hemen üstünde hizalanır; Akıllı Kaçınma'da otomatik %100 tam ekran olur">
-                            ${SVG.snapC}<span>Alan Ayır: ${state.reserveDockWorkArea!==false && isPinnedBar ? 'Açık' : 'Kapalı'}</span>
-                        </button>
-                        <button class="pill-btn ${state.nativeTaskbarHidden?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('toggleHideNativeTaskbar')" title="Aurora açıkken Windows görev çubuğunu tamamen kapatır; kapanınca otomatik geri açar">
-                            ${SVG.desktop}<span>Win Barı: ${state.nativeTaskbarHidden ? 'Kapalı' : 'Açık'}</span>
-                        </button>
-                        <button class="pill-btn ${state.perMonitorFilter?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('togglePerMonitorFilter')">
-                            ${SVG.monitor}<span>Ekran: ${state.perMonitorFilter ? 'Bu Ekran' : 'Tümü'} (${state.monitorCount || 1})</span>
-                        </button>
-                        <button class="pill-btn ${state.dwmLivePreview!==false?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('toggleDwmLivePreview')">
-                            ${SVG.layers}<span>DWM 60 FPS</span>
-                        </button>
-                        <button class="pill-btn ${state.showClockSeconds?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('toggleClockSeconds')">
-                            ${SVG.timer}<span>Saniye: ${state.showClockSeconds ? 'Açık' : 'Kapalı'}</span>
-                        </button>
-                        ${((state.dockScalePercent && state.dockScalePercent!==100) || (state.dockOffsetPercent && state.dockOffsetPercent!==0)) ? `
-                        <button class="pill-btn" style="height:24px;font-size:10.5px;" onclick="send('resetDockTransform')" title="Dock konumunu ortala ve boyutunu %100'e sıfırla">
-                            <span>Dock Sıfırla</span>
-                        </button>` : ''}
-                    </div>
-
-                    <div class="studio-sec">
-                        <div class="studio-sec-lbl"><span>Çalışma Profilleri</span></div>
-                        <div class="studio-chip-row">
-                            ${(state.profiles || []).map(p => `
-                                <button class="pill-btn ${p.active?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('switchProfile',{id:'${p.id}'})">${escHtml(p.name)}</button>
-                            `).join('')}
-                        </div>
-                    </div>
-
-                    <div class="studio-sec">
-                        <div class="studio-sec-lbl"><span>Pencere, OSD & Kısayollar</span></div>
-                        <div class="studio-chip-row">
-                            <button class="pill-btn ${state.altDragEnabled!==false?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('toggleAltDrag')" title="Pencerelerde ve Dock'ta: Alt+Sol Tık ile taşı/kenara yasla, Alt+Sağ Tık ile boyutlandır">
-                                ${SVG.moveWin}<span>Alt+Sürükle: ${state.altDragEnabled!==false ? 'Açık' : 'Kapalı'}</span>
-                            </button>
-                            <button class="pill-btn ${state.snapZonesEnabled!==false?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('toggleSnapZones')" title="Pencere sürüklerken Shift tuşuna basınca cam bölgeler açılır">
-                                ${SVG.grid}<span>Shift+Bölge: ${state.snapZonesEnabled!==false ? 'Açık' : 'Kapalı'}</span>
-                            </button>
-                            <button class="pill-btn" style="height:24px;font-size:10.5px;" onclick="cycleSnapZonePreset()" title="Shift+Sürükle bölge yerleşim şablonunu değiştir">
-                                ${SVG.snapL}<span>Bölge: ${snapPresetLabel(state.snapZonePreset)}</span>
-                            </button>
-                            <button class="pill-btn ${state.hardwareOsdEnabled!==false?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('toggleHardwareOsd')" title="Ses, Parlaklık, Mikrofon, CapsLock ve NumLock değişimlerini Üst Damla'da canlı göster (Windows ses kutusunu gizler)">
-                                ${SVG.vol}<span>Canlı OSD: ${state.hardwareOsdEnabled!==false ? 'Açık' : 'Kapalı'}</span>
-                            </button>
-                            <button class="pill-btn ${state.sysNotifBridge!==false?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('toggleSysNotifBridge')">
-                                ${SVG.bell}<span>Bildirimler</span>
-                            </button>
-                            <button class="pill-btn ${state.winKeyOmni?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('toggleWinKeyOmni')">
-                                ${SVG.search}<span>Win Tuşu</span>
-                            </button>
-                            <button class="pill-btn" style="height:24px;font-size:10.5px;" onclick="send('cycleOmniHotkey')">
-                                ${SVG.bolt}<span>${escHtml(state.omniHotkeyPreset || 'Alt+Space')}</span>
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="studio-sec">
-                        <div class="studio-sec-lbl"><span>Sistem & Yedekleme</span></div>
-                        <div class="studio-chip-row">
-                            <button class="pill-btn ${state.startupEnabled?'accent':''}" style="height:24px;font-size:10.5px;" onclick="send('toggleStartup')">
-                                ${SVG.bolt}<span>Oto-Başlat</span>
-                            </button>
-                            <button class="pill-btn" style="height:24px;font-size:10.5px;" onclick="send('exportBackup')">
-                                ${SVG.exportPkg}<span>Yedekle</span>
-                            </button>
-                            <button class="pill-btn" style="height:24px;font-size:10.5px;" onclick="send('importBackup')">
-                                ${SVG.inbox}<span>Geri Yükle</span>
-                            </button>
-                            <button class="pill-btn" style="height:24px;font-size:10.5px;" onclick="openOnboardingTour()">
-                                ${SVG.sparkles}<span>Hızlı Tur</span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                ${state.updateAvailable ? `
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:12px;background:linear-gradient(135deg,rgba(52,211,153,0.16),var(--accent-soft));border:1px solid rgba(52,211,153,0.45);margin-bottom:7px;">
-                    <div style="min-width:0;flex:1;">
-                        <div style="font-size:11.5px;font-weight:800;color:var(--text-1);display:flex;align-items:center;gap:6px;">
-                            <span style="color:var(--success);">✦</span>
-                            <span>Yeni Sürüm Hazır: v${escHtml(state.updateLatestVersion || '')}</span>
-                        </div>
-                        ${state.updateDownloading ? `
-                        <div style="margin-top:4px;height:5px;border-radius:99px;background:rgba(255,255,255,0.12);overflow:hidden;">
-                            <div style="height:100%;width:${Math.max(4, Math.min(100, state.updateDownloadPercent || 0))}%;background:linear-gradient(90deg,var(--success),var(--accent-1));transition:width 0.18s ease;"></div>
-                        </div>` : `
-                        <div style="font-size:10px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Ayarlarınız korunarak GitHub üzerinden tek tıkla güncellenir</div>`}
-                    </div>
-                    <button class="pill-btn accent" style="height:26px;font-size:10.5px;flex-shrink:0;" ${state.updateDownloading ? 'disabled' : ''} onclick="send('installAvailableUpdate')">
-                        ${SVG.refresh}<span>${state.updateDownloading ? escHtml(state.updateStatus || 'İndiriliyor...') : 'İndir ve Güncelle'}</span>
-                    </button>
-                </div>` : ''}
-
-                <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid var(--border-subtle);gap:5px;flex-wrap:nowrap;">
-                    <div style="display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:nowrap;overflow:hidden;">
-                        <button class="pill-btn" style="height:24px;padding:0 9px;font-size:10.5px;" ${state.updateDownloading ? 'disabled' : ''} onclick="send('checkForUpdates')" title="GitHub Releases üzerinden yeni sürümü kontrol et">
-                            ${SVG.refresh}<span>Kontrol Et · ${escHtml(state.updateStatus || ('v' + (state.version || '2.0.0')))}</span>
-                        </button>
-                        <button class="pill-btn ${state.autoCheckUpdatesEnabled!==false?'accent':''}" style="height:24px;padding:0 8px;font-size:10px;" onclick="send('toggleAutoCheckUpdates')" title="Yeni sürüm çıktığında Üst Damla'da otomatik bildirim göster">
-                            <span>Oto: ${state.autoCheckUpdatesEnabled!==false ? 'Açık' : 'Kapalı'}</span>
-                        </button>
-                        ${state.repoUrl ? `<button class="pill-btn subtle" style="height:24px;font-size:10px;padding:0 7px;" onclick="send('openUri',{uri:state.repoUrl})" title="GitHub deposunu aç"><span>GitHub</span></button>` : ''}
-                    </div>
-                    <button class="pill-btn" style="border-color:var(--danger);color:var(--danger);height:24px;padding:0 9px;font-size:10.5px;flex-shrink:0;" onclick="send('exitAurora')">${SVG.power}<span>Çıkış</span></button>
                 </div>
             </div>
         </div>
@@ -5990,7 +6306,7 @@ function renderOmniList(query, skipFileDispatch = false) {
     // G. Built-In Aurora Quick Commands
     if (omniFilter === 'all' || omniFilter === 'setting') {
         const quickCmds = [
-            { badge: 'Widget', title: 'Widget Stüdyosunu Aç (14 Alt Dock + 16 Masaüstü)', sub: '4 bölgeli Pro Dock widgetları, Ses/Parlaklık kaydırıcı, AI Kota', kw: 'widget galeri saat muzik ai kota chatgpt gemini claude masaustu ses parlaklik', run: () => openSettingsModal('widgets') },
+            { badge: 'Widget', title: 'Widget Stüdyosunu Aç (15 Alt Dock + 24 Masaüstü)', sub: '4 bölgeli Pro Dock widgetları, Ses/Parlaklık kaydırıcı, AI Kota', kw: 'widget galeri saat muzik ai kota chatgpt gemini claude masaustu ses parlaklik', run: () => openSettingsModal('widgets') },
             { badge: 'Dock', title: 'Alt Dock Widget\'larını Sürükle ve Düzenle', sub: '4 bölge arasında sürükle-bırak düzenleme modu', kw: 'dock duzenle widget tasi surukle edit bolge', run: () => send('setDockEditMode', { active: true }) },
             { badge: 'Widget', title: 'Masaüstü Widget\'larını Sürükle ve Düzenle', sub: '16px manyetik ızgara düzenleme modu', kw: 'widget duzenle tasi surukle edit', run: () => send('setWidgetEditMode', { active: true }) },
             { badge: 'Ayarlar', title: 'Aurora Ayarlar & 26 Tema Stüdyosunu Aç', sub: 'Görünüm, Görev Çubuğu Dallanma, Widget\'lar', kw: 'aurora ayarlar tema dallanma studio settings', run: () => openSettingsModal('appearance') },
@@ -6021,7 +6337,7 @@ function renderOmniList(query, skipFileDispatch = false) {
             { badge: 'Sistem', title: 'Mikrofonu Sessize Al / Aç', sub: 'Global Mic Mute', kw: 'mikrofon mic mute sessiz toplanti', run: () => send('toggleMicMute') },
             { badge: 'Sistem', title: 'Güncellemeleri Kontrol Et (GitHub)', sub: 'Yeni Project Aurora sürümü var mı kontrol et', kw: 'guncelleme kontrol update surum github yeni', run: () => send('checkForUpdates') },
             { badge: 'Sistem', title: 'Yeni Sürümü İndir ve Güncelle', sub: 'GitHub Releases üzerinden tek tıkla otomatik kur', kw: 'guncelle indir yukle install update aurora', run: () => send('installAvailableUpdate') },
-            { badge: 'Sistem', title: 'Aurora Ayarlarını Yedekle (.aurora-backup)', sub: 'Tema, sabitler ve tüm tercihleri kaydet', kw: 'yedek backup export disa aktar', run: () => send('exportBackup') },
+            { badge: 'Sistem', title: 'Aurora Ayarlarını Yedekle (.aurora-backup)', sub: 'Tema, sabitler ve tüm tercihleri kaydet', kw: 'yedek backup export disa aktar', run: () => send('exportBackupDialog') },
             { badge: 'Sistem', title: 'Bilgisayarı Uyku Moduna Al', sub: 'Sleep', kw: 'uyku sleep kapat', run: () => send('sleepPc') },
             { badge: 'Sistem', title: 'Ekranı Kilitle', sub: 'Lock PC', kw: 'kilit lock oturum', run: () => send('lockPc') },
             { badge: 'Görünüm', title: 'Sabit Bar ↔ Akıllı Kaçınma (Yüzen Dock) Değiştir', sub: 'Sabit ince görev çubuğu ile yüzen Intellihide arası geçiş', kw: 'sabit bar dock pin intellihide akilli kacinma yuzen', run: () => send('toggleDockPinMode') },
@@ -6091,7 +6407,6 @@ function renderOmniList(query, skipFileDispatch = false) {
             </div>
         `).join('');
 
-    reportHitRects();
     scheduleHitRects();
 }
 
@@ -6326,6 +6641,95 @@ function renderDropPopup() {
     if (ns && prevScroll > 0) ns.scrollTop = prevScroll;
 }
 
+function getNotifAppKey(n) {
+    return String(n?.appKey || n?.groupKey || n?.app || 'Windows').trim();
+}
+
+function getCombinedNotifData() {
+    const live = (state?.notifications || []).map((n, idx) => ({ ...n, isLive: true, liveIdx: idx }));
+    const hist = (notifHistoryResults !== null ? notifHistoryResults : (state?.notificationHistory || []));
+    const seenIds = new Set(live.map(n => n.id).filter(Boolean));
+    const combined = [...live];
+    for (const h of hist) {
+        if (h.id && seenIds.has(h.id)) continue;
+        combined.push({ ...h, isLive: false });
+    }
+    const appCounts = new Map();
+    for (const item of combined) {
+        const key = getNotifAppKey(item);
+        const normKey = key.toLowerCase();
+        const prev = appCounts.get(normKey);
+        if (prev) prev.count += 1;
+        else appCounts.set(normKey, { key: normKey, label: item.app || key, count: 1 });
+    }
+    const q = normTr(notifQuery || '');
+    const af = (notifAppFilter || '').toLowerCase();
+    const filtered = combined.filter(n => {
+        const ak = getNotifAppKey(n).toLowerCase();
+        if (af && ak !== af) return false;
+        if (q) {
+            const hay = normTr(`${n.app || ''} ${n.title || ''} ${n.body || ''}`);
+            if (!hay.includes(q)) return false;
+        }
+        return true;
+    });
+    return { combined, filtered, apps: Array.from(appCounts.values()) };
+}
+
+function buildNotifFilterRowHtml(apps) {
+    const mutedSet = new Set((state?.mutedNotificationApps || []).map(x => String(x).toLowerCase()));
+    const af = (notifAppFilter || '').toLowerCase();
+    const isMutedFilter = af && mutedSet.has(af);
+    return `
+        <button class="tf-chip ${!af?'active':''}" data-act="set-notif-app-filter" data-app-key="">Tümü</button>
+        ${apps.slice(0, 6).map(a => `
+            <button class="tf-chip ${af===a.key?'active':''}" data-act="set-notif-app-filter" data-app-key="${escHtml(a.key)}">${escHtml(a.label)} (${a.count})${mutedSet.has(a.key) ? ' 🔇' : ''}</button>
+        `).join('')}
+        ${af ? `
+            <button class="pill-btn" style="height:22px;padding:0 8px;font-size:10px;margin-left:auto;" data-act="clear-notif-app" data-app-key="${escHtml(af)}">Bu Uygulamayı Temizle</button>
+            <button class="pill-btn ${isMutedFilter?'accent':''}" style="height:22px;padding:0 8px;font-size:10px;" data-act="toggle-mute-notif-app" data-app-key="${escHtml(af)}">${isMutedFilter ? 'Sesi Aç' : 'Uygulamayı Sustur'}</button>
+        ` : ''}
+    `;
+}
+
+function buildNotifListHtml(filtered) {
+    const mutedSet = new Set((state?.mutedNotificationApps || []).map(x => String(x).toLowerCase()));
+    if (!filtered.length) {
+        return `<div style="padding:18px 8px;text-align:center;color:var(--text-2);font-size:12px;">
+            ${(notifQuery || notifAppFilter) ? 'Arama veya filtreyle eşleşen bildirim yok.' : 'Tüm bildirimler okundu — WhatsApp, Teams ve Windows bildirimleri buraya canlı düşer.'}
+        </div>`;
+    }
+    return filtered.slice(0, 60).map(n => {
+        const appKey = getNotifAppKey(n).toLowerCase();
+        const isMuted = mutedSet.has(appKey);
+        return `
+        <div class="notif-card" ${n.id ? `data-act="activate-notif-id" data-notif-id="${escHtml(n.id)}"` : ''} title="${n.id ? 'Tıkla: uygulamada bu bildirimi aç' : ''}">
+            <div style="flex:1;min-width:0;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <span class="notif-app-tag">${escHtml(n.app || 'Windows')}${n.isLive ? '' : ' · Geçmiş'}</span>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                        ${n.id && n.isLive ? `<span style="font-size:9.5px;font-weight:700;color:var(--accent-1);">Aç ↗</span>` : ''}
+                        ${n.time ? `<span class="num" style="font-size:10px;color:var(--text-2);">${escHtml(n.time)}</span>` : ''}
+                    </div>
+                </div>
+                <div style="font-size:12.5px;font-weight:700;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(n.title)}</div>
+                ${n.body ? `<div style="font-size:11.5px;color:var(--text-2);margin-top:2px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escHtml(n.body)}</div>` : ''}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0;">
+                <button class="micro-btn ${isMuted?'active':''}" style="width:22px;height:22px;" data-act="toggle-mute-notif-app" data-app-key="${escHtml(appKey)}" title="${isMuted ? 'Bu uygulamanın bildirimlerini aç' : 'Bu uygulamayı sustur'}">${isMuted ? SVG.micOff : SVG.bell}</button>
+                ${n.isLive && typeof n.liveIdx === 'number' ? `<button class="micro-btn" style="width:22px;height:22px;" onclick="event.stopPropagation();dismissNotificationByIdx(${n.liveIdx})" title="Kapat">${SVG.close}</button>` : ''}
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function scheduleNotifHistorySearch() {
+    clearTimeout(notifSearchTimer);
+    notifSearchTimer = setTimeout(() => {
+        send('searchNotificationHistory', { query: notifQuery || '', appFilter: notifAppFilter || '' });
+    }, 180);
+}
+
 function renderNotifPopup() {
     const el = document.getElementById('notifPopup');
     if (!notifOpen || !state) {
@@ -6333,46 +6737,52 @@ function renderNotifPopup() {
         el.className = 'glass-shell flyout-panel';
         return;
     }
-    const items = state.notifications || [];
-    const sig = `${state.quietHours}|` + items.map(n => `${n.id}|${n.title}`).join(';');
+    const { combined, filtered, apps } = getCombinedNotifData();
+    const muted = (state.mutedNotificationApps || []).join(',');
+    const sig = `${state.quietHours}|${notifQuery}|${notifAppFilter}|${muted}|` + combined.map(n => `${n.id}|${n.title}|${n.isLive?1:0}`).join(';');
     if (el.classList.contains('open') && sig === lastNotifSig) return;
     const prevScroll = el.querySelector('.notif-scroll-list')?.scrollTop || 0;
     lastNotifSig = sig;
+    if (el.classList.contains('open') && document.activeElement?.id === 'notifSearchInput') {
+        const fr = document.getElementById('notifFilterRow');
+        const nl = document.getElementById('notifScrollList');
+        if (fr) fr.innerHTML = buildNotifFilterRowHtml(apps);
+        if (nl) {
+            nl.innerHTML = buildNotifListHtml(filtered);
+            if (prevScroll > 0) nl.scrollTop = prevScroll;
+        }
+        return;
+    }
     el.className = 'glass-shell flyout-panel open';
     el.innerHTML = `
         <div class="card-title" style="margin-bottom:0;">
-            <span class="card-title-l">${SVG.bell}<span>Canlı Bildirim Merkezi (${items.length})</span></span>
-            <div style="display:flex;gap:5px;align-items:center;">
+            <span class="card-title-l">${SVG.bell}<span>Bildirim Merkezi (${filtered.length})</span></span>
+            <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
                 <button class="pill-btn ${state.quietHours?'accent':''}" style="height:25px;font-size:10.5px;" onclick="send('toggleQuietHours')">${SVG.moon}<span>${state.quietHours ? 'Sessiz' : 'Odak'}</span></button>
-                ${items.length > 0 ? `<button class="pill-btn" style="height:25px;font-size:10.5px;" onclick="send('clearNotifications')">Temizle</button>` : ''}
+                ${(state.notifications || []).length > 0 ? `<button class="pill-btn" style="height:25px;font-size:10.5px;" onclick="send('clearNotifications')">Temizle</button>` : ''}
+                ${combined.length > 0 ? `<button class="pill-btn" style="height:25px;font-size:10.5px;" onclick="notifHistoryResults=[];send('clearNotificationHistory')">Tüm Geçmişi Temizle</button>` : ''}
                 <button class="micro-btn" onclick="toggleNotifPopup()">${SVG.close}</button>
             </div>
         </div>
-        ${items.length === 0 ? `
-            <div style="padding:18px 8px;text-align:center;color:var(--text-2);font-size:12px;">
-                Tüm bildirimler okundu — WhatsApp, Teams ve Windows bildirimleri buraya canlı düşer.
-            </div>
-        ` : `
-            <div class="notif-scroll-list" style="display:flex;flex-direction:column;gap:7px;max-height:280px;overflow-y:auto;">
-                ${items.map((n, idx) => `
-                    <div class="notif-card" onclick="activateNotificationByIdx(${idx})" title="Tıkla: uygulamada bu bildirimi aç">
-                        <div style="flex:1;min-width:0;">
-                            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                                <span class="notif-app-tag">${escHtml(n.app || 'Windows')}</span>
-                                <div style="display:flex;align-items:center;gap:6px;">
-                                    <span style="font-size:9.5px;font-weight:700;color:var(--accent-1);">Aç ↗</span>
-                                    ${n.time ? `<span class="num" style="font-size:10px;color:var(--text-2);">${escHtml(n.time)}</span>` : ''}
-                                </div>
-                            </div>
-                            <div style="font-size:12.5px;font-weight:700;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(n.title)}</div>
-                            ${n.body ? `<div style="font-size:11.5px;color:var(--text-2);margin-top:2px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escHtml(n.body)}</div>` : ''}
-                        </div>
-                        <button class="micro-btn" onclick="event.stopPropagation();dismissNotificationByIdx(${idx})" title="Kapat">${SVG.close}</button>
-                    </div>
-                `).join('')}
-            </div>
-        `}
+        <input id="notifSearchInput" class="notif-search-inp" type="text" value="${escHtml(notifQuery)}" placeholder="Bildirim geçmişinde ara (uygulama, başlık, içerik)..." />
+        <div id="notifFilterRow" class="notif-filter-row">${buildNotifFilterRowHtml(apps)}</div>
+        <div id="notifScrollList" class="notif-scroll-list" style="display:flex;flex-direction:column;gap:7px;max-height:260px;overflow-y:auto;">
+            ${buildNotifListHtml(filtered)}
+        </div>
     `;
+    const searchInp = document.getElementById('notifSearchInput');
+    if (searchInp) {
+        searchInp.addEventListener('input', e => {
+            notifQuery = e.target.value;
+            const d = getCombinedNotifData();
+            const fr = document.getElementById('notifFilterRow');
+            const nl = document.getElementById('notifScrollList');
+            if (fr) fr.innerHTML = buildNotifFilterRowHtml(d.apps);
+            if (nl) nl.innerHTML = buildNotifListHtml(d.filtered);
+            lastNotifSig = '';
+            scheduleNotifHistorySearch();
+        });
+    }
     const nl = el.querySelector('.notif-scroll-list');
     if (nl && prevScroll > 0) nl.scrollTop = prevScroll;
 }
@@ -6478,7 +6888,6 @@ function setTourStep(stepIdx) {
     tourStep = Math.max(0, Math.min(5, Number(stepIdx) || 0));
     lastTourSig = '';
     renderOnboardingCard();
-    reportHitRects();
     scheduleHitRects();
 }
 
@@ -6541,7 +6950,7 @@ function renderOnboardingCard() {
     const curDock = state.dockMode || 'SmartDodge';
     const curEdge = state.dockEdge || 'Bottom';
     const omniKey = state.omniHotkeyPreset || 'Alt+Space';
-    const appVer = state.version || '2.3.1';
+    const appVer = state.version || '8.3.0';
     const sig = `${tourStep}|${curTheme}|${curDock}|${curEdge}|${omniKey}|${appVer}`;
     if (sig === lastTourSig && el.classList.contains('open')) return;
     lastTourSig = sig;
@@ -6607,7 +7016,7 @@ function renderOnboardingCard() {
                 ${tourCard(SVG.sun, 'Harici Monitör DDC/CI Parlaklık', 'EDID + I2C', '', 'Dahili dizüstü ekranı (WMI) yanında harici monitörleri gerçek model adıyla (örn. VA2715-QHD) algılayıp takılmadan ayarlar.')}
                 ${tourCard(SVG.bluetooth, 'Bluetooth Cihaz Pil Yüzdeleri', 'PnP + BLE', 'warn', 'Kulaklık, fare, klavye ve oyun kollarının şarj yüzdesini cihaz ikonuyla canlı gösterir; %15 altında düşük pil uyarısı verir.')}
                 ${tourCard(SVG.camera, 'Kamera & Mikrofon Gizlilik LED’i', 'Canlı Güvenlik', 'hot', 'Hangi uygulamanın kamera (yeşil LED) veya mikrofon (turuncu LED) kullandığını hayalet süreç korumasıyla anlık bildirir.')}
-                ${tourCard(SVG.headphones, 'Medya & Uygulama Ses Yönlendirme', 'GSMTC', '', 'Spotify, YouTube ve tarayıcıyı kontrol et; Uygulama Ses Mikseri’nden her uygulama için farklı kulaklık/hoparlör çıkışı seç.')}
+                ${tourCard(SVG.headphones, 'Medya & Uygulama Ses Mikseri', 'GSMTC', '', 'Spotify, YouTube ve tarayıcıyı kontrol et; Uygulama Ses Mikseri’nden her uygulamanın sesini ayrı kaydırıcıyla ayarla veya tek tıkla sustur.')}
                 ${tourCard(SVG.coffee, 'Uyanık Tut (Awake) & Odak Modu', '1 Tık', '', 'Sunum, indirme veya izleme sırasında ekran kararmasını ve uykuyu tek tıkla (süresiz veya zamanlı) engelle; bildirimleri sustur.')}
             </div>`;
         tryBtnHtml = `<button class="pill-btn" onclick="tourJumpToDeck('control')">${SVG.sliders}<span>Kontrol Merkezini Aç</span></button>`;
@@ -6729,6 +7138,7 @@ function renderOnboardingCard() {
 }
 
 function routeAppAudioByIdx(pid, idxStr) {
+    if (!state?.perAppRoutingSupported) return;
     const idx = parseInt(idxStr, 10);
     const ep = (idx >= 0 && state?.audioOutputs) ? state.audioOutputs[idx] : null;
     send('setAppAudioOutput', { pid, deviceId: ep ? ep.id : '' });
@@ -6757,7 +7167,10 @@ function buildClipboardListHtml(clips) {
     }
     return filtered.slice(0, 40).map(c => {
         const rawTxt = (c.text || c.preview || '').trim();
-        const isColor = c.kind === 'text' && (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(rawTxt) || /^rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+/i.test(rawTxt));
+        const isColor = c.kind === 'text' && (
+            /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(rawTxt) ||
+            /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)$/i.test(rawTxt)
+        );
         const isUrl = c.kind === 'text' && /^https?:\/\/\S+$/i.test(rawTxt);
         const leftVisual = c.kind === 'image' && c.thumb
             ? `<img class="clip-thumb" src="data:image/png;base64,${c.thumb}"/>`
@@ -6829,10 +7242,160 @@ document.addEventListener('DOMContentLoaded', () => {
     setBtn('pwLock', SVG.lock + '<span>Kilitle</span>');
     resetPowerButtonsUi();
 
+    document.body.addEventListener('click', e => {
+        const btn = e.target?.closest?.('[data-act]');
+        if (!btn) return;
+        const act = btn.getAttribute('data-act');
+        if (act === 'open-morph-notif') {
+            e.stopPropagation();
+            const id = btn.getAttribute('data-notif-id') || '';
+            clearTimeout(notifMorphTimer);
+            liveNotifMorph = null;
+            crownHovered = false;
+            renderAll();
+            activateNotificationById(id);
+        } else if (act === 'apply-theme') {
+            send('applyTheme', { id: btn.getAttribute('data-theme-id') || '' });
+        } else if (act === 'reset-theme-colors') {
+            send('resetThemeColors', { themeId: btn.getAttribute('data-theme-id') || '' });
+        } else if (act === 'select-color-slot') {
+            openInlineColorSlot(btn.getAttribute('data-color-slot') || 'accentPrimary');
+        } else if (act === 'close-color-slot') {
+            activeColorSlot = null;
+            lastExpandedSig = '';
+            renderAll();
+        } else if (act === 'set-widget-skin') {
+            send('updateDesktopWidget', { id: btn.getAttribute('data-wid') || '', skin: btn.getAttribute('data-skin') || 'glass' });
+        } else if (act === 'set-widget-size') {
+            send('updateDesktopWidget', { id: btn.getAttribute('data-wid') || '', size: btn.getAttribute('data-size') || 'M' });
+        } else if (act === 'pick-widget-photo') {
+            send('pickWidgetPhoto', { id: btn.getAttribute('data-wid') || '' });
+        } else if (act === 'toggle-widget-pin') {
+            send('updateDesktopWidget', { id: btn.getAttribute('data-wid') || '', pinnedTop: btn.getAttribute('data-pinned') !== '1' });
+        } else if (act === 'remove-widget') {
+            send('removeDesktopWidget', { id: btn.getAttribute('data-wid') || '' });
+        } else if (act === 'add-desktop-widget') {
+            send('addDesktopWidget', {
+                kind: btn.getAttribute('data-kind') || '',
+                variant: btn.getAttribute('data-variant') || '',
+                skin: gallerySkinPreset,
+                size: btn.getAttribute('data-size') || 'M'
+            });
+        } else if (act === 'bump-ai-usage') {
+            send('bumpAiManualUsage', { provider: btn.getAttribute('data-provider') || '', delta: 1 });
+        } else if (act === 'reset-ai-usage') {
+            send('resetAiManualUsage', { provider: btn.getAttribute('data-provider') || '' });
+        } else if (act === 'save-ai-key') {
+            saveAiKeyFromInput(btn.getAttribute('data-provider') || '');
+        } else if (act === 'delete-ai-key') {
+            send('saveAiApiKey', { provider: btn.getAttribute('data-provider') || '', apiKey: '' });
+        } else if (act === 'toggle-mute-notif-app') {
+            e.stopPropagation();
+            const appKey = btn.getAttribute('data-app-key') || '';
+            if (appKey) send('toggleMuteAppNotifications', { appKey });
+        } else if (act === 'clear-notif-app') {
+            e.stopPropagation();
+            const appKey = btn.getAttribute('data-app-key') || '';
+            if (appKey) {
+                notifHistoryResults = null;
+                send('clearNotificationsByApp', { appKey });
+                send('searchNotificationHistory', { query: notifQuery || '', appFilter: notifAppFilter || '' });
+            }
+        } else if (act === 'set-notif-app-filter') {
+            e.stopPropagation();
+            notifAppFilter = btn.getAttribute('data-app-key') || '';
+            lastNotifSig = '';
+            renderNotifPopup();
+            send('searchNotificationHistory', { query: notifQuery || '', appFilter: notifAppFilter || '' });
+        } else if (act === 'activate-notif-id') {
+            const id = btn.getAttribute('data-notif-id') || '';
+            if (id) activateNotificationById(id);
+        } else if (act === 'switch-profile') {
+            send('switchProfile', { id: btn.getAttribute('data-profile-id') || '' });
+        } else if (act === 'new-profile') {
+            editingProfileId = '__new__';
+            profileDraft = {
+                name: '',
+                description: '',
+                themeId: state?.theme?.id || 'aurora-glass-dark',
+                dockMode: state?.dockMode || 'AlwaysVisible',
+                focusModeEnabled: Boolean(state?.quietHours),
+                widgetsEnabled: state?.widgetsEnabled !== false
+            };
+            lastExpandedSig = '';
+            renderAll();
+        } else if (act === 'edit-profile') {
+            const pid = btn.getAttribute('data-profile-id') || '';
+            const p = (state?.profiles || []).find(x => x.id === pid);
+            if (!p) return;
+            editingProfileId = p.id;
+            profileDraft = {
+                name: p.name || '',
+                description: p.description || '',
+                themeId: p.themeId || state?.theme?.id || 'aurora-glass-dark',
+                dockMode: p.dockMode || state?.dockMode || 'AlwaysVisible',
+                focusModeEnabled: Boolean(p.focusModeEnabled),
+                widgetsEnabled: p.widgetsEnabled !== false
+            };
+            lastExpandedSig = '';
+            renderAll();
+        } else if (act === 'cancel-profile-edit') {
+            editingProfileId = null;
+            profileDraft = null;
+            lastExpandedSig = '';
+            renderAll();
+        } else if (act === 'save-profile-edit') {
+            const nameEl = document.getElementById('profNameInp');
+            const descEl = document.getElementById('profDescInp');
+            const themeEl = document.getElementById('profThemeSel');
+            const dockEl = document.getElementById('profDockSel');
+            const focusEl = document.getElementById('profFocusChk');
+            const widgetsEl = document.getElementById('profWidgetsChk');
+            const name = (nameEl?.value || '').trim();
+            if (!name) {
+                nameEl?.focus();
+                showLocalFeedbackToast('Profil Adı Gerekli', 'Lütfen profil için bir ad girin.');
+                return;
+            }
+            const payload = {
+                name,
+                themeId: themeEl?.value || state?.theme?.id || 'aurora-glass-dark',
+                focusModeEnabled: Boolean(focusEl?.checked),
+                dockMode: dockEl?.value || 'AlwaysVisible',
+                widgetsEnabled: widgetsEl ? Boolean(widgetsEl.checked) : true,
+                description: (descEl?.value || '').trim()
+            };
+            if (editingProfileId && editingProfileId !== '__new__') payload.id = editingProfileId;
+            send('saveWorkspaceProfile', payload);
+            editingProfileId = null;
+            profileDraft = null;
+            lastExpandedSig = '';
+            renderAll();
+        } else if (act === 'delete-profile') {
+            const pid = btn.getAttribute('data-profile-id') || '';
+            if (!pid) return;
+            if (editingProfileId === pid) { editingProfileId = null; profileDraft = null; }
+            send('deleteWorkspaceProfile', { id: pid });
+        } else if (act === 'toggle-app-mute') {
+            const pid = Number(btn.getAttribute('data-pid'));
+            if (Number.isFinite(pid) && pid > 0) send('toggleAppMute', { pid });
+        }
+    });
+
     // Liquid Droplet Hover Wake & Grace Recede
     const wrap = document.getElementById('crownWrap');
+    const toastEl = document.getElementById('toast');
     wrap.addEventListener('mouseenter', () => {
         clearTimeout(hoverLeaveTimer);
+        if (liveNotifMorph) {
+            // Keep notification banner interactive & readable; NEVER morph into Dynamic Island on hover!
+            clearTimeout(notifMorphTimer);
+            return;
+        }
+        if (toastEl && toastEl.classList.contains('show') && toastEl.classList.contains('clickable')) {
+            // Prevent accidental Dynamic Island wake only when moving pointer toward an interactive notification toast
+            return;
+        }
         if (!crownHovered && !omniOpen) {
             crownHovered = true;
             renderAll();
@@ -6840,6 +7403,14 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     wrap.addEventListener('mouseleave', () => {
         clearTimeout(hoverLeaveTimer);
+        if (liveNotifMorph) {
+            clearTimeout(notifMorphTimer);
+            notifMorphTimer = setTimeout(() => {
+                liveNotifMorph = null;
+                renderAll();
+            }, 2200);
+            return;
+        }
         hoverLeaveTimer = setTimeout(() => {
             const ae = document.activeElement;
             const editingStage = ae && (ae.id === 'mdTodoInp' || ae.id === 'stageScratch');
@@ -6850,6 +7421,21 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }, 520);
     });
+    if (toastEl) {
+        toastEl.addEventListener('mouseenter', () => {
+            clearTimeout(toastTimer);
+        });
+        toastEl.addEventListener('mouseleave', () => {
+            if (toastEl.classList.contains('show')) {
+                clearTimeout(toastTimer);
+                toastTimer = setTimeout(() => {
+                    toastEl.className = 'glass-shell';
+                    toastEl.onclick = null;
+                    requestAnimationFrame(reportHitRects);
+                }, 2200);
+            }
+        });
+    }
 
     const inp = document.getElementById('omniInput');
     inp.addEventListener('input', () => { omniIdx = 0; renderOmniList(inp.value); });
@@ -6870,16 +7456,56 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     window.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && microDeckOpen && !isOnboardingVisible()) {
-            e.preventDefault();
-            microDeckOpen = false;
-            renderAll();
-            syncFocusDemand();
+        if (e.key === 'Escape') {
+            if (isOnboardingVisible()) {
+                e.preventDefault();
+                finishOnboarding();
+                return;
+            }
+            if (omniOpen) {
+                e.preventDefault();
+                closeOmni();
+                return;
+            }
+            if (expanded) {
+                e.preventDefault();
+                if (activeColorSlot) {
+                    activeColorSlot = null;
+                    lastExpandedSig = '';
+                    renderAll();
+                    return;
+                }
+                expanded = false;
+                if (!crownPinned) {
+                    crownHovered = false;
+                    microDeckOpen = false;
+                }
+                notifyMetricsVisible();
+                renderAll();
+                syncFocusDemand();
+                return;
+            }
+            if (trayOpen || calOpen || dropOpen || notifOpen || Boolean(state?.qrShare)) {
+                e.preventDefault();
+                if (state?.qrShare) send('stopQrShare');
+                closeAllSubPopups();
+                if (!crownPinned) crownHovered = false;
+                renderAll();
+                syncFocusDemand();
+                return;
+            }
+            if (crownHovered || microDeckOpen) {
+                e.preventDefault();
+                microDeckOpen = false;
+                if (!crownPinned) crownHovered = false;
+                renderAll();
+                syncFocusDemand();
+                return;
+            }
             return;
         }
         if (!isOnboardingVisible()) return;
-        if (e.key === 'Escape') { e.preventDefault(); finishOnboarding(); }
-        else if (e.key === 'ArrowRight') { e.preventDefault(); stepTour(1); }
+        if (e.key === 'ArrowRight') { e.preventDefault(); stepTour(1); }
         else if (e.key === 'ArrowLeft') { e.preventDefault(); stepTour(-1); }
     });
 
@@ -6972,6 +7598,15 @@ window.chrome.webview.addEventListener('message', e => {
                 renderOmniList(inp ? inp.value : '', true);
             }
         }
+    } else if (msg.type === 'notificationHistoryResults') {
+        if (Array.isArray(msg.items)) {
+            notifHistoryResults = msg.items;
+            if (notifOpen) {
+                lastNotifSig = '';
+                renderNotifPopup();
+                scheduleHitRects();
+            }
+        }
     } else if (msg.type === 'clockTick') {
         if (state && msg.clock) {
             state.clock = msg.clock;
@@ -6990,7 +7625,17 @@ window.chrome.webview.addEventListener('message', e => {
         if (Array.isArray(state?.dropShelf)) state.dropShelf.forEach(resolveItemIcon);
         if (typeof state.crownPinned === 'boolean') crownPinned = state.crownPinned;
         const activeEl = document.activeElement;
-        const editingText = activeEl && (activeEl.id === 'agendaInput' || activeEl.id === 'scratchArea' || activeEl.id === 'clipSearchInput' || activeEl.id === 'mdTodoInp' || activeEl.id === 'stageScratch' || activeEl.classList?.contains('ai-key-inp'));
+        const editingText = activeEl && (
+            activeEl.id === 'agendaInput' ||
+            activeEl.id === 'scratchArea' ||
+            activeEl.id === 'clipSearchInput' ||
+            activeEl.id === 'mdTodoInp' ||
+            activeEl.id === 'stageScratch' ||
+            activeEl.id === 'notifSearchInput' ||
+            activeEl.id === 'cpHexInput' ||
+            activeEl.classList?.contains('ai-key-inp') ||
+            activeEl.classList?.contains('prof-inp')
+        );
         if (!editingText && !omniOpen) {
             renderAll();
         }
@@ -7039,6 +7684,10 @@ window.chrome.webview.addEventListener('message', e => {
             renderAll();
         }
     } else if (msg.type === 'osdHud') {
+        if (liveNotifMorph) {
+            clearTimeout(notifMorphTimer);
+            liveNotifMorph = null;
+        }
         activeOsd = {
             kind: msg.kind || 'volume',
             label: msg.label || 'Ses',
@@ -7057,6 +7706,10 @@ window.chrome.webview.addEventListener('message', e => {
             renderAll();
         }, Math.max(700, msg.durationMs || 1450));
     } else if (msg.type === 'btPopin') {
+        if (liveNotifMorph) {
+            clearTimeout(notifMorphTimer);
+            liveNotifMorph = null;
+        }
         liveBtPopin = {
             name: msg.name || 'Bluetooth',
             percent: msg.percent ?? 100,

@@ -15,9 +15,10 @@ pub fn dpapi_protect(plain: &[u8]) -> Option<Vec<u8>> {
     if plain.is_empty() {
         return Some(Vec::new());
     }
+    let cb_in = u32::try_from(plain.len()).ok()?;
     unsafe {
         let in_blob = CRYPT_INTEGER_BLOB {
-            cbData: plain.len() as u32,
+            cbData: cb_in,
             pbData: plain.as_ptr() as *mut u8,
         };
         let mut out_blob = CRYPT_INTEGER_BLOB::default();
@@ -34,6 +35,9 @@ pub fn dpapi_protect(plain: &[u8]) -> Option<Vec<u8>> {
         {
             return None;
         }
+        if out_blob.pbData.is_null() {
+            return None;
+        }
         let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
         let res = slice.to_vec();
         let _ = LocalFree(HLOCAL(out_blob.pbData as *mut _));
@@ -46,9 +50,10 @@ pub fn dpapi_unprotect(cipher: &[u8]) -> Option<Vec<u8>> {
     if cipher.is_empty() {
         return Some(Vec::new());
     }
+    let cb_in = u32::try_from(cipher.len()).ok()?;
     unsafe {
         let in_blob = CRYPT_INTEGER_BLOB {
-            cbData: cipher.len() as u32,
+            cbData: cb_in,
             pbData: cipher.as_ptr() as *mut u8,
         };
         let mut out_blob = CRYPT_INTEGER_BLOB::default();
@@ -65,6 +70,9 @@ pub fn dpapi_unprotect(cipher: &[u8]) -> Option<Vec<u8>> {
         {
             return None;
         }
+        if out_blob.pbData.is_null() {
+            return None;
+        }
         let slice = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize);
         let res = slice.to_vec();
         let _ = LocalFree(HLOCAL(out_blob.pbData as *mut _));
@@ -79,12 +87,33 @@ fn default_vault_path() -> PathBuf {
     local.join("ProjectAurora").join("data").join("ai_vault.dpapi")
 }
 
+/// Loads all DPAPI-protected AI API keys, returning an error if an existing vault cannot be read/decrypted.
+pub fn try_load_all_ai_api_keys(custom_path: Option<&Path>) -> anyhow::Result<HashMap<String, String>> {
+    let path = custom_path
+        .map(Path::to_path_buf)
+        .unwrap_or_else(default_vault_path);
+    let cipher = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
+        Err(e) => return Err(e.into()),
+    };
+    if cipher.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let plain = dpapi_unprotect(&cipher)
+        .ok_or_else(|| anyhow::anyhow!("DPAPI kasa şifresi çözülemedi"))?;
+    let map = serde_json::from_slice(&plain)?;
+    Ok(map)
+}
+
 /// Saves or removes an optional API key for `"openai" | "gemini" | "claude"` inside DPAPI-encrypted storage.
 pub fn save_ai_api_key(provider: &str, api_key: &str, custom_path: Option<&Path>) -> bool {
     let path = custom_path
         .map(Path::to_path_buf)
         .unwrap_or_else(default_vault_path);
-    let mut map = load_all_ai_api_keys(Some(&path));
+    let Ok(mut map) = try_load_all_ai_api_keys(Some(&path)) else {
+        return false;
+    };
     let key_clean = api_key.trim();
     if key_clean.is_empty() {
         map.remove(provider);
@@ -94,23 +123,25 @@ pub fn save_ai_api_key(provider: &str, api_key: &str, custom_path: Option<&Path>
     let Ok(json_bytes) = serde_json::to_vec(&map) else { return false };
     let Some(cipher) = dpapi_protect(&json_bytes) else { return false };
     if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        if std::fs::create_dir_all(parent).is_err() {
+            return false;
+        }
     }
-    std::fs::write(&path, cipher).is_ok()
+    let tmp_path = path.with_extension(format!("dpapi.{}.tmp", std::process::id()));
+    if std::fs::write(&tmp_path, &cipher).is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+        return false;
+    }
+    if std::fs::rename(&tmp_path, &path).is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+        return false;
+    }
+    true
 }
 
 /// Loads all DPAPI-protected AI API keys into memory (never logged, never written plaintext).
 pub fn load_all_ai_api_keys(custom_path: Option<&Path>) -> HashMap<String, String> {
-    let path = custom_path
-        .map(Path::to_path_buf)
-        .unwrap_or_else(default_vault_path);
-    let Ok(cipher) = std::fs::read(&path) else {
-        return HashMap::new();
-    };
-    let Some(plain) = dpapi_unprotect(&cipher) else {
-        return HashMap::new();
-    };
-    serde_json::from_slice(&plain).unwrap_or_default()
+    try_load_all_ai_api_keys(custom_path).unwrap_or_default()
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -346,10 +377,12 @@ fn query_live_api_usage(provider: &str, api_key: &str, budget_usd: f64) -> Optio
             None
         }
         "gemini" => {
-            let url = format!(
-                "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1&key={api_key}"
-            );
-            if agent.get(&url).call().is_ok() {
+            if agent
+                .get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1")
+                .set("x-goog-api-key", api_key)
+                .call()
+                .is_ok()
+            {
                 return Some((100, "Gemini API Aktif".into(), "Google AI Studio bağlı".into(), None));
             }
             None

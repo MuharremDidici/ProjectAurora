@@ -5,7 +5,7 @@ use aurora_core::{
     ExternalMonitorBrightness, HardwareOsdEvent, InstalledAppEntry, LanQrShareInfo,
     MediaSessionSnapshot, PinnedShortcut, PrivacySnapshot, ReleaseManifest, ResolvedTheme,
     ShellRuntimePreferences, Spring, SpringConfig, SystemMetricsSnapshot, SystemToastNotification,
-    ThemeTokens, WeatherSnapshot, WorkspaceProfile, default_workspace_profiles,
+    ThemeTokens, WeatherSnapshot, WorkspaceProfile, AURORA_VERSION, default_workspace_profiles,
 };
 use aurora_ui::TextInputState;
 use chrono::{DateTime, Datelike, Local};
@@ -208,7 +208,7 @@ impl ShellState {
         let applied = base_theme.with_customization(prefs.theme_customization(&base_theme.id));
         let resolved = applied.resolved();
         Self {
-            version: "3.0.0".into(),
+            version: AURORA_VERSION.into(),
             theme_id: base_theme.id.clone(),
             theme_tokens: applied,
             theme: resolved,
@@ -247,7 +247,7 @@ impl ShellState {
             virtual_desktop_index: 1,
             virtual_desktop_count: 2,
             latest_update: None,
-            update_status: "Güncel (v3.0.0)".into(),
+            update_status: format!("Güncel (v{AURORA_VERSION})"),
             status_banner: None,
             hovered_id: None,
             crown_expanded: false,
@@ -423,6 +423,7 @@ impl ShellState {
             temp_c: 19.0,
             condition_tr: "Parçalı Bulutlu".into(),
             valid: true,
+            ..Default::default()
         };
         s.media = MediaSessionSnapshot {
             is_playing: true,
@@ -494,7 +495,7 @@ impl ShellState {
                 notification_id: 101,
                 app_name: "WhatsApp".into(),
                 title: "Ahmet Yılmaz".into(),
-                body: "Aurora v3.0 tasarımını gördüm, akıcılık inanılmaz olmuş!".into(),
+                body: format!("Aurora v{AURORA_VERSION} tasarımını gördüm, akıcılık inanılmaz olmuş!"),
                 arrived_at_utc: "14:28".into(),
                 primary_id: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into(),
                 handler_type: "app:immersive".into(),
@@ -504,7 +505,7 @@ impl ShellState {
             SystemToastNotification {
                 notification_id: 102,
                 app_name: "GitHub".into(),
-                title: "Release v3.0.0 Hazır".into(),
+                title: format!("Release v{AURORA_VERSION} Hazır"),
                 body: "Windows-x64 Rust native derleme 0 uyarıyla tamamlandı.".into(),
                 arrived_at_utc: "14:15".into(),
                 primary_id: String::new(),
@@ -571,7 +572,9 @@ impl ShellState {
                 })
                 .collect(),
         });
-        s.scratchpad.set_text("• v3.0.0 Native GPU motoru: <50 MB RAM, 0 WebView2\n• 7 tema WCAG AA+ doğrulandı");
+        s.scratchpad.set_text(format!(
+            "• v{AURORA_VERSION} Native GPU motoru: <55 MB RAM\n• 26 tema WCAG AA+ doğrulandı"
+        ));
         s.dock_groups = vec![
             DockAppGroup {
                 group_key: "explorer".into(),

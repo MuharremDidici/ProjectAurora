@@ -835,3 +835,30 @@ impl<'a> Painter<'a> {
         self.stroke_polyline(&pts, color, width);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rect_f_geometry_and_inset_helpers_work_accurately() {
+        let r = RectF::new(10.0, 20.0, 100.0, 50.0);
+        assert_eq!(r.right(), 110.0);
+        assert_eq!(r.bottom(), 70.0);
+        assert_eq!(r.center_x(), 60.0);
+        assert_eq!(r.center_y(), 45.0);
+        assert!(r.contains(10.0, 20.0));
+        assert!(r.contains(110.0, 70.0));
+        assert!(!r.contains(9.9, 20.0));
+
+        let inset = r.inset(5.0, 10.0);
+        assert_eq!(inset.x, 15.0);
+        assert_eq!(inset.y, 30.0);
+        assert_eq!(inset.w, 90.0);
+        assert_eq!(inset.h, 30.0);
+
+        let clamped = r.inset(80.0, 40.0);
+        assert_eq!(clamped.w, 0.0);
+        assert_eq!(clamped.h, 0.0);
+    }
+}

@@ -1,18 +1,43 @@
 use std::path::{Path, PathBuf};
 
+fn candidate_target_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let profile = std::env::var("PROFILE").unwrap_or_else(|_| "release".into());
+    if let Some(target_dir) = std::env::var_os("CARGO_TARGET_DIR") {
+        let tb = PathBuf::from(target_dir);
+        dirs.push(tb.join(&profile));
+        if profile != "release" {
+            dirs.push(tb.join("release"));
+        }
+    }
+    if let Ok(out_dir) = std::env::var("OUT_DIR") {
+        if let Some(profile_dir) = Path::new(&out_dir).ancestors().nth(3) {
+            dirs.push(profile_dir.to_path_buf());
+        }
+    }
+    dirs.push(PathBuf::from("../../target/release"));
+    dirs
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=../../../assets/aurora.ico");
     println!("cargo:rerun-if-env-changed=AURORA_PAYLOAD_BIN");
+    println!("cargo:rerun-if-env-changed=AURORA_WEBVIEW2_LOADER_DLL");
+    println!("cargo:rerun-if-env-changed=CARGO_TARGET_DIR");
 
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let out_zst = out_dir.join("aurora.exe.zst");
+    let out_dll_zst = out_dir.join("WebView2Loader.dll.zst");
+    let target_dirs = candidate_target_dirs();
 
     let payload_path = std::env::var_os("AURORA_PAYLOAD_BIN")
         .map(PathBuf::from)
         .filter(|p| p.exists())
         .or_else(|| {
-            let p = Path::new("../../target/release/aurora.exe");
-            p.exists().then(|| p.to_path_buf())
+            target_dirs
+                .iter()
+                .map(|d| d.join("aurora.exe"))
+                .find(|p| p.exists())
         });
 
     if let Some(bin_path) = payload_path {
@@ -23,6 +48,30 @@ fn main() {
         println!("cargo:rustc-cfg=has_embedded_payload");
     } else {
         std::fs::write(&out_zst, []).expect("failed to write empty payload placeholder");
+    }
+
+    let is_msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    let dll_path = if !is_msvc {
+        std::env::var_os("AURORA_WEBVIEW2_LOADER_DLL")
+            .map(PathBuf::from)
+            .filter(|p| p.exists())
+            .or_else(|| {
+                target_dirs
+                    .iter()
+                    .map(|d| d.join("WebView2Loader.dll"))
+                    .find(|p| p.exists())
+            })
+    } else {
+        None
+    };
+
+    if let Some(dll) = dll_path {
+        println!("cargo:rerun-if-changed={}", dll.display());
+        let raw = std::fs::read(&dll).expect("failed to read WebView2Loader.dll");
+        let compressed = zstd::bulk::compress(&raw, 19).expect("zstd compress dll failed");
+        std::fs::write(&out_dll_zst, compressed).expect("failed to write WebView2Loader.dll.zst");
+    } else {
+        std::fs::write(&out_dll_zst, []).expect("failed to write empty WebView2Loader.dll placeholder");
     }
 
     println!("cargo:rustc-check-cfg=cfg(has_embedded_payload)");

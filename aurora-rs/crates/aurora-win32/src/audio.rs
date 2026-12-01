@@ -1,6 +1,10 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use aurora_core::{AudioDeviceInfo, AudioStateSnapshot, PerAppAudioSession};
 use crossbeam_channel::Sender;
-use windows::core::{implement, Interface, PCWSTR};
+use parking_lot::Mutex;
+use windows::core::{implement, IUnknown, Interface, GUID, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::{
@@ -16,8 +20,30 @@ use windows::Win32::System::Com::{
     CoCreateInstance, CLSCTX_ALL, CLSCTX_INPROC_SERVER, STGM_READ,
 };
 
+use crate::bluetooth::{collect_bluetooth_container_ids, parse_guid_bytes};
 use crate::hardware_osd::post_wake_ui;
 use crate::windows_catalog::query_process_image;
+
+const PKEY_DEVICE_CONTAINER_ID: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x8C7ED206_3F8A_4827_B3AB_AE9E1FAEFC6C),
+    pid: 2,
+};
+const PKEY_DEVICE_DEVICE_DESC: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xA45C254E_DF1C_4EFD_8020_67D146A850E0),
+    pid: 2,
+};
+const PKEY_DEVICE_ENUMERATOR_NAME: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0xA45C254E_DF1C_4EFD_8020_67D146A850E0),
+    pid: 24,
+};
+const PKEY_DEVICE_INTERFACE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x026E516E_B814_414B_83CD_856D6FEF4822),
+    pid: 2,
+};
+const PKEY_DEVICE_INSTANCE_ID: PROPERTYKEY = PROPERTYKEY {
+    fmtid: GUID::from_u128(0x78C34FC8_104A_4ACA_9EA4_524D52996E57),
+    pid: 256,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioNotifyEvent {
@@ -50,6 +76,7 @@ impl IAudioEndpointVolumeCallback_Impl for VolumeNotifyCallback_Impl {
 struct AudioDeviceNotifyClient {
     tx: Sender<AudioNotifyEvent>,
     wake_hwnd: isize,
+    bt_cache: Arc<Mutex<Option<HashSet<[u8; 16]>>>>,
 }
 
 impl IMMNotificationClient_Impl for AudioDeviceNotifyClient_Impl {
@@ -58,18 +85,21 @@ impl IMMNotificationClient_Impl for AudioDeviceNotifyClient_Impl {
         _pwstrdeviceid: &PCWSTR,
         _dwnewstate: DEVICE_STATE,
     ) -> windows::core::Result<()> {
+        *self.bt_cache.lock() = None;
         let _ = self.tx.try_send(AudioNotifyEvent::DevicesChanged);
         post_wake_ui(self.wake_hwnd);
         Ok(())
     }
 
     fn OnDeviceAdded(&self, _pwstrdeviceid: &PCWSTR) -> windows::core::Result<()> {
+        *self.bt_cache.lock() = None;
         let _ = self.tx.try_send(AudioNotifyEvent::DevicesChanged);
         post_wake_ui(self.wake_hwnd);
         Ok(())
     }
 
     fn OnDeviceRemoved(&self, _pwstrdeviceid: &PCWSTR) -> windows::core::Result<()> {
+        *self.bt_cache.lock() = None;
         let _ = self.tx.try_send(AudioNotifyEvent::DevicesChanged);
         post_wake_ui(self.wake_hwnd);
         Ok(())
@@ -82,6 +112,7 @@ impl IMMNotificationClient_Impl for AudioDeviceNotifyClient_Impl {
         _pwstrdefaultdeviceid: &PCWSTR,
     ) -> windows::core::Result<()> {
         if (flow == eRender || flow == eCapture) && (role == eMultimedia || role == eConsole) {
+            *self.bt_cache.lock() = None;
             let _ = self.tx.try_send(AudioNotifyEvent::DevicesChanged);
             post_wake_ui(self.wake_hwnd);
         }
@@ -102,10 +133,12 @@ impl IMMNotificationClient_Impl for AudioDeviceNotifyClient_Impl {
 pub struct CoreAudioController {
     registered_vol: Option<IAudioEndpointVolume>,
     registered_cb: Option<IAudioEndpointVolumeCallback>,
+    registered_device_id: Option<String>,
     registered_enumerator: Option<IMMDeviceEnumerator>,
     registered_dev_cb: Option<IMMNotificationClient>,
     notify_tx: Option<Sender<AudioNotifyEvent>>,
     notify_wake_hwnd: isize,
+    bt_container_cache: Arc<Mutex<Option<HashSet<[u8; 16]>>>>,
 }
 
 impl Default for CoreAudioController {
@@ -119,15 +152,31 @@ impl CoreAudioController {
         Self {
             registered_vol: None,
             registered_cb: None,
+            registered_device_id: None,
             registered_enumerator: None,
             registered_dev_cb: None,
             notify_tx: None,
             notify_wake_hwnd: 0,
+            bt_container_cache: Arc::new(Mutex::new(None)),
         }
+    }
+
+    pub fn invalidate_bt_cache(&self) {
+        *self.bt_container_cache.lock() = None;
+    }
+
+    fn get_bt_containers_cached(&self) -> HashSet<[u8; 16]> {
+        if let Some(cached) = self.bt_container_cache.lock().as_ref() {
+            return cached.clone();
+        }
+        let fresh = collect_bluetooth_container_ids();
+        *self.bt_container_cache.lock() = Some(fresh.clone());
+        fresh
     }
 
     pub fn start_audio_callbacks(&mut self, tx: Sender<AudioNotifyEvent>, wake_hwnd: isize) {
         self.stop_volume_callback();
+        self.invalidate_bt_cache();
         self.notify_tx = Some(tx.clone());
         self.notify_wake_hwnd = wake_hwnd;
         unsafe {
@@ -137,6 +186,7 @@ impl CoreAudioController {
                 let dev_cb: IMMNotificationClient = AudioDeviceNotifyClient {
                     tx: tx.clone(),
                     wake_hwnd,
+                    bt_cache: Arc::clone(&self.bt_container_cache),
                 }
                 .into();
                 if enumerator.RegisterEndpointNotificationCallback(&dev_cb).is_ok() {
@@ -149,11 +199,7 @@ impl CoreAudioController {
     }
 
     pub fn rebind_volume_callback(&mut self) {
-        if let (Some(vol), Some(cb)) = (self.registered_vol.take(), self.registered_cb.take()) {
-            unsafe {
-                let _ = vol.UnregisterControlChangeNotify(&cb);
-            }
-        }
+        self.invalidate_bt_cache();
         let Some(tx) = self.notify_tx.clone() else {
             return;
         };
@@ -162,11 +208,34 @@ impl CoreAudioController {
             let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)
             else {
+                self.clear_registered_volume();
                 return;
             };
             let Ok(dev) = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) else {
+                self.clear_registered_volume();
                 return;
             };
+            let cur_id = dev
+                .GetId()
+                .ok()
+                .map(|p| {
+                    let s = p.to_string().unwrap_or_default();
+                    windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+                    s
+                })
+                .unwrap_or_default();
+            // Skip redundant COM tear-down & re-activation when the default render endpoint did not change
+            // (prevents churn on Bluetooth A2DP endpoints during HFP/idle transitions).
+            if self.registered_vol.is_some()
+                && !cur_id.is_empty()
+                && self
+                    .registered_device_id
+                    .as_deref()
+                    .is_some_and(|prev| prev.eq_ignore_ascii_case(&cur_id))
+            {
+                return;
+            }
+            self.clear_registered_volume();
             let Ok(ep_vol): windows::core::Result<IAudioEndpointVolume> = dev.Activate(CLSCTX_ALL, None) else {
                 return;
             };
@@ -174,8 +243,18 @@ impl CoreAudioController {
             if ep_vol.RegisterControlChangeNotify(&cb).is_ok() {
                 self.registered_vol = Some(ep_vol);
                 self.registered_cb = Some(cb);
+                self.registered_device_id = if cur_id.is_empty() { None } else { Some(cur_id) };
             }
         }
+    }
+
+    fn clear_registered_volume(&mut self) {
+        if let (Some(vol), Some(cb)) = (self.registered_vol.take(), self.registered_cb.take()) {
+            unsafe {
+                let _ = vol.UnregisterControlChangeNotify(&cb);
+            }
+        }
+        self.registered_device_id = None;
     }
 
     pub fn stop_volume_callback(&mut self) {
@@ -184,6 +263,7 @@ impl CoreAudioController {
                 let _ = vol.UnregisterControlChangeNotify(&cb);
             }
         }
+        self.registered_device_id = None;
         if let (Some(enumerator), Some(dev_cb)) = (
             self.registered_enumerator.take(),
             self.registered_dev_cb.take(),
@@ -285,7 +365,7 @@ impl CoreAudioController {
             // Default capture (microphone): NEVER Activate IAudioEndpointVolume on Bluetooth HFP/AG endpoints
             // unless explicitly allowed — otherwise Windows may renegotiate A2DP -> HFP and drop audio!
             if let Ok(mic_dev) = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole) {
-                if allow_bt_hfp_mic || !is_bluetooth_handsfree_device(&mic_dev) {
+                if allow_bt_hfp_mic || !is_bluetooth_handsfree_device_with_cache(&mic_dev, || self.get_bt_containers_cached()) {
                     if let Ok(mic_vol) = mic_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
                         snap.mic_supported = true;
                         snap.is_mic_muted = mic_vol.GetMute().map(|m| m.as_bool()).unwrap_or(false);
@@ -327,10 +407,15 @@ impl CoreAudioController {
         false
     }
 
-    pub fn toggle_mic_mute(&self) -> Option<bool> {
+    pub fn toggle_mic_mute(&self, allow_bt_hfp_mic: bool) -> Option<bool> {
         unsafe {
             let enumerator = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER).ok()?;
             let dev = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok()?;
+            if !allow_bt_hfp_mic
+                && is_bluetooth_handsfree_device_with_cache(&dev, || self.get_bt_containers_cached())
+            {
+                return None;
+            }
             let ep = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()?;
             let next = !ep.GetMute().map(|m| m.as_bool()).unwrap_or(false);
             let _ = ep.SetMute(next, std::ptr::null());
@@ -474,21 +559,10 @@ unsafe fn raw_co_create_policy_config(
     iid: &windows::core::GUID,
     out: &mut *mut std::ffi::c_void,
 ) -> bool {
-    type CoCreateInstanceFn = unsafe extern "system" fn(
-        *const windows::core::GUID,
-        *mut std::ffi::c_void,
-        u32,
-        *const windows::core::GUID,
-        *mut *mut std::ffi::c_void,
-    ) -> i32;
-    let Ok(hmod) = windows::Win32::System::LibraryLoader::GetModuleHandleW(windows::core::w!("ole32.dll")) else {
+    let Ok(unk) = CoCreateInstance::<_, IUnknown>(clsid, None, CLSCTX_ALL) else {
         return false;
     };
-    let Some(proc) = windows::Win32::System::LibraryLoader::GetProcAddress(hmod, windows::core::s!("CoCreateInstance")) else {
-        return false;
-    };
-    let func: CoCreateInstanceFn = std::mem::transmute(proc);
-    func(clsid, std::ptr::null_mut(), CLSCTX_ALL.0, iid, out) == 0
+    unk.query(iid, out).is_ok() && !out.is_null()
 }
 
 impl Drop for CoreAudioController {
@@ -512,13 +586,45 @@ pub fn is_bluetooth_handsfree_name(raw: &str) -> bool {
     low.contains("hands-free")
         || low.contains("ag audio")
         || low.contains("bthhfenum")
+        || low.contains("bthenum")
+        || low.contains("bthle")
         || low.contains("hfp")
+        || low.contains("bluetooth")
+        || low.contains("avrcp")
 }
 
-unsafe fn is_bluetooth_handsfree_device(dev: &IMMDevice) -> bool {
-    let raw = read_device_raw_name(dev);
-    if is_bluetooth_handsfree_name(&raw) {
-        return true;
+/// Reliably detects ANY Bluetooth capture/HFP endpoint on both Windows 10 and Windows 11
+/// (including Windows 11 unified headsets that omit `"Hands-Free"` from their friendly name):
+/// 1. Matches `PKEY_Device_ContainerId` against cached PnP `BTHENUM`/`BTHHFENUM`/`BTHLE`/`BTH` containers.
+/// 2. Inspects `IPropertyStore` (`FriendlyName`, `DeviceDesc`, `InterfaceFriendlyName`, `EnumeratorName`, `InstanceId`).
+unsafe fn is_bluetooth_handsfree_device_with_cache<F>(dev: &IMMDevice, get_containers: F) -> bool
+where
+    F: FnOnce() -> HashSet<[u8; 16]>,
+{
+    if let Ok(store) = dev.OpenPropertyStore(STGM_READ) {
+        if let Ok(cid_prop) = store.GetValue(&PKEY_DEVICE_CONTAINER_ID) {
+            let cid_str = cid_prop.to_string();
+            if let Some(cid_bytes) = parse_guid_bytes(&cid_str) {
+                let bt_containers = get_containers();
+                if bt_containers.contains(&cid_bytes) {
+                    return true;
+                }
+            }
+        }
+        for key in [
+            &PKEY_Device_FriendlyName,
+            &PKEY_DEVICE_DEVICE_DESC,
+            &PKEY_DEVICE_INTERFACE_FRIENDLY_NAME,
+            &PKEY_DEVICE_ENUMERATOR_NAME,
+            &PKEY_DEVICE_INSTANCE_ID,
+        ] {
+            if let Ok(prop) = store.GetValue(key) {
+                let val = prop.to_string();
+                if !val.is_empty() && is_bluetooth_handsfree_name(&val) {
+                    return true;
+                }
+            }
+        }
     }
     if let Ok(id_pw) = dev.GetId() {
         let id = id_pw.to_string().unwrap_or_default();
@@ -528,6 +634,11 @@ unsafe fn is_bluetooth_handsfree_device(dev: &IMMDevice) -> bool {
         }
     }
     false
+}
+
+#[allow(dead_code)]
+unsafe fn is_bluetooth_handsfree_device(dev: &IMMDevice) -> bool {
+    is_bluetooth_handsfree_device_with_cache(dev, collect_bluetooth_container_ids)
 }
 
 unsafe fn read_device_friendly_name(dev: &IMMDevice) -> String {
@@ -589,6 +700,12 @@ mod tests {
 
     #[test]
     fn audio_controller_event_callbacks_start_and_stop_cleanly() {
+        let com_hr = unsafe {
+            windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+            )
+        };
         let (tx, _rx) = crossbeam_channel::bounded(8);
         let mut ctrl = CoreAudioController::new();
         ctrl.start_audio_callbacks(tx, 0);
@@ -596,5 +713,8 @@ mod tests {
         ctrl.stop_volume_callback();
         let snap = ctrl.get_snapshot_opts(false, false);
         assert!(snap.master_volume_percent <= 100);
+        if com_hr.is_ok() {
+            unsafe { windows::Win32::System::Com::CoUninitialize() };
+        }
     }
 }

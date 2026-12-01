@@ -24,7 +24,7 @@ if ([string]::IsNullOrWhiteSpace($Version) -and (Test-Path $manifestCargo)) {
         $Version = $Matches[1].Trim()
     }
 }
-if ([string]::IsNullOrWhiteSpace($Version)) { $Version = "8.2.1" }
+if ([string]::IsNullOrWhiteSpace($Version)) { $Version = "8.3.0" }
 
 $semver = $Version.Trim().TrimStart('v', 'V')
 $parts  = $semver.Split('.')
@@ -46,7 +46,7 @@ if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
     }
 }
 if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
-    $ReleaseNotes = "Project Aurora v$semver — Saf Rust Win32 + Tek Paylaşımlı WebView2 masaüstü kabuğu: 10 kabuk mimarisi, 6 Dinamik Ada stili, Alt+Tab odak bütünlüğü, tüm açılır menüler için tek tık dış kapatma ve v2.x/v3.x+ sorunsuz otomatik yükseltme."
+    $ReleaseNotes = "Project Aurora v$semver — Saf Rust Win32 + Tek Paylaşımlı WebView2 masaüstü kabuğu: 10 kabuk mimarisi, 8 Dinamik Ada stili, 26 tema, 28 masaüstü & 15 Dock widget'ı ve v2.x/v3.x+ sorunsuz otomatik yükseltme."
 }
 
 $distDir = Join-Path $root "dist"
@@ -92,10 +92,35 @@ $auroraBin = Join-Path $root "aurora-rs\target\release\aurora.exe"
 if (!(Test-Path $auroraBin)) { throw "HATA: aurora.exe bulunamadi ($auroraBin)." }
 Invoke-OptionalAuthenticodeSign $auroraBin
 
+$rustcHost = (& rustc -vV | Select-String '^host:').Line
+$isGnuHost = $rustcHost -match '-gnu\s*$'
+$releaseDir = Split-Path -Parent $auroraBin
+$releaseLoaderDll = Join-Path $releaseDir "WebView2Loader.dll"
+if ($isGnuHost) {
+    $foundDll = Get-ChildItem (Join-Path $root "aurora-rs\target\release\build") -Recurse -Filter "WebView2Loader.dll" -ErrorAction SilentlyContinue |
+        Where-Object { $_.DirectoryName -match '[\\/]x64$' } |
+        Sort-Object LastWriteTime -Descending |
+        Select-Object -First 1 -ExpandProperty FullName
+    if (-not $foundDll) {
+        throw "HATA: GNU derlemesi icin WebView2Loader.dll (x64) bulunamadi."
+    }
+    Copy-Item -Path $foundDll -Destination $releaseLoaderDll -Force
+    $env:AURORA_WEBVIEW2_LOADER_DLL = $releaseLoaderDll
+    Write-Host "  -> GNU derlemesi tespit edildi; WebView2Loader.dll pakete gomuluyor." -ForegroundColor Yellow
+} else {
+    Remove-Item Env:\AURORA_WEBVIEW2_LOADER_DLL -ErrorAction SilentlyContinue
+    Remove-Item $releaseLoaderDll -Force -ErrorAction SilentlyContinue
+}
+
 Write-Host "[2/4] Tek Dosya zstd-19 Kurulum Sihirbazi ($setupBaseName.exe) derleniyor..." -ForegroundColor Cyan
-$env:AURORA_PAYLOAD_BIN = $auroraBin
-& cargo build --manifest-path $manifestCargo --release -p aurora-setup
-if ($LASTEXITCODE -ne 0) { throw "HATA: aurora-setup release derlemesi basarisiz." }
+try {
+    $env:AURORA_PAYLOAD_BIN = $auroraBin
+    & cargo build --manifest-path $manifestCargo --release -p aurora-setup
+    if ($LASTEXITCODE -ne 0) { throw "HATA: aurora-setup release derlemesi basarisiz." }
+} finally {
+    Remove-Item Env:\AURORA_PAYLOAD_BIN -ErrorAction SilentlyContinue
+    Remove-Item Env:\AURORA_WEBVIEW2_LOADER_DLL -ErrorAction SilentlyContinue
+}
 
 $setupBuilt = Join-Path $root "aurora-rs\target\release\aurora-setup.exe"
 $setupExe   = Join-Path $distDir "$setupBaseName.exe"
@@ -122,12 +147,13 @@ $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 Write-Host "[4/4] Paylasim paketi (.zip) ve BENIOKU hazirlaniyor..." -ForegroundColor Cyan
 $actualSizeMb = [math]::Round((Get-Item $setupExe).Length / 1MB, 2).ToString("0.00", [System.Globalization.CultureInfo]::InvariantCulture)
+$dllSummary = if ($isGnuHost) { "tek dosya kurulum paketi (WebView2Loader.dll gomulu)" } else { "tek dosya, sifir .NET 10, sifir harici DLL!" }
 $readmeTxt = Join-Path $distDir "BENIOKU-Kurulum.txt"
 @"
 PROJECT AURORA v$semver — SAF RUST KURULUM KILAVUZU (Windows 11 x64)
 ====================================================================
 
-1. "$setupBaseName.exe" dosyasina cift tiklayin (~$actualSizeMb MB tek dosya, sifir .NET 10, sifir harici DLL!).
+1. "$setupBaseName.exe" dosyasina cift tiklayin (~$actualSizeMb MB $dllSummary).
    (Not: Imzasiz yerel derlemelerde SmartScreen uyarisi cikarsa "Ek bilgi" -> "Yine de calistir" secin.)
 2. "Kurulumu Baslat" butonuna basin.
    Yonetici izni (UAC) gerekmez; onceki v2.x / v3.x+ ayarlariniz, pano gecmisiniz ve notlariniz %100 korunur.

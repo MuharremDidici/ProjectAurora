@@ -135,6 +135,15 @@ impl WidgetsLayoutStore {
                 upgraded = true;
             }
         }
+        for widget in &mut doc.widgets {
+            if let Some(note) = &mut widget.note_text {
+                let healed_n = heal_turkish_mojibake(note);
+                if healed_n != *note {
+                    *note = healed_n;
+                    upgraded = true;
+                }
+            }
+        }
         if upgraded {
             self.save(&doc);
         }
@@ -406,6 +415,27 @@ mod tests {
         let doc = WidgetsLayoutStore::new(Some(tmp.clone())).load();
         assert_eq!(doc.countdown.title, "Yeni Yıl");
         assert_eq!(doc.todos[0].text, "Akşam koşusu");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn desktop_widget_note_text_mojibake_heals_on_load() {
+        let pid = std::process::id();
+        let tmp = std::env::temp_dir().join(format!("aurora_note_mojibake_{pid}"));
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(std::fs::create_dir_all(&tmp).is_ok());
+        let json = r#"{
+            "dockWidgetsSchemaVer": 2,
+            "widgets": [
+                {"id":"w-note","kind":"quick-note","variant":"quick-note","skin":"glass","size":"M","x":20,"y":20,"noteText":"BugÃ¼n Ä°stanbul toplantÄ±sÄ± var"}
+            ]
+        }"#;
+        assert!(std::fs::write(tmp.join("widgets_layout.json"), json).is_ok());
+        let doc = WidgetsLayoutStore::new(Some(tmp.clone())).load();
+        assert_eq!(
+            doc.widgets[0].note_text.as_deref(),
+            Some("Bugün İstanbul toplantısı var")
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

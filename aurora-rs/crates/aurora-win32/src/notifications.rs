@@ -1,11 +1,14 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use aurora_core::{AppWindowEntry, SystemToastNotification};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OpenFlags};
 use windows::core::{PCWSTR, HSTRING};
 use windows::Win32::Foundation::CloseHandle;
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_LOCAL_SERVER};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
+};
 use windows::Win32::System::Threading::{
     GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -16,16 +19,60 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::windows_catalog::{focus_window, query_process_image};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppWpnBadge {
+    pub row_id: i64,
+    pub primary_id: String,
+    pub count: Option<u32>,
+    pub is_dot: bool,
+    pub arrival_ft: i64,
+    pub boot_id: i64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct WpnPollUpdate {
+    pub new_toasts: Vec<(SystemToastNotification, i64)>,
+    pub toast_versions: HashMap<i64, (i64, i64)>,
+    pub active_toast_ids: HashSet<i64>,
+    pub active_toast_primary_ids: HashSet<String>,
+    pub app_badges: Vec<AppWpnBadge>,
+    pub current_boot_id: i64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct WpnSqliteSnapshot {
+    pub recent_toasts: Vec<(SystemToastNotification, i64, i64)>,
+    pub active_toast_ids: HashSet<i64>,
+    pub active_toast_primary_ids: HashSet<String>,
+    pub all_toast_versions: Vec<(i64, i64, i64)>,
+    pub app_badges: Vec<AppWpnBadge>,
+    pub current_boot_id: i64,
+}
+
 /// Schema-adaptive Windows 11 `wpndatabase.db` reader with shared-read WAL snapshot (never locks WpnUserService!).
-/// Tracks `(len, mtime)` of `wpndatabase.db` + `-wal` so idle ticks perform ZERO disk copies & ZERO SQLite opens!
+/// Tracks `(len, mtime)` of `wpndatabase.db` + `-wal` plus the 48-byte `-shm` `WalIndexHdr` so idle ticks perform ZERO disk copies & ZERO SQLite opens!
 pub struct WpnNotificationBridge {
     wpn_db_path: PathBuf,
     snap_dir: PathBuf,
-    seen_ids: HashSet<i64>,
+    seen_toast_versions: HashMap<i64, (i64, i64)>,
     high_water_ft: i64,
     initialized: bool,
-    last_db_sig: Option<(u64, u128, u64, u128)>,
+    last_db_sig: Option<(u64, u128, u64, u128, [u8; 48])>,
     recent: Vec<SystemToastNotification>,
+}
+
+fn read_shm_header(path: &Path) -> [u8; 48] {
+    let mut buf = [0u8; 48];
+    if let Ok(mut f) = std::fs::File::open(path) {
+        let mut read_total = 0usize;
+        while read_total < buf.len() {
+            match f.read(&mut buf[read_total..]) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => read_total += n,
+            }
+        }
+    }
+    buf
 }
 
 fn file_sig(path: &Path) -> (u64, u128) {
@@ -69,7 +116,7 @@ impl WpnNotificationBridge {
         Self {
             wpn_db_path,
             snap_dir,
-            seen_ids: HashSet::new(),
+            seen_toast_versions: HashMap::new(),
             high_water_ft: 0,
             initialized: false,
             last_db_sig: None,
@@ -81,19 +128,25 @@ impl WpnNotificationBridge {
         &self.recent
     }
 
-    /// Snapshots `wpndatabase.db` (+ `-wal`/`-shm`) ONLY when file metadata changed and returns brand-new toasts.
-    pub fn poll_new_toasts(&mut self) -> Vec<SystemToastNotification> {
+    /// Snapshots `wpndatabase.db` (+ `-wal`/`-shm`) ONLY when file metadata or `-shm` WAL header changed
+    /// and returns brand-new/updated toasts, active toast IDs/apps, and live per-app OS badge counts.
+    pub fn poll_update(&mut self) -> Option<WpnPollUpdate> {
         if !self.wpn_db_path.exists() {
-            return vec![];
+            return None;
         }
         let wal_src = PathBuf::from(format!("{}-wal", self.wpn_db_path.display()));
-        let (db_len, db_ns) = file_sig(&self.wpn_db_path);
-        let (wal_len, wal_ns) = file_sig(&wal_src);
-        let cur_sig = (db_len, db_ns, wal_len, wal_ns);
-        if self.initialized && self.last_db_sig == Some(cur_sig) {
-            return vec![];
+        let shm_src = PathBuf::from(format!("{}-shm", self.wpn_db_path.display()));
+        let read_sig = || {
+            let (db_len, db_ns) = file_sig(&self.wpn_db_path);
+            let (wal_len, wal_ns) = file_sig(&wal_src);
+            let shm_hdr = read_shm_header(&shm_src);
+            (db_len, db_ns, wal_len, wal_ns, shm_hdr)
+        };
+
+        let initial_sig = read_sig();
+        if self.initialized && self.last_db_sig == Some(initial_sig) {
+            return None;
         }
-        self.last_db_sig = Some(cur_sig);
 
         let _ = std::fs::create_dir_all(&self.snap_dir);
         let prefix = self.snap_dir.join(format!("wpn_rs_{}", std::process::id()));
@@ -101,36 +154,97 @@ impl WpnNotificationBridge {
         let snap_wal = PathBuf::from(format!("{}-wal", snap_db.display()));
         let snap_shm = PathBuf::from(format!("{}-shm", snap_db.display()));
 
-        if std::fs::copy(&self.wpn_db_path, &snap_db).is_err() {
-            return vec![];
-        }
-        let shm_src = PathBuf::from(format!("{}-shm", self.wpn_db_path.display()));
-        if wal_src.exists() { let _ = std::fs::copy(&wal_src, &snap_wal); } else { let _ = std::fs::remove_file(&snap_wal); }
-        if shm_src.exists() { let _ = std::fs::copy(&shm_src, &snap_shm); } else { let _ = std::fs::remove_file(&snap_shm); }
+        type WpnSnapSig = (u64, u128, u64, u128, [u8; 48]);
+        let mut committed: Option<(WpnSnapSig, WpnSqliteSnapshot)> = None;
+        for attempt in 0..2 {
+            let sig_before = if attempt == 0 { initial_sig } else { read_sig() };
+            if std::fs::copy(&self.wpn_db_path, &snap_db).is_err() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            }
+            if wal_src.exists() {
+                if std::fs::copy(&wal_src, &snap_wal).is_err() {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                }
+            } else {
+                let _ = std::fs::remove_file(&snap_wal);
+            }
+            if shm_src.exists() {
+                if std::fs::copy(&shm_src, &snap_shm).is_err() {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                }
+            } else {
+                let _ = std::fs::remove_file(&snap_shm);
+            }
 
-        let parsed = read_toasts_from_sqlite(&snap_db);
-        self.recent = parsed.clone();
+            let sig_after = read_sig();
+            if sig_before != sig_after {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                continue;
+            }
+            if let Some(snap) = read_wpn_snapshot_from_sqlite(&snap_db) {
+                committed = Some((sig_after, snap));
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+
+        let (sig_ok, snap) = committed?;
+        self.last_db_sig = Some(sig_ok);
+        self.recent = snap.recent_toasts.iter().map(|(t, _, _)| t.clone()).collect();
+
+        let live_ids: HashSet<i64> = snap.all_toast_versions.iter().map(|(id, _, _)| *id).collect();
+        self.seen_toast_versions.retain(|id, _| live_ids.contains(id));
+
+        let mut toast_versions = HashMap::new();
+        for (id, arrival_ft, data_ver) in &snap.all_toast_versions {
+            toast_versions.insert(*id, (*arrival_ft, *data_ver));
+        }
 
         let mut arrived = Vec::new();
         if !self.initialized {
             self.initialized = true;
-            for t in &parsed {
-                self.seen_ids.insert(t.notification_id);
-                if let Ok(dt) = DateTime::parse_from_rfc3339(&t.arrived_at_utc) {
-                    let ft = unix_to_filetime(dt.timestamp());
-                    if ft > self.high_water_ft {
-                        self.high_water_ft = ft;
-                    }
+            for (id, arrival_ft, data_ver) in &snap.all_toast_versions {
+                self.seen_toast_versions.insert(*id, (*arrival_ft, *data_ver));
+            }
+            for (t, arrival_ft, data_ver) in &snap.recent_toasts {
+                self.seen_toast_versions
+                    .insert(t.notification_id, (*arrival_ft, *data_ver));
+                toast_versions.insert(t.notification_id, (*arrival_ft, *data_ver));
+                if *arrival_ft > self.high_water_ft {
+                    self.high_water_ft = *arrival_ft;
                 }
             }
         } else {
-            for t in parsed.into_iter().rev() {
-                if self.seen_ids.insert(t.notification_id) {
-                    arrived.push(t);
+            for (t, arrival_ft, data_ver) in snap.recent_toasts.into_iter().rev() {
+                let ver = (arrival_ft, data_ver);
+                toast_versions.insert(t.notification_id, ver);
+                if self.seen_toast_versions.get(&t.notification_id) != Some(&ver) {
+                    self.seen_toast_versions.insert(t.notification_id, ver);
+                    if arrival_ft > self.high_water_ft {
+                        self.high_water_ft = arrival_ft;
+                    }
+                    arrived.push((t, arrival_ft));
                 }
             }
         }
-        arrived
+        Some(WpnPollUpdate {
+            new_toasts: arrived,
+            toast_versions,
+            active_toast_ids: snap.active_toast_ids,
+            active_toast_primary_ids: snap.active_toast_primary_ids,
+            app_badges: snap.app_badges,
+            current_boot_id: snap.current_boot_id,
+        })
+    }
+
+    /// Snapshots `wpndatabase.db` (+ `-wal`/`-shm`) ONLY when file metadata changed and returns brand-new toasts.
+    pub fn poll_new_toasts(&mut self) -> Vec<SystemToastNotification> {
+        self.poll_update()
+            .map(|u| u.new_toasts.into_iter().map(|(t, _)| t).collect())
+            .unwrap_or_default()
     }
 }
 
@@ -202,71 +316,270 @@ pub fn cleanup_stale_wpn_snapshots(snap_dir: &Path, current_pid: u32, remove_cur
 }
 
 pub fn read_toasts_from_sqlite(db_path: &Path) -> Vec<SystemToastNotification> {
-    let Ok(conn) = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX) else {
-        return vec![];
-    };
+    read_wpn_snapshot_from_sqlite(db_path)
+        .map(|s| s.recent_toasts.into_iter().map(|(t, _, _)| t).collect())
+        .unwrap_or_default()
+}
 
-    // Schema-adaptive check for HandlerType column (Windows 10/11 variants)
-    let has_handler_type = conn
-        .prepare("PRAGMA table_info(NotificationHandler);")
+fn table_has_column(conn: &Connection, table: &str, col: &str) -> bool {
+    let pragma = format!("PRAGMA table_info({table});");
+    conn.prepare(&pragma)
         .ok()
         .and_then(|mut s| {
             let found = s
                 .query_map([], |r| r.get::<_, String>(1))
                 .ok()?
                 .filter_map(|r| r.ok())
-                .any(|c| c.eq_ignore_ascii_case("HandlerType"));
+                .any(|c| c.eq_ignore_ascii_case(col));
             Some(found)
         })
-        .unwrap_or(false);
+        .unwrap_or(false)
+}
 
-    let sql = if has_handler_type {
-        "SELECT n.Id, COALESCE(h.PrimaryId, ''), COALESCE(h.HandlerType, ''), n.Payload, n.ArrivalTime
-         FROM Notification n
-         LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId
-         WHERE n.Type = 'toast' AND n.Payload IS NOT NULL
-         ORDER BY n.ArrivalTime DESC LIMIT 32;"
+/// Reads recent toasts, active toast IDs/apps, current boot ID, and live OS app badges from a single read-only SQLite open.
+/// Returns `None` if opening or querying the snapshot fails (e.g., torn WAL copy).
+pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot> {
+    let conn = Connection::open_with_flags(
+        db_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+
+    // Schema-adaptive checks for Windows 10/11 variants
+    let has_handler_type = table_has_column(&conn, "NotificationHandler", "HandlerType");
+    let has_expiry_time = table_has_column(&conn, "Notification", "ExpiryTime");
+    let has_data_version = table_has_column(&conn, "Notification", "DataVersion");
+    let has_boot_id = table_has_column(&conn, "Notification", "BootId");
+
+    let handler_expr = if has_handler_type {
+        "COALESCE(h.HandlerType, '')"
     } else {
-        "SELECT n.Id, COALESCE(h.PrimaryId, ''), '', n.Payload, n.ArrivalTime
+        "''"
+    };
+    let data_ver_expr = if has_data_version {
+        "COALESCE(CAST(n.DataVersion AS INTEGER), 0)"
+    } else {
+        "0"
+    };
+    let expiry_expr = if has_expiry_time {
+        "COALESCE(CAST(n.ExpiryTime AS INTEGER), 0)"
+    } else {
+        "0"
+    };
+    let boot_expr = if has_boot_id {
+        "COALESCE(CAST(n.BootId AS INTEGER), 0)"
+    } else {
+        "0"
+    };
+
+    let sql = format!(
+        "SELECT n.Id, COALESCE(h.PrimaryId, ''), {handler_expr}, n.Payload, n.ArrivalTime, {data_ver_expr}
          FROM Notification n
          LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId
          WHERE n.Type = 'toast' AND n.Payload IS NOT NULL
          ORDER BY n.ArrivalTime DESC LIMIT 32;"
+    );
+
+    let mut stmt = conn.prepare(&sql).ok()?;
+    let rows = stmt
+        .query_map([], |r| {
+            let id: i64 = r.get(0)?;
+            let primary_id: String = r.get(1)?;
+            let handler_type: String = r.get(2)?;
+            let payload_bytes: Vec<u8> = r.get(3)?;
+            let arrival_ft: i64 = r.get(4)?;
+            let data_ver: i64 = r.get(5)?;
+            Ok((id, primary_id, handler_type, payload_bytes, arrival_ft, data_ver))
+        })
+        .ok()?;
+    let mut recent_toasts: Vec<(SystemToastNotification, i64, i64)> = Vec::new();
+    for row in rows {
+        let Ok((id, primary_id, handler_type, bytes, ft, data_ver)) = row else {
+            return None;
+        };
+        let xml = String::from_utf8_lossy(&bytes);
+        if let Some((title, body, launch, act_type)) = parse_toast_xml(&xml) {
+            let app_name = friendly_app_from_primary_id(&primary_id);
+            let dt = filetime_to_utc(ft);
+            recent_toasts.push((
+                SystemToastNotification {
+                    notification_id: id,
+                    app_name,
+                    title,
+                    body,
+                    arrived_at_utc: dt.to_rfc3339(),
+                    primary_id,
+                    handler_type,
+                    launch_arguments: launch,
+                    activation_type: act_type,
+                },
+                ft,
+                data_ver,
+            ));
+        }
+    }
+
+    let now_ft = unix_to_filetime(Utc::now().timestamp());
+    let mut active_toast_ids = HashSet::new();
+    let mut active_toast_primary_ids = HashSet::new();
+    let mut all_toast_versions = Vec::new();
+    let active_sql = format!(
+        "SELECT n.Id, COALESCE(h.PrimaryId, ''), n.ArrivalTime, {data_ver_expr}, {expiry_expr}
+         FROM Notification n
+         LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId
+         WHERE n.Type = 'toast' AND n.Payload IS NOT NULL;"
+    );
+    let mut id_stmt = conn.prepare(&active_sql).ok()?;
+    let id_rows = id_stmt
+        .query_map([], |r| {
+            let id: i64 = r.get(0)?;
+            let pid: String = r.get(1)?;
+            let ft: i64 = r.get(2)?;
+            let dv: i64 = r.get(3)?;
+            let exp: i64 = r.get(4)?;
+            Ok((id, pid, ft, dv, exp))
+        })
+        .ok()?;
+    for row in id_rows {
+        let Ok((id, pid, ft, dv, exp)) = row else {
+            return None;
+        };
+        all_toast_versions.push((id, ft, dv));
+        if exp > 0 && exp < now_ft {
+            continue;
+        }
+        active_toast_ids.insert(id);
+        let trimmed = pid.trim();
+        if !trimmed.is_empty() {
+            active_toast_primary_ids.insert(trimmed.to_ascii_lowercase());
+        }
+    }
+
+    let current_boot_id = if has_boot_id {
+        conn.query_row(
+            "SELECT COALESCE(MAX(CAST(BootId AS INTEGER)), 0) FROM Notification;",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .ok()?
+    } else {
+        0
     };
 
-    let Ok(mut stmt) = conn.prepare(sql) else {
-        return vec![];
-    };
-    stmt.query_map([], |r| {
-        let id: i64 = r.get(0)?;
-        let primary_id: String = r.get(1)?;
-        let handler_type: String = r.get(2)?;
-        let payload_bytes: Vec<u8> = r.get(3)?;
-        let arrival_ft: i64 = r.get(4)?;
-        Ok((id, primary_id, handler_type, payload_bytes, arrival_ft))
+    let badge_sql = format!(
+        "SELECT n.Id, COALESCE(h.PrimaryId, ''), n.Payload, {expiry_expr}, n.ArrivalTime, {boot_expr}
+         FROM Notification n
+         LEFT JOIN NotificationHandler h ON n.HandlerId = h.RecordId
+         WHERE n.Type = 'badge' AND n.Payload IS NOT NULL
+         ORDER BY n.ArrivalTime DESC, n.Id DESC;"
+    );
+
+    let mut app_badges = Vec::new();
+    let mut seen_badge_apps = HashSet::new();
+    if let Ok(mut b_stmt) = conn.prepare(&badge_sql) {
+        if let Ok(rows) = b_stmt.query_map([], |r| {
+            let row_id: i64 = r.get(0)?;
+            let primary_id: String = r.get(1)?;
+            let payload_bytes: Vec<u8> = r.get(2)?;
+            let expiry_ft: i64 = r.get(3)?;
+            let arrival_ft: i64 = r.get(4)?;
+            let boot_id: i64 = r.get(5)?;
+            Ok((row_id, primary_id, payload_bytes, expiry_ft, arrival_ft, boot_id))
+        }) {
+            for (row_id, primary_id, bytes, expiry_ft, arrival_ft, boot_id) in rows.flatten() {
+                let pid_trim = primary_id.trim();
+                if pid_trim.is_empty() || (expiry_ft > 0 && expiry_ft < now_ft) {
+                    continue;
+                }
+                let pid_key = pid_trim.to_ascii_lowercase();
+                if !seen_badge_apps.insert(pid_key) {
+                    continue;
+                }
+                let xml = String::from_utf8_lossy(&bytes);
+                if let Some((count_opt, is_dot)) = parse_badge_xml(&xml) {
+                    if count_opt.is_some() || is_dot {
+                        app_badges.push(AppWpnBadge {
+                            row_id,
+                            primary_id: pid_trim.to_string(),
+                            count: count_opt,
+                            is_dot,
+                            arrival_ft,
+                            boot_id,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    Some(WpnSqliteSnapshot {
+        recent_toasts,
+        active_toast_ids,
+        active_toast_primary_ids,
+        all_toast_versions,
+        app_badges,
+        current_boot_id,
     })
-    .ok()
-    .into_iter()
-    .flatten()
-    .filter_map(|r| r.ok())
-    .filter_map(|(id, primary_id, handler_type, bytes, ft)| {
-        let xml = String::from_utf8_lossy(&bytes);
-        let (title, body, launch, act_type) = parse_toast_xml(&xml)?;
-        let app_name = friendly_app_from_primary_id(&primary_id);
-        let dt = filetime_to_utc(ft);
-        Some(SystemToastNotification {
-            notification_id: id,
-            app_name,
-            title,
-            body,
-            arrived_at_utc: dt.to_rfc3339(),
-            primary_id,
-            handler_type,
-            launch_arguments: launch,
-            activation_type: act_type,
-        })
-    })
-    .collect()
+}
+
+/// Parses Windows Badge Notification XML (`<badge value="2"/>`, `<badge value="newMessage"/>`, etc.).
+/// Returns `Some((Some(count), false))` for positive counts, `Some((None, true))` for notification glyphs,
+/// `Some((None, false))` when explicitly cleared (`"0"` / `"none"` / empty), and `None` for non-notification status glyphs.
+pub fn parse_badge_xml(xml: &str) -> Option<(Option<u32>, bool)> {
+    let start = xml.find("<badge")?;
+    let after = &xml[start..];
+    let end = after.find('>')?;
+    let tag = &after[..=end];
+    let raw_val = extract_xml_attr(tag, "value")?;
+    let val = raw_val.trim().to_ascii_lowercase();
+    if val.is_empty() || val == "0" || val == "none" {
+        return Some((None, false));
+    }
+    if let Ok(n) = val.parse::<u32>() {
+        return if n > 0 {
+            Some((Some(n.min(999)), false))
+        } else {
+            Some((None, false))
+        };
+    }
+    match val.as_str() {
+        "newmessage" | "alert" | "attention" | "activity" | "alarm" | "error" => Some((None, true)),
+        _ => None,
+    }
+}
+
+/// Extracts leading unread counters/dots from window titles such as `(3) Microsoft Teams`,
+/// `(12) Discord`, `(99+) Slack`, `[4] Telegram`, `(2) Inbox - Gmail - Chrome`, or `• Slack`.
+/// Rejects 4-digit years like `(2026) Notes`, non-numeric prefixes like `(64-bit)`, and trailing copy numbers.
+pub fn extract_title_unread_badge(title: &str) -> (u32, bool) {
+    let t = title.trim_start();
+    if t.is_empty() {
+        return (0, false);
+    }
+    if let Some((open, close)) = t
+        .strip_prefix('(')
+        .map(|r| (r, ')'))
+        .or_else(|| t.strip_prefix('[').map(|r| (r, ']')))
+    {
+        if let Some(end_idx) = open.find(close) {
+            let after_close = &open[end_idx + 1..];
+            if after_close.is_empty() || after_close.starts_with(char::is_whitespace) {
+                let inner = open[..end_idx].trim();
+                let digits = inner.strip_suffix('+').unwrap_or(inner);
+                if (1..=3).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
+                    if let Ok(n) = digits.parse::<u32>() {
+                        if (1..=999).contains(&n) {
+                            return (n, false);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if t.starts_with("• ") || t.starts_with("● ") || t.starts_with("🔴 ") {
+        return (0, true);
+    }
+    (0, false)
 }
 
 /// Extracts `<text>` lines, `<toast launch="...">`, and `activationType` cleanly from Windows Toast XML.
@@ -274,8 +587,18 @@ pub fn parse_toast_xml(xml: &str) -> Option<(String, String, String, String)> {
     let mut texts = Vec::new();
     let mut rest = xml;
     while let Some(s) = rest.find("<text") {
+        let after_tag = &rest[s + 5..];
+        let next_ch = after_tag.chars().next();
+        if !matches!(next_ch, Some('>' | ' ' | '\t' | '\r' | '\n')) {
+            rest = after_tag;
+            continue;
+        }
         let after_open = &rest[s..];
         let Some(gt) = after_open.find('>') else { break };
+        if gt > 0 && after_open.as_bytes()[gt - 1] == b'/' {
+            rest = &after_open[gt + 1..];
+            continue;
+        }
         let body_start = &after_open[gt + 1..];
         let Some(end) = body_start.find("</text>") else { break };
         let t = unescape_xml(body_start[..end].trim());
@@ -313,18 +636,56 @@ pub fn parse_toast_xml(xml: &str) -> Option<(String, String, String, String)> {
 }
 
 fn extract_xml_attr(tag: &str, attr: &str) -> Option<String> {
-    let needle = format!("{attr}=\"");
-    let start = tag.find(&needle)? + needle.len();
-    let end = tag[start..].find('"')?;
-    Some(unescape_xml(&tag[start..start + end]))
+    for quote in ['"', '\''] {
+        let needle = format!("{attr}={quote}");
+        if let Some(idx) = tag.find(&needle) {
+            let start = idx + needle.len();
+            if let Some(end) = tag[start..].find(quote) {
+                return Some(unescape_xml(&tag[start..start + end]));
+            }
+        }
+    }
+    None
 }
 
 fn unescape_xml(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    let bytes = s.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] == b'&' {
+            if let Some(semi_rel) = s[i..].find(';') {
+                if semi_rel <= 12 {
+                    let ent = &s[i + 1..i + semi_rel];
+                    let decoded = match ent {
+                        "amp" => Some('&'),
+                        "lt" => Some('<'),
+                        "gt" => Some('>'),
+                        "quot" => Some('"'),
+                        "apos" => Some('\''),
+                        _ if ent.starts_with("#x") || ent.starts_with("#X") => {
+                            u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+                        }
+                        _ if ent.starts_with('#') => {
+                            ent[1..].parse::<u32>().ok().and_then(char::from_u32)
+                        }
+                        _ => None,
+                    };
+                    if let Some(ch) = decoded {
+                        if ch != '\0' {
+                            out.push(ch);
+                        }
+                        i += semi_rel + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        let ch = s[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 /// 4-Tier Native Zero-UAC Notification Activator (WhatsApp chat, Antigravity conversation, Teams, Snipping Tool!).
@@ -340,12 +701,19 @@ pub fn activate_notification(toast: &SystemToastNotification, open_windows: &[Ap
     let is_msix = toast.primary_id.contains('!') || toast.handler_type.to_ascii_lowercase().contains("immersive");
     if is_msix && !toast.primary_id.is_empty() {
         unsafe {
-            if let Ok(mgr) = CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER) {
+            let com_hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let activated = if let Ok(mgr) = CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER) {
                 let aumid = HSTRING::from(&toast.primary_id);
                 let args = HSTRING::from(&toast.launch_arguments);
-                if mgr.ActivateApplication(&aumid, &args, AO_NONE).is_ok() {
-                    return true;
-                }
+                mgr.ActivateApplication(&aumid, &args, AO_NONE).is_ok()
+            } else {
+                false
+            };
+            if com_hr.is_ok() {
+                CoUninitialize();
+            }
+            if activated {
+                return true;
             }
         }
     }
@@ -363,8 +731,13 @@ pub fn activate_notification(toast: &SystemToastNotification, open_windows: &[Ap
         return true;
     }
 
-    // Tier 4: shell:AppsFolder\<PrimaryId> fallback
-    if !toast.primary_id.is_empty() {
+    // Tier 4: shell:AppsFolder\<PrimaryId> fallback (only for validated MSIX AUMIDs!)
+    if is_msix
+        && !toast.primary_id.is_empty()
+        && !toast.primary_id.contains('\\')
+        && !toast.primary_id.contains('/')
+        && !toast.primary_id.contains("..")
+    {
         return shell_execute(&format!("shell:AppsFolder\\{}", toast.primary_id));
     }
     false
@@ -372,7 +745,12 @@ pub fn activate_notification(toast: &SystemToastNotification, open_windows: &[Ap
 
 pub fn try_extract_launch_uri(launch_args: &str, activation_type: &str) -> Option<String> {
     let trimmed = launch_args.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty()
+        || trimmed.len() > 2048
+        || trimmed.chars().any(|c| c.is_control())
+        || trimmed.starts_with(r"\\")
+        || trimmed.starts_with("//")
+    {
         return None;
     }
     let colon = trimmed.find(':')?;
@@ -383,10 +761,38 @@ pub fn try_extract_launch_uri(launch_args: &str, activation_type: &str) -> Optio
     if !scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
         return None;
     }
+    let scheme_low = scheme.to_ascii_lowercase();
+    let allowed = matches!(
+        scheme_low.as_str(),
+        "https"
+            | "http"
+            | "mailto"
+            | "tel"
+            | "whatsapp"
+            | "msteams"
+            | "slack"
+            | "discord"
+            | "tg"
+            | "antigravity-ide"
+            | "vscode"
+            | "cursor"
+            | "spotify"
+            | "zoommtg"
+            | "steam"
+            | "ms-settings"
+            | "ms-screensketch"
+            | "ms-screenclip"
+            | "ms-windows-store"
+    );
+    if !allowed {
+        return None;
+    }
     if activation_type.eq_ignore_ascii_case("protocol")
         || trimmed.contains("://")
-        || scheme.starts_with("ms-")
-        || matches!(scheme.to_ascii_lowercase().as_str(), "mailto" | "tel" | "whatsapp" | "msteams")
+        || matches!(
+            scheme_low.as_str(),
+            "ms-settings" | "ms-screensketch" | "ms-screenclip" | "ms-windows-store" | "mailto" | "tel" | "whatsapp" | "msteams"
+        )
     {
         return Some(trimmed.to_string());
     }
@@ -482,5 +888,200 @@ mod tests {
         assert!(unrelated.exists(), "unrelated files must still exist after Drop");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_badge_xml_handles_counts_glyphs_and_clear() {
+        assert_eq!(parse_badge_xml(r#"<badge value="2"/>"#), Some((Some(2), false)));
+        assert_eq!(parse_badge_xml(r#"<badge value='1250'/>"#), Some((Some(999), false)));
+        assert_eq!(parse_badge_xml(r#"<badge value="0"/>"#), Some((None, false)));
+        assert_eq!(parse_badge_xml(r#"<badge value="none"/>"#), Some((None, false)));
+        assert_eq!(parse_badge_xml(r#"<badge value="newMessage"/>"#), Some((None, true)));
+        assert_eq!(parse_badge_xml(r#"<badge value="alert"/>"#), Some((None, true)));
+        assert_eq!(parse_badge_xml(r#"<badge value="available"/>"#), None);
+        assert_eq!(parse_badge_xml(r#"<badge value="away"/>"#), None);
+    }
+
+    #[test]
+    fn extract_title_unread_badge_parses_prefixes_and_rejects_years_and_copies() {
+        assert_eq!(extract_title_unread_badge("(3) Microsoft Teams"), (3, false));
+        assert_eq!(extract_title_unread_badge("(99+) Slack"), (99, false));
+        assert_eq!(extract_title_unread_badge("[14] Discord"), (14, false));
+        assert_eq!(extract_title_unread_badge("  (2) Inbox - Gmail - Chrome"), (2, false));
+        assert_eq!(extract_title_unread_badge("• Workspace - Slack"), (0, true));
+        assert_eq!(extract_title_unread_badge("● Kanal"), (0, true));
+        assert_eq!(extract_title_unread_badge("🔴 Live Chat"), (0, true));
+
+        assert_eq!(extract_title_unread_badge("(2026) Yıllık Plan"), (0, false));
+        assert_eq!(extract_title_unread_badge("(64-bit) Program"), (0, false));
+        assert_eq!(extract_title_unread_badge("(1/3) Adım"), (0, false));
+        assert_eq!(extract_title_unread_badge("New Folder (2)"), (0, false));
+        assert_eq!(extract_title_unread_badge("(5)no-space"), (0, false));
+    }
+
+    #[test]
+    fn read_wpn_snapshot_reads_live_badges_skips_expired_and_cleared() {
+        let cur_pid = std::process::id();
+        let db_path = std::env::temp_dir().join(format!("aurora_wpn_badge_test_{cur_pid}.db"));
+        let _ = std::fs::remove_file(&db_path);
+
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE NotificationHandler (RecordId INTEGER PRIMARY KEY, PrimaryId TEXT, HandlerType TEXT);
+             CREATE TABLE Notification (Id INTEGER PRIMARY KEY, HandlerId INTEGER, Type TEXT, Payload BLOB, ArrivalTime INTEGER, ExpiryTime INTEGER, DataVersion INTEGER, BootId INTEGER);",
+        )
+        .unwrap();
+
+        conn.execute(
+            "INSERT INTO NotificationHandler (RecordId, PrimaryId, HandlerType) VALUES
+             (1, '5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App', 'app:immersive'),
+             (2, 'MSTeams_8wekyb3d8bbwe!MSTeams', 'app:immersive'),
+             (3, 'com.squirrel.Discord.Discord', 'app:desktop'),
+             (4, 'Telegram.TelegramDesktop', 'app:desktop');",
+            [],
+        )
+        .unwrap();
+
+        let now_ft = unix_to_filetime(Utc::now().timestamp());
+        let future_ft = now_ft + 3600 * 10_000_000;
+        let past_ft = now_ft - 3600 * 10_000_000;
+
+        conn.execute(
+            "INSERT INTO Notification (Id, HandlerId, Type, Payload, ArrivalTime, ExpiryTime, DataVersion, BootId) VALUES
+             (10, 1, 'badge', ?, ?, 0, 0, 100),
+             (11, 2, 'badge', ?, ?, ?, 0, 200),
+             (12, 2, 'badge', ?, ?, ?, 0, 200),
+             (13, 3, 'badge', ?, ?, ?, 0, 200),
+             (14, 4, 'badge', ?, ?, ?, 0, 200),
+             (20, 3, 'toast', ?, ?, ?, 1, 200);",
+            rusqlite::params![
+                b"<badge value=\"2\"/>".to_vec(),
+                now_ft - 10,
+                // Older Teams badge = 5, newer Teams badge = 0 (cleared) -> must NOT emit Teams badge
+                b"<badge value=\"5\"/>".to_vec(),
+                now_ft - 20,
+                future_ft,
+                b"<badge value=\"0\"/>".to_vec(),
+                now_ft - 5,
+                future_ft,
+                // Expired Discord badge -> must be skipped
+                b"<badge value=\"9\"/>".to_vec(),
+                now_ft - 30,
+                past_ft,
+                // Valid glyph badge for Telegram
+                b"<badge value=\"newMessage\"/>".to_vec(),
+                now_ft - 8,
+                future_ft,
+                // Active toast
+                b"<toast><visual><binding><text>Discord</text><text>Ping</text></binding></visual></toast>".to_vec(),
+                now_ft - 2,
+                future_ft,
+            ],
+        )
+        .unwrap();
+        drop(conn);
+
+        let snap = read_wpn_snapshot_from_sqlite(&db_path).expect("snapshot should read cleanly");
+        assert_eq!(snap.recent_toasts.len(), 1);
+        assert!(snap.active_toast_ids.contains(&20));
+        assert!(snap
+            .active_toast_primary_ids
+            .contains("com.squirrel.discord.discord"));
+        assert_eq!(snap.current_boot_id, 200);
+        assert_eq!(
+            snap.app_badges,
+            vec![
+                AppWpnBadge {
+                    row_id: 14,
+                    primary_id: "Telegram.TelegramDesktop".into(),
+                    count: None,
+                    is_dot: true,
+                    arrival_ft: now_ft - 8,
+                    boot_id: 200,
+                },
+                AppWpnBadge {
+                    row_id: 10,
+                    primary_id: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into(),
+                    count: Some(2),
+                    is_dot: false,
+                    arrival_ft: now_ft - 10,
+                    boot_id: 100,
+                },
+            ]
+        );
+
+        let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[test]
+    fn poll_update_detects_in_place_tagged_toast_version_bump() {
+        let cur_pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("aurora_wpn_ver_bump_{cur_pid}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("wpndatabase.db");
+        let snap_dir = dir.join("snap");
+
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE NotificationHandler (RecordId INTEGER PRIMARY KEY, PrimaryId TEXT, HandlerType TEXT);
+             CREATE TABLE Notification (Id INTEGER PRIMARY KEY, HandlerId INTEGER, Type TEXT, Payload BLOB, ArrivalTime INTEGER, ExpiryTime INTEGER, DataVersion INTEGER, BootId INTEGER);",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO NotificationHandler (RecordId, PrimaryId, HandlerType) VALUES (1, '5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App', 'app:immersive');",
+            [],
+        )
+        .unwrap();
+        let now_ft = unix_to_filetime(Utc::now().timestamp());
+        conn.execute(
+            "INSERT INTO Notification (Id, HandlerId, Type, Payload, ArrivalTime, ExpiryTime, DataVersion, BootId) VALUES
+             (50, 1, 'toast', ?, ?, 0, 1, 300);",
+            rusqlite::params![
+                b"<toast><visual><binding><text>Ali</text><text>Selam</text></binding></visual></toast>".to_vec(),
+                now_ft - 50_000_000,
+            ],
+        )
+        .unwrap();
+
+        let mut bridge = WpnNotificationBridge::with_snap_dir(Some(db_path.clone()), snap_dir);
+        let boot_upd = bridge.poll_update().expect("boot poll must return initial snapshot");
+        assert!(boot_upd.new_toasts.is_empty(), "historical toast must not fire at boot");
+
+        // Same row Id=50 updated in-place by tagged toast (newer ArrivalTime & DataVersion=2)
+        conn.execute(
+            "UPDATE Notification SET Payload = ?, ArrivalTime = ?, DataVersion = 2 WHERE Id = 50;",
+            rusqlite::params![
+                b"<toast><visual><binding><text>Ali</text><text>Yeni mesaj</text></binding></visual></toast>".to_vec(),
+                now_ft,
+            ],
+        )
+        .unwrap();
+        drop(conn);
+
+        // Force signature change in case filesystem mtime granularity matches within same second
+        bridge.last_db_sig = None;
+        let upd2 = bridge.poll_update().expect("updated tagged toast must trigger poll");
+        assert_eq!(upd2.new_toasts.len(), 1);
+        assert_eq!(upd2.new_toasts[0].0.notification_id, 50);
+        assert_eq!(upd2.new_toasts[0].0.body, "Yeni mesaj");
+        assert_eq!(upd2.new_toasts[0].1, now_ft);
+
+        drop(bridge);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unescape_xml_decodes_single_pass_and_toast_ignores_textbox() {
+        assert_eq!(unescape_xml("&amp;lt;script&amp;gt;"), "&lt;script&gt;");
+        assert_eq!(unescape_xml("A &amp; B &lt;3&gt; &quot;ok&quot; &apos;y&apos;"), "A & B <3> \"ok\" 'y'");
+
+        let xml = r#"<toast launch="https://aurora.local/x" activationType="protocol"><visual><binding><text>Başlık</text><text>İçerik</text></binding></visual><actions><input id="tb" type="text"/><textbox id="tbox"/></actions></toast>"#;
+        let (title, body, launch, _act) = parse_toast_xml(xml).unwrap();
+        assert_eq!(title, "Başlık");
+        assert_eq!(body, "İçerik");
+        assert_eq!(try_extract_launch_uri(&launch, "protocol").as_deref(), Some("https://aurora.local/x"));
+        assert!(try_extract_launch_uri("ms-msdt:evil", "protocol").is_none());
+        assert!(try_extract_launch_uri("javascript:alert(1)", "protocol").is_none());
     }
 }

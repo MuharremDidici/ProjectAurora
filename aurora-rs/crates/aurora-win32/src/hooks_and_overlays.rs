@@ -32,11 +32,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW,
     EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
     EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE,
-    GW_OWNER, HWND_NOTOPMOST, HWND_TOPMOST, MSLLHOOKSTRUCT, MSG, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
-    WS_POPUP,
+    GW_OWNER, HWND_NOTOPMOST, HWND_TOPMOST, MSLLHOOKSTRUCT, MSG, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW,
+    WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASSW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use crate::hardware_osd::post_wake_ui;
@@ -59,22 +59,28 @@ static ALT_DRAG_ENABLED: AtomicBool = AtomicBool::new(true);
 static SNAP_ZONES_ENABLED: AtomicBool = AtomicBool::new(true);
 static WATCH_EXTERNAL_CLICKS: AtomicBool = AtomicBool::new(false);
 static LAST_FG_LOC_TICK: AtomicU32 = AtomicU32::new(0);
+static LAST_FG_LOC_RECT: Mutex<(isize, [i32; 4])> = Mutex::new((0, [0; 4]));
+static LAST_ALT_MOVE_TICK: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Default)]
 struct AltDragState {
-    mode: u8, // 0=idle, 1=move, 2=resize
+    mode: u8,          // 0=idle, 1=move, 2=resize
+    swallowed_btn: u8, // 0=none, 1=LMB, 2=RMB (ensures matching UP is swallowed even if Alt released first)
     hwnd: isize,
     start_x: i32,
     start_y: i32,
     orig_rc: RECT,
+    last_sent: [i32; 4],
 }
 
 static ALT_STATE: Mutex<AltDragState> = Mutex::new(AltDragState {
     mode: 0,
+    swallowed_btn: 0,
     hwnd: 0,
     start_x: 0,
     start_y: 0,
     orig_rc: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+    last_sent: [0; 4],
 });
 
 static SHIFT_DRAG_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -227,11 +233,28 @@ unsafe extern "system" fn win_event_proc(
         if hwnd == GetForegroundWindow() {
             let prev = LAST_FG_LOC_TICK.load(Ordering::Relaxed);
             if _time.wrapping_sub(prev) >= 120 {
-                LAST_FG_LOC_TICK.store(_time, Ordering::Relaxed);
-                if let Some(guard) = EVENT_TX.try_lock() {
-                    if let Some(tx) = guard.as_ref() {
-                        let _ = tx.try_send(ShellHookEvent::WindowCatalogChanged { foreground_hwnd: h });
-                        post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
+                let mut rc = RECT::default();
+                if GetWindowRect(hwnd, &mut rc).is_ok() {
+                    let rect_arr = [rc.left, rc.top, rc.right, rc.bottom];
+                    let changed = LAST_FG_LOC_RECT
+                        .try_lock()
+                        .map(|mut guard| {
+                            if *guard != (h, rect_arr) {
+                                *guard = (h, rect_arr);
+                                true
+                            } else {
+                                false
+                            }
+                        })
+                        .unwrap_or(false);
+                    if changed {
+                        LAST_FG_LOC_TICK.store(_time, Ordering::Relaxed);
+                        if let Some(guard) = EVENT_TX.try_lock() {
+                            if let Some(tx) = guard.as_ref() {
+                                let _ = tx.try_send(ShellHookEvent::WindowCatalogChanged { foreground_hwnd: h });
+                                post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
+                            }
+                        }
                     }
                 }
             }
@@ -346,11 +369,14 @@ unsafe extern "system" fn low_level_mouse_proc(code: i32, wparam: WPARAM, lparam
                                         && rc.bottom >= mi.rcMonitor.bottom - 2;
                                     if !is_fullscreen {
                                         if let Some(mut st) = ALT_STATE.try_lock() {
-                                            st.mode = if msg == WM_LBUTTONDOWN { 1 } else { 2 };
+                                            let btn = if msg == WM_LBUTTONDOWN { 1 } else { 2 };
+                                            st.mode = btn;
+                                            st.swallowed_btn = btn;
                                             st.hwnd = root.0 as isize;
                                             st.start_x = info.pt.x;
                                             st.start_y = info.pt.y;
                                             st.orig_rc = rc;
+                                            st.last_sent = [rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top];
                                             return LRESULT(1);
                                         }
                                     }
@@ -370,6 +396,9 @@ unsafe extern "system" fn low_level_mouse_proc(code: i32, wparam: WPARAM, lparam
                             if !pure_left_alt || !btn_still_down {
                                 st.mode = 0;
                                 st.hwnd = 0;
+                                if !btn_still_down {
+                                    st.swallowed_btn = 0;
+                                }
                             } else {
                                 let dx = info.pt.x - st.start_x;
                                 let dy = info.pt.y - st.start_y;
@@ -388,19 +417,27 @@ unsafe extern "system" fn low_level_mouse_proc(code: i32, wparam: WPARAM, lparam
                                         (st.orig_rc.bottom - st.orig_rc.top + dy).max(160),
                                     )
                                 };
-                                let drag_hwnd = st.hwnd;
-                                drop(st);
-                                // Dispatch window move off the WH_MOUSE_LL hook thread (<1 µs hook return!)
-                                if let Some(guard) = EVENT_TX.try_lock() {
-                                    if let Some(tx) = guard.as_ref() {
-                                        let _ = tx.try_send(ShellHookEvent::AltDragMove {
-                                            hwnd: drag_hwnd,
-                                            x: nx,
-                                            y: ny,
-                                            w: nw,
-                                            h: nh,
-                                        });
-                                        post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
+                                let next_rect = [nx, ny, nw, nh];
+                                let prev_tick = LAST_ALT_MOVE_TICK.load(Ordering::Relaxed);
+                                let should_send = next_rect != st.last_sent
+                                    && info.time.wrapping_sub(prev_tick) >= 8;
+                                if should_send {
+                                    st.last_sent = next_rect;
+                                    LAST_ALT_MOVE_TICK.store(info.time, Ordering::Relaxed);
+                                    let drag_hwnd = st.hwnd;
+                                    drop(st);
+                                    // Dispatch window move off the WH_MOUSE_LL hook thread (<1 µs hook return!)
+                                    if let Some(guard) = EVENT_TX.try_lock() {
+                                        if let Some(tx) = guard.as_ref() {
+                                            let _ = tx.try_send(ShellHookEvent::AltDragMove {
+                                                hwnd: drag_hwnd,
+                                                x: nx,
+                                                y: ny,
+                                                w: nw,
+                                                h: nh,
+                                            });
+                                            post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
+                                        }
                                     }
                                 }
                             }
@@ -409,10 +446,10 @@ unsafe extern "system" fn low_level_mouse_proc(code: i32, wparam: WPARAM, lparam
                 }
                 WM_LBUTTONUP | WM_RBUTTONUP => {
                     if let Some(mut st) = ALT_STATE.try_lock() {
-                        if (msg == WM_LBUTTONUP && st.mode == 1)
-                            || (msg == WM_RBUTTONUP && st.mode == 2)
-                        {
+                        let up_btn = if msg == WM_LBUTTONUP { 1 } else { 2 };
+                        if st.swallowed_btn == up_btn || st.mode == up_btn {
                             st.mode = 0;
+                            st.swallowed_btn = 0;
                             st.hwnd = 0;
                             return LRESULT(1);
                         } else if st.mode != 0 && !pure_left_alt {
@@ -436,8 +473,8 @@ pub const HOTKEY_EYEDROPPER: i32 = 0xA004;
 pub const HOTKEY_GIF_RECORDER: i32 = 0xA005;
 
 pub fn register_aurora_hotkeys(hwnd: HWND, omni_preset: &str) -> Vec<(&'static str, bool)> {
+    unregister_aurora_hotkeys(hwnd);
     unsafe {
-        let _ = UnregisterHotKey(hwnd, HOTKEY_OMNI_SEARCH);
         let (mods, vk): (HOT_KEY_MODIFIERS, u32) = match omni_preset {
             "Ctrl+Space" => (MOD_CONTROL | MOD_NOREPEAT, 0x20),
             "Ctrl+Shift+Space" => (MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 0x20),
@@ -598,24 +635,27 @@ pub fn force_foreground_window(hwnd: HWND) {
             let ex = GetWindowLongPtrW(w, GWL_EXSTYLE) as u32;
             let was_topmost = (ex & WS_EX_TOPMOST.0) != 0;
             if !was_topmost {
-                let _ = SetWindowPos(
+                let topmost_ok = SetWindowPos(
                     w,
                     HWND_TOPMOST,
                     0,
                     0,
                     0,
                     0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                );
-                let _ = SetWindowPos(
-                    w,
-                    HWND_NOTOPMOST,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-                );
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS,
+                )
+                .is_ok();
+                if topmost_ok {
+                    let _ = SetWindowPos(
+                        w,
+                        HWND_NOTOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS,
+                    );
+                }
             }
         };
 
@@ -650,14 +690,16 @@ pub fn extract_dropped_files(hdrop: HDROP) -> Vec<String> {
     let mut out = Vec::new();
     unsafe {
         let count = DragQueryFileW(hdrop, u32::MAX, None);
-        for i in 0..count {
-            let len = DragQueryFileW(hdrop, i, None) as usize;
-            if len > 0 {
-                let mut buf = vec![0u16; len + 1];
-                let copied = DragQueryFileW(hdrop, i, Some(&mut buf)) as usize;
-                let s = String::from_utf16_lossy(&buf[..copied]);
-                if !s.is_empty() {
-                    out.push(s);
+        if count != u32::MAX {
+            for i in 0..count.min(4096) {
+                let len = DragQueryFileW(hdrop, i, None) as usize;
+                if len > 0 && len < 32_768 {
+                    let mut buf = vec![0u16; len + 1];
+                    let copied = DragQueryFileW(hdrop, i, Some(&mut buf)) as usize;
+                    let s = String::from_utf16_lossy(&buf[..copied]);
+                    if !s.is_empty() {
+                        out.push(s);
+                    }
                 }
             }
         }

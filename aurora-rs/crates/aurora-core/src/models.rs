@@ -113,6 +113,10 @@ pub struct WorkspaceProfile {
     pub focus_mode_enabled: bool,
     #[serde(default)]
     pub description: String,
+    #[serde(default)]
+    pub dock_mode: Option<String>,
+    #[serde(default)]
+    pub widgets_enabled: Option<bool>,
 }
 
 pub fn default_workspace_profiles() -> Vec<WorkspaceProfile> {
@@ -123,6 +127,8 @@ pub fn default_workspace_profiles() -> Vec<WorkspaceProfile> {
             theme_id: "aurora-glass-dark".into(),
             focus_mode_enabled: false,
             description: "Günlük masaüstü, medya ve sohbet akışı.".into(),
+            dock_mode: None,
+            widgets_enabled: None,
         },
         WorkspaceProfile {
             id: "profile-work".into(),
@@ -130,6 +136,8 @@ pub fn default_workspace_profiles() -> Vec<WorkspaceProfile> {
             theme_id: "obsidian-pro-dark".into(),
             focus_mode_enabled: false,
             description: "Geliştirme, doküman ve üretkenlik odaklı düzen.".into(),
+            dock_mode: None,
+            widgets_enabled: None,
         },
         WorkspaceProfile {
             id: "profile-focus".into(),
@@ -137,6 +145,8 @@ pub fn default_workspace_profiles() -> Vec<WorkspaceProfile> {
             theme_id: "mono-matrix-dark".into(),
             focus_mode_enabled: true,
             description: "Bildirimleri susturur, derin çalışma ortamı açar.".into(),
+            dock_mode: None,
+            widgets_enabled: None,
         },
         WorkspaceProfile {
             id: "profile-game".into(),
@@ -144,6 +154,8 @@ pub fn default_workspace_profiles() -> Vec<WorkspaceProfile> {
             theme_id: "nebula-dark".into(),
             focus_mode_enabled: true,
             description: "Tam ekran oyunlarda sıfır kesinti ve sıfır gecikme.".into(),
+            dock_mode: None,
+            widgets_enabled: None,
         },
     ]
 }
@@ -295,11 +307,27 @@ pub struct SystemMetricsSnapshot {
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WeatherHourEntry {
+    pub hour: String,
+    pub temp_c: i32,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WeatherSnapshot {
     pub city: String,
     pub temp_c: f32,
     pub condition_tr: String,
     pub valid: bool,
+    #[serde(default)]
+    pub feels_like_c: Option<i32>,
+    #[serde(default)]
+    pub wind_kmh: Option<u16>,
+    #[serde(default)]
+    pub humidity_pct: Option<u8>,
+    #[serde(default)]
+    pub hourly_forecast: Vec<WeatherHourEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1011,6 +1039,11 @@ pub struct ShellRuntimePreferences {
     // ── v7.0 Native Windows Notifications & Architectural Separation ──
     #[serde(default = "default_notification_mode")]
     pub notification_mode: String,
+    // ── v8.3+ Notification Mute & Widget Edit Safety ──
+    #[serde(default)]
+    pub muted_notification_apps: Vec<String>,
+    #[serde(default = "default_true")]
+    pub widgets_snap_grid: bool,
 }
 
 impl Default for ShellRuntimePreferences {
@@ -1069,6 +1102,8 @@ impl Default for ShellRuntimePreferences {
             island_bt_popin: true,
             island_privacy_guard: true,
             notification_mode: "windows-native".into(),
+            muted_notification_apps: Vec::new(),
+            widgets_snap_grid: true,
         }
     }
 }
@@ -1649,6 +1684,48 @@ mod tests {
         clk.normalize();
         assert_eq!(clk.variant, "editorial-2line");
         assert!(default_dock_widgets().iter().any(|w| w.kind == "quick-tools"));
+    }
+
+    #[test]
+    fn left_and_right_dock_edges_reserve_work_area_accurately() {
+        let mon = PhysicalRect::new(0, 0, 1920, 1080);
+        let left_wa = compute_dock_reserved_work_area(mon, 1.0, "Left", 100, true, "Standard");
+        assert!(left_wa.x > mon.x);
+        assert_eq!(left_wa.right(), mon.right());
+        assert_eq!(left_wa.height, mon.height);
+
+        let right_wa = compute_dock_reserved_work_area(mon, 1.0, "Right", 100, true, "Standard");
+        assert_eq!(right_wa.x, mon.x);
+        assert!(right_wa.right() < mon.right());
+        assert_eq!(right_wa.height, mon.height);
+    }
+
+    #[test]
+    fn workspace_profile_and_weather_snapshot_new_fields_deserialize_compatibly() {
+        let legacy_profile: WorkspaceProfile = serde_json::from_str(
+            r#"{"id":"p1","name":"Test","themeId":"aurora-glass-dark","focusModeEnabled":true}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy_profile.dock_mode, None);
+        assert_eq!(legacy_profile.widgets_enabled, None);
+
+        let full_profile: WorkspaceProfile = serde_json::from_str(
+            r#"{"id":"p2","name":"Focus","themeId":"mono-matrix-dark","focusModeEnabled":true,"dockMode":"AutoHide","widgetsEnabled":false}"#,
+        )
+        .unwrap();
+        assert_eq!(full_profile.dock_mode.as_deref(), Some("AutoHide"));
+        assert_eq!(full_profile.widgets_enabled, Some(false));
+
+        let legacy_weather: WeatherSnapshot = serde_json::from_str(
+            r#"{"city":"İstanbul","tempC":21.5,"conditionTr":"Açık","valid":true}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy_weather.feels_like_c, None);
+        assert!(legacy_weather.hourly_forecast.is_empty());
+
+        let prefs: ShellRuntimePreferences = serde_json::from_str("{}").unwrap();
+        assert!(prefs.muted_notification_apps.is_empty());
+        assert!(prefs.widgets_snap_grid);
     }
 }
 

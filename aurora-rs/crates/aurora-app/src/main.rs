@@ -9,46 +9,56 @@ mod window;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use actions::{build_dock_groups_ordered, update_stable_orders, user_known_folder};
+use actions::{
+    build_dock_groups_ordered, is_notification_app_muted, is_system_noise_primary_id,
+    resolve_best_group_key_for_primary_id, update_stable_orders, user_known_folder,
+};
 use aurora_core::{
     theme_by_id, AiProviderQuotaSnapshot, AudioStateSnapshot, BackgroundTrayApp,
     BluetoothBatteryDevice, Color, DiskUsageEntry, ExternalMonitorBrightness, InstalledAppEntry,
     LocalAiStatusSnapshot, MarketSnapshot, MediaSessionSnapshot, MonitorDescriptor, PhysicalRect,
-    PrivacySnapshot, SystemMetricsSnapshot, SystemToastNotification, ThemeColorCustomization,
+    PrivacySnapshot, SystemMetricsSnapshot, ThemeColorCustomization,
     WeatherSnapshot, AURORA_VERSION,
 };
 use aurora_render::{FontFamily, GpuContext, RectF, TextAlign};
 use aurora_storage::{
-    aurora_data_dir, aurora_root_dir, check_for_updates, download_and_verify_installer, AuroraDb,
-    AuxiliaryStateStore, ClipboardVaultDb, PrivacySafeLogger, ShellPreferencesStore,
-    StartupCrashSentinel, UserPreferencesRecord, WidgetsLayoutStore, WidgetsPersistenceDoc,
+    aurora_data_dir, aurora_logs_dir, aurora_root_dir, check_for_updates,
+    download_and_verify_installer, AuroraBackupBundle, AuroraDb, AuxiliaryStateStore,
+    ClipboardVaultDb, PrivacySafeLogger, ShellPreferencesStore, StartupCrashSentinel,
+    UserPreferencesRecord, WidgetsLayoutStore, WidgetsPersistenceDoc,
+    CURRENT_DOCK_WIDGETS_SCHEMA_VER,
 };
 use aurora_surfaces::SnipMode;
 use aurora_win32::{
     analyze_fullscreen_and_dodge, build_full_installed_app_catalog, compute_next_volume_step,
-    compute_snap_zones, enable_per_monitor_dpi_v2, enumerate_monitors, enumerate_open_windows,
-    extract_icon_png_base64, extract_shell_path_icon_base64, extract_wallpaper_accent_colors,
-    fetch_live_weather, fetch_market_snapshot, force_foreground_window, friendly_folder_name,
-    get_clipboard_text, get_foreground_hwnd, get_keyboard_layout_code,
-    is_point_inside_window_or_owned, is_window_owned_by, launch_target, pick_file_dialog,
-    pick_folder_dialog, post_wake_ui, query_ai_quota_snapshots, query_background_tray_apps,
-    query_bluetooth_batteries, query_disk_usages, query_local_ai_status, query_media_session,
-    query_privacy_snapshot, read_folder_stack_entries_full, recognize_screen_region_ocr,
-    record_gif_region, register_aurora_hotkeys, restore_taskbar_standalone,
-    sample_screen_pixel_hex, search_local_files, set_alt_drag_enabled, set_clipboard_text,
-    set_snap_zones_enabled, set_watch_external_clicks, try_get_clipboard_image_png,
-    try_suppress_win11_shell_overlay, unregister_aurora_hotkeys, AudioNotifyEvent,
-    BrightnessController, CoreAudioController, DwmLivePreviewWindow, LanQrShareServer,
-    LiveMonitorHandle,
-    LowLevelKeyEvent, LowLevelKeyboardHook, MetricsSampler, NativeAppBarManager, ShellEventHooks,
-    ShellHookEvent, WpnNotificationBridge, HOTKEY_CROWN_DECK, HOTKEY_EYEDROPPER,
+    compute_snap_zones, convert_image_file, enable_per_monitor_dpi_v2, enumerate_monitors,
+    enumerate_open_windows, extract_icon_png_base64, extract_shell_path_icon_base64,
+    extract_wallpaper_accent_colors, fetch_live_weather, fetch_market_snapshot,
+    force_foreground_window, format_size, friendly_folder_name, get_clipboard_text,
+    get_foreground_hwnd, get_keyboard_layout_code, is_point_inside_window_or_owned,
+    is_startup_enabled, is_window_owned_by, launch_target_with_args,
+    pick_file_dialog, pick_folder_dialog, post_wake_ui, query_ai_quota_snapshots,
+    query_background_tray_apps, query_bluetooth_batteries, query_disk_usages,
+    query_local_ai_status, query_media_session, query_privacy_snapshot, query_process_image,
+    read_folder_stack_entries_full, recognize_screen_region_ocr, record_gif_region,
+    register_aurora_hotkeys, restore_taskbar_standalone, reveal_local_path,
+    sample_screen_pixel_hex, save_file_dialog, search_local_files, set_alt_drag_enabled,
+    set_clipboard_text, set_snap_zones_enabled, set_watch_external_clicks,
+    try_get_clipboard_image_png, try_suppress_win11_shell_overlay, unregister_aurora_hotkeys,
+    zip_shelf_files, AudioNotifyEvent, BrightnessController, CoreAudioController,
+    DwmLivePreviewWindow, LanQrShareServer, LiveMonitorHandle, LowLevelKeyEvent,
+    LowLevelKeyboardHook, MetricsSampler, NativeAppBarManager, ShellEventHooks, ShellHookEvent,
+    WpnNotificationBridge, WpnPollUpdate, HOTKEY_CROWN_DECK, HOTKEY_EYEDROPPER,
     HOTKEY_GIF_RECORDER, HOTKEY_OCR_SNIP, HOTKEY_OMNI_SEARCH,
 };
-use bridge::{handle_bridge_action, start_qr_for_path, BgCommand, BridgeEnv, RuntimeState};
+use bridge::{
+    apply_backup_bundle, handle_bridge_action, start_qr_for_path, BgCommand, BridgeEnv,
+    RuntimeState,
+};
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 use serde_json::{json, Value};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
@@ -58,7 +68,7 @@ use windows::core::w;
 use windows::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, POINT, WAIT_OBJECT_0,
 };
-use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Threading::{
     CreateMutexW, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
 };
@@ -66,9 +76,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetCursorPos, IsZoomed, MsgWaitForMultipleObjectsEx, PeekMessageW,
-    SetWindowPos, ShowWindowAsync, TranslateMessage, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE,
-    QS_ALLINPUT, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SW_RESTORE,
+    DispatchMessageW, GetCursorPos, GetWindowThreadProcessId, IsZoomed,
+    MsgWaitForMultipleObjectsEx, PeekMessageW, SetWindowPos, ShowWindowAsync, TranslateMessage,
+    MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
+    SWP_NOZORDER, SW_RESTORE,
 };
 
 const CROWN_HTML: &str = include_str!("../ui/crown.html");
@@ -93,7 +104,7 @@ enum BgReply {
     Privacy(PrivacySnapshot),
     Metrics(SystemMetricsSnapshot),
     TrayApps(Vec<BackgroundTrayApp>),
-    FreshNotifications(Vec<SystemToastNotification>),
+    WpnUpdate(WpnPollUpdate),
     ClipboardText {
         text: String,
     },
@@ -132,6 +143,9 @@ enum BgReply {
     GifDone(Result<(u32, u64, String), String>),
     UpdateChecked(aurora_storage::UpdateCheckOutcome),
     UpdateDownloaded(Result<PathBuf, String>),
+    ConvertShelfDone(Result<(String, bool), String>),
+    BackupExported(Result<PathBuf, String>),
+    BackupImported(Box<Option<AuroraBackupBundle>>),
 }
 
 /// On-demand full-screen Direct2D / DirectComposition overlay instantiated ONLY during
@@ -655,6 +669,12 @@ fn run_shell_host(
         aux.scratchpad_text,
         aux.search_frecency,
     );
+    state.diag_db_recovery = aurora_db.entered_recovery || clip_db.entered_recovery;
+    state.diag_safe_mode = safe_mode;
+    state.diag_logs_path = aurora_logs_dir().to_string_lossy().to_string();
+    state.cached_startup_enabled = is_startup_enabled();
+    state.refresh_shelf_meta();
+    state.notification_history_cache = aurora_db.load_notification_history("", "", 40);
 
     if smoke_exit_secs.is_none() {
         spawn_watchdog();
@@ -690,7 +710,7 @@ fn run_shell_host(
     }
     let mut appbar = NativeAppBarManager::new();
     let mut audio = CoreAudioController::new();
-    state.audio = audio.get_snapshot();
+    state.audio = audio.get_snapshot_opts(false, false);
     // Sample real laptop battery & AC power immediately so Frame 1 shows exact % (never stale 100%)
     state.metrics = MetricsSampler::new().sample(false);
     let brightness = Arc::new(BrightnessController::new());
@@ -744,6 +764,10 @@ fn run_shell_host(
         state.prefs.win_key_opens_omni_search,
         !omni_hk_ok,
     );
+    state.diag_kbd_hook_ok = kbd_hook_ok;
+    state.diag_mouse_hook_ok = win_hooks.mouse_hook_ok;
+    state.diag_hotkeys = hk_results.iter().map(|&(n, ok)| (n.to_string(), ok)).collect();
+    state.diag_dock_total_count = docks.len();
 
     // 6. Auto-heal any corrupted/backslash-stripped pins on startup, then pre-populate open windows & dock groups!
     {
@@ -794,20 +818,16 @@ fn run_shell_host(
     }
 
     // 7. Spawn non-blocking background workers (app catalog, file search, folder stacks, telemetry, OCR/GIF)
-    let notif_mirror_active = Arc::new(AtomicBool::new(
-        state.prefs.effective_notification_mode() == "aurora-mirror"
-            && state.prefs.system_notification_bridge_enabled,
-    ));
     spawn_background_workers(
         bg_rx_cmd,
         reply_tx,
         wake_hwnd,
         brightness.clone(),
-        notif_mirror_active.clone(),
     );
 
     let start_instant = Instant::now();
     let mut last_clock_sec = chrono::Local::now().timestamp();
+    let mut last_clock_label = String::new();
     let mut last_window_scan = Instant::now() - Duration::from_secs(10);
     let mut last_tb_guard = Instant::now();
     let mut last_edge_wake = Instant::now();
@@ -1348,6 +1368,44 @@ fn run_shell_host(
                         }
                     }
                 }
+                SurfaceMessage::WindowFlashed { hwnd } => {
+                    let is_own = hwnd == 0
+                        || hwnd == crown.hwnd.0 as isize
+                        || is_window_owned_by(hwnd, crown.hwnd)
+                        || docks.iter().any(|d| {
+                            d.hwnd.0 as isize == hwnd || is_window_owned_by(hwnd, d.hwnd)
+                        })
+                        || widgets_surface.as_ref().is_some_and(|w| {
+                            w.hwnd.0 as isize == hwnd || is_window_owned_by(hwnd, w.hwnd)
+                        });
+                    if !is_own && hwnd != get_foreground_hwnd() {
+                        let proc_name = state
+                            .open_windows
+                            .iter()
+                            .find(|w| w.hwnd == hwnd)
+                            .map(|w| w.process_name.clone())
+                            .unwrap_or_else(|| {
+                                let mut pid = 0u32;
+                                unsafe {
+                                    GetWindowThreadProcessId(
+                                        HWND(hwnd as *mut _),
+                                        Some(&mut pid),
+                                    );
+                                }
+                                if pid > 0 {
+                                    query_process_image(pid).0
+                                } else {
+                                    String::new()
+                                }
+                            });
+                        if !proc_name.is_empty()
+                            && !proc_name.eq_ignore_ascii_case("aurora")
+                            && state.attention_procs.insert(proc_name.to_ascii_lowercase())
+                        {
+                            catalog_changed = true;
+                        }
+                    }
+                }
                 SurfaceMessage::PowerChanged => {
                     coalesced_power_change = true;
                 }
@@ -1373,7 +1431,7 @@ fn run_shell_host(
         }
         if coalesced_power_resume {
             aurora_win32::set_awake_keep_alive(state.awake_mode != "off");
-            let fresh_audio = audio.get_snapshot();
+            let fresh_audio = audio.get_snapshot_opts(false, false);
             if state.audio != fresh_audio {
                 state.audio = fresh_audio;
             }
@@ -1411,7 +1469,7 @@ fn run_shell_host(
                         "CATALOG_LOADED",
                         &format!("Loaded {} installed apps/settings/tools", apps.len()),
                     );
-                    state.installed_apps = apps;
+                    state.set_installed_apps(apps);
                     let healed = state.heal_pinned_shortcuts();
                     if !healed.is_empty() {
                         aurora_db.save_pinned_shortcuts(&state.pinned_shortcuts);
@@ -1511,10 +1569,11 @@ fn run_shell_host(
                     if state.bt_boot_initialized && state.prefs.island_bt_popin {
                         if let Some(new_dev) = bt.iter().find(|d| {
                             d.is_connected
-                                && !state
-                                    .bluetooth_devices
-                                    .iter()
-                                    .any(|prev| prev.is_connected && prev.id == d.id)
+                                && !state.bluetooth_devices.iter().any(|prev| {
+                                    prev.is_connected
+                                        && (prev.id == d.id
+                                            || prev.name.eq_ignore_ascii_case(&d.name))
+                                })
                         }) {
                             let msg_json = json!({
                                 "type": "btPopin",
@@ -1539,7 +1598,7 @@ fn run_shell_host(
                             widgets_store.save(&WidgetsPersistenceDoc {
                                 widgets: state.widgets.clone(),
                                 dock_widgets: state.dock_widgets.clone(),
-                                dock_widgets_schema_ver: 1,
+                                dock_widgets_schema_ver: CURRENT_DOCK_WIDGETS_SCHEMA_VER,
                                 todos: state.todos.clone(),
                                 countdown: state.countdown.clone(),
                                 ai_configs: state.ai_configs.clone(),
@@ -1631,25 +1690,113 @@ fn run_shell_host(
                         needs_state_push = true;
                     }
                 }
-                BgReply::FreshNotifications(fresh) => {
-                    if state.prefs.effective_notification_mode() != "aurora-mirror"
-                        || !state.prefs.system_notification_bridge_enabled
-                    {
-                        continue;
+                BgReply::WpnUpdate(update) => {
+                    if update.current_boot_id > 0 {
+                        state.wpn_current_boot_id = update.current_boot_id;
                     }
+                    let next_badge_sigs: HashMap<String, (i64, i64, Option<u32>, bool)> = update
+                        .app_badges
+                        .iter()
+                        .map(|b| {
+                            (
+                                b.primary_id.trim().to_ascii_lowercase(),
+                                (b.row_id, b.arrival_ft, b.count, b.is_dot),
+                            )
+                        })
+                        .collect();
+                    state
+                        .acknowledged_stale_badges
+                        .retain(|pid, ack_sig| next_badge_sigs.get(pid) == Some(ack_sig));
+
+                    let mut cleared_badge_pids = Vec::new();
+                    for prev_b in &state.wpn_app_badges {
+                        let pid_key = prev_b.primary_id.trim().to_ascii_lowercase();
+                        if !next_badge_sigs.contains_key(&pid_key) {
+                            cleared_badge_pids.push(pid_key);
+                        }
+                    }
+                    for pid_key in cleared_badge_pids {
+                        if state.live_toast_unread.remove(&pid_key).is_some() {
+                            needs_state_push = true;
+                        }
+                    }
+
+                    if state.wpn_app_badges != update.app_badges {
+                        state.wpn_app_badges = update.app_badges;
+                        needs_state_push = true;
+                    }
+
+                    // Tag-replacement-safe reconciliation: keep earlier unread toast events as long as
+                    // the app still has >=1 active toast in wpndatabase.db or just emitted a new toast.
+                    let incoming_pids: HashSet<String> = update
+                        .new_toasts
+                        .iter()
+                        .map(|(n, _)| n.primary_id.trim().to_ascii_lowercase())
+                        .collect();
+                    let before_keys = state.live_toast_unread.len();
+                    state.live_toast_unread.retain(|pid_key, events| {
+                        !events.is_empty()
+                            && (update.active_toast_primary_ids.contains(pid_key)
+                                || incoming_pids.contains(pid_key))
+                    });
+                    if state.live_toast_unread.len() != before_keys {
+                        needs_state_push = true;
+                    }
+
+                    for (nid, ver) in update.toast_versions {
+                        state.sys_notif_versions.insert(nid, ver);
+                    }
+                    if state.sys_notif_versions.len() > 600 {
+                        state.sys_notif_versions.retain(|nid, _| {
+                            state.notifications.iter().any(|n| n.notification_id == *nid)
+                                || state.dismissed_sys_notif_ids.contains_key(nid)
+                        });
+                    }
+
+                    let mirror_active = state.prefs.effective_notification_mode() == "aurora-mirror"
+                        && state.prefs.system_notification_bridge_enabled;
+                    let active_group_key = state
+                        .dock_groups
+                        .iter()
+                        .find(|g| g.has_active)
+                        .map(|g| g.group_key.as_str());
+
                     let mut added_any = false;
-                    for n in fresh {
-                        if state.dismissed_sys_notif_ids.contains(&n.notification_id)
-                            || state
-                                .notifications
-                                .iter()
-                                .any(|e| e.notification_id == n.notification_id)
-                        {
+                    let mut newly_mirrored = Vec::new();
+                    for (n, arrival_ft) in update.new_toasts {
+                        if state.is_sys_notif_dismissed(n.notification_id) {
                             continue;
                         }
-                        if state.prefs.system_notification_bridge_enabled
-                            && !state.focus_mode_enabled
-                        {
+                        let is_muted = is_notification_app_muted(
+                            &state.prefs.muted_notification_apps,
+                            &n.app_name,
+                            &n.primary_id,
+                        );
+                        if !is_muted && !is_system_noise_primary_id(&n.primary_id) {
+                            let is_active_app = active_group_key.is_some_and(|ag| {
+                                resolve_best_group_key_for_primary_id(&state.dock_groups, &n.primary_id)
+                                    == Some(ag)
+                            });
+                            if !is_active_app {
+                                let pid_key = n.primary_id.trim().to_ascii_lowercase();
+                                let entry = state.live_toast_unread.entry(pid_key).or_default();
+                                if !entry.contains(&(n.notification_id, arrival_ft)) {
+                                    entry.push((n.notification_id, arrival_ft));
+                                    needs_state_push = true;
+                                }
+                            }
+                        }
+
+                        if !mirror_active {
+                            continue;
+                        }
+                        if !is_system_noise_primary_id(&n.primary_id) {
+                            newly_mirrored.push(n.clone());
+                        }
+                        state
+                            .notifications
+                            .retain(|e| e.notification_id != n.notification_id);
+                        if !state.focus_mode_enabled && !is_muted {
                             state.unread_notif_count = state.unread_notif_count.saturating_add(1);
                             let body = if n.body.is_empty() {
                                 n.app_name.clone()
@@ -1666,8 +1813,13 @@ fn run_shell_host(
                         state.notifications.insert(0, n);
                         added_any = true;
                     }
-                    state.notifications.truncate(30);
+                    if !newly_mirrored.is_empty() {
+                        aurora_db.append_notifications(&newly_mirrored);
+                        state.notification_history_cache =
+                            aurora_db.load_notification_history("", "", 40);
+                    }
                     if added_any {
+                        state.notifications.truncate(30);
                         needs_state_push = true;
                     }
                 }
@@ -1705,6 +1857,9 @@ fn run_shell_host(
                     })
                     .to_string();
                     crown.post_json(&j);
+                    for d in &docks {
+                        d.post_json(&j);
+                    }
                 }
                 BgReply::FolderStackReady { monitor_id, path, name, items } => {
                     let j = json!({
@@ -1745,6 +1900,7 @@ fn run_shell_host(
                     if !state.drop_shelf_paths.contains(&path) {
                         state.drop_shelf_paths.insert(0, path.clone());
                         state.drop_shelf_paths.truncate(16);
+                        state.refresh_shelf_meta();
                         aux_store.save_drop_shelf(&state.drop_shelf_paths);
                     }
                     if share_qr_after {
@@ -1841,18 +1997,94 @@ fn run_shell_host(
                     state.update_download_pct = 100;
                     match res {
                         Ok(installer_path) => {
-                            let _ = launch_target(&format!(
-                                "{}|--silent --relaunch --wait-pid={}",
-                                installer_path.to_string_lossy(),
-                                std::process::id()
-                            ));
-                            should_exit = true;
+                            let args = format!("--silent --relaunch --wait-pid={}", std::process::id());
+                            if let Err(e) = launch_target_with_args(&installer_path.to_string_lossy(), &args) {
+                                state.update_status = format!("Kurulum başlatılamadı: {e}");
+                                logger.warn("UPDATE", "INSTALLER_LAUNCH_FAIL", &e.to_string());
+                                post_toast_json(
+                                    &crown,
+                                    "Güncelleme Başlatılamadı",
+                                    "Kurulum dosyası çalıştırılamadı.",
+                                    "",
+                                );
+                                needs_state_push = true;
+                            } else {
+                                should_exit = true;
+                            }
                         }
                         Err(e) => {
                             state.update_status = format!("İndirme hatası: {e}");
                             post_toast_json(&crown, "Güncelleme Hatası", &e, "");
                             needs_state_push = true;
                         }
+                    }
+                }
+                BgReply::ConvertShelfDone(res) => match res {
+                    Ok((out_info, is_zip)) => {
+                        if is_zip {
+                            post_toast_json(&crown, "ZIP Oluşturuldu", &out_info, "");
+                        } else {
+                            post_toast_json(&crown, "Dönüştürüldü ✓", &out_info, "");
+                            let _ = reveal_local_path(&out_info);
+                        }
+                    }
+                    Err(e) => {
+                        post_toast_json(&crown, "Dönüştürme Hatası", &e, "");
+                    }
+                },
+                BgReply::BackupExported(res) => match res {
+                    Ok(dest) => {
+                        post_toast_json(
+                            &crown,
+                            "Yedek Kaydedildi",
+                            &dest.to_string_lossy(),
+                            "",
+                        );
+                    }
+                    Err(e) => {
+                        logger.warn("BACKUP", "EXPORT_DIALOG_FAIL", &e);
+                        post_toast_json(&crown, "Yedek Kaydedilemedi", &e, "");
+                    }
+                },
+                BgReply::BackupImported(bundle_opt) => {
+                    if let Some(bundle) = *bundle_opt {
+                        let mut env = BridgeEnv {
+                            state: &mut state,
+                            crown: &mut crown,
+                            docks: &mut docks,
+                            widgets_surface: &mut widgets_surface,
+                            prefs_store: &prefs_store,
+                            widgets_store: &widgets_store,
+                            aurora_db: &aurora_db,
+                            clip_db: &clip_db,
+                            aux_store: &aux_store,
+                            logger: &logger,
+                            appbar: &mut appbar,
+                            audio: &mut audio,
+                            brightness: &brightness,
+                            qr_server: &mut qr_server,
+                            dwm_preview: &mut dwm_preview,
+                            bg_tx: &bg_tx,
+                            gif_stop_flag: &mut gif_stop_flag,
+                            should_exit: &mut should_exit,
+                            needs_taskbar_sync: &mut needs_taskbar_sync,
+                            needs_bounds_sync: &mut needs_bounds_sync,
+                            needs_hotkey_sync: &mut needs_hotkey_sync,
+                            needs_widgets_sync: &mut needs_widgets_sync,
+                            needs_state_push: &mut needs_state_push,
+                            popup_opened_at_ms: &mut popup_opened_at_ms,
+                            peek_tray_until_ms: &mut peek_tray_until_ms,
+                            now_ms,
+                        };
+                        apply_backup_bundle(&mut env, bundle);
+                        post_toast_json(&crown, "Yedek Geri Yüklendi", "Tüm ayarlarınız aktarıldı ✓", "");
+                    } else {
+                        post_toast_json(
+                            &crown,
+                            "Yedek Okunamadı",
+                            "Seçilen dosya geçerli bir Aurora yedeği değil.",
+                            "",
+                        );
                     }
                 }
             }
@@ -2088,6 +2320,37 @@ fn run_shell_host(
                 &state.running_group_order,
                 &state.window_seen_order,
             );
+            let active_group_keys: HashSet<&str> = dock_groups
+                .iter()
+                .filter(|g| g.has_active)
+                .map(|g| g.group_key.as_str())
+                .collect();
+            if !active_group_keys.is_empty() && !state.live_toast_unread.is_empty() {
+                let before_len = state.live_toast_unread.len();
+                state.live_toast_unread.retain(|pid_key, _| {
+                    resolve_best_group_key_for_primary_id(&dock_groups, pid_key)
+                        .is_none_or(|gk| !active_group_keys.contains(gk))
+                });
+                if state.live_toast_unread.len() != before_len {
+                    needs_state_push = true;
+                }
+            }
+            if !active_group_keys.is_empty() && state.wpn_current_boot_id > 0 {
+                for badge in &state.wpn_app_badges {
+                    if badge.boot_id > 0
+                        && badge.boot_id < state.wpn_current_boot_id
+                        && resolve_best_group_key_for_primary_id(&dock_groups, &badge.primary_id)
+                            .is_some_and(|gk| active_group_keys.contains(gk))
+                    {
+                        let pid_key = badge.primary_id.trim().to_ascii_lowercase();
+                        let sig = (badge.row_id, badge.arrival_ft, badge.count, badge.is_dot);
+                        if state.acknowledged_stale_badges.get(&pid_key) != Some(&sig) {
+                            state.acknowledged_stale_badges.insert(pid_key, sig);
+                            needs_state_push = true;
+                        }
+                    }
+                }
+            }
             for g in &dock_groups {
                 if !state.icon_png_b64.contains_key(&g.group_key)
                     && state.icon_requested.insert(g.group_key.clone())
@@ -2206,6 +2469,20 @@ fn run_shell_host(
             }
         }
 
+        // 10b. Event-driven debounced rebind + refresh on Bluetooth/USB Audio Device connect/disconnect
+        if let Some(t) = pending_audio_device_sync_at {
+            if Instant::now() >= t {
+                pending_audio_device_sync_at = None;
+                audio.rebind_volume_callback();
+                let need_sess = !state.dock_popover_open_mons.is_empty()
+                    || state.crown_stage_open
+                    || state.needs_audio_mixer_poll();
+                let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
+                    include_sessions: need_sess,
+                });
+            }
+        }
+
         // 11. 1Hz Lightweight Clock Tick + Pomodoro / Awake / GIF / AI Quota / Auto Day-Night
         let cur_sec = chrono::Local::now().timestamp();
         if cur_sec != last_clock_sec {
@@ -2216,18 +2493,21 @@ fn run_shell_host(
             } else {
                 now_dt.format("%H:%M").to_string()
             };
-            let tick = json!({ "type": "clockTick", "clock": clock_str }).to_string();
-            if crown_ready {
-                crown.post_json(&tick);
-            }
-            for d in &docks {
-                if dock_ready.contains(&d.surface_id) {
-                    d.post_json(&tick);
+            if state.prefs.show_clock_seconds || clock_str != last_clock_label {
+                last_clock_label = clock_str.clone();
+                let tick = json!({ "type": "clockTick", "clock": clock_str }).to_string();
+                if crown_ready {
+                    crown.post_json(&tick);
                 }
-            }
-            if let Some(ws) = widgets_surface.as_ref() {
-                if widgets_ready && !ws.suppressed_fullscreen {
-                    ws.post_json(&tick);
+                for d in &docks {
+                    if dock_ready.contains(&d.surface_id) {
+                        d.post_json(&tick);
+                    }
+                }
+                if let Some(ws) = widgets_surface.as_ref() {
+                    if widgets_ready && !ws.suppressed_fullscreen {
+                        ws.post_json(&tick);
+                    }
                 }
             }
             if state.focus_running {
@@ -2281,19 +2561,6 @@ fn run_shell_host(
             {
                 last_local_ai_refresh = Instant::now();
                 let _ = bg_tx.try_send(BgCommand::RefreshLocalAiAndDisks);
-            }
-            // Event-driven debounced rebind + refresh on Bluetooth/USB Audio Device connect/disconnect
-            if let Some(t) = pending_audio_device_sync_at {
-                if Instant::now() >= t {
-                    pending_audio_device_sync_at = None;
-                    audio.rebind_volume_callback();
-                    let need_sess = !state.dock_popover_open_mons.is_empty()
-                        || state.crown_stage_open
-                        || state.needs_audio_mixer_poll();
-                    let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
-                        include_sessions: need_sess,
-                    });
-                }
             }
             // 30s opt-in Audio Mixer refresh ONLY when user enabled a desktop audio-mixer widget!
             if state.needs_audio_mixer_poll()
@@ -2411,11 +2678,13 @@ fn run_shell_host(
             unregister_aurora_hotkeys(crown.hwnd);
             hk_results = register_aurora_hotkeys(crown.hwnd, &state.prefs.omni_hotkey_preset);
             let omni_ok = hk_results.iter().any(|&(name, ok)| name == "OmniSearch" && ok);
+            state.diag_hotkeys = hk_results.iter().map(|&(n, ok)| (n.to_string(), ok)).collect();
             key_hook.update_flags(
                 state.prefs.hardware_osd_enabled,
                 state.prefs.win_key_opens_omni_search,
                 !omni_ok,
             );
+            needs_state_push = true;
         }
 
         // 12b. Staged Sequential Dock Navigation + Self-Healing Hydration Watchdog (v5.0)!
@@ -2517,11 +2786,9 @@ fn run_shell_host(
             }
         }
         if needs_state_push {
-            notif_mirror_active.store(
-                state.prefs.effective_notification_mode() == "aurora-mirror"
-                    && state.prefs.system_notification_bridge_enabled,
-                Ordering::Relaxed,
-            );
+            state.diag_dock_ready_count = dock_ui_ready.len();
+            state.diag_dock_total_count = docks.len();
+            state.diag_widgets_ready = widgets_ui_ready;
             if crown_ready {
                 let cj = state.build_crown_state_json_for_surface(
                     0,
@@ -2564,17 +2831,21 @@ fn run_shell_host(
         // 14. Clock-Aligned Zero-CPU Kernel Wait until next Win32 message / WM_AURORA_WAKE / timer
         let docks_hydrating = dock_ui_ready.len() < docks.len()
             || (widgets_surface.is_some() && !widgets_ui_ready);
+        let fast_timer_active = state.prefs.show_clock_seconds
+            || state.focus_running
+            || state.gif_recording
+            || state.awake_until_ms.is_some();
         let wait_ms = if transient_overlay.is_some() {
             16
         } else if docks_hydrating || pending_audio_device_sync_at.is_some() {
             50
         } else if dock_mode == "AutoHide" || dock_mode == "SmartDodge" {
             160
-        } else if state.prefs.show_clock_seconds {
+        } else if fast_timer_active {
             let sub_ms = chrono::Local::now().timestamp_subsec_millis() % 1000;
             1015u32.saturating_sub(sub_ms).clamp(200, 1015)
         } else {
-            1000
+            5000
         };
         unsafe {
             let _ = MsgWaitForMultipleObjectsEx(None, wait_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
@@ -2639,46 +2910,81 @@ fn spawn_background_workers(
     reply_tx: Sender<BgReply>,
     wake_hwnd: isize,
     brightness: Arc<BrightnessController>,
-    notif_mirror_active: Arc<AtomicBool>,
 ) {
-    // Worker 1: On-Demand Command Processor (Native Pickers, Folder Stacks, File Search, Icons, OCR, GIF, Updates)
+    // Worker 1: On-Demand Command Processor (Fast Commands inline; Modal Dialogs, GIF, Updater & HTTP offloaded!)
     let tx_cmd = reply_tx.clone();
     let bri_cmd = brightness.clone();
     std::thread::Builder::new()
         .name("aurora-bg-cmd".into())
         .spawn(move || {
-            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            struct ComApartmentGuard;
+            impl ComApartmentGuard {
+                fn enter() -> Self {
+                    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+                    Self
+                }
+            }
+            impl Drop for ComApartmentGuard {
+                fn drop(&mut self) {
+                    unsafe { CoUninitialize() };
+                }
+            }
+            let _com = ComApartmentGuard::enter();
+            let spawn_com_task = |name: &'static str, f: Box<dyn FnOnce() + Send>| {
+                let _ = std::thread::Builder::new().name(name.into()).spawn(move || {
+                    let _g = ComApartmentGuard::enter();
+                    f();
+                });
+            };
             let bg_audio = CoreAudioController::new();
             let mut last_clip_text = get_clipboard_text().unwrap_or_default();
             let mut last_clip_img_len = 0usize;
             while let Ok(cmd) = cmd_rx.recv() {
                 match cmd {
                     BgCommand::PickDockFolder => {
-                        if let Some(p) = pick_folder_dialog("Alt Dock'a Eklenecek Klasörü Seçin") {
-                            let _ = tx_cmd.send(BgReply::DockFolderPicked(p));
-                            post_wake_ui(wake_hwnd);
-                        }
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-pick-folder",
+                            Box::new(move || {
+                                if let Some(p) = pick_folder_dialog("Alt Dock'a Eklenecek Klasörü Seçin") {
+                                    let _ = tx.send(BgReply::DockFolderPicked(p));
+                                    post_wake_ui(wake_hwnd);
+                                }
+                            }),
+                        );
                     }
                     BgCommand::PickShelfFile { share_qr_after } => {
-                        if let Some(p) = pick_file_dialog("Süper Rafa Eklenecek Dosyayı Seçin") {
-                            let _ = tx_cmd.send(BgReply::ShelfFilePicked {
-                                path: p,
-                                share_qr_after,
-                            });
-                            post_wake_ui(wake_hwnd);
-                        }
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-pick-shelf",
+                            Box::new(move || {
+                                if let Some(p) = pick_file_dialog("Süper Rafa Eklenecek Dosyayı Seçin") {
+                                    let _ = tx.send(BgReply::ShelfFilePicked {
+                                        path: p,
+                                        share_qr_after,
+                                    });
+                                    post_wake_ui(wake_hwnd);
+                                }
+                            }),
+                        );
                     }
                     BgCommand::PickWidgetPhoto { widget_id } => {
-                        if let Some(p) = pick_file_dialog("Widget Fotoğrafı Seçin") {
-                            if let Some(data_uri) = encode_widget_photo_data_uri(&p) {
-                                let _ = tx_cmd.send(BgReply::WidgetPhotoLoaded {
-                                    widget_id,
-                                    path: p,
-                                    data_uri,
-                                });
-                                post_wake_ui(wake_hwnd);
-                            }
-                        }
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-pick-photo",
+                            Box::new(move || {
+                                if let Some(p) = pick_file_dialog("Widget Fotoğrafı Seçin") {
+                                    if let Some(data_uri) = encode_widget_photo_data_uri(&p) {
+                                        let _ = tx.send(BgReply::WidgetPhotoLoaded {
+                                            widget_id,
+                                            path: p,
+                                            data_uri,
+                                        });
+                                        post_wake_ui(wake_hwnd);
+                                    }
+                                }
+                            }),
+                        );
                     }
                     BgCommand::LoadWidgetPhoto { widget_id, path } => {
                         if let Some(data_uri) = encode_widget_photo_data_uri(&path) {
@@ -2762,27 +3068,45 @@ fn spawn_background_workers(
                         post_wake_ui(wake_hwnd);
                     }
                     BgCommand::StartGifRecord { rect, stop_flag } => {
-                        let out = user_known_folder("Desktop").join(format!(
-                            "Aurora-Kayit-{}.gif",
-                            chrono::Local::now().format("%Y%m%d-%H%M%S")
-                        ));
-                        let res = record_gif_region(rect, 15, &out, stop_flag)
-                            .map(|(f, b)| (f, b, out.to_string_lossy().to_string()))
-                            .map_err(|e| e.to_string());
-                        let _ = tx_cmd.send(BgReply::GifDone(res));
-                        post_wake_ui(wake_hwnd);
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-gif-rec",
+                            Box::new(move || {
+                                let out = user_known_folder("Desktop").join(format!(
+                                    "Aurora-Kayit-{}.gif",
+                                    chrono::Local::now().format("%Y%m%d-%H%M%S")
+                                ));
+                                let res = record_gif_region(rect, 15, &out, stop_flag)
+                                    .map(|(f, b)| (f, b, out.to_string_lossy().to_string()))
+                                    .map_err(|e| e.to_string());
+                                let _ = tx.send(BgReply::GifDone(res));
+                                post_wake_ui(wake_hwnd);
+                            }),
+                        );
                     }
                     BgCommand::CheckUpdates(cur) => {
-                        let out = check_for_updates(&cur);
-                        let _ = tx_cmd.send(BgReply::UpdateChecked(out));
-                        post_wake_ui(wake_hwnd);
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-update-check",
+                            Box::new(move || {
+                                let out = check_for_updates(&cur);
+                                let _ = tx.send(BgReply::UpdateChecked(out));
+                                post_wake_ui(wake_hwnd);
+                            }),
+                        );
                     }
                     BgCommand::InstallUpdate(man) => {
-                        let dl_dir = aurora_root_dir().join("updates");
-                        let res = download_and_verify_installer(&man, &dl_dir, |_| {})
-                            .map_err(|e| e.to_string());
-                        let _ = tx_cmd.send(BgReply::UpdateDownloaded(res));
-                        post_wake_ui(wake_hwnd);
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-update-dl",
+                            Box::new(move || {
+                                let dl_dir = aurora_root_dir().join("updates");
+                                let res = download_and_verify_installer(&man, &dl_dir, |_| {})
+                                    .map_err(|e| e.to_string());
+                                let _ = tx.send(BgReply::UpdateDownloaded(res));
+                                post_wake_ui(wake_hwnd);
+                            }),
+                        );
                     }
                     BgCommand::RefreshSlowHardware => {
                         let _ = tx_cmd.send(BgReply::Bluetooth(query_bluetooth_batteries()));
@@ -2796,22 +3120,40 @@ fn spawn_background_workers(
                         post_wake_ui(wake_hwnd);
                     }
                     BgCommand::RefreshWeather => {
-                        let w = fetch_live_weather();
-                        if w.valid {
-                            let _ = tx_cmd.send(BgReply::Weather(w));
-                            post_wake_ui(wake_hwnd);
-                        }
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-weather-http",
+                            Box::new(move || {
+                                let w = fetch_live_weather();
+                                if w.valid {
+                                    let _ = tx.send(BgReply::Weather(w));
+                                    post_wake_ui(wake_hwnd);
+                                }
+                            }),
+                        );
                     }
                     BgCommand::RefreshAiQuota(cfgs) => {
-                        let snaps = query_ai_quota_snapshots(&cfgs);
-                        let _ = tx_cmd.send(BgReply::AiQuota(snaps));
-                        post_wake_ui(wake_hwnd);
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-ai-quota",
+                            Box::new(move || {
+                                let snaps = query_ai_quota_snapshots(&cfgs);
+                                let _ = tx.send(BgReply::AiQuota(snaps));
+                                post_wake_ui(wake_hwnd);
+                            }),
+                        );
                     }
                     BgCommand::RefreshMarket => {
-                        if let Some(snap) = fetch_market_snapshot() {
-                            let _ = tx_cmd.send(BgReply::Market(snap));
-                            post_wake_ui(wake_hwnd);
-                        }
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-market-http",
+                            Box::new(move || {
+                                if let Some(snap) = fetch_market_snapshot() {
+                                    let _ = tx.send(BgReply::Market(snap));
+                                    post_wake_ui(wake_hwnd);
+                                }
+                            }),
+                        );
                     }
                     BgCommand::RefreshLocalAiAndDisks => {
                         let local_ai = query_local_ai_status();
@@ -2844,6 +3186,69 @@ fn spawn_background_workers(
                             }
                         }
                     }
+                    BgCommand::ConvertShelfFile { path } => {
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-shelf-conv",
+                            Box::new(move || {
+                                let ext = Path::new(&path)
+                                    .extension()
+                                    .and_then(|e| e.to_str())
+                                    .unwrap_or("")
+                                    .to_ascii_lowercase();
+                                let res = if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp") {
+                                    let target = if ext == "png" { "jpg" } else { "png" };
+                                    convert_image_file(&path, target).map(|out| (out, false))
+                                } else {
+                                    let desktop = user_known_folder("Desktop");
+                                    let out = desktop.join(format!(
+                                        "Aurora-Raf-{}.zip",
+                                        chrono::Local::now().format("%H%M%S")
+                                    ));
+                                    zip_shelf_files(&[path], &out)
+                                        .map(|sz| (format!("Masaüstü ({})", format_size(sz)), true))
+                                        .map_err(|e| e.to_string())
+                                };
+                                let _ = tx.send(BgReply::ConvertShelfDone(res));
+                                post_wake_ui(wake_hwnd);
+                            }),
+                        );
+                    }
+                    BgCommand::ExportBackupDialog(bundle) => {
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-backup-export",
+                            Box::new(move || {
+                                if let Some(path_str) = save_file_dialog(
+                                    "Aurora Yedeğini Dışa Aktar",
+                                    "ProjectAurora-Yedek.json",
+                                    "Aurora Yedeği (*.json)",
+                                    "*.json",
+                                ) {
+                                    let dest = PathBuf::from(path_str);
+                                    let res = bundle
+                                        .export_to_file(&dest)
+                                        .map(|()| dest)
+                                        .map_err(|e| e.to_string());
+                                    let _ = tx.send(BgReply::BackupExported(res));
+                                    post_wake_ui(wake_hwnd);
+                                }
+                            }),
+                        );
+                    }
+                    BgCommand::ImportBackupDialog => {
+                        let tx = tx_cmd.clone();
+                        spawn_com_task(
+                            "aurora-backup-import",
+                            Box::new(move || {
+                                if let Some(path_str) = pick_file_dialog("Aurora Yedeği Seçin (.json)") {
+                                    let bundle = AuroraBackupBundle::import_from_file(Path::new(&path_str));
+                                    let _ = tx.send(BgReply::BackupImported(Box::new(bundle)));
+                                    post_wake_ui(wake_hwnd);
+                                }
+                            }),
+                        );
+                    }
                 }
             }
         })
@@ -2855,7 +3260,11 @@ fn spawn_background_workers(
         .spawn(move || {
             let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
 
-            // Fast sub-50ms hardware, live media & tray boot scans FIRST (never block behind 300-app icon catalog!)
+            // Fast sub-50ms hardware, live media, WPN badges & tray boot scans FIRST (never block behind 300-app icon catalog!)
+            let mut wpn = WpnNotificationBridge::new(None);
+            if let Some(init_wpn) = wpn.poll_update() {
+                let _ = reply_tx.send(BgReply::WpnUpdate(init_wpn));
+            }
             let init_media = query_media_session();
             let _ = reply_tx.send(BgReply::Media(init_media.clone()));
             let init_bt = query_bluetooth_batteries();
@@ -2888,7 +3297,6 @@ fn spawn_background_workers(
             }
 
             let mut metrics = MetricsSampler::new();
-            let mut wpn = WpnNotificationBridge::new(None);
             let mut last_bt_snapshot: Vec<BluetoothBatteryDevice> = init_bt;
             let mut last_media_snap: MediaSessionSnapshot = init_media;
             let mut last_privacy_snap: Option<PrivacySnapshot> = None;
@@ -2904,13 +3312,10 @@ fn spawn_background_workers(
             loop {
                 let mut should_wake = false;
 
-                // Unified 1.5s battery-friendly cadence: mtime-gated Toasts (opt-in) + diff-throttled Media/Privacy/Metrics
-                if notif_mirror_active.load(Ordering::Relaxed) {
-                    let fresh = wpn.poll_new_toasts();
-                    if !fresh.is_empty() {
-                        let _ = reply_tx.send(BgReply::FreshNotifications(fresh));
-                        should_wake = true;
-                    }
+                // Unified 1.5s battery-friendly cadence: mtime-gated WPN Badges + Toasts & diff-throttled Media/Privacy/Metrics
+                if let Some(upd) = wpn.poll_update() {
+                    let _ = reply_tx.send(BgReply::WpnUpdate(upd));
+                    should_wake = true;
                 }
 
                 let media_snap = query_media_session();
@@ -2938,12 +3343,22 @@ fn spawn_background_workers(
                     }
                 }
 
-                let cur_metrics = metrics.sample(true);
-                if should_push_metrics(last_metrics_snap.as_ref(), &cur_metrics, last_metrics_push.elapsed()) {
-                    last_metrics_snap = Some(cur_metrics.clone());
-                    last_metrics_push = Instant::now();
-                    let _ = reply_tx.send(BgReply::Metrics(cur_metrics));
-                    should_wake = true;
+                let on_battery = last_metrics_snap
+                    .as_ref()
+                    .is_some_and(|m| m.battery_present && !m.is_charging);
+                let metrics_interval = if on_battery {
+                    Duration::from_secs(3)
+                } else {
+                    Duration::from_millis(1500)
+                };
+                if last_metrics_push.elapsed() >= metrics_interval {
+                    let cur_metrics = metrics.sample(true);
+                    if should_push_metrics(last_metrics_snap.as_ref(), &cur_metrics, last_metrics_push.elapsed()) {
+                        last_metrics_snap = Some(cur_metrics.clone());
+                        last_metrics_push = Instant::now();
+                        let _ = reply_tx.send(BgReply::Metrics(cur_metrics));
+                        should_wake = true;
+                    }
                 }
 
                 // 20s loop: System Tray background apps (change-filtered!)

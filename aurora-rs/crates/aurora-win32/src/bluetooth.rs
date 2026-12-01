@@ -37,6 +37,88 @@ struct BtContainerAgg {
     battery: Option<u8>,
 }
 
+/// Collects all `DEVPKEY_Device_ContainerId` GUIDs belonging to present Bluetooth PnP devnodes
+/// (`BTHENUM\`, `BTHHFENUM\`, `BTHLE`, `BTH\`). Used by CoreAudio to reliably detect Windows 10/11
+/// unified Bluetooth headset endpoints even when `"Hands-Free"` is omitted from the friendly name.
+pub fn collect_bluetooth_container_ids() -> HashSet<[u8; 16]> {
+    let mut ids = HashSet::new();
+    unsafe {
+        let mut len = 0u32;
+        if CM_Get_Device_ID_List_SizeW(&mut len, None, CM_GETIDLIST_FILTER_PRESENT) != CR_SUCCESS
+            || len == 0
+        {
+            return ids;
+        }
+        let mut buf = vec![0u16; len as usize];
+        if CM_Get_Device_ID_ListW(None, &mut buf, CM_GETIDLIST_FILTER_PRESENT) != CR_SUCCESS {
+            return ids;
+        }
+        for slice in buf.split(|&c| c == 0) {
+            if slice.is_empty() {
+                continue;
+            }
+            let dev_id = String::from_utf16_lossy(slice);
+            let upper = dev_id.to_ascii_uppercase();
+            if !upper.starts_with("BTHENUM\\")
+                && !upper.starts_with("BTHHFENUM\\")
+                && !upper.starts_with("BTHLE")
+                && !upper.starts_with("BTH\\")
+            {
+                continue;
+            }
+            let mut wide_id: Vec<u16> = slice.to_vec();
+            wide_id.push(0);
+            let mut devinst = 0u32;
+            if CM_Locate_DevNodeW(
+                &mut devinst,
+                windows::core::PCWSTR(wide_id.as_ptr()),
+                CM_LOCATE_DEVNODE_NORMAL,
+            ) != CR_SUCCESS
+            {
+                continue;
+            }
+            if let Some(cid) = read_devnode_guid(devinst, &DEVPKEY_Device_ContainerId) {
+                if cid != ZERO_CONTAINER && cid != BASE_COMPUTER_CONTAINER {
+                    ids.insert(cid);
+                }
+            }
+        }
+    }
+    ids
+}
+
+/// Parses a standard GUID string (`{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}` or without braces)
+/// into the exact 16-byte little-endian Windows `GUID` layout returned by `CM_Get_DevNode_PropertyW`.
+pub fn parse_guid_bytes(raw: &str) -> Option<[u8; 16]> {
+    let trimmed = raw.trim().trim_start_matches('{').trim_end_matches('}');
+    if !trimmed.is_ascii() {
+        return None;
+    }
+    let mut parts = trimmed.split('-');
+    let d1 = u32::from_str_radix(parts.next()?, 16).ok()?;
+    let d2 = u16::from_str_radix(parts.next()?, 16).ok()?;
+    let d3 = u16::from_str_radix(parts.next()?, 16).ok()?;
+    let d4a = parts.next()?;
+    let d4b = parts.next()?;
+    if parts.next().is_some()
+        || d4a.len() != 4
+        || d4b.len() != 12
+        || !d4a.bytes().all(|b| b.is_ascii_hexdigit())
+        || !d4b.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let mut out = [0u8; 16];
+    out[0..4].copy_from_slice(&d1.to_le_bytes());
+    out[4..6].copy_from_slice(&d2.to_le_bytes());
+    out[6..8].copy_from_slice(&d3.to_le_bytes());
+    let tail = format!("{d4a}{d4b}");
+    for i in 0..8 {
+        out[8 + i] = u8::from_str_radix(&tail[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
 /// Zero-PowerShell, sub-5ms native `cfgmgr32.dll` PnP Bluetooth Live Device & Battery scanner.
 /// Groups all `BTHENUM` / `BTHLE` / `BTHLEDEVICE` devnodes by `DEVPKEY_Device_ContainerId`,
 /// filters strictly to **currently connected (`DEVPKEY_Device_IsConnected == true`)** devices
@@ -62,7 +144,10 @@ pub fn query_bluetooth_batteries() -> Vec<BluetoothBatteryDevice> {
             }
             let dev_id = String::from_utf16_lossy(slice);
             let upper = dev_id.to_ascii_uppercase();
-            if !upper.starts_with("BTHENUM\\") && !upper.starts_with("BTHLE") {
+            if !upper.starts_with("BTHENUM\\")
+                && !upper.starts_with("BTHHFENUM\\")
+                && !upper.starts_with("BTHLE")
+            {
                 continue;
             }
 
@@ -123,15 +208,10 @@ pub fn query_bluetooth_batteries() -> Vec<BluetoothBatteryDevice> {
     }
 
     let mut results = Vec::new();
-    let mut seen_names = HashSet::new();
 
     for agg in containers.into_values() {
         // STRICT LIVE FILTER: Never show previously paired / turned-off / disconnected devices!
         if !agg.is_connected || agg.best_name.is_empty() {
-            continue;
-        }
-        let dedup_key = agg.best_name.to_ascii_lowercase();
-        if !seen_names.insert(dedup_key) {
             continue;
         }
         let category = classify_bt_category(&agg.best_raw_name);
@@ -340,6 +420,16 @@ fn truncate_label(s: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_guid_bytes_matches_windows_little_endian_guid_layout() {
+        let g = parse_guid_bytes("{104EA319-6EE2-4701-BD47-8DDBF425BBE5}").unwrap();
+        let expected = GUID::from_u128(0x104EA319_6EE2_4701_BD47_8DDBF425BBE5);
+        let expected_bytes: [u8; 16] = unsafe { std::mem::transmute(expected) };
+        assert_eq!(g, expected_bytes);
+        assert!(parse_guid_bytes("not-a-guid").is_none());
+        assert!(parse_guid_bytes("{104EA319-6EE2-4701-BD47-8DDBF425BBÜŞ}").is_none());
+    }
 
     #[test]
     fn live_bluetooth_scan_only_returns_connected_devices() {

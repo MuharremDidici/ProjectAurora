@@ -25,9 +25,66 @@ pub fn compare_semver(a: &str, b: &str) -> std::cmp::Ordering {
     parse(a).cmp(&parse(b))
 }
 
+pub fn is_valid_semver_version(version: &str) -> bool {
+    let v = version.trim();
+    if v.is_empty() || v.len() > 64 || v.contains("..") {
+        return false;
+    }
+    if !v
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+'))
+    {
+        return false;
+    }
+    let core = v.split(['-', '+']).next().unwrap_or("");
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3
+        || !parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    if core.len() < v.len() {
+        let rest = &v[core.len()..];
+        if rest.len() <= 1 || rest.ends_with('.') || rest.ends_with('-') || rest.ends_with('+') {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn is_valid_sha256_hex(sha: &str) -> bool {
+    let trimmed = sha.trim();
+    trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn extract_github_release_manifest_asset_url(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let assets = v.get("assets").and_then(|x| x.as_array())?;
+    for asset in assets {
+        let name = asset
+            .get("name")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default();
+        let url = asset
+            .get("browser_download_url")
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .trim();
+        if name.eq_ignore_ascii_case("release-manifest.json") && url.starts_with("https://") {
+            return Some(url.to_string());
+        }
+    }
+    None
+}
+
 pub fn parse_manifest_or_github_api(body: &str) -> Option<ReleaseManifest> {
-    if let Ok(man) = serde_json::from_str::<ReleaseManifest>(body) {
-        if !man.version.trim().is_empty() && !man.download_url.trim().is_empty() {
+    if let Ok(mut man) = serde_json::from_str::<ReleaseManifest>(body) {
+        man.version = man.version.trim().to_string();
+        man.download_url = man.download_url.trim().to_string();
+        man.sha256 = man.sha256.trim().to_string();
+        if is_valid_semver_version(&man.version) && man.download_url.starts_with("https://") {
             return Some(man);
         }
     }
@@ -35,7 +92,7 @@ pub fn parse_manifest_or_github_api(body: &str) -> Option<ReleaseManifest> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
     let tag_raw = v.get("tag_name").and_then(|x| x.as_str())?;
     let version = tag_raw.trim().trim_start_matches(['v', 'V']).to_string();
-    if version.is_empty() {
+    if !is_valid_semver_version(&version) {
         return None;
     }
 
@@ -51,8 +108,9 @@ pub fn parse_manifest_or_github_api(body: &str) -> Option<ReleaseManifest> {
         let url = asset
             .get("browser_download_url")
             .and_then(|x| x.as_str())
-            .unwrap_or_default();
-        if url.is_empty() || !name.ends_with(".exe") {
+            .unwrap_or_default()
+            .trim();
+        if !url.starts_with("https://") || !name.ends_with(".exe") {
             continue;
         }
         if name.contains("aurora-kurulum") {
@@ -86,13 +144,28 @@ pub fn parse_manifest_or_github_api(body: &str) -> Option<ReleaseManifest> {
 }
 
 pub fn check_for_updates(custom_manifest_url: &str) -> UpdateCheckOutcome {
-    let url = if custom_manifest_url.trim().is_empty() {
+    let trimmed_custom = custom_manifest_url.trim();
+    if !trimmed_custom.is_empty() && !trimmed_custom.starts_with("https://") {
+        return UpdateCheckOutcome {
+            success: false,
+            update_available: false,
+            current_version: AURORA_VERSION.into(),
+            latest_version: AURORA_VERSION.into(),
+            message: "Yalnızca HTTPS güncelleme manifesti kaynakları kabul edilir.".into(),
+            manifest: None,
+        };
+    }
+
+    let url = if trimmed_custom.is_empty() {
         DEFAULT_GITHUB_MANIFEST_URL
     } else {
-        custom_manifest_url.trim()
+        trimmed_custom
     };
 
-    let fetch_manifest = |target_url: &str, accept_github: bool| -> Option<ReleaseManifest> {
+    let fetch_body = |target_url: &str, accept_github: bool| -> Option<String> {
+        if !target_url.starts_with("https://") {
+            return None;
+        }
         let mut req = ureq::get(target_url)
             .set("User-Agent", &format!("ProjectAurora/{AURORA_VERSION}"))
             .timeout(std::time::Duration::from_secs(12));
@@ -100,13 +173,20 @@ pub fn check_for_updates(custom_manifest_url: &str) -> UpdateCheckOutcome {
             req = req.set("Accept", "application/vnd.github+json");
         }
         let resp = req.call().ok()?;
-        let body = resp.into_string().ok()?;
-        parse_manifest_or_github_api(&body)
+        resp.into_string().ok()
     };
 
-    let mut manifest = fetch_manifest(url, false);
+    let mut manifest = fetch_body(url, false).and_then(|b| parse_manifest_or_github_api(&b));
     if manifest.is_none() && url.eq_ignore_ascii_case(DEFAULT_GITHUB_MANIFEST_URL) {
-        manifest = fetch_manifest(DEFAULT_GITHUB_API_LATEST_URL, true);
+        if let Some(api_body) = fetch_body(DEFAULT_GITHUB_API_LATEST_URL, true) {
+            if let Some(sibling_url) = extract_github_release_manifest_asset_url(&api_body) {
+                manifest =
+                    fetch_body(&sibling_url, false).and_then(|b| parse_manifest_or_github_api(&b));
+            }
+            if manifest.is_none() {
+                manifest = parse_manifest_or_github_api(&api_body);
+            }
+        }
     }
 
     let Some(manifest) = manifest else {
@@ -121,6 +201,18 @@ pub fn check_for_updates(custom_manifest_url: &str) -> UpdateCheckOutcome {
     };
 
     let newer = compare_semver(&manifest.version, AURORA_VERSION).is_gt();
+    if newer && !is_valid_sha256_hex(&manifest.sha256) {
+        return UpdateCheckOutcome {
+            success: false,
+            update_available: false,
+            current_version: AURORA_VERSION.into(),
+            latest_version: manifest.version,
+            message: "Yeni sürüm bulundu ancak SHA-256 doğrulama imzası eksik veya geçersiz."
+                .into(),
+            manifest: None,
+        };
+    }
+
     UpdateCheckOutcome {
         success: true,
         update_available: newer,
@@ -143,13 +235,24 @@ pub fn download_and_verify_installer<F>(
 where
     F: FnMut(u8),
 {
-    if !manifest.download_url.starts_with("https://") {
+    if !manifest.download_url.trim().starts_with("https://") {
         anyhow::bail!("Yalnızca HTTPS güncelleme kaynakları kabul edilir.");
     }
-    std::fs::create_dir_all(dest_dir)?;
-    let out_path = dest_dir.join(format!("Aurora-Kurulum-v{}-x64.exe", manifest.version));
+    let clean_ver = manifest.version.trim();
+    if !is_valid_semver_version(clean_ver) {
+        anyhow::bail!("Geçersiz sürüm biçimi: güvenlik nedeniyle reddedildi.");
+    }
+    let expected = manifest.sha256.trim().to_ascii_uppercase();
+    if !is_valid_sha256_hex(&expected) {
+        anyhow::bail!("Eksik veya geçersiz SHA-256 doğrulama imzası! Güncelleme reddedildi.");
+    }
 
-    let resp = ureq::get(&manifest.download_url)
+    std::fs::create_dir_all(dest_dir)?;
+    let out_path = dest_dir.join(format!("Aurora-Kurulum-v{clean_ver}-x64.exe"));
+    let tmp_path = dest_dir.join(format!("Aurora-Kurulum-v{clean_ver}-x64.exe.tmp"));
+    let _ = std::fs::remove_file(&tmp_path);
+
+    let resp = ureq::get(manifest.download_url.trim())
         .set("User-Agent", &format!("ProjectAurora/{AURORA_VERSION}"))
         .timeout(std::time::Duration::from_secs(90))
         .call()?;
@@ -160,32 +263,54 @@ where
         .unwrap_or(0);
 
     let mut reader = resp.into_reader();
-    let mut file = std::fs::File::create(&out_path)?;
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 32 * 1024];
-    let mut downloaded = 0u64;
+    let write_res: anyhow::Result<()> = (|| {
+        let mut file = std::fs::File::create(&tmp_path)?;
+        let mut buf = [0u8; 32 * 1024];
+        let mut downloaded = 0u64;
 
-    loop {
-        let n = reader.read(&mut buf)?;
-        if n == 0 {
-            break;
+        loop {
+            let n = reader.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            std::io::Write::write_all(&mut file, &buf[..n])?;
+            hasher.update(&buf[..n]);
+            downloaded += n as u64;
+            if let Some(pct) = downloaded.saturating_mul(100).checked_div(total_len) {
+                on_progress(pct.min(99) as u8);
+            }
         }
-        std::io::Write::write_all(&mut file, &buf[..n])?;
-        hasher.update(&buf[..n]);
-        downloaded += n as u64;
-        if let Some(pct) = downloaded.saturating_mul(100).checked_div(total_len) {
-            on_progress(pct.min(99) as u8);
-        }
+        std::io::Write::flush(&mut file)?;
+        Ok(())
+    })();
+
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err);
     }
 
     let actual_hex = hex::encode_upper(hasher.finalize());
-    let expected = manifest.sha256.trim().to_ascii_uppercase();
-    if !expected.is_empty() && actual_hex != expected {
-        let _ = std::fs::remove_file(&out_path);
-        anyhow::bail!("SHA-256 doğrulama hatası! İndirilen dosya reddedildi.");
-    }
+    verify_and_finalize_downloaded_file(&tmp_path, &out_path, &actual_hex, &expected)?;
     on_progress(100);
     Ok(out_path)
+}
+
+fn verify_and_finalize_downloaded_file(
+    tmp_path: &Path,
+    out_path: &Path,
+    actual_hex: &str,
+    expected_hex: &str,
+) -> anyhow::Result<()> {
+    if actual_hex != expected_hex {
+        let _ = std::fs::remove_file(tmp_path);
+        anyhow::bail!("SHA-256 doğrulama hatası! İndirilen dosya reddedildi.");
+    }
+    if out_path.exists() {
+        let _ = std::fs::remove_file(out_path);
+    }
+    std::fs::rename(tmp_path, out_path)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -279,5 +404,86 @@ mod tests {
         assert_eq!(compare_semver("v7.3.0-beta.1", "7.3.0"), std::cmp::Ordering::Equal);
         assert_eq!(compare_semver("invalid", "0.0.0"), std::cmp::Ordering::Equal);
         assert!(compare_semver("99999999999999999999.0.0", "1.0.0").is_lt());
+    }
+
+    #[test]
+    fn updater_enforces_https_semver_path_safety_and_mandatory_sha256() {
+        let dir = std::env::temp_dir().join(format!("aurora_upd_sec_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // 1. Custom manifest URL over http:// is rejected
+        let http_res = check_for_updates("http://example.com/release-manifest.json");
+        assert!(!http_res.success);
+        assert!(!http_res.update_available);
+
+        // 2. HTTP download URL is rejected
+        let valid_sha = "A".repeat(64);
+        let m_http = ReleaseManifest {
+            version: "9.0.0".into(),
+            published_at_utc: String::new(),
+            download_url: "http://example.com/setup.exe".into(),
+            sha256: valid_sha.clone(),
+            release_notes: String::new(),
+        };
+        assert!(download_and_verify_installer(&m_http, &dir, |_| {}).is_err());
+
+        // 3. Path traversal / non-SemVer version strings are rejected
+        for bad_ver in ["../../evil", "9.0.0/evil", "9.0.0\\evil", "v9.0", "9.0.0..1", ""] {
+            assert!(!is_valid_semver_version(bad_ver), "expected invalid: {bad_ver}");
+            let m_bad_ver = ReleaseManifest {
+                version: bad_ver.into(),
+                published_at_utc: String::new(),
+                download_url: "https://example.com/setup.exe".into(),
+                sha256: valid_sha.clone(),
+                release_notes: String::new(),
+            };
+            assert!(download_and_verify_installer(&m_bad_ver, &dir, |_| {}).is_err());
+        }
+
+        // 4. Empty or malformed sha256 is NEVER silently skipped
+        for bad_sha in ["", "   ", "ABCDEF", &"G".repeat(64)] {
+            let m_bad_sha = ReleaseManifest {
+                version: "9.0.0".into(),
+                published_at_utc: String::new(),
+                download_url: "https://example.com/setup.exe".into(),
+                sha256: bad_sha.into(),
+                release_notes: String::new(),
+            };
+            assert!(download_and_verify_installer(&m_bad_sha, &dir, |_| {}).is_err());
+        }
+
+        // 5. GitHub release API sibling release-manifest.json extraction
+        let api_json = r#"{
+            "tag_name": "v8.4.0",
+            "assets": [
+                {"name": "Aurora-Kurulum-v8.4.0-x64.exe", "browser_download_url": "https://github.com/a/b/releases/download/v8.4.0/Aurora-Kurulum-v8.4.0-x64.exe"},
+                {"name": "release-manifest.json", "browser_download_url": "https://github.com/a/b/releases/download/v8.4.0/release-manifest.json"}
+            ]
+        }"#;
+        assert_eq!(
+            extract_github_release_manifest_asset_url(api_json).as_deref(),
+            Some("https://github.com/a/b/releases/download/v8.4.0/release-manifest.json")
+        );
+    }
+
+    #[test]
+    fn verify_and_finalize_rejects_hash_mismatch_and_renames_atomically() {
+        let dir = std::env::temp_dir().join(format!("aurora_upd_fin_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let tmp = dir.join("setup.exe.tmp");
+        let out = dir.join("setup.exe");
+        std::fs::write(&tmp, b"corrupt-bytes").unwrap();
+        assert!(verify_and_finalize_downloaded_file(&tmp, &out, &"0".repeat(64), &"F".repeat(64)).is_err());
+        assert!(!tmp.exists(), "failed hash check must remove .tmp file");
+        assert!(!out.exists(), "failed hash check must not create final exe");
+
+        std::fs::write(&tmp, b"valid-bytes").unwrap();
+        verify_and_finalize_downloaded_file(&tmp, &out, &"A".repeat(64), &"A".repeat(64)).unwrap();
+        assert!(!tmp.exists());
+        assert_eq!(std::fs::read(&out).unwrap(), b"valid-bytes");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

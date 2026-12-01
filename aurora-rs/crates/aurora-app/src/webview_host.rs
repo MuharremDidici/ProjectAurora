@@ -37,13 +37,13 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::WinRT::EventRegistrationToken;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, GetWindowLongPtrW, IsIconic,
-    IsWindow, IsWindowVisible, LoadCursorW, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    GWLP_USERDATA, GWL_EXSTYLE, HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW,
-    MA_NOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WA_INACTIVE, WINDOWPOS, WM_ACTIVATE,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_HOTKEY, WM_MOUSEACTIVATE,
+    CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow, GetForegroundWindow,
+    GetWindowLongPtrW, IsIconic, IsWindow, IsWindowVisible, LoadCursorW, RegisterClassW,
+    RegisterShellHookWindow, RegisterWindowMessageW, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, GWLP_USERDATA, GWL_EXSTYLE, HWND_BOTTOM, HWND_NOTOPMOST,
+    HWND_TOPMOST, IDC_ARROW, MA_NOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WA_INACTIVE, WINDOWPOS,
+    WM_ACTIVATE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_HOTKEY, WM_MOUSEACTIVATE,
     WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
@@ -67,6 +67,9 @@ pub enum SurfaceMessage {
     },
     Deactivated {
         surface_id: usize,
+    },
+    WindowFlashed {
+        hwnd: isize,
     },
     DisplayChanged,
     PowerChanged,
@@ -195,6 +198,7 @@ struct HostBridge {
     allow_activate: bool,
     pin_to_bottom: bool,
     taskbar_created_msg: u32,
+    shell_hook_msg: u32,
     tx: Sender<SurfaceMessage>,
     wake_hwnd: isize,
 }
@@ -334,20 +338,56 @@ impl WebViewOverlaySurface {
         let hwnd = create_transparent_host_hwnd(bounds_px, is_desktop_layer)?;
         let wake_hwnd = wake_hwnd_override.unwrap_or(hwnd.0 as isize);
         let tb_msg = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+        let shell_hook_msg = if surface_id == 0 {
+            unsafe { RegisterWindowMessageW(w!("SHELLHOOK")) }
+        } else {
+            0
+        };
         let bridge = Box::new(HostBridge {
             surface_id,
             allow_activate: false,
             pin_to_bottom: is_desktop_layer,
             taskbar_created_msg: tb_msg,
+            shell_hook_msg,
             tx: tx.clone(),
             wake_hwnd,
         });
         let bridge_ptr = Box::into_raw(bridge);
+        struct PartialHostCleanup {
+            hwnd: HWND,
+            surface_id: usize,
+            bridge_ptr: *mut HostBridge,
+            armed: bool,
+        }
+        impl Drop for PartialHostCleanup {
+            fn drop(&mut self) {
+                if self.armed {
+                    unsafe {
+                        if self.surface_id == 0 {
+                            let _ = RemoveClipboardFormatListener(self.hwnd);
+                            let _ = DeregisterShellHookWindow(self.hwnd);
+                        }
+                        SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
+                        let _ = DestroyWindow(self.hwnd);
+                        if !self.bridge_ptr.is_null() {
+                            drop(Box::from_raw(self.bridge_ptr));
+                        }
+                    }
+                }
+            }
+        }
+        let mut cleanup_guard = PartialHostCleanup {
+            hwnd,
+            surface_id,
+            bridge_ptr,
+            armed: true,
+        };
         unsafe {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, bridge_ptr as isize);
             if surface_id == 0 {
-                // Zero-polling OS clipboard change notifications (WM_CLIPBOARDUPDATE)!
+                // Zero-polling OS clipboard change notifications (WM_CLIPBOARDUPDATE) & HSHELL_FLASH!
                 let _ = AddClipboardFormatListener(hwnd);
+                let _ = RegisterShellHookWindow(hwnd);
             }
         }
 
@@ -603,6 +643,7 @@ impl WebViewOverlaySurface {
                 hit_state.borrow_mut().sync_rgn(hwnd);
             }
 
+            cleanup_guard.armed = false;
             Ok(Self {
                 surface_id,
                 monitor_id,
@@ -883,6 +924,7 @@ impl Drop for WebViewOverlaySurface {
     fn drop(&mut self) {
         unsafe {
             if self.surface_id == 0 {
+                let _ = DeregisterShellHookWindow(self.hwnd);
                 let _ = RemoveClipboardFormatListener(self.hwnd);
             }
             let _ = self.controller.Close();
@@ -975,66 +1017,78 @@ unsafe extern "system" fn host_wnd_proc(
     if ptr.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
-    let bridge = &mut *ptr;
+    // Scope shared reference so it never aliases across DefWindowProcW re-entrancy!
+    {
+        let bridge = &*ptr;
 
-    if msg == bridge.taskbar_created_msg && bridge.taskbar_created_msg != 0 {
-        let _ = bridge.tx.try_send(SurfaceMessage::TaskbarRecreated);
-        post_wake_ui(bridge.wake_hwnd);
-        return LRESULT(0);
-    }
-
-    match msg {
-        WM_AURORA_WAKE => return LRESULT(0),
-        WM_ERASEBKGND => return LRESULT(1),
-        WM_WINDOWPOSCHANGING => {
-            if bridge.pin_to_bottom && lparam.0 != 0 {
-                let wp = &mut *(lparam.0 as *mut WINDOWPOS);
-                wp.hwndInsertAfter = HWND_BOTTOM;
-                wp.flags &= !SWP_NOZORDER;
-            }
-        }
-        WM_MOUSEACTIVATE => {
-            if !bridge.allow_activate {
-                return LRESULT(MA_NOACTIVATE as isize);
-            }
-        }
-        WM_ACTIVATE => {
-            let state = (wparam.0 & 0xFFFF) as u32;
-            if state == WA_INACTIVE {
-                let _ = bridge.tx.try_send(SurfaceMessage::Deactivated {
-                    surface_id: bridge.surface_id,
-                });
-                post_wake_ui(bridge.wake_hwnd);
-            }
-        }
-        WM_HOTKEY => {
-            let _ = bridge.tx.try_send(SurfaceMessage::Hotkey { id: wparam.0 as i32 });
+        if msg == bridge.taskbar_created_msg && bridge.taskbar_created_msg != 0 {
+            let _ = bridge.tx.try_send(SurfaceMessage::TaskbarRecreated);
             post_wake_ui(bridge.wake_hwnd);
             return LRESULT(0);
         }
-        WM_DISPLAYCHANGE | WM_DPICHANGED => {
-            let _ = bridge.tx.try_send(SurfaceMessage::DisplayChanged);
-            post_wake_ui(bridge.wake_hwnd);
-            if msg == WM_DPICHANGED {
+
+        if msg == bridge.shell_hook_msg && bridge.shell_hook_msg != 0 {
+            const HSHELL_FLASH: usize = 0x8006;
+            if wparam.0 == HSHELL_FLASH && lparam.0 != 0 {
+                let _ = bridge.tx.try_send(SurfaceMessage::WindowFlashed { hwnd: lparam.0 });
+                post_wake_ui(bridge.wake_hwnd);
+            }
+            return LRESULT(0);
+        }
+
+        match msg {
+            WM_AURORA_WAKE => return LRESULT(0),
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_WINDOWPOSCHANGING => {
+                if bridge.pin_to_bottom && lparam.0 != 0 {
+                    let wp = &mut *(lparam.0 as *mut WINDOWPOS);
+                    wp.hwndInsertAfter = HWND_BOTTOM;
+                    wp.flags &= !SWP_NOZORDER;
+                }
+            }
+            WM_MOUSEACTIVATE => {
+                if !bridge.allow_activate {
+                    return LRESULT(MA_NOACTIVATE as isize);
+                }
+            }
+            WM_ACTIVATE => {
+                let state = (wparam.0 & 0xFFFF) as u32;
+                if state == WA_INACTIVE {
+                    let _ = bridge.tx.try_send(SurfaceMessage::Deactivated {
+                        surface_id: bridge.surface_id,
+                    });
+                    post_wake_ui(bridge.wake_hwnd);
+                }
+            }
+            WM_HOTKEY => {
+                let _ = bridge.tx.try_send(SurfaceMessage::Hotkey { id: wparam.0 as i32 });
+                post_wake_ui(bridge.wake_hwnd);
                 return LRESULT(0);
             }
-        }
-        0x031D /* WM_CLIPBOARDUPDATE */ => {
-            let _ = bridge.tx.try_send(SurfaceMessage::ClipboardChanged);
-            post_wake_ui(bridge.wake_hwnd);
-            return LRESULT(0);
-        }
-        0x0218 /* WM_POWERBROADCAST */ => {
-            let evt = wparam.0;
-            if evt == 0x0A /* PBT_APMPOWERSTATUSCHANGE */ {
-                let _ = bridge.tx.try_send(SurfaceMessage::PowerChanged);
+            WM_DISPLAYCHANGE | WM_DPICHANGED => {
+                let _ = bridge.tx.try_send(SurfaceMessage::DisplayChanged);
                 post_wake_ui(bridge.wake_hwnd);
-            } else if evt == 0x07 /* PBT_APMRESUMESUSPEND */ || evt == 0x12 /* PBT_APMRESUMEAUTOMATIC */ {
-                let _ = bridge.tx.try_send(SurfaceMessage::PowerResumed);
-                post_wake_ui(bridge.wake_hwnd);
+                if msg == WM_DPICHANGED {
+                    return LRESULT(0);
+                }
             }
+            0x031D /* WM_CLIPBOARDUPDATE */ => {
+                let _ = bridge.tx.try_send(SurfaceMessage::ClipboardChanged);
+                post_wake_ui(bridge.wake_hwnd);
+                return LRESULT(0);
+            }
+            0x0218 /* WM_POWERBROADCAST */ => {
+                let evt = wparam.0;
+                if evt == 0x0A /* PBT_APMPOWERSTATUSCHANGE */ {
+                    let _ = bridge.tx.try_send(SurfaceMessage::PowerChanged);
+                    post_wake_ui(bridge.wake_hwnd);
+                } else if evt == 0x07 /* PBT_APMRESUMESUSPEND */ || evt == 0x12 /* PBT_APMRESUMEAUTOMATIC */ {
+                    let _ = bridge.tx.try_send(SurfaceMessage::PowerResumed);
+                    post_wake_ui(bridge.wake_hwnd);
+                }
+            }
+            _ => {}
         }
-        _ => {}
     }
 
     DefWindowProcW(hwnd, msg, wparam, lparam)

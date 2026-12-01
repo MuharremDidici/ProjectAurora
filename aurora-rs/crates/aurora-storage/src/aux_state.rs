@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use aurora_core::{DesktopWidgetInstance, DockWidgetConfig, PinnedShortcut, ShellRuntimePreferences};
+use aurora_core::{
+    AiProviderQuotaConfig, CountdownConfig, DesktopWidgetInstance, DockWidgetConfig,
+    PinnedShortcut, ShellRuntimePreferences, TodoItem, WorkspaceProfile,
+};
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
@@ -91,6 +94,20 @@ pub struct AuroraBackupBundle {
     pub widgets: Vec<DesktopWidgetInstance>,
     #[serde(default)]
     pub dock_widgets: Vec<DockWidgetConfig>,
+    #[serde(default)]
+    pub profiles: Vec<WorkspaceProfile>,
+    #[serde(default)]
+    pub todos: Vec<TodoItem>,
+    #[serde(default)]
+    pub countdown: Option<CountdownConfig>,
+    #[serde(default)]
+    pub ai_configs: Vec<AiProviderQuotaConfig>,
+    #[serde(default)]
+    pub drop_shelf_paths: Vec<String>,
+    #[serde(default)]
+    pub search_frecency: HashMap<String, u32>,
+    #[serde(default)]
+    pub dock_widgets_schema_ver: Option<u32>,
 }
 
 impl AuroraBackupBundle {
@@ -147,5 +164,58 @@ impl StartupCrashSentinel {
         if let Ok(b) = serde_json::to_vec_pretty(&st) {
             let _ = atomic_write_bytes(&self.path, &b);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aurora_core::{default_ai_quota_configs, default_countdown, default_workspace_profiles};
+
+    #[test]
+    fn backup_bundle_roundtrip_and_boot_sentinel_work() {
+        let dir = std::env::temp_dir().join(format!("aurora_aux_suite_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let bundle = AuroraBackupBundle {
+            exported_at_utc: "2026-12-01T12:00:00Z".into(),
+            aurora_version: "8.3.0".into(),
+            active_theme_id: "oled-carbon".into(),
+            active_profile_id: "profile-work".into(),
+            shell_preferences: ShellRuntimePreferences::default(),
+            pinned_shortcuts: vec![],
+            agenda_notes: HashMap::from([("2026-12-01".into(), "Test notu".into())]),
+            scratchpad_text: "Karalama".into(),
+            widgets: vec![],
+            dock_widgets: vec![],
+            profiles: default_workspace_profiles(),
+            todos: vec![TodoItem {
+                id: "t1".into(),
+                text: "Görev".into(),
+                done: true,
+            }],
+            countdown: Some(default_countdown()),
+            ai_configs: default_ai_quota_configs(),
+            drop_shelf_paths: vec![r"C:\test.txt".into()],
+            search_frecency: HashMap::from([("wt.exe".into(), 5)]),
+            dock_widgets_schema_ver: Some(2),
+        };
+        let path = dir.join("backup.json");
+        bundle.export_to_file(&path).unwrap();
+        let restored = AuroraBackupBundle::import_from_file(&path).unwrap();
+        assert_eq!(restored.profiles.len(), 4);
+        assert_eq!(restored.todos.len(), 1);
+        assert_eq!(restored.ai_configs.len(), 3);
+        assert_eq!(restored.dock_widgets_schema_ver, Some(2));
+
+        let sentinel = StartupCrashSentinel::new(Some(dir.clone()));
+        assert!(!sentinel.record_boot_and_check_safe_mode());
+        assert!(!sentinel.record_boot_and_check_safe_mode());
+        assert!(sentinel.record_boot_and_check_safe_mode());
+        sentinel.mark_healthy();
+        assert!(!sentinel.record_boot_and_check_safe_mode());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

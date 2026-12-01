@@ -47,6 +47,15 @@ pub fn enumerate_monitors() -> Vec<LiveMonitorHandle> {
         });
     }
     results.sort_by_key(|a| std::cmp::Reverse(a.descriptor.is_primary));
+    for (idx, mon) in results.iter_mut().enumerate() {
+        let mw = mon.descriptor.bounds.width;
+        let mh = mon.descriptor.bounds.height;
+        mon.descriptor.friendly_name = if mon.descriptor.is_primary {
+            format!("Birincil Ekran ({mw}×{mh})")
+        } else {
+            format!("Ekran {} ({mw}×{mh})", idx + 1)
+        };
+    }
     results
 }
 

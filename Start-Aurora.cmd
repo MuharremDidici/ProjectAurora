@@ -1,15 +1,15 @@
 @echo off
 chcp 65001 >nul
 title Project Aurora — Saf Rust Başlatıcı
-set "AURORA_REL=%~dp0aurora-rs\target\release\aurora.exe"
 set "AURORA_INST=%LOCALAPPDATA%\Programs\ProjectAurora\aurora.exe"
+set "AURORA_REL=%~dp0aurora-rs\target\release\aurora.exe"
 
-if exist "%AURORA_REL%" (
-    start "" "%AURORA_REL%" %*
-    exit /b 0
-)
 if exist "%AURORA_INST%" (
     start "" "%AURORA_INST%" %*
+    exit /b 0
+)
+if exist "%AURORA_REL%" (
+    start "" "%AURORA_REL%" %*
     exit /b 0
 )
 

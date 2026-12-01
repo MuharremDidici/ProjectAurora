@@ -8,7 +8,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 /// Reads the active Windows desktop wallpaper path via `SPI_GETDESKWALLPAPER`
 /// (with fallback to `%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper`).
 pub fn current_wallpaper_path() -> Option<PathBuf> {
-    let mut buf = [0u16; 520];
+    let mut buf = [0u16; 2048];
     let ok = unsafe {
         SystemParametersInfoW(
             SPI_GETDESKWALLPAPER,
@@ -47,7 +47,13 @@ pub fn extract_wallpaper_accent_colors(surface_hex: &str) -> Option<(String, Str
 }
 
 pub fn extract_accent_from_image_path(path: &Path, surface_hex: &str) -> Option<(String, String)> {
-    let img = image::open(path).ok()?;
+    let mut reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let img = reader.decode().ok()?;
     let small = img.resize_exact(64, 64, image::imageops::FilterType::Triangle).to_rgb8();
 
     // 24 HSV hue bins (15 degrees each), accumulating weighted RGB sums

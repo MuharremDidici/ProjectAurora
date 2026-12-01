@@ -5,37 +5,57 @@ use std::path::{Path, PathBuf};
 use aurora_core::InstalledAppEntry;
 use base64::Engine;
 use windows::core::{Interface, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{HGLOBAL, SIZE};
+use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HGLOBAL, SIZE};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, SelectObject, BITMAP,
+    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP,
     BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, CLSCTX_INPROC_SERVER,
-    CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+    CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
 };
-use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData};
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
     RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE,
-    REG_OPTION_NON_VOLATILE, REG_SZ,
+    REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_LWIN, VK_RIGHT, VK_TAB,
 };
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    ApplicationActivationManager, FileOpenDialog, IApplicationActivationManager, IEnumShellItems,
-    IFileOpenDialog, IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName,
-    SHGetKnownFolderItem, ShellExecuteW, AO_NONE, BHID_EnumItems, FOLDERID_AppsFolder,
-    FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, KF_FLAG_DEFAULT, SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY,
-    SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT,
+    ApplicationActivationManager, FileOpenDialog, FileSaveDialog, IApplicationActivationManager,
+    IEnumShellItems, IFileOpenDialog, IFileSaveDialog, ILCreateFromPathW, ILFree, IShellItem,
+    IShellItemImageFactory, SHCreateItemFromParsingName, SHGetKnownFolderItem,
+    SHOpenFolderAndSelectItems, ShellExecuteW, AO_NONE, BHID_EnumItems, FOLDERID_AppsFolder,
+    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, KF_FLAG_DEFAULT,
+    SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK,
+    SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-use crate::productivity::format_size;
+use crate::productivity::{format_size, open_clipboard_retry};
 use crate::windows_catalog::extract_icon_bgra;
+
+struct ComGuard(bool);
+
+impl ComGuard {
+    unsafe fn init_sta() -> Self {
+        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        Self(hr.is_ok())
+    }
+}
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { CoUninitialize() };
+        }
+    }
+}
 
 const NOISE_KEYWORDS: &[&str] = &[
     "uninstall",
@@ -222,7 +242,7 @@ pub fn build_full_installed_app_catalog(include_icons: bool) -> Vec<InstalledApp
 fn enumerate_shell_apps_folder(include_icons: bool) -> Vec<InstalledAppEntry> {
     let mut results = Vec::with_capacity(256);
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _com = ComGuard::init_sta();
         let Ok(folder): windows::core::Result<IShellItem> =
             SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)
         else {
@@ -400,7 +420,7 @@ pub fn extract_shell_path_icon_base64(path: &str, size: i32) -> Option<String> {
         return None;
     }
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _com = ComGuard::init_sta();
         let wide = HSTRING::from(path);
         let item: IShellItem = SHCreateItemFromParsingName(&wide, None).ok()?;
         extract_shell_item_icon_base64(&item, size)
@@ -412,8 +432,8 @@ unsafe fn hbitmap_to_png_base64(hbm: HBITMAP) -> Option<String> {
     if GetObjectW(hbm, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _)) == 0 {
         return None;
     }
-    let w = bm.bmWidth.clamp(1, 128);
-    let h = bm.bmHeight.abs().clamp(1, 128);
+    let w = bm.bmWidth.clamp(1, 512);
+    let h = bm.bmHeight.abs().clamp(1, 512);
     let hdc = CreateCompatibleDC(None);
     if hdc.0.is_null() {
         return None;
@@ -430,15 +450,124 @@ unsafe fn hbitmap_to_png_base64(hbm: HBITMAP) -> Option<String> {
         },
         ..Default::default()
     };
-    let mut bgra = vec![0u8; (w * h * 4) as usize];
-    let old = SelectObject(hdc, hbm);
+    let byte_len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    let mut bgra = vec![0u8; byte_len];
+    // MSDN: HBITMAP must NOT be selected into the DC when calling GetDIBits.
     let lines = GetDIBits(hdc, hbm, 0, h as u32, Some(bgra.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
-    SelectObject(hdc, old);
     let _ = DeleteDC(hdc);
     if lines <= 0 {
         return None;
     }
+    if w > 128 || h > 128 {
+        let any_alpha = bgra.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
+        let mut rgba = Vec::with_capacity(byte_len);
+        let mut visible = 0usize;
+        for px in bgra.as_chunks::<4>().0 {
+            let a = if !any_alpha {
+                if px[0] != 0 || px[1] != 0 || px[2] != 0 { 255 } else { 0 }
+            } else {
+                px[3]
+            };
+            if a >= 16 {
+                visible += 1;
+            }
+            rgba.extend_from_slice(&[px[2], px[1], px[0], a]);
+        }
+        if visible < 12 {
+            return None;
+        }
+        let img = image::RgbaImage::from_raw(w as u32, h as u32, rgba)?;
+        let resized = image::DynamicImage::ImageRgba8(img)
+            .resize_exact(128, 128, image::imageops::FilterType::Lanczos3);
+        let mut out = Cursor::new(Vec::with_capacity(2048));
+        resized.write_to(&mut out, image::ImageFormat::Png).ok()?;
+        return Some(base64::engine::general_purpose::STANDARD.encode(out.into_inner()));
+    }
     encode_bgra_to_png_base64(w as u32, h as u32, &bgra, false)
+}
+
+fn expand_env_vars(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after_start = &rest[start + 1..];
+        if let Some(end) = after_start.find('%') {
+            let var_name = &after_start[..end];
+            if !var_name.is_empty() {
+                if let Some(val) = std::env::var_os(var_name) {
+                    out.push_str(&val.to_string_lossy());
+                } else {
+                    out.push('%');
+                    out.push_str(var_name);
+                    out.push('%');
+                }
+                rest = &after_start[end + 1..];
+                continue;
+            }
+        }
+        out.push('%');
+        rest = after_start;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn query_app_paths_registry(exe_name: &str) -> Option<String> {
+    let key_name = if exe_name.to_ascii_lowercase().ends_with(".exe") {
+        exe_name.to_string()
+    } else {
+        format!("{exe_name}.exe")
+    };
+    let subkey = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{key_name}");
+    let w_sub = HSTRING::from(&subkey);
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        unsafe {
+            let mut hk = HKEY::default();
+            if RegOpenKeyExW(root, PCWSTR(w_sub.as_ptr()), 0, KEY_READ, &mut hk).is_ok() {
+                let mut reg_type = REG_VALUE_TYPE::default();
+                let mut buf = vec![0u16; 1024];
+                let mut sz = (buf.len() * 2) as u32;
+                let mut ok = RegQueryValueExW(
+                    hk,
+                    PCWSTR::null(),
+                    None,
+                    Some(&mut reg_type),
+                    Some(buf.as_mut_ptr() as *mut u8),
+                    Some(&mut sz),
+                );
+                if ok.0 == 234 /* ERROR_MORE_DATA */ && sz > 2 && sz <= 65_536 {
+                    buf.resize((sz as usize).div_ceil(2), 0);
+                    ok = RegQueryValueExW(
+                        hk,
+                        PCWSTR::null(),
+                        None,
+                        Some(&mut reg_type),
+                        Some(buf.as_mut_ptr() as *mut u8),
+                        Some(&mut sz),
+                    );
+                }
+                let _ = RegCloseKey(hk);
+                if ok.is_ok() && sz >= 2 && (reg_type == REG_SZ || reg_type == REG_EXPAND_SZ) {
+                    let u16_len = (sz as usize / 2).min(buf.len());
+                    let raw_str = String::from_utf16_lossy(&buf[..u16_len])
+                        .trim_end_matches('\0')
+                        .trim()
+                        .trim_matches('"')
+                        .to_string();
+                    let expanded = if reg_type == REG_EXPAND_SZ {
+                        expand_env_vars(&raw_str)
+                    } else {
+                        raw_str
+                    };
+                    if !expanded.is_empty() && Path::new(&expanded).exists() {
+                        return Some(expanded);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Resolves bare executable names (e.g. `msedge.exe`, `powershell.exe`, `wt.exe`, `notepad.exe`)
@@ -452,44 +581,16 @@ fn resolve_executable_path(raw: &str) -> Option<String> {
     if Path::new(trimmed).exists() {
         return Some(trimmed.to_string());
     }
-    // Check HKLM / HKCU App Paths registry (`msedge.exe`, `chrome.exe`, `firefox.exe`, `winword.exe`, etc.)
+    if !trimmed.contains('\\') && !trimmed.contains('/') && !trimmed.contains(':') {
+        if let Some(p) = query_app_paths_registry(trimmed) {
+            return Some(p);
+        }
+    }
     let exe_name = if trimmed.to_ascii_lowercase().ends_with(".exe") {
         trimmed.to_string()
     } else {
         format!("{trimmed}.exe")
     };
-    let subkey = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}");
-    for root in [windows::Win32::System::Registry::HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
-        let mut hk = HKEY::default();
-        let sub_w = HSTRING::from(&subkey);
-        unsafe {
-            if RegOpenKeyExW(root, PCWSTR(sub_w.as_ptr()), 0, KEY_READ, &mut hk).is_ok() {
-                let mut buf = [0u16; 520];
-                let mut sz = (buf.len() * 2) as u32;
-                let ok = RegQueryValueExW(
-                    hk,
-                    PCWSTR::null(),
-                    None,
-                    None,
-                    Some(buf.as_mut_ptr() as *mut u8),
-                    Some(&mut sz),
-                )
-                .is_ok();
-                let _ = RegCloseKey(hk);
-                if ok && sz >= 2 {
-                    let len = (sz as usize / 2).saturating_sub(1);
-                    let p = String::from_utf16_lossy(&buf[..len])
-                        .trim_end_matches('\0')
-                        .trim()
-                        .trim_matches('"')
-                        .to_string();
-                    if !p.is_empty() && Path::new(&p).exists() {
-                        return Some(p);
-                    }
-                }
-            }
-        }
-    }
 
     // Check standard Windows system & PowerShell & WindowsApps paths
     let win_dir = std::env::var_os("SystemRoot")
@@ -720,7 +821,7 @@ pub fn activate_aumid(aumid: &str, args: &str) -> Result<(), String> {
 
     // Primary path: Official Windows COM IApplicationActivationManager (works reliably for Store/MSIX/Electron AUMIDs)
     let com_ok = unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _com = ComGuard::init_sta();
         let mgr_res: windows::core::Result<IApplicationActivationManager> =
             CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER)
                 .or_else(|_| CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_ALL));
@@ -763,44 +864,7 @@ fn resolve_app_paths_registry(exe_name: &str) -> Option<String> {
     if trimmed.is_empty() || trimmed.contains('\\') || trimmed.contains('/') || trimmed.contains(':') {
         return None;
     }
-    let key_name = if trimmed.to_ascii_lowercase().ends_with(".exe") {
-        trimmed.to_string()
-    } else {
-        format!("{trimmed}.exe")
-    };
-    let subkey = format!("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{key_name}");
-    let w_sub = HSTRING::from(&subkey);
-    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
-        unsafe {
-            let mut hkey = HKEY::default();
-            if RegOpenKeyExW(root, &w_sub, 0, KEY_READ, &mut hkey).is_ok() {
-                let mut buf = [0u16; 520];
-                let mut sz = (buf.len() * 2) as u32;
-                let ok = RegQueryValueExW(
-                    hkey,
-                    PCWSTR::null(),
-                    None,
-                    None,
-                    Some(buf.as_mut_ptr() as *mut u8),
-                    Some(&mut sz),
-                )
-                .is_ok();
-                let _ = RegCloseKey(hkey);
-                if ok && sz >= 2 {
-                    let len = (sz as usize / 2).min(buf.len());
-                    let s = String::from_utf16_lossy(&buf[..len])
-                        .trim_end_matches('\0')
-                        .trim()
-                        .trim_matches('"')
-                        .to_string();
-                    if !s.is_empty() && Path::new(&s).exists() {
-                        return Some(s);
-                    }
-                }
-            }
-        }
-    }
-    None
+    query_app_paths_registry(trimmed)
 }
 
 /// Deterministically reconstructs a backslash-stripped Windows path such as
@@ -812,11 +876,9 @@ pub fn repair_corrupted_windows_path(raw: &str) -> Option<String> {
     if bytes.len() < 4 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
         return None;
     }
-    // Already exists as-is
     if Path::new(trimmed).exists() {
         return None;
     }
-    // Only run segment reconstruction when backslashes were stripped (zero `\` and `/`)
     if trimmed.contains('\\') || trimmed.contains('/') {
         return None;
     }
@@ -856,7 +918,6 @@ pub fn repair_corrupted_windows_path(raw: &str) -> Option<String> {
                 candidates.push((name_low, entry.path(), is_dir));
             }
         }
-        // Prefer longest segment match first (greedy, deterministic)
         candidates.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
         for (name_low, path, is_dir) in candidates {
             let next_rem = &rem_lower[name_low.len()..];
@@ -886,13 +947,116 @@ pub fn is_windows_apps_sandbox_path(path: &str) -> bool {
     low.contains("\\windowsapps\\") || low.contains("/windowsapps/")
 }
 
-/// Full OmniSearch / Dock / Tray launcher supporting `appsfolder:<AUMID>`, `cmdrun:<cmd>`,
+/// Validates whether an external URI uses a strictly safe allowlisted scheme.
+/// Blocks `file:`, `ms-msdt:`, `search-ms:`, `shell:`, `javascript:`, `vbscript:`, `data:`,
+/// `cmdrun:`, `reveal:`, `appsfolder:`, and UNC `\\` paths.
+pub fn is_safe_external_uri(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 4096 || trimmed.chars().any(|c| c.is_control()) {
+        return false;
+    }
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return false;
+    }
+    let low = trimmed.to_ascii_lowercase();
+    for blocked in [
+        "ms-msdt:",
+        "search-ms:",
+        "shell:",
+        "javascript:",
+        "vbscript:",
+        "data:",
+        "file:",
+        "hcp:",
+        "ms-appinstaller:",
+        "cmdrun:",
+        "reveal:",
+        "appsfolder:",
+    ] {
+        if low.starts_with(blocked) {
+            return false;
+        }
+    }
+    low.starts_with("https://")
+        || low.starts_with("http://")
+        || low.starts_with("ms-settings:")
+        || low.starts_with("ms-screenclip:")
+        || low.starts_with("windowsdefender:")
+        || low.starts_with("mailto:")
+}
+
+/// Isolated execution path for explicit OmniSearch `> <cmd>` commands.
+/// Never reachable from untrusted `openUri` or notification toast activation.
+pub fn run_quick_shell_command(cmd: &str) -> Result<(), String> {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return Err("Boş komut.".into());
+    }
+    std::process::Command::new("powershell.exe")
+        .args(["-NoExit", "-Command", trimmed])
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Komut başlatılamadı: {e}"))
+}
+
+/// Safely reveals an existing local file or folder in File Explorer via `SHOpenFolderAndSelectItems`.
+pub fn reveal_local_path(raw_path: &str) -> Result<(), String> {
+    let p = raw_path.trim().trim_matches('"');
+    if p.is_empty() || p.contains('\0') || p.starts_with(r"\\") || p.starts_with("//") {
+        return Err("Geçersiz veya ağ yolu (UNC) engellendi.".into());
+    }
+    let path_obj = Path::new(p);
+    if !path_obj.exists() {
+        return Err("Dosya veya klasör bulunamadı.".into());
+    }
+    let canonical = std::fs::canonicalize(path_obj).unwrap_or_else(|_| path_obj.to_path_buf());
+    let clean_str = canonical.to_string_lossy();
+    let clean_path = clean_str.strip_prefix(r"\\?\").unwrap_or(&clean_str);
+    if clean_path.starts_with(r"\\") {
+        return Err("UNC ağ yolları engellendi.".into());
+    }
+    unsafe {
+        let _com = ComGuard::init_sta();
+        let w_path = HSTRING::from(clean_path);
+        let pidl = ILCreateFromPathW(&w_path);
+        if pidl.is_null() {
+            return Err("Dosya kimliği (PIDL) oluşturulamadı.".into());
+        }
+        let hr = SHOpenFolderAndSelectItems(pidl, None, 0);
+        ILFree(Some(pidl as *const _));
+        if hr.is_ok() {
+            Ok(())
+        } else {
+            Err(format!("Dosya Gezgini açılamadı: {hr:?}"))
+        }
+    }
+}
+
+fn looks_like_uri_scheme(target: &str) -> bool {
+    let Some((prefix, _)) = target.split_once(':') else {
+        return false;
+    };
+    let bytes = prefix.as_bytes();
+    // Single ASCII letter before ':' is a Windows drive letter (e.g. C:\...), not a URI scheme.
+    if bytes.len() == 1 && bytes[0].is_ascii_alphabetic() {
+        return false;
+    }
+    !prefix.is_empty()
+        && !prefix.contains('\\')
+        && !prefix.contains('/')
+        && !prefix.contains(char::is_whitespace)
+}
+
+/// Full OmniSearch / Dock / Tray launcher supporting `appsfolder:<AUMID>`,
 /// `reveal:<path>`, `exe|args`, `.lnk`, `.exe`, `ms-settings:`, `https://`, and folders,
 /// returning a detailed `Result<(), String>` so callers can fall back or show feedback!
 pub fn launch_target_with_args(raw_target: &str, extra_args: &str) -> Result<(), String> {
     let target = raw_target.trim();
-    if target.is_empty() {
+    if target.is_empty() || target.contains('\0') {
         return Err("Boş başlatma hedefi.".into());
+    }
+    if target.starts_with(r"\\") || target.starts_with("//") {
+        return Err("Güvenlik nedeniyle UNC ağ yolları engellendi.".into());
     }
 
     // 1. UWP / MSIX / Store AppsFolder AUMID (COM IApplicationActivationManager!)
@@ -900,30 +1064,14 @@ pub fn launch_target_with_args(raw_target: &str, extra_args: &str) -> Result<(),
         return activate_aumid(app_id, extra_args);
     }
 
-    // 2. PowerShell quick command (`> ipconfig`, `> ping 1.1.1.1`)
-    if let Some(cmd) = target.strip_prefix("cmdrun:") {
-        let cmd = cmd.trim();
-        if cmd.is_empty() {
-            return Err("Boş komut.".into());
-        }
-        return std::process::Command::new("powershell.exe")
-            .args(["-NoExit", "-Command", cmd])
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Komut başlatılamadı: {e}"));
+    // 2. Isolate `cmdrun:` — never execute arbitrary PowerShell via generic `launch_target`!
+    if target.to_ascii_lowercase().starts_with("cmdrun:") {
+        return Err("cmdrun hedefi genel başlatıcıda izole edildi.".into());
     }
 
-    // 3. Reveal file in File Explorer (`reveal:<path>`)
+    // 3. Reveal file in File Explorer (`reveal:<path>`) via safe `SHOpenFolderAndSelectItems`
     if let Some(path) = target.strip_prefix("reveal:") {
-        let p = path.trim();
-        if p.is_empty() {
-            return Err("Boş dosya yolu.".into());
-        }
-        return std::process::Command::new("explorer.exe")
-            .arg(format!("/select,\"{p}\""))
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("Dosya Gezgini açılamadı: {e}"));
+        return reveal_local_path(path);
     }
 
     // 4. Compound `exe|arguments`
@@ -941,12 +1089,21 @@ pub fn launch_target_with_args(raw_target: &str, extra_args: &str) -> Result<(),
         (target.to_string(), extra_args.trim().to_string())
     };
 
+    if exe_raw.starts_with(r"\\") || exe_raw.starts_with("//") {
+        return Err("Güvenlik nedeniyle UNC ağ yolları engellendi.".into());
+    }
+
     // 5. Auto-repair backslash-stripped local paths on the fly if encountered
     let resolved_exe = if let Some(repaired) = repair_corrupted_windows_path(&exe_raw) {
         repaired
     } else {
         exe_raw
     };
+
+    // Enforce strict URI scheme allowlist if target looks like a URI scheme (`scheme:...`)
+    if looks_like_uri_scheme(&resolved_exe) && !is_safe_external_uri(&resolved_exe) {
+        return Err(format!("Engellenmiş URI şeması: {resolved_exe}"));
+    }
 
     // 6. Standard ShellExecuteW (with working directory if file exists)
     let w_target = HSTRING::from(&resolved_exe);
@@ -1001,11 +1158,49 @@ pub fn pick_file_dialog(title: &str) -> Option<String> {
     pick_shell_dialog(title, false)
 }
 
+/// Native Windows COM Save File Picker (`IFileSaveDialog`) for Backup Export.
+pub fn save_file_dialog(title: &str, default_name: &str, filter_label: &str, filter_pattern: &str) -> Option<String> {
+    let title_owned = title.to_string();
+    let def_owned = default_name.to_string();
+    let label_owned = filter_label.to_string();
+    let pat_owned = filter_pattern.to_string();
+    std::thread::spawn(move || unsafe {
+        let _com = ComGuard::init_sta();
+        let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let mut opts = dialog.GetOptions().unwrap_or_default();
+        opts |= FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT;
+        let _ = dialog.SetOptions(opts);
+        let w_title = HSTRING::from(title_owned);
+        let _ = dialog.SetTitle(&w_title);
+        let w_def = HSTRING::from(def_owned);
+        let _ = dialog.SetFileName(&w_def);
+        if !label_owned.is_empty() && !pat_owned.is_empty() {
+            let w_lbl = HSTRING::from(label_owned);
+            let w_pat = HSTRING::from(pat_owned);
+            let spec = [COMDLG_FILTERSPEC {
+                pszName: PCWSTR(w_lbl.as_ptr()),
+                pszSpec: PCWSTR(w_pat.as_ptr()),
+            }];
+            let _ = dialog.SetFileTypes(&spec);
+            let _ = dialog.SetDefaultExtension(&HSTRING::from("json"));
+        }
+        if dialog.Show(None).is_err() {
+            return None;
+        }
+        let item = dialog.GetResult().ok()?;
+        let pw = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        pwstr_to_string_and_free(pw)
+    })
+    .join()
+    .ok()
+    .flatten()
+}
+
 fn pick_shell_dialog(title: &str, folder_only: bool) -> Option<String> {
     let title_owned = title.to_string();
     // Run on dedicated STA thread so COM dialog never clashes with WebView2 pump!
     std::thread::spawn(move || unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _com = ComGuard::init_sta();
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let mut opts = dialog.GetOptions().unwrap_or_default();
         opts |= FOS_FORCEFILESYSTEM;
@@ -1057,7 +1252,7 @@ pub fn read_folder_stack_entries_full(folder_path: &str, limit: usize) -> Vec<Fo
     let Ok(rd) = std::fs::read_dir(dir) else {
         return items;
     };
-    for ent in rd.flatten().take(96) {
+    for ent in rd.flatten().take(1024) {
         let p = ent.path();
         let name = ent.file_name().to_string_lossy().to_string();
         if name.starts_with('.') || name.eq_ignore_ascii_case("desktop.ini") || name.eq_ignore_ascii_case("thumbs.db") {
@@ -1138,8 +1333,8 @@ pub fn set_startup_enabled(enabled: bool) -> bool {
                 false
             }
         } else {
-            let _ = RegDeleteValueW(hkey, &val);
-            true
+            let res = RegDeleteValueW(hkey, &val);
+            res.is_ok() || res == ERROR_FILE_NOT_FOUND
         };
         let _ = RegCloseKey(hkey);
         ok
@@ -1193,7 +1388,10 @@ pub fn render_qr_svg(modules: &[bool], size: usize) -> String {
 }
 
 pub fn open_recycle_bin() {
-    let _ = launch_target("shell:RecycleBinFolder");
+    let w = HSTRING::from("shell:RecycleBinFolder");
+    unsafe {
+        let _ = ShellExecuteW(None, PCWSTR::null(), &w, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+    }
 }
 
 pub fn open_task_view() {
@@ -1306,60 +1504,68 @@ pub fn extract_title_progress_percent(title: &str) -> Option<u8> {
 /// Reads CF_DIB clipboard image if present and returns `(width, height, png_bytes, thumb_base64)`.
 pub fn try_get_clipboard_image_png() -> Option<(i32, i32, Vec<u8>, String)> {
     const CF_DIB: u32 = 8;
-    unsafe {
-        if OpenClipboard(None).is_err() {
+    const BI_RGB_U32: u32 = 0;
+    const BI_BITFIELDS_U32: u32 = 3;
+
+    let copied = unsafe {
+        if !open_clipboard_retry() {
             return None;
         }
-        let res = GetClipboardData(CF_DIB).ok().and_then(|h| {
+        let copied_opt = GetClipboardData(CF_DIB).ok().and_then(|h| {
             let hglob = HGLOBAL(h.0);
-            let ptr = GlobalLock(hglob) as *const BITMAPINFOHEADER;
+            let dib_size = GlobalSize(hglob);
+            if dib_size == 0 || dib_size < std::mem::size_of::<BITMAPINFOHEADER>() {
+                return None;
+            }
+            let ptr = GlobalLock(hglob) as *const u8;
             if ptr.is_null() {
                 return None;
             }
-            let hdr = *ptr;
+            let hdr = std::ptr::read_unaligned(ptr as *const BITMAPINFOHEADER);
             let w = hdr.biWidth;
             let h_abs = hdr.biHeight.abs();
             let top_down = hdr.biHeight < 0;
             let bpp = hdr.biBitCount;
-            let dib_size = GlobalSize(hglob);
+            let compression = hdr.biCompression;
+            let bi_size = hdr.biSize as usize;
+
             let out = if w > 0
                 && w <= 4096
                 && h_abs > 0
                 && h_abs <= 4096
                 && (bpp == 24 || bpp == 32)
-                && hdr.biSize as usize >= std::mem::size_of::<BITMAPINFOHEADER>()
+                && bi_size >= std::mem::size_of::<BITMAPINFOHEADER>()
+                && bi_size <= dib_size
+                && (compression == BI_RGB_U32 || compression == BI_BITFIELDS_U32)
+                && hdr.biClrUsed <= 256
             {
-                let header_bytes = hdr.biSize as usize
-                    + if hdr.biCompression == 3 { 12 } else { 0 };
-                let stride = (w as usize * bpp as usize).div_ceil(32) * 4;
-                let required = header_bytes.saturating_add(stride.saturating_mul(h_abs as usize));
-                if dib_size != 0 && dib_size < required {
-                    None
+                let mask_bytes = if compression == BI_BITFIELDS_U32
+                    && bi_size == std::mem::size_of::<BITMAPINFOHEADER>()
+                {
+                    12usize
                 } else {
-                    let src = (ptr as *const u8).add(header_bytes);
-                    let mut rgba = vec![0u8; (w as usize) * (h_abs as usize) * 4];
-                    for y in 0..(h_abs as usize) {
-                        let sy = if top_down { y } else { (h_abs as usize) - 1 - y };
-                        let row = src.add(sy * stride);
-                        for x in 0..(w as usize) {
-                            let dst_i = (y * (w as usize) + x) * 4;
-                            let src_i = x * (bpp as usize / 8);
-                            rgba[dst_i] = *row.add(src_i + 2);
-                            rgba[dst_i + 1] = *row.add(src_i + 1);
-                            rgba[dst_i + 2] = *row.add(src_i);
-                            rgba[dst_i + 3] = 255;
-                        }
+                    0usize
+                };
+                let palette_bytes = (hdr.biClrUsed as usize).saturating_mul(4);
+                let header_bytes = bi_size
+                    .checked_add(mask_bytes)
+                    .and_then(|v| v.checked_add(palette_bytes));
+                let stride = (w as usize)
+                    .checked_mul(bpp as usize)
+                    .map(|bits| bits.div_ceil(32) * 4);
+                let pixel_bytes = stride.and_then(|s| s.checked_mul(h_abs as usize));
+                let required = header_bytes.and_then(|hb| pixel_bytes.and_then(|pb| hb.checked_add(pb)));
+                if let (Some(hb), Some(pb), Some(req), Some(stride_val)) =
+                    (header_bytes, pixel_bytes, required, stride)
+                {
+                    if dib_size >= req {
+                        let raw_pixels = std::slice::from_raw_parts(ptr.add(hb), pb).to_vec();
+                        Some((w, h_abs, top_down, bpp, stride_val, raw_pixels))
+                    } else {
+                        None
                     }
-                    image::RgbaImage::from_raw(w as u32, h_abs as u32, rgba).and_then(|img| {
-                        let dyn_img = image::DynamicImage::ImageRgba8(img);
-                        let mut full_png = Cursor::new(Vec::new());
-                        dyn_img.write_to(&mut full_png, image::ImageFormat::Png).ok()?;
-                        let thumb = dyn_img.thumbnail(140, 84);
-                        let mut thumb_png = Cursor::new(Vec::new());
-                        thumb.write_to(&mut thumb_png, image::ImageFormat::Png).ok()?;
-                        let thumb_b64 = base64::engine::general_purpose::STANDARD.encode(thumb_png.into_inner());
-                        Some((w, h_abs, full_png.into_inner(), thumb_b64))
-                    })
+                } else {
+                    None
                 }
             } else {
                 None
@@ -1368,8 +1574,35 @@ pub fn try_get_clipboard_image_png() -> Option<(i32, i32, Vec<u8>, String)> {
             out
         });
         let _ = CloseClipboard();
-        res
+        copied_opt
+    };
+
+    let (w, h_abs, top_down, bpp, stride, raw_pixels) = copied?;
+    let w_usize = w as usize;
+    let h_usize = h_abs as usize;
+    let bytes_per_px = (bpp as usize) / 8;
+    let mut rgba = vec![0u8; w_usize.checked_mul(h_usize)?.checked_mul(4)?];
+    for y in 0..h_usize {
+        let sy = if top_down { y } else { h_usize - 1 - y };
+        let row = &raw_pixels[sy * stride..sy * stride + w_usize * bytes_per_px];
+        for x in 0..w_usize {
+            let dst_i = (y * w_usize + x) * 4;
+            let src_i = x * bytes_per_px;
+            rgba[dst_i] = row[src_i + 2];
+            rgba[dst_i + 1] = row[src_i + 1];
+            rgba[dst_i + 2] = row[src_i];
+            rgba[dst_i + 3] = 255;
+        }
     }
+    let img = image::RgbaImage::from_raw(w as u32, h_abs as u32, rgba)?;
+    let dyn_img = image::DynamicImage::ImageRgba8(img);
+    let mut full_png = Cursor::new(Vec::new());
+    dyn_img.write_to(&mut full_png, image::ImageFormat::Png).ok()?;
+    let thumb = dyn_img.thumbnail(140, 84);
+    let mut thumb_png = Cursor::new(Vec::new());
+    thumb.write_to(&mut thumb_png, image::ImageFormat::Png).ok()?;
+    let thumb_b64 = base64::engine::general_purpose::STANDARD.encode(thumb_png.into_inner());
+    Some((w, h_abs, full_png.into_inner(), thumb_b64))
 }
 
 /// Ensures unique deduplicated folder list with friendly default fallback (`Documents`) if empty.
@@ -1422,5 +1655,19 @@ mod tests {
         assert_eq!(compute_virtual_desktop_steps(1, 4), (true, 3));
         assert_eq!(compute_virtual_desktop_steps(5, 2), (false, 3));
         assert_eq!(compute_virtual_desktop_steps(0, 999), (true, 16));
+    }
+
+    #[test]
+    fn external_uri_allowlist_blocks_dangerous_schemes_and_unc() {
+        assert!(is_safe_external_uri("ms-settings:bluetooth"));
+        assert!(is_safe_external_uri("https://github.com/MuharremDidici/ProjectAurora"));
+        assert!(is_safe_external_uri("mailto:team@aurora.local"));
+        assert!(!is_safe_external_uri("ms-msdt:id PCWDiagnostic"));
+        assert!(!is_safe_external_uri("search-ms:query=secret"));
+        assert!(!is_safe_external_uri("shell:AppsFolder"));
+        assert!(!is_safe_external_uri("javascript:alert(1)"));
+        assert!(!is_safe_external_uri("file:///C:/Windows/System32/cmd.exe"));
+        assert!(!is_safe_external_uri("cmdrun:calc"));
+        assert!(!is_safe_external_uri(r"\\attacker-smb\share\payload.exe"));
     }
 }

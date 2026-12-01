@@ -1,25 +1,30 @@
-name: Build & Publish Project Aurora Release
+name: Build, Test & Publish Project Aurora Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.2.1)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.3.0)'
         required: true
-        default: '8.2.1'
+        default: '8.3.0'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.2.1: Bluetooth kulaklıklarda müzik duraklatınca bağlantı kopmasını önleyen olay tabanlı IMMNotificationClient CoreAudio mimarisi, Bluetooth HFP mikrofon koruması ve 30s WinRT medya yenileme eşiği.'
+        default: 'Project Aurora v8.3.0: Evrensel 4 katmanlı Dock bildirim rozeti, Bluetooth HFP koruması, bildirim geçmişi, çalışma alanı profilleri ve güvenlik iyileştirmeleri.'
 
 permissions:
   contents: write
 
 jobs:
-  release:
+  ci:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -35,17 +40,68 @@ jobs:
         with:
           workspaces: aurora-rs -> target
 
-      - name: Resolve Release Version
-        id: ver
+      - name: Strict Clippy
+        shell: pwsh
+        run: cargo clippy --manifest-path .\aurora-rs\Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Automated Workspace Tests
         shell: pwsh
         run: |
+          $out = & cargo test --manifest-path .\aurora-rs\Cargo.toml --workspace -- --nocapture 2>&1
+          $ec = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($ec -ne 0) {
+            $out | Select-String -Pattern 'FAILED|panicked at|assertion' | Select-Object -First 10 | ForEach-Object {
+              Write-Host "::error::$($_.Line)"
+            }
+            exit $ec
+          }
+
+  release:
+    needs: ci
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust Stable Toolchain (MSVC x64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo Build Artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: aurora-rs -> target
+
+      - name: Resolve & Validate Release Version
+        id: ver
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_NOTES: ${{ inputs.release_notes }}
+        run: |
           [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $v = "${{ inputs.version }}".Trim().TrimStart('v', 'V')
-            $notes = "${{ inputs.release_notes }}"
+          if ($env:EVENT_NAME -eq "workflow_dispatch") {
+            $v = $env:INPUT_VERSION.Trim().TrimStart('v', 'V')
+            $notes = $env:INPUT_NOTES
           } else {
-            $v = "${{ github.ref_name }}".Trim().TrimStart('v', 'V')
+            $v = $env:REF_NAME.Trim().TrimStart('v', 'V')
             $notes = ""
+          }
+
+          $cargoText = [System.IO.File]::ReadAllText(".\aurora-rs\Cargo.toml", [System.Text.UTF8Encoding]::new($false))
+          if ($cargoText -notmatch '(?m)^version\s*=\s*"([^"]+)"') {
+            Write-Host "::error::aurora-rs/Cargo.toml version could not be parsed."
+            exit 1
+          }
+          $cargoVer = $Matches[1].Trim()
+          if ($v -ne $cargoVer) {
+            Write-Host "::error::Release version ($v) does not match aurora-rs/Cargo.toml version ($cargoVer)."
+            exit 1
           }
 
           $releaseBodyPath = Join-Path $env:RUNNER_TEMP "release_body.md"
@@ -79,40 +135,31 @@ jobs:
           }
           [void]$bodySb.AppendLine("")
           [void]$bodySb.AppendLine("### Tek Tık Kurulum (Windows 11 x64 — ~3.7 MB)")
-          [void]$bodySb.AppendLine("- Aşağıdaki **`Aurora-Kurulum-v*-x64.exe`** dosyasını indirip çalıştırın (sıfır .NET 10, sıfır harici DLL, sıfır UAC).")
-          [void]$bodySb.AppendLine("- Mevcut v2.x (.NET) ve v3.x–v7.x (Rust) kullanıcıları tüm ayarlarını, pano kasasını ve ajandasını kaybetmeden uygulama içi güncelleme veya tek tık kurulumla doğrudan yükseltebilir.")
+          [void]$bodySb.AppendLine("- Aşağıdaki **`Aurora-Kurulum-v*-x64.exe`** dosyasını indirip çalıştırın (sıfır .NET 10, sıfır UAC, MSVC x64 tek dosya).")
+          [void]$bodySb.AppendLine("- Mevcut v2.x (.NET) ve v3.x–v8.x (Rust) kullanıcıları tüm ayarlarını, pano kasasını ve ajandasını kaybetmeden uygulama içi SHA-256 doğrulamalı güncelleme veya tek tık kurulumla doğrudan yükseltebilir.")
           [System.IO.File]::WriteAllText($releaseBodyPath, $bodySb.ToString(), [System.Text.UTF8Encoding]::new($false))
 
+          $eof = "AURORA_EOF_$([guid]::NewGuid().ToString('N'))"
           Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$v" -Encoding utf8NoBOM
           Add-Content -Path $env:GITHUB_OUTPUT -Value "tag=v$v" -Encoding utf8NoBOM
-          Add-Content -Path $env:GITHUB_OUTPUT -Value "notes=$notes" -Encoding utf8NoBOM
           Add-Content -Path $env:GITHUB_OUTPUT -Value "body_path=$releaseBodyPath" -Encoding utf8NoBOM
-
-      - name: Strict Clippy
-        shell: pwsh
-        run: cargo clippy --manifest-path .\aurora-rs\Cargo.toml --workspace --all-targets -- -D warnings
-
-      - name: Automated Workspace Tests
-        shell: pwsh
-        run: |
-          $out = & cargo test --manifest-path .\aurora-rs\Cargo.toml --workspace -- --nocapture 2>&1
-          $ec = $LASTEXITCODE
-          $out | ForEach-Object { Write-Host $_ }
-          if ($ec -ne 0) {
-            $out | Select-String -Pattern 'FAILED|panicked at|assertion' | Select-Object -First 10 | ForEach-Object {
-              Write-Host "::error::$($_.Line)"
-            }
-            exit $ec
-          }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "notes<<$eof" -Encoding utf8NoBOM
+          Add-Content -Path $env:GITHUB_OUTPUT -Value $notes -Encoding utf8NoBOM
+          Add-Content -Path $env:GITHUB_OUTPUT -Value $eof -Encoding utf8NoBOM
 
       - name: Build Self-Contained Native Rust Installer & SHA-256 Manifest
         shell: pwsh
+        env:
+          REL_VERSION: ${{ steps.ver.outputs.version }}
+          REL_TAG: ${{ steps.ver.outputs.tag }}
+          REL_NOTES: ${{ steps.ver.outputs.notes }}
+          REPO_SLUG: ${{ github.repository }}
         run: |
-          $baseUrl = "https://github.com/${{ github.repository }}/releases/download/${{ steps.ver.outputs.tag }}"
+          $baseUrl = "https://github.com/$($env:REPO_SLUG)/releases/download/$($env:REL_TAG)"
           .\Build-Installer.ps1 `
-            -Version "${{ steps.ver.outputs.version }}" `
-            -ReleaseDownloadBaseUrl "$baseUrl" `
-            -ReleaseNotes "${{ steps.ver.outputs.notes }}"
+            -Version $env:REL_VERSION `
+            -ReleaseDownloadBaseUrl $baseUrl `
+            -ReleaseNotes $env:REL_NOTES
 
       - name: Publish GitHub Release with Installer + Manifest
         uses: softprops/action-gh-release@v2

@@ -372,7 +372,7 @@ fn try_timezone_query_at(input: &str, unix_secs: u64) -> Option<OmniParsedResult
         return None;
     };
 
-    let (city_name, tz_abbr, offset_mins) = lookup_city_timezone(&city_raw)?;
+    let (city_name, tz_abbr, offset_mins) = lookup_city_timezone_at(&city_raw, unix_secs)?;
     let utc_mins = (unix_secs / 60) as i64;
     let local_mins = (utc_mins + offset_mins).rem_euclid(1440);
     let hh = local_mins / 60;
@@ -405,33 +405,120 @@ fn format_utc_offset(offset_mins: i64) -> String {
     }
 }
 
-fn lookup_city_timezone(compact_city: &str) -> Option<(&'static str, &'static str, i64)> {
-    match compact_city {
-        "tokyo" => Some(("Tokyo", "JST", 9 * 60)),
-        "london" | "londra" => Some(("Londra", "GMT", 0)),
-        "newyork" | "nyc" | "ny" => Some(("New York", "EST", -5 * 60)),
-        "istanbul" | "ankara" | "izmir" | "turkiye" | "turkey" => Some(("İstanbul", "TRT", 3 * 60)),
-        "berlin" | "munih" | "munich" | "frankfurt" => Some(("Berlin", "CET", 60)),
-        "paris" => Some(("Paris", "CET", 60)),
-        "amsterdam" => Some(("Amsterdam", "CET", 60)),
-        "roma" | "rome" | "milano" | "milan" => Some(("Roma", "CET", 60)),
-        "madrid" | "barcelona" => Some(("Madrid", "CET", 60)),
-        "zurich" | "zurih" | "geneva" | "cenevre" => Some(("Zürih", "CET", 60)),
-        "dubai" | "abudhabi" => Some(("Dubai", "GST", 4 * 60)),
-        "seoul" | "seul" => Some(("Seul", "KST", 9 * 60)),
-        "singapore" | "singapur" => Some(("Singapur", "SGT", 8 * 60)),
-        "beijing" | "pekin" | "shanghai" | "sanghay" => Some(("Pekin", "CST", 8 * 60)),
-        "hongkong" | "hk" => Some(("Hong Kong", "HKT", 8 * 60)),
-        "sydney" | "sidney" | "melbourne" => Some(("Sidney", "AEST", 10 * 60)),
-        "losangeles" | "la" | "sanfrancisco" | "sf" | "seattle" => Some(("Los Angeles", "PST", -8 * 60)),
-        "chicago" => Some(("Chicago", "CST", -6 * 60)),
-        "toronto" | "montreal" => Some(("Toronto", "EST", -5 * 60)),
-        "moscow" | "moskova" => Some(("Moskova", "MSK", 3 * 60)),
-        "mumbai" | "delhi" | "newdelhi" | "bangalore" => Some(("Mumbai", "IST", 5 * 60 + 30)),
-        "cairo" | "kahire" => Some(("Kahire", "EET", 2 * 60)),
-        "saopaulo" | "rio" => Some(("São Paulo", "BRT", -3 * 60)),
-        "utc" | "gmt" => Some(("UTC", "UTC", 0)),
-        _ => None,
+#[derive(Clone, Copy)]
+enum DstRule {
+    None,
+    Eu,
+    Us,
+    Au,
+}
+
+fn civil_from_unix_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    (year, m as u32, d as u32)
+}
+
+fn unix_days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = y - if m <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let m_i = m as i64;
+    let doy = (153 * (m_i + if m > 2 { -3 } else { 9 }) + 2) / 5 + (d as i64) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn nth_sunday_day(year: i64, month: u32, nth: u32) -> u32 {
+    let first_wd = ((unix_days_from_civil(year, month, 1) + 4).rem_euclid(7)) as u32;
+    let first_sun = 1 + ((7 - first_wd) % 7);
+    first_sun + (nth.saturating_sub(1)) * 7
+}
+
+fn last_sunday_day(year: i64, month: u32) -> u32 {
+    let next_year = if month == 12 { year + 1 } else { year };
+    let next_month = if month == 12 { 1 } else { month + 1 };
+    let last_day = (unix_days_from_civil(next_year, next_month, 1)
+        - unix_days_from_civil(year, month, 1)) as u32;
+    let last_wd = ((unix_days_from_civil(year, month, last_day) + 4).rem_euclid(7)) as u32;
+    last_day - last_wd
+}
+
+fn is_dst_active(rule: DstRule, std_offset_mins: i64, unix_secs: u64) -> bool {
+    if matches!(rule, DstRule::None) {
+        return false;
+    }
+    let days = (unix_secs / 86_400) as i64;
+    let (year, _, _) = civil_from_unix_days(days);
+    let secs = unix_secs as i64;
+    match rule {
+        DstRule::None => false,
+        DstRule::Eu => {
+            let start = unix_days_from_civil(year, 3, last_sunday_day(year, 3)) * 86_400 + 3600;
+            let end = unix_days_from_civil(year, 10, last_sunday_day(year, 10)) * 86_400 + 3600;
+            secs >= start && secs < end
+        }
+        DstRule::Us => {
+            let start = unix_days_from_civil(year, 3, nth_sunday_day(year, 3, 2)) * 86_400
+                + 2 * 3600
+                - std_offset_mins * 60;
+            let end = unix_days_from_civil(year, 11, nth_sunday_day(year, 11, 1)) * 86_400
+                + 2 * 3600
+                - (std_offset_mins + 60) * 60;
+            secs >= start && secs < end
+        }
+        DstRule::Au => {
+            let end = unix_days_from_civil(year, 4, nth_sunday_day(year, 4, 1)) * 86_400
+                + 3 * 3600
+                - (std_offset_mins + 60) * 60;
+            let start = unix_days_from_civil(year, 10, nth_sunday_day(year, 10, 1)) * 86_400
+                + 2 * 3600
+                - std_offset_mins * 60;
+            secs < end || secs >= start
+        }
+    }
+}
+
+fn lookup_city_timezone_at(compact_city: &str, unix_secs: u64) -> Option<(&'static str, &'static str, i64)> {
+    let (city, std_abbr, dst_abbr, std_mins, rule) = match compact_city {
+        "tokyo" => ("Tokyo", "JST", "JST", 9 * 60, DstRule::None),
+        "london" | "londra" => ("Londra", "GMT", "BST", 0, DstRule::Eu),
+        "newyork" | "nyc" | "ny" => ("New York", "EST", "EDT", -5 * 60, DstRule::Us),
+        "istanbul" | "ankara" | "izmir" | "turkiye" | "turkey" => ("İstanbul", "TRT", "TRT", 3 * 60, DstRule::None),
+        "berlin" | "munih" | "munich" | "frankfurt" => ("Berlin", "CET", "CEST", 60, DstRule::Eu),
+        "paris" => ("Paris", "CET", "CEST", 60, DstRule::Eu),
+        "amsterdam" => ("Amsterdam", "CET", "CEST", 60, DstRule::Eu),
+        "roma" | "rome" | "milano" | "milan" => ("Roma", "CET", "CEST", 60, DstRule::Eu),
+        "madrid" | "barcelona" => ("Madrid", "CET", "CEST", 60, DstRule::Eu),
+        "zurich" | "zurih" | "geneva" | "cenevre" => ("Zürih", "CET", "CEST", 60, DstRule::Eu),
+        "dubai" | "abudhabi" => ("Dubai", "GST", "GST", 4 * 60, DstRule::None),
+        "seoul" | "seul" => ("Seul", "KST", "KST", 9 * 60, DstRule::None),
+        "singapore" | "singapur" => ("Singapur", "SGT", "SGT", 8 * 60, DstRule::None),
+        "beijing" | "pekin" | "shanghai" | "sanghay" => ("Pekin", "CST", "CST", 8 * 60, DstRule::None),
+        "hongkong" | "hk" => ("Hong Kong", "HKT", "HKT", 8 * 60, DstRule::None),
+        "sydney" | "sidney" | "melbourne" => ("Sidney", "AEST", "AEDT", 10 * 60, DstRule::Au),
+        "losangeles" | "la" | "sanfrancisco" | "sf" | "seattle" => ("Los Angeles", "PST", "PDT", -8 * 60, DstRule::Us),
+        "chicago" => ("Chicago", "CST", "CDT", -6 * 60, DstRule::Us),
+        "toronto" | "montreal" => ("Toronto", "EST", "EDT", -5 * 60, DstRule::Us),
+        "moscow" | "moskova" => ("Moskova", "MSK", "MSK", 3 * 60, DstRule::None),
+        "mumbai" | "delhi" | "newdelhi" | "bangalore" => ("Mumbai", "IST", "IST", 5 * 60 + 30, DstRule::None),
+        "cairo" | "kahire" => ("Kahire", "EET", "EET", 2 * 60, DstRule::None),
+        "saopaulo" | "rio" => ("São Paulo", "BRT", "BRT", -3 * 60, DstRule::None),
+        "utc" | "gmt" => ("UTC", "UTC", "UTC", 0, DstRule::None),
+        _ => return None,
+    };
+    if is_dst_active(rule, std_mins, unix_secs) {
+        Some((city, dst_abbr, std_mins + 60))
+    } else {
+        Some((city, std_abbr, std_mins))
     }
 }
 
@@ -494,8 +581,101 @@ fn try_percentage_expression(input: &str) -> Option<OmniParsedResult> {
 }
 
 fn parse_f64_clean(s: &str) -> Option<f64> {
-    let cleaned = s.trim().replace(',', ".");
-    let v: f64 = cleaned.parse().ok()?;
+    let t = s.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let (sign, unsigned) = if let Some(rest) = t.strip_prefix('-') {
+        ("-", rest)
+    } else if let Some(rest) = t.strip_prefix('+') {
+        ("", rest)
+    } else {
+        ("", t)
+    };
+    if unsigned.is_empty() || !unsigned.bytes().any(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if !unsigned.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',') {
+        return None;
+    }
+
+    let is_valid_thousand_groups = |parts: &[&str]| -> bool {
+        !parts.is_empty()
+            && !parts[0].is_empty()
+            && parts[0].len() <= 3
+            && parts[0].bytes().all(|b| b.is_ascii_digit())
+            && parts[1..]
+                .iter()
+                .all(|g| g.len() == 3 && g.bytes().all(|b| b.is_ascii_digit()))
+    };
+
+    let has_dot = unsigned.contains('.');
+    let has_comma = unsigned.contains(',');
+    let normalized: String = match (has_dot, has_comma) {
+        (false, false) => unsigned.to_string(),
+        (true, false) => {
+            let parts: Vec<&str> = unsigned.split('.').collect();
+            if parts.len() > 2 {
+                if is_valid_thousand_groups(&parts) {
+                    parts.concat()
+                } else {
+                    return None;
+                }
+            } else {
+                unsigned.to_string()
+            }
+        }
+        (false, true) => {
+            let parts: Vec<&str> = unsigned.split(',').collect();
+            if parts.len() > 2 {
+                if is_valid_thousand_groups(&parts) {
+                    parts.concat()
+                } else {
+                    return None;
+                }
+            } else if parts[1].len() == 3
+                && !parts[0].is_empty()
+                && parts[0].len() <= 3
+                && parts[0] != "0"
+            {
+                parts.concat()
+            } else {
+                format!("{}.{}", parts[0], parts[1])
+            }
+        }
+        (true, true) => {
+            let last_dot = unsigned.rfind('.');
+            let last_comma = unsigned.rfind(',');
+            if last_dot > last_comma {
+                let (int_side, frac_side) = unsigned.rsplit_once('.')?;
+                if frac_side.contains(',') {
+                    return None;
+                }
+                let groups: Vec<&str> = int_side.split(',').collect();
+                if groups.len() > 1 && !is_valid_thousand_groups(&groups) {
+                    return None;
+                }
+                format!("{}.{}", groups.concat(), frac_side)
+            } else {
+                let (int_side, frac_side) = unsigned.rsplit_once(',')?;
+                if frac_side.contains('.') {
+                    return None;
+                }
+                let groups: Vec<&str> = int_side.split('.').collect();
+                if groups.len() > 1 && !is_valid_thousand_groups(&groups) {
+                    return None;
+                }
+                format!("{}.{}", groups.concat(), frac_side)
+            }
+        }
+    };
+
+    let full = if sign.is_empty() {
+        normalized
+    } else {
+        format!("{sign}{normalized}")
+    };
+    let v: f64 = full.parse().ok()?;
     if v.is_finite() { Some(v) } else { None }
 }
 
@@ -790,13 +970,20 @@ fn currency_in_try(code: &str, rates: &CurrencyRates) -> Option<(&'static str, f
 
 const MAX_EXPR_DEPTH: usize = 64;
 
+fn skip_ws(s: &[char], p: &mut usize) {
+    while s.get(*p).is_some_and(|c| c.is_whitespace()) {
+        *p += 1;
+    }
+}
+
 fn parse_math_expr(expr: &str) -> Option<f64> {
-    let chars: Vec<char> = expr.chars().filter(|c| !c.is_whitespace()).collect();
-    if chars.is_empty() {
+    let chars: Vec<char> = expr.chars().collect();
+    if chars.iter().all(|c| c.is_whitespace()) {
         return None;
     }
     let mut pos = 0usize;
     let val = parse_add_sub(&chars, &mut pos, 0)?;
+    skip_ws(&chars, &mut pos);
     if pos == chars.len() { Some(val) } else { None }
 }
 
@@ -804,8 +991,11 @@ fn parse_add_sub(s: &[char], p: &mut usize, depth: usize) -> Option<f64> {
     if depth > MAX_EXPR_DEPTH {
         return None;
     }
+    skip_ws(s, p);
     let mut lhs = parse_mul_div(s, p, depth + 1)?;
-    while let Some(&op) = s.get(*p) {
+    loop {
+        skip_ws(s, p);
+        let Some(&op) = s.get(*p) else { break };
         match op {
             '+' => {
                 *p += 1;
@@ -825,8 +1015,11 @@ fn parse_mul_div(s: &[char], p: &mut usize, depth: usize) -> Option<f64> {
     if depth > MAX_EXPR_DEPTH {
         return None;
     }
+    skip_ws(s, p);
     let mut lhs = parse_pow(s, p, depth + 1)?;
-    while let Some(&op) = s.get(*p) {
+    loop {
+        skip_ws(s, p);
+        let Some(&op) = s.get(*p) else { break };
         match op {
             '*' => {
                 *p += 1;
@@ -842,15 +1035,27 @@ fn parse_mul_div(s: &[char], p: &mut usize, depth: usize) -> Option<f64> {
             }
             '%' => {
                 *p += 1;
-                if let Some(&next) = s.get(*p) {
+                skip_ws(s, p);
+                let is_modulo = if let Some(&next) = s.get(*p) {
                     if next.is_ascii_digit() || next == '(' {
-                        let rhs = parse_pow(s, p, depth + 1)?;
-                        if rhs.abs() < 1e-15 {
-                            return None;
-                        }
-                        lhs %= rhs;
-                        continue;
+                        true
+                    } else if next == '-' || next == '+' {
+                        s.get(*p + 1).is_some_and(|&c| {
+                            c.is_ascii_digit() || c == '(' || c == '.' || c == ','
+                        })
+                    } else {
+                        false
                     }
+                } else {
+                    false
+                };
+                if is_modulo {
+                    let rhs = parse_pow(s, p, depth + 1)?;
+                    if rhs.abs() < 1e-15 {
+                        return None;
+                    }
+                    lhs %= rhs;
+                    continue;
                 }
                 lhs /= 100.0;
             }
@@ -864,7 +1069,9 @@ fn parse_pow(s: &[char], p: &mut usize, depth: usize) -> Option<f64> {
     if depth > MAX_EXPR_DEPTH {
         return None;
     }
+    skip_ws(s, p);
     let base = parse_unary(s, p, depth + 1)?;
+    skip_ws(s, p);
     if s.get(*p) == Some(&'^') {
         *p += 1;
         let exp = parse_pow(s, p, depth + 1)?;
@@ -878,6 +1085,7 @@ fn parse_unary(s: &[char], p: &mut usize, depth: usize) -> Option<f64> {
     if depth > MAX_EXPR_DEPTH {
         return None;
     }
+    skip_ws(s, p);
     if s.get(*p) == Some(&'-') {
         *p += 1;
         return Some(-parse_unary(s, p, depth + 1)?);
@@ -893,10 +1101,12 @@ fn parse_primary(s: &[char], p: &mut usize, depth: usize) -> Option<f64> {
     if depth > MAX_EXPR_DEPTH {
         return None;
     }
+    skip_ws(s, p);
     let first = *s.get(*p)?;
     if first == '(' {
         *p += 1;
         let v = parse_add_sub(s, p, depth + 1)?;
+        skip_ws(s, p);
         if s.get(*p) == Some(&')') {
             *p += 1;
             return Some(v);
@@ -915,8 +1125,8 @@ fn parse_primary(s: &[char], p: &mut usize, depth: usize) -> Option<f64> {
         return None;
     }
     let slice = s.get(start..*p)?;
-    let num_str: String = slice.iter().map(|&c| if c == ',' { '.' } else { c }).collect();
-    num_str.parse::<f64>().ok()
+    let raw_num: String = slice.iter().collect();
+    parse_f64_clean(&raw_num)
 }
 
 /// Turkish-aware case-insensitive fuzzy scoring for OmniSearch apps & files.
@@ -1088,5 +1298,42 @@ mod tests {
         assert!(fuzzy_match_score("ayarlar", "Ayarlar", 0).unwrap() >= 800);
         assert!(fuzzy_match_score("guc", "Güç ve Pil", 5).unwrap() > 600);
         assert!(fuzzy_match_score("ekran alintisi", "Ekran Alıntısı", 2).unwrap() > 800);
+    }
+
+    #[test]
+    fn grouping_commas_and_negative_modulo_evaluate_accurately() {
+        assert_eq!(evaluate_omni_expression("1,000 + 250").unwrap().0, "1250");
+        assert_eq!(evaluate_omni_expression("1,5 * 2").unwrap().0, "3");
+        assert_eq!(evaluate_omni_expression("1,234.56 + 0.44").unwrap().0, "1235");
+        assert_eq!(evaluate_omni_expression("1.234,56 + 0,44").unwrap().0, "1235");
+        assert_eq!(evaluate_omni_expression("18% of 1,000").unwrap().0, "180");
+        assert_eq!(evaluate_omni_expression("10 % -3").unwrap().0, "1");
+        assert_eq!(evaluate_omni_expression("-10 % 3").unwrap().0, "-1");
+        assert_eq!(evaluate_omni_expression("10% - 3").unwrap().0, "-2.9");
+    }
+
+    #[test]
+    fn timezone_queries_apply_dst_offsets_in_summer_and_winter() {
+        // 2026-07-01 12:00:00 UTC (Northern summer DST, Southern winter standard)
+        let july_noon_utc = 1_782_907_200u64;
+        assert_eq!(evaluate_timezone_query_at("saat london", july_noon_utc).unwrap().0, "13:00");
+        assert_eq!(evaluate_timezone_query_at("saat berlin", july_noon_utc).unwrap().0, "14:00");
+        assert_eq!(evaluate_timezone_query_at("saat newyork", july_noon_utc).unwrap().0, "08:00");
+        assert_eq!(evaluate_timezone_query_at("saat los angeles", july_noon_utc).unwrap().0, "05:00");
+        assert_eq!(evaluate_timezone_query_at("saat sydney", july_noon_utc).unwrap().0, "22:00");
+        assert_eq!(evaluate_timezone_query_at("saat istanbul", july_noon_utc).unwrap().0, "15:00");
+
+        // 2026-01-01 12:00:00 UTC (Southern summer AEDT)
+        let jan_noon_utc = 1_767_268_800u64;
+        assert_eq!(evaluate_timezone_query_at("saat sydney", jan_noon_utc).unwrap().0, "23:00");
+    }
+
+    #[test]
+    fn classify_tidy_category_maps_all_domains() {
+        assert_eq!(classify_tidy_category("code.exe"), TidyCategory::Dev);
+        assert_eq!(classify_tidy_category("msedge.exe"), TidyCategory::Web);
+        assert_eq!(classify_tidy_category("WhatsApp"), TidyCategory::Comm);
+        assert_eq!(classify_tidy_category("Spotify"), TidyCategory::Media);
+        assert_eq!(classify_tidy_category("notepad.exe"), TidyCategory::App);
     }
 }

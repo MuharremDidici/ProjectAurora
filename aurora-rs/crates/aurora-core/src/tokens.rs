@@ -273,7 +273,7 @@ impl ThemeTokens {
         }
         if let Some(t1) = c.text_primary.as_deref().filter(|s| is_valid_hex_color(s)) {
             out.colors.text_primary = t1.to_uppercase();
-        } else if c.surface1.is_some() {
+        } else if c.surface1.as_deref().is_some_and(is_valid_hex_color) {
             // Auto-adapt primary/secondary text for guaranteed WCAG contrast when user switches dark <-> light surface
             if out.color_mode == ColorMode::Light {
                 out.colors.text_primary = "#14161A".into();
@@ -1381,5 +1381,19 @@ mod tests {
         assert_eq!(applied.color_mode, ColorMode::Light);
         assert!((applied.surface_opacity - 0.55).abs() < 1e-4);
         assert!(meets_wcag_aa(&applied.colors.text_primary, &applied.colors.surface1, false));
+    }
+
+    #[test]
+    fn customization_ignores_invalid_surface1_hex_without_mutating_text_colors() {
+        let base = theme_by_id("nordic-frost-light");
+        let custom = ThemeColorCustomization {
+            surface1: Some("not-a-hex".into()),
+            ..Default::default()
+        };
+        let applied = base.with_customization(Some(&custom));
+        assert_eq!(applied.color_mode, ColorMode::Light);
+        assert_eq!(applied.colors.surface1, base.colors.surface1);
+        assert_eq!(applied.colors.text_primary, base.colors.text_primary);
+        assert_eq!(applied.colors.text_secondary, base.colors.text_secondary);
     }
 }

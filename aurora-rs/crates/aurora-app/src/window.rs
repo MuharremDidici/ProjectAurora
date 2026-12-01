@@ -331,8 +331,10 @@ impl ShellOverlayWindow {
                 }
                 base
             };
-            // Windows takes ownership of `combined` upon SetWindowRgn!
-            let _ = SetWindowRgn(self.hwnd, combined, true);
+            // Windows takes ownership of `combined` upon SetWindowRgn success; free if it fails!
+            if SetWindowRgn(self.hwnd, combined, true) == 0 {
+                let _ = DeleteObject(combined);
+            }
         }
         self.last_rgn_rects = Some(rects);
     }
@@ -374,125 +376,128 @@ unsafe extern "system" fn overlay_wnd_proc(
     if ptr.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
     }
-    let bridge = &mut *ptr;
+    // Scope &mut WndBridge so it never aliases across DefWindowProcW re-entrancy!
+    {
+        let bridge = &mut *ptr;
 
-    if msg == bridge.taskbar_created_msg && bridge.taskbar_created_msg != 0 {
-        let _ = bridge.tx.try_send(WindowEvent::TaskbarRecreated);
-        return LRESULT(0);
-    }
+        if msg == bridge.taskbar_created_msg && bridge.taskbar_created_msg != 0 {
+            let _ = bridge.tx.try_send(WindowEvent::TaskbarRecreated);
+            return LRESULT(0);
+        }
 
-    match msg {
-        WM_AURORA_WAKE => return LRESULT(0),
-        WM_ERASEBKGND => return LRESULT(1),
-        WM_NCHITTEST => {
-            let (sx, sy) = unpack_xy(lparam);
-            let mut pt = POINT { x: sx as i32, y: sy as i32 };
-            let _ = ScreenToClient(hwnd, &mut pt);
-            let dip_x = pt.x as f32 / bridge.dpi_scale.max(1.0);
-            let dip_y = pt.y as f32 / bridge.dpi_scale.max(1.0);
-            if bridge.hits.borrow().is_opaque_at(dip_x, dip_y) {
-                return LRESULT(HTCLIENT as isize);
+        match msg {
+            WM_AURORA_WAKE => return LRESULT(0),
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_NCHITTEST => {
+                let (sx, sy) = unpack_xy(lparam);
+                let mut pt = POINT { x: sx as i32, y: sy as i32 };
+                let _ = ScreenToClient(hwnd, &mut pt);
+                let dip_x = pt.x as f32 / bridge.dpi_scale.max(1.0);
+                let dip_y = pt.y as f32 / bridge.dpi_scale.max(1.0);
+                if bridge.hits.borrow().is_opaque_at(dip_x, dip_y) {
+                    return LRESULT(HTCLIENT as isize);
+                }
+                return LRESULT(HTTRANSPARENT as isize);
             }
-            return LRESULT(HTTRANSPARENT as isize);
-        }
-        WM_MOUSEACTIVATE => {
-            if !bridge.allow_activate {
-                return LRESULT(MA_NOACTIVATE as isize);
+            WM_MOUSEACTIVATE => {
+                if !bridge.allow_activate {
+                    return LRESULT(MA_NOACTIVATE as isize);
+                }
             }
-        }
-        WM_ACTIVATE => {
-            let state = (wparam.0 & 0xFFFF) as u32;
-            if state == WA_INACTIVE {
-                let _ = bridge.tx.try_send(WindowEvent::Deactivated { win_id: bridge.win_id });
+            WM_ACTIVATE => {
+                let state = (wparam.0 & 0xFFFF) as u32;
+                if state == WA_INACTIVE {
+                    let _ = bridge.tx.try_send(WindowEvent::Deactivated { win_id: bridge.win_id });
+                }
             }
-        }
-        WM_MOUSEMOVE => {
-            if !bridge.tracking_leave {
-                let mut tme = TRACKMOUSEEVENT {
-                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                    dwFlags: TME_LEAVE,
-                    hwndTrack: hwnd,
-                    dwHoverTime: 0,
-                };
-                let _ = TrackMouseEvent(&mut tme);
-                bridge.tracking_leave = true;
+            WM_MOUSEMOVE => {
+                if !bridge.tracking_leave {
+                    let mut tme = TRACKMOUSEEVENT {
+                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                        dwFlags: TME_LEAVE,
+                        hwndTrack: hwnd,
+                        dwHoverTime: 0,
+                    };
+                    let _ = TrackMouseEvent(&mut tme);
+                    bridge.tracking_leave = true;
+                }
+                let (x, y) = unpack_xy(lparam);
+                let dip_x = x as f32 / bridge.dpi_scale.max(1.0);
+                let dip_y = y as f32 / bridge.dpi_scale.max(1.0);
+                let _ = bridge.tx.try_send(WindowEvent::MouseMove {
+                    win_id: bridge.win_id,
+                    dip_x,
+                    dip_y,
+                    button_down: bridge.mouse_down,
+                });
+                return LRESULT(0);
             }
-            let (x, y) = unpack_xy(lparam);
-            let dip_x = x as f32 / bridge.dpi_scale.max(1.0);
-            let dip_y = y as f32 / bridge.dpi_scale.max(1.0);
-            let _ = bridge.tx.try_send(WindowEvent::MouseMove {
-                win_id: bridge.win_id,
-                dip_x,
-                dip_y,
-                button_down: bridge.mouse_down,
-            });
-            return LRESULT(0);
-        }
-        WM_MOUSELEAVE => {
-            bridge.tracking_leave = false;
-            bridge.mouse_down = false;
-            let _ = bridge.tx.try_send(WindowEvent::MouseLeave { win_id: bridge.win_id });
-            return LRESULT(0);
-        }
-        WM_LBUTTONDOWN => {
-            bridge.mouse_down = true;
-            let (x, y) = unpack_xy(lparam);
-            let _ = bridge.tx.try_send(WindowEvent::LeftDown {
-                win_id: bridge.win_id,
-                dip_x: x as f32 / bridge.dpi_scale.max(1.0),
-                dip_y: y as f32 / bridge.dpi_scale.max(1.0),
-            });
-            return LRESULT(0);
-        }
-        WM_LBUTTONUP => {
-            bridge.mouse_down = false;
-            let (x, y) = unpack_xy(lparam);
-            let _ = bridge.tx.try_send(WindowEvent::LeftUp {
-                dip_x: x as f32 / bridge.dpi_scale.max(1.0),
-                dip_y: y as f32 / bridge.dpi_scale.max(1.0),
-            });
-            return LRESULT(0);
-        }
-        WM_RBUTTONDOWN => {
-            let (x, y) = unpack_xy(lparam);
-            let _ = bridge.tx.try_send(WindowEvent::RightDown {
-                win_id: bridge.win_id,
-                dip_x: x as f32 / bridge.dpi_scale.max(1.0),
-                dip_y: y as f32 / bridge.dpi_scale.max(1.0),
-            });
-            return LRESULT(0);
-        }
-        WM_MOUSEWHEEL => {
-            let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
-            let _ = bridge.tx.try_send(WindowEvent::MouseWheel { win_id: bridge.win_id, delta });
-            return LRESULT(0);
-        }
-        WM_KEYDOWN => {
-            let ctrl = (GetKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
-            let _ = bridge.tx.try_send(WindowEvent::KeyDown { vk: (wparam.0 & 0xFFFF) as u16, ctrl });
-            return LRESULT(0);
-        }
-        WM_CHAR => {
-            if let Some(ch) = char::from_u32((wparam.0 & 0xFFFF) as u32) {
-                let _ = bridge.tx.try_send(WindowEvent::CharInput { ch });
+            WM_MOUSELEAVE => {
+                bridge.tracking_leave = false;
+                bridge.mouse_down = false;
+                let _ = bridge.tx.try_send(WindowEvent::MouseLeave { win_id: bridge.win_id });
+                return LRESULT(0);
             }
-            return LRESULT(0);
-        }
-        WM_HOTKEY => {
-            let _ = bridge.tx.try_send(WindowEvent::Hotkey { id: wparam.0 as i32 });
-            return LRESULT(0);
-        }
-        WM_DROPFILES => {
-            let paths = aurora_win32::extract_dropped_files(HDROP(wparam.0 as *mut _));
-            if !paths.is_empty() {
-                let _ = bridge.tx.try_send(WindowEvent::FilesDropped { paths });
+            WM_LBUTTONDOWN => {
+                bridge.mouse_down = true;
+                let (x, y) = unpack_xy(lparam);
+                let _ = bridge.tx.try_send(WindowEvent::LeftDown {
+                    win_id: bridge.win_id,
+                    dip_x: x as f32 / bridge.dpi_scale.max(1.0),
+                    dip_y: y as f32 / bridge.dpi_scale.max(1.0),
+                });
+                return LRESULT(0);
             }
-            return LRESULT(0);
+            WM_LBUTTONUP => {
+                bridge.mouse_down = false;
+                let (x, y) = unpack_xy(lparam);
+                let _ = bridge.tx.try_send(WindowEvent::LeftUp {
+                    dip_x: x as f32 / bridge.dpi_scale.max(1.0),
+                    dip_y: y as f32 / bridge.dpi_scale.max(1.0),
+                });
+                return LRESULT(0);
+            }
+            WM_RBUTTONDOWN => {
+                let (x, y) = unpack_xy(lparam);
+                let _ = bridge.tx.try_send(WindowEvent::RightDown {
+                    win_id: bridge.win_id,
+                    dip_x: x as f32 / bridge.dpi_scale.max(1.0),
+                    dip_y: y as f32 / bridge.dpi_scale.max(1.0),
+                });
+                return LRESULT(0);
+            }
+            WM_MOUSEWHEEL => {
+                let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
+                let _ = bridge.tx.try_send(WindowEvent::MouseWheel { win_id: bridge.win_id, delta });
+                return LRESULT(0);
+            }
+            WM_KEYDOWN => {
+                let ctrl = (GetKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
+                let _ = bridge.tx.try_send(WindowEvent::KeyDown { vk: (wparam.0 & 0xFFFF) as u16, ctrl });
+                return LRESULT(0);
+            }
+            WM_CHAR => {
+                if let Some(ch) = char::from_u32((wparam.0 & 0xFFFF) as u32) {
+                    let _ = bridge.tx.try_send(WindowEvent::CharInput { ch });
+                }
+                return LRESULT(0);
+            }
+            WM_HOTKEY => {
+                let _ = bridge.tx.try_send(WindowEvent::Hotkey { id: wparam.0 as i32 });
+                return LRESULT(0);
+            }
+            WM_DROPFILES => {
+                let paths = aurora_win32::extract_dropped_files(HDROP(wparam.0 as *mut _));
+                if !paths.is_empty() {
+                    let _ = bridge.tx.try_send(WindowEvent::FilesDropped { paths });
+                }
+                return LRESULT(0);
+            }
+            WM_DISPLAYCHANGE | WM_DPICHANGED => {
+                let _ = bridge.tx.try_send(WindowEvent::DisplayChanged);
+            }
+            _ => {}
         }
-        WM_DISPLAYCHANGE | WM_DPICHANGED => {
-            let _ = bridge.tx.try_send(WindowEvent::DisplayChanged);
-        }
-        _ => {}
     }
 
     DefWindowProcW(hwnd, msg, wparam, lparam)

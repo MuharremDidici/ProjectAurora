@@ -1,11 +1,16 @@
-use std::path::PathBuf;
-use aurora_core::{default_workspace_profiles, PinnedShortcut, WorkspaceProfile};
+use std::path::{Path, PathBuf};
+use aurora_core::{
+    default_workspace_profiles, normalize_tr, PinnedShortcut, SystemToastNotification,
+    WorkspaceProfile,
+};
 use chrono::Utc;
 use parking_lot::Mutex;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
 use crate::aurora_data_dir;
+
+const MAX_NOTIFICATION_HISTORY_ROWS: i64 = 250;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,7 +46,7 @@ impl Default for UserPreferencesRecord {
 /// 100% schema-compatible with v2.x `%LOCALAPPDATA%\ProjectAurora\data\aurora.db`!
 pub struct AuroraDb {
     db_path: PathBuf,
-    gate: Mutex<()>,
+    conn: Mutex<Option<Connection>>,
     pub entered_recovery: bool,
 }
 
@@ -53,32 +58,49 @@ impl AuroraDb {
         }
         let mut db = Self {
             db_path,
-            gate: Mutex::new(()),
+            conn: Mutex::new(None),
             entered_recovery: false,
         };
-        if db.ensure_schema().is_err() {
+        if db.init_pooled_connection().is_err() {
             db.entered_recovery = true;
-            if db.db_path.exists() {
-                let bak = db.db_path.with_extension(format!(
-                    "db.recovery.{}.bak",
-                    Utc::now().format("%Y%m%d%H%M%S")
-                ));
-                let _ = std::fs::rename(&db.db_path, bak);
+            {
+                let mut guard = db.conn.lock();
+                *guard = None;
             }
-            let _ = db.ensure_schema();
+            backup_and_clean_corrupt_sqlite(&db.db_path);
+            let _ = db.init_pooled_connection();
         }
         db
     }
 
-    fn connect(&self) -> rusqlite::Result<Connection> {
-        let conn = Connection::open(&self.db_path)?;
+    fn open_connection(db_path: &Path) -> rusqlite::Result<Connection> {
+        let conn = Connection::open(db_path)?;
         conn.busy_timeout(std::time::Duration::from_millis(1500))?;
         Ok(conn)
     }
 
-    fn ensure_schema(&self) -> rusqlite::Result<()> {
-        let _lock = self.gate.lock();
-        let conn = self.connect()?;
+    fn init_pooled_connection(&self) -> rusqlite::Result<()> {
+        let mut guard = self.conn.lock();
+        let conn = Self::open_connection(&self.db_path)?;
+        Self::ensure_schema_on(&conn)?;
+        *guard = Some(conn);
+        Ok(())
+    }
+
+    fn with_conn<F, R>(&self, f: F) -> Option<R>
+    where
+        F: FnOnce(&mut Connection) -> R,
+    {
+        let mut guard = self.conn.lock();
+        if guard.is_none() {
+            let conn = Self::open_connection(&self.db_path).ok()?;
+            let _ = Self::ensure_schema_on(&conn);
+            *guard = Some(conn);
+        }
+        guard.as_mut().map(f)
+    }
+
+    fn ensure_schema_on(conn: &Connection) -> rusqlite::Result<()> {
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
              PRAGMA foreign_keys=ON;
@@ -125,95 +147,272 @@ impl AuroraDb {
     }
 
     pub fn load_user_preferences(&self) -> UserPreferencesRecord {
-        let _lock = self.gate.lock();
-        let Ok(conn) = self.connect() else {
-            return UserPreferencesRecord::default();
-        };
-        let raw: Option<String> = conn
-            .query_row(
-                "SELECT JsonPayload FROM KeyValueState WHERE StateKey = 'user_preferences';",
-                [],
-                |r| r.get(0),
-            )
-            .ok();
-        raw.and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        self.with_conn(|conn| {
+            let raw: Option<String> = conn
+                .query_row(
+                    "SELECT JsonPayload FROM KeyValueState WHERE StateKey = 'user_preferences';",
+                    [],
+                    |r| r.get(0),
+                )
+                .ok();
+            raw.and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
     }
 
     pub fn save_user_preferences(&self, prefs: &UserPreferencesRecord) {
-        let _lock = self.gate.lock();
-        let Ok(conn) = self.connect() else { return };
-        if let Ok(json) = serde_json::to_string_pretty(prefs) {
+        let Ok(json) = serde_json::to_string_pretty(prefs) else {
+            return;
+        };
+        let _ = self.with_conn(|conn| {
             let _ = conn.execute(
                 "INSERT INTO KeyValueState (StateKey, JsonPayload, UpdatedAtUtc)
                  VALUES ('user_preferences', ?1, ?2)
                  ON CONFLICT(StateKey) DO UPDATE SET JsonPayload = excluded.JsonPayload, UpdatedAtUtc = excluded.UpdatedAtUtc;",
                 params![json, Utc::now().to_rfc3339()],
             );
-        }
+        });
     }
 
     pub fn load_pinned_shortcuts(&self) -> Vec<PinnedShortcut> {
-        let _lock = self.gate.lock();
-        let Ok(conn) = self.connect() else {
-            return default_pinned_shortcuts();
-        };
-        let Ok(mut stmt) = conn.prepare("SELECT JsonPayload FROM PinnedShortcuts ORDER BY OrderIndex ASC;") else {
-            return default_pinned_shortcuts();
-        };
-        let rows = stmt
-            .query_map([], |r| r.get::<_, String>(0))
-            .ok()
-            .into_iter()
-            .flatten()
-            .filter_map(|res| res.ok())
-            .filter_map(|json| serde_json::from_str::<PinnedShortcut>(&json).ok())
-            .collect::<Vec<_>>();
-        if rows.is_empty() {
-            default_pinned_shortcuts()
-        } else {
-            rows
-        }
+        self.with_conn(|conn| {
+            let Ok(mut stmt) = conn.prepare("SELECT JsonPayload FROM PinnedShortcuts ORDER BY OrderIndex ASC;") else {
+                return default_pinned_shortcuts();
+            };
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter_map(|res| res.ok())
+                .filter_map(|json| serde_json::from_str::<PinnedShortcut>(&json).ok())
+                .collect::<Vec<_>>();
+            if !rows.is_empty() {
+                return rows;
+            }
+            let seeded: bool = conn
+                .query_row(
+                    "SELECT JsonPayload FROM KeyValueState WHERE StateKey = 'pinned_shortcuts_seeded';",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )
+                .is_ok();
+            if seeded {
+                Vec::new()
+            } else {
+                default_pinned_shortcuts()
+            }
+        })
+        .unwrap_or_else(default_pinned_shortcuts)
     }
 
     pub fn save_pinned_shortcuts(&self, shortcuts: &[PinnedShortcut]) {
-        let _lock = self.gate.lock();
-        let Ok(mut conn) = self.connect() else { return };
-        let Ok(tx) = conn.transaction() else { return };
-        let _ = tx.execute("DELETE FROM PinnedShortcuts;", []);
-        for (idx, item) in shortcuts.iter().enumerate() {
-            if let Ok(json) = serde_json::to_string(item) {
-                let _ = tx.execute(
-                    "INSERT INTO PinnedShortcuts (Id, OrderIndex, JsonPayload) VALUES (?1, ?2, ?3);",
-                    params![item.id, idx as i64, json],
-                );
+        let _ = self.with_conn(|conn| {
+            let Ok(tx) = conn.transaction() else { return };
+            let _ = tx.execute("DELETE FROM PinnedShortcuts;", []);
+            for (idx, item) in shortcuts.iter().enumerate() {
+                if let Ok(json) = serde_json::to_string(item) {
+                    let _ = tx.execute(
+                        "INSERT INTO PinnedShortcuts (Id, OrderIndex, JsonPayload) VALUES (?1, ?2, ?3);",
+                        params![item.id, idx as i64, json],
+                    );
+                }
             }
-        }
-        let _ = tx.commit();
+            let _ = tx.execute(
+                "INSERT INTO KeyValueState (StateKey, JsonPayload, UpdatedAtUtc)
+                 VALUES ('pinned_shortcuts_seeded', 'true', ?1)
+                 ON CONFLICT(StateKey) DO UPDATE SET JsonPayload = excluded.JsonPayload, UpdatedAtUtc = excluded.UpdatedAtUtc;",
+                params![Utc::now().to_rfc3339()],
+            );
+            let _ = tx.commit();
+        });
     }
 
     pub fn load_workspace_profiles(&self) -> Vec<WorkspaceProfile> {
-        let _lock = self.gate.lock();
-        let Ok(conn) = self.connect() else {
-            return default_workspace_profiles();
-        };
-        let Ok(mut stmt) = conn.prepare("SELECT JsonPayload FROM WorkspaceProfiles ORDER BY OrderIndex ASC;") else {
-            return default_workspace_profiles();
-        };
-        let rows = stmt
-            .query_map([], |r| r.get::<_, String>(0))
-            .ok()
-            .into_iter()
-            .flatten()
-            .filter_map(|res| res.ok())
-            .filter_map(|json| serde_json::from_str::<WorkspaceProfile>(&json).ok())
-            .collect::<Vec<_>>();
-        if rows.is_empty() {
-            default_workspace_profiles()
-        } else {
-            rows
-        }
+        self.with_conn(|conn| {
+            let Ok(mut stmt) = conn.prepare("SELECT JsonPayload FROM WorkspaceProfiles ORDER BY OrderIndex ASC;") else {
+                return default_workspace_profiles();
+            };
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter_map(|res| res.ok())
+                .filter_map(|json| serde_json::from_str::<WorkspaceProfile>(&json).ok())
+                .collect::<Vec<_>>();
+            if rows.is_empty() {
+                default_workspace_profiles()
+            } else {
+                rows
+            }
+        })
+        .unwrap_or_else(default_workspace_profiles)
     }
+
+    pub fn save_workspace_profiles(&self, profiles: &[WorkspaceProfile]) {
+        let _ = self.with_conn(|conn| {
+            let Ok(tx) = conn.transaction() else { return };
+            let _ = tx.execute("DELETE FROM WorkspaceProfiles;", []);
+            for (idx, profile) in profiles.iter().enumerate() {
+                if let Ok(json) = serde_json::to_string(profile) {
+                    let _ = tx.execute(
+                        "INSERT INTO WorkspaceProfiles (Id, OrderIndex, JsonPayload) VALUES (?1, ?2, ?3);",
+                        params![profile.id, idx as i64, json],
+                    );
+                }
+            }
+            let _ = tx.commit();
+        });
+    }
+
+    pub fn append_notifications(&self, items: &[SystemToastNotification]) {
+        if items.is_empty() {
+            return;
+        }
+        let _ = self.with_conn(|conn| {
+            let Ok(tx) = conn.transaction() else { return };
+            for item in items {
+                let id = notification_row_id(item);
+                let created_at = if item.arrived_at_utc.trim().is_empty() {
+                    Utc::now().to_rfc3339()
+                } else {
+                    item.arrived_at_utc.clone()
+                };
+                if let Ok(json) = serde_json::to_string(item) {
+                    let _ = tx.execute(
+                        "INSERT INTO NotificationHistory (Id, CreatedAtUtc, JsonPayload)
+                         VALUES (?1, ?2, ?3)
+                         ON CONFLICT(Id) DO UPDATE SET CreatedAtUtc = excluded.CreatedAtUtc, JsonPayload = excluded.JsonPayload;",
+                        params![id, created_at, json],
+                    );
+                }
+            }
+            let _ = tx.execute(
+                "DELETE FROM NotificationHistory WHERE rowid NOT IN (
+                     SELECT rowid FROM NotificationHistory ORDER BY CreatedAtUtc DESC, rowid DESC LIMIT ?1
+                 );",
+                params![MAX_NOTIFICATION_HISTORY_ROWS],
+            );
+            let _ = tx.commit();
+        });
+    }
+
+    pub fn load_notification_history(
+        &self,
+        query: &str,
+        app_filter: &str,
+        limit: usize,
+    ) -> Vec<SystemToastNotification> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let q = normalize_tr(query.trim());
+        let app_f = normalize_tr(app_filter.trim());
+        let filter_by_app = !app_f.is_empty() && app_f != "all";
+
+        self.with_conn(|conn| {
+            let Ok(mut stmt) = conn.prepare(
+                "SELECT JsonPayload FROM NotificationHistory ORDER BY CreatedAtUtc DESC, rowid DESC;",
+            ) else {
+                return Vec::new();
+            };
+            let mut out = Vec::with_capacity(limit.min(64));
+            let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) else {
+                return Vec::new();
+            };
+            for row in rows.flatten() {
+                let Ok(item) = serde_json::from_str::<SystemToastNotification>(&row) else {
+                    continue;
+                };
+                if filter_by_app && normalize_tr(&item.app_name) != app_f {
+                    continue;
+                }
+                if !q.is_empty()
+                    && !normalize_tr(&item.app_name).contains(&q)
+                    && !normalize_tr(&item.title).contains(&q)
+                    && !normalize_tr(&item.body).contains(&q)
+                {
+                    continue;
+                }
+                out.push(item);
+                if out.len() >= limit {
+                    break;
+                }
+            }
+            out
+        })
+        .unwrap_or_default()
+    }
+
+    pub fn delete_notifications_by_app(&self, app_key: &str) {
+        let target = normalize_tr(app_key.trim());
+        if target.is_empty() {
+            return;
+        }
+        let _ = self.with_conn(|conn| {
+            let ids: Vec<String> = conn
+                .prepare("SELECT Id, JsonPayload FROM NotificationHistory;")
+                .ok()
+                .and_then(|mut stmt| {
+                    stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                        .ok()
+                        .map(|rows| {
+                            rows.filter_map(|r| r.ok())
+                                .filter(|(_, json)| {
+                                    serde_json::from_str::<SystemToastNotification>(json)
+                                        .is_ok_and(|n| normalize_tr(&n.app_name) == target)
+                                })
+                                .map(|(id, _)| id)
+                                .collect()
+                        })
+                })
+                .unwrap_or_default();
+            if ids.is_empty() {
+                return;
+            }
+            let Ok(tx) = conn.transaction() else { return };
+            for id in ids {
+                let _ = tx.execute("DELETE FROM NotificationHistory WHERE Id = ?1;", params![id]);
+            }
+            let _ = tx.commit();
+        });
+    }
+
+    pub fn clear_notification_history(&self) {
+        let _ = self.with_conn(|conn| {
+            let _ = conn.execute("DELETE FROM NotificationHistory;", []);
+        });
+    }
+}
+
+fn notification_row_id(item: &SystemToastNotification) -> String {
+    if item.notification_id > 0 {
+        format!("id:{}:{}", item.notification_id, item.app_name)
+    } else if !item.primary_id.trim().is_empty() {
+        format!("pid:{}:{}", item.app_name, item.primary_id)
+    } else {
+        format!("ts:{}:{}:{}", item.arrived_at_utc, item.app_name, item.title)
+    }
+}
+
+pub(crate) fn sqlite_sidecar_path(db_path: &Path, suffix: &str) -> PathBuf {
+    let mut os = db_path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+pub(crate) fn backup_and_clean_corrupt_sqlite(db_path: &Path) {
+    if db_path.exists() {
+        let bak = sqlite_sidecar_path(
+            db_path,
+            &format!(".recovery.{}.bak", Utc::now().format("%Y%m%d%H%M%S")),
+        );
+        let _ = std::fs::rename(db_path, bak);
+    }
+    let _ = std::fs::remove_file(sqlite_sidecar_path(db_path, "-wal"));
+    let _ = std::fs::remove_file(sqlite_sidecar_path(db_path, "-shm"));
 }
 
 pub fn default_pinned_shortcuts() -> Vec<PinnedShortcut> {
@@ -254,4 +453,85 @@ pub fn default_pinned_shortcuts() -> Vec<PinnedShortcut> {
             icon_key: None,
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aurora_db_profiles_notification_history_empty_pinned_and_wal_recovery() {
+        let dir = std::env::temp_dir().join(format!("aurora_db_suite_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("aurora.db");
+
+        // 1. Corrupt DB + stale -wal/-shm triggers recovery and cleans sidecars
+        std::fs::write(&db_path, b"not-sqlite").unwrap();
+        std::fs::write(sqlite_sidecar_path(&db_path, "-wal"), b"stale-wal").unwrap();
+        std::fs::write(sqlite_sidecar_path(&db_path, "-shm"), b"stale-shm").unwrap();
+        {
+            let db = AuroraDb::open(Some(db_path.clone()));
+            assert!(db.entered_recovery);
+
+            // 2. Unpinning all shortcuts persists empty list across reopen without re-seeding
+            assert!(!db.load_pinned_shortcuts().is_empty());
+            db.save_pinned_shortcuts(&[]);
+            assert!(db.load_pinned_shortcuts().is_empty());
+
+            // 3. Workspace profiles CRUD persistence
+            let profiles = vec![WorkspaceProfile {
+                id: "prof-custom".into(),
+                name: "Derin Odak".into(),
+                theme_id: "oled-carbon".into(),
+                focus_mode_enabled: true,
+                description: "Özel çalışma düzeni".into(),
+                dock_mode: Some("AutoHide".into()),
+                widgets_enabled: Some(false),
+            }];
+            db.save_workspace_profiles(&profiles);
+            let loaded_profiles = db.load_workspace_profiles();
+            assert_eq!(loaded_profiles.len(), 1);
+            assert_eq!(loaded_profiles[0].dock_mode.as_deref(), Some("AutoHide"));
+            assert_eq!(loaded_profiles[0].widgets_enabled, Some(false));
+
+            // 4. Notification history append + cap 250 + Turkish search + app filter + delete
+            let mut batch = Vec::new();
+            for i in 1..=260i64 {
+                batch.push(SystemToastNotification {
+                    notification_id: i,
+                    app_name: if i % 2 == 0 { "WhatsApp".into() } else { "Discord".into() },
+                    title: format!("Çağrı #{i}"),
+                    body: format!("Mesaj gövdesi {i}"),
+                    arrived_at_utc: format!("2026-12-01T10:{:02}:{:02}Z", (i / 60) % 60, i % 60),
+                    primary_id: String::new(),
+                    handler_type: String::new(),
+                    launch_arguments: String::new(),
+                    activation_type: String::new(),
+                });
+            }
+            db.append_notifications(&batch);
+            let all = db.load_notification_history("", "", 300);
+            assert_eq!(all.len(), 250);
+
+            let tr_search = db.load_notification_history("cagri", "whatsapp", 50);
+            assert!(!tr_search.is_empty());
+            assert!(tr_search.iter().all(|n| n.app_name == "WhatsApp"));
+
+            db.delete_notifications_by_app("whatsapp");
+            assert!(db.load_notification_history("", "whatsapp", 50).is_empty());
+            assert!(!db.load_notification_history("", "discord", 50).is_empty());
+
+            db.clear_notification_history();
+            assert!(db.load_notification_history("", "", 50).is_empty());
+        }
+
+        // Reopen DB and confirm empty pinned shortcuts stays empty
+        let db2 = AuroraDb::open(Some(db_path));
+        assert!(!db2.entered_recovery);
+        assert!(db2.load_pinned_shortcuts().is_empty());
+        assert_eq!(db2.load_workspace_profiles()[0].id, "prof-custom");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

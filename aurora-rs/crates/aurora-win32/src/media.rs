@@ -1,8 +1,11 @@
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use aurora_core::MediaSessionSnapshot;
-use crossbeam_channel::{bounded, unbounded, Sender};
+use crossbeam_channel::{bounded, Sender};
+use parking_lot::{Condvar, Mutex};
+use windows::core::{IUnknown, Interface, RuntimeType};
+use windows::Foundation::{AsyncOperationCompletedHandler, AsyncStatus, IAsyncOperation};
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession, GlobalSystemMediaTransportControlsSessionManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus,
@@ -13,6 +16,40 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK,
 };
+
+const WINRT_ASYNC_TIMEOUT: Duration = Duration::from_millis(800);
+
+fn wait_async_op<T: RuntimeType>(
+    op_res: windows::core::Result<IAsyncOperation<T>>,
+    timeout: Duration,
+) -> Option<T> {
+    let op = op_res.ok()?;
+    if op.Status().ok() != Some(AsyncStatus::Started) {
+        return op.GetResults().ok();
+    }
+    let pair = Arc::new((Mutex::new(false), Condvar::new()));
+    let pair_cb = Arc::clone(&pair);
+    let handler = AsyncOperationCompletedHandler::new(move |_, _| {
+        let (lock, cvar) = &*pair_cb;
+        *lock.lock() = true;
+        cvar.notify_all();
+        Ok(())
+    });
+    if op.SetCompleted(&handler).is_err() {
+        return op.GetResults().ok();
+    }
+    let (lock, cvar) = &*pair;
+    let mut done = lock.lock();
+    if !*done && op.Status().ok() == Some(AsyncStatus::Started) {
+        let _ = cvar.wait_for(&mut done, timeout);
+    }
+    if op.Status().ok() == Some(AsyncStatus::Completed) {
+        op.GetResults().ok()
+    } else {
+        let _ = op.Cancel();
+        None
+    }
+}
 
 enum MediaReq {
     Query(Sender<MediaSessionSnapshot>),
@@ -69,7 +106,7 @@ impl MediaThumbnailCache {
 fn media_worker_tx() -> &'static Sender<MediaReq> {
     static TX: OnceLock<Sender<MediaReq>> = OnceLock::new();
     TX.get_or_init(|| {
-        let (tx, rx) = unbounded::<MediaReq>();
+        let (tx, rx) = bounded::<MediaReq>(8);
         let _ = std::thread::Builder::new()
             .name("aurora-winrt-media".into())
             .spawn(move || {
@@ -80,13 +117,36 @@ fn media_worker_tx() -> &'static Sender<MediaReq> {
 
                 while let Ok(req) = rx.recv() {
                     if cached_mgr.is_none() {
-                        cached_mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-                            .ok()
-                            .and_then(|op| op.get().ok());
+                        cached_mgr = wait_async_op(
+                            GlobalSystemMediaTransportControlsSessionManager::RequestAsync(),
+                            WINRT_ASYNC_TIMEOUT,
+                        );
                         last_mgr_refresh = std::time::Instant::now();
                     }
                     match req {
-                        MediaReq::Query(reply) => {
+                        MediaReq::Query(mut reply) => {
+                            // Coalesce any queued redundant Query requests to the latest responder
+                            while let Ok(next_req) = rx.try_recv() {
+                                match next_req {
+                                    MediaReq::Query(newer_reply) => {
+                                        let _ = reply.send(MediaSessionSnapshot::default());
+                                        reply = newer_reply;
+                                    }
+                                    MediaReq::Command(cmd) => {
+                                        let handled = cached_mgr
+                                            .as_ref()
+                                            .is_some_and(|mgr| dispatch_smtc_command(mgr, &cmd));
+                                        if !handled {
+                                            send_hardware_media_key(&cmd);
+                                        }
+                                    }
+                                    MediaReq::Seek(target_secs) => {
+                                        if let Some(mgr) = cached_mgr.as_ref() {
+                                            let _ = dispatch_smtc_seek(mgr, target_secs);
+                                        }
+                                    }
+                                }
+                            }
                             let snap = match cached_mgr.as_ref() {
                                 Some(mgr) => {
                                     let res = query_from_manager(mgr, &mut thumb_cache);
@@ -95,11 +155,10 @@ fn media_worker_tx() -> &'static Sender<MediaReq> {
                                     {
                                         // Throttled manager refresh (30s) when idle — never hammer WinRT Broker every 1.5s!
                                         last_mgr_refresh = std::time::Instant::now();
-                                        if let Some(fresh) =
-                                            GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
-                                                .ok()
-                                                .and_then(|op| op.get().ok())
-                                        {
+                                        if let Some(fresh) = wait_async_op(
+                                            GlobalSystemMediaTransportControlsSessionManager::RequestAsync(),
+                                            WINRT_ASYNC_TIMEOUT,
+                                        ) {
                                             let r2 = query_from_manager(&fresh, &mut thumb_cache);
                                             cached_mgr = Some(fresh);
                                             r2
@@ -141,7 +200,7 @@ fn media_worker_tx() -> &'static Sender<MediaReq> {
 /// Safe to call from ANY thread (STA UI, STA telemetry, or MTA) with bounded timeout.
 pub fn query_media_session() -> MediaSessionSnapshot {
     let (reply_tx, reply_rx) = bounded(1);
-    if media_worker_tx().send(MediaReq::Query(reply_tx)).is_err() {
+    if media_worker_tx().try_send(MediaReq::Query(reply_tx)).is_err() {
         return MediaSessionSnapshot::default();
     }
     reply_rx
@@ -152,12 +211,12 @@ pub fn query_media_session() -> MediaSessionSnapshot {
 /// Dispatches `play_pause` | `next` | `prev` to the best active SMTC session, falling back to
 /// native Windows hardware media keys (`VK_MEDIA_*`) when no SMTC session is registered yet!
 pub fn send_media_command(cmd: &str) {
-    let _ = media_worker_tx().send(MediaReq::Command(cmd.to_string()));
+    let _ = media_worker_tx().try_send(MediaReq::Command(cmd.to_string()));
 }
 
 /// Seeks playback position (in seconds relative to `StartTime`) on the active SMTC media session.
 pub fn seek_media_position_secs(target_secs: u32) {
-    let _ = media_worker_tx().send(MediaReq::Seek(target_secs));
+    let _ = media_worker_tx().try_send(MediaReq::Seek(target_secs));
 }
 
 pub fn compute_effective_timeline_secs(
@@ -168,15 +227,17 @@ pub fn compute_effective_timeline_secs(
     now_unix_ms: i64,
     is_playing: bool,
 ) -> (u32, u32) {
-    let duration_secs = ((end_100ns - start_100ns).max(0) / 10_000_000) as u32;
-    let raw_pos = ((pos_100ns - start_100ns).max(0) / 10_000_000) as u32;
+    let duration_secs = ((end_100ns.saturating_sub(start_100ns)).max(0) / 10_000_000)
+        .min(u32::MAX as i64) as u32;
+    let raw_pos = ((pos_100ns.saturating_sub(start_100ns)).max(0) / 10_000_000)
+        .min(u32::MAX as i64) as u32;
     const WIN_EPOCH_DIFF_100NS: i64 = 116_444_736_000_000_000;
     let effective_pos = if is_playing
         && duration_secs > 0
         && last_updated_filetime_100ns > WIN_EPOCH_DIFF_100NS
     {
         let last_upd_ms = (last_updated_filetime_100ns - WIN_EPOCH_DIFF_100NS) / 10_000;
-        let elapsed_secs = ((now_unix_ms - last_upd_ms).clamp(0, 86_400_000) / 1000) as u32;
+        let elapsed_secs = (now_unix_ms.saturating_sub(last_upd_ms).clamp(0, 86_400_000) / 1000) as u32;
         raw_pos.saturating_add(elapsed_secs).min(duration_secs)
     } else if duration_secs > 0 {
         raw_pos.min(duration_secs)
@@ -199,18 +260,15 @@ fn read_session_snapshot(
         .map(|h| friendly_media_app(&h.to_string()))
         .unwrap_or_else(|_| "Medya".into());
 
-    let (mut title, artist, thumb_ref) = if let Ok(prop_op) = session.TryGetMediaPropertiesAsync() {
-        if let Ok(props) = prop_op.get() {
+    let (mut title, artist, thumb_ref) =
+        if let Some(props) = wait_async_op(session.TryGetMediaPropertiesAsync(), WINRT_ASYNC_TIMEOUT) {
             let t = props.Title().map(|s| s.to_string()).unwrap_or_default().trim().to_string();
             let a = props.Artist().map(|s| s.to_string()).unwrap_or_default().trim().to_string();
             let r = props.Thumbnail().ok();
             (t, a, r)
         } else {
             (String::new(), String::new(), None)
-        }
-    } else {
-        (String::new(), String::new(), None)
-    };
+        };
 
     if title.is_empty() && (is_playing || is_paused) {
         title = app_name.clone();
@@ -267,52 +325,81 @@ fn pick_best_session(
         Option<IRandomAccessStreamReference>,
     )> = None;
 
-    let mut consider = |sess: GlobalSystemMediaTransportControlsSession, is_current: bool| {
-        let (snap, thumb_ref) = read_session_snapshot(&sess);
-        if !snap.has_session {
-            return;
-        }
-        let app_low = snap.app_name.to_ascii_lowercase();
-        let is_music_app = app_low.contains("spotify")
-            || app_low.contains("music")
-            || app_low.contains("vlc")
-            || app_low.contains("tidal")
-            || app_low.contains("deezer")
-            || app_low.contains("foobar");
-        let mut score = 0u8;
-        if snap.is_playing {
-            score += 100;
-        }
-        if !snap.title.is_empty() && !snap.title.eq_ignore_ascii_case(&snap.app_name) {
-            score += 20;
-        }
-        if is_music_app {
-            score += 15;
-        }
-        if is_current {
-            score += 10;
-        }
-        if thumb_ref.is_some() {
-            score += 5;
-        }
-        if best.as_ref().is_none_or(|(bs, _, _, _)| score > *bs) {
-            best = Some((score, sess, snap, thumb_ref));
-        }
-    };
-
+    let mut cur_unk: Option<*mut std::ffi::c_void> = None;
+    let mut cur_aumid: Option<String> = None;
+    let mut cur_has_session = false;
     if let Ok(cur) = mgr.GetCurrentSession() {
-        consider(cur, true);
+        cur_unk = cur.cast::<IUnknown>().ok().map(|u| u.as_raw());
+        cur_aumid = cur.SourceAppUserModelId().ok().map(|h| h.to_string());
+        if let Some(item) = score_session(cur, true) {
+            cur_has_session = item.2.has_session;
+            best = Some(item);
+        }
     }
     if let Ok(all) = mgr.GetSessions() {
         let count = all.Size().unwrap_or(0);
         for i in 0..count {
             if let Ok(sess) = all.GetAt(i) {
-                consider(sess, false);
+                let same_unk = cur_unk.is_some()
+                    && sess.cast::<IUnknown>().ok().map(|u| u.as_raw()) == cur_unk;
+                let same_aumid = cur_has_session
+                    && cur_aumid.as_ref().is_some_and(|ca| {
+                        sess.SourceAppUserModelId()
+                            .ok()
+                            .is_some_and(|a| a == ca.as_str())
+                    });
+                if same_unk || same_aumid {
+                    continue;
+                }
+                if let Some(item) = score_session(sess, false) {
+                    if best.as_ref().is_none_or(|(bs, _, _, _)| item.0 > *bs) {
+                        best = Some(item);
+                    }
+                }
             }
         }
     }
 
     best.map(|(_, s, snap, thumb_ref)| (s, snap, thumb_ref))
+}
+
+fn score_session(
+    sess: GlobalSystemMediaTransportControlsSession,
+    is_current: bool,
+) -> Option<(
+    u8,
+    GlobalSystemMediaTransportControlsSession,
+    MediaSessionSnapshot,
+    Option<IRandomAccessStreamReference>,
+)> {
+    let (snap, thumb_ref) = read_session_snapshot(&sess);
+    if !snap.has_session {
+        return None;
+    }
+    let app_low = snap.app_name.to_ascii_lowercase();
+    let is_music_app = app_low.contains("spotify")
+        || app_low.contains("music")
+        || app_low.contains("vlc")
+        || app_low.contains("tidal")
+        || app_low.contains("deezer")
+        || app_low.contains("foobar");
+    let mut score = 0u8;
+    if snap.is_playing {
+        score += 100;
+    }
+    if !snap.title.is_empty() && !snap.title.eq_ignore_ascii_case(&snap.app_name) {
+        score += 20;
+    }
+    if is_music_app {
+        score += 15;
+    }
+    if is_current {
+        score += 10;
+    }
+    if thumb_ref.is_some() {
+        score += 5;
+    }
+    Some((score, sess, snap, thumb_ref))
 }
 
 fn query_from_manager(
@@ -343,9 +430,9 @@ fn dispatch_smtc_command(
         return false;
     };
     match cmd {
-        "play_pause" => session.TryTogglePlayPauseAsync().and_then(|o| o.get()).unwrap_or(false),
-        "next" => session.TrySkipNextAsync().and_then(|o| o.get()).unwrap_or(false),
-        "prev" => session.TrySkipPreviousAsync().and_then(|o| o.get()).unwrap_or(false),
+        "play_pause" => wait_async_op(session.TryTogglePlayPauseAsync(), WINRT_ASYNC_TIMEOUT).unwrap_or(false),
+        "next" => wait_async_op(session.TrySkipNextAsync(), WINRT_ASYNC_TIMEOUT).unwrap_or(false),
+        "prev" => wait_async_op(session.TrySkipPreviousAsync(), WINRT_ASYNC_TIMEOUT).unwrap_or(false),
         _ => false,
     }
 }
@@ -367,10 +454,11 @@ fn dispatch_smtc_seek(
         .map(|ts| ts.Duration)
         .unwrap_or(0);
     let requested = start_100ns.saturating_add((target_secs as i64).saturating_mul(10_000_000));
-    session
-        .TryChangePlaybackPositionAsync(requested)
-        .and_then(|o| o.get())
-        .unwrap_or(false)
+    wait_async_op(
+        session.TryChangePlaybackPositionAsync(requested),
+        WINRT_ASYNC_TIMEOUT,
+    )
+    .unwrap_or(false)
 }
 
 fn send_hardware_media_key(cmd: &str) {
@@ -406,13 +494,14 @@ fn send_hardware_media_key(cmd: &str) {
 }
 
 fn read_stream_ref_bytes(r: &IRandomAccessStreamReference) -> Option<Vec<u8>> {
-    let stream = r.OpenReadAsync().ok()?.get().ok()?;
+    let stream = wait_async_op(r.OpenReadAsync(), WINRT_ASYNC_TIMEOUT)?;
     let size = stream.Size().ok()?;
     if size == 0 || size > 4 * 1024 * 1024 {
         return None;
     }
     let reader = DataReader::CreateDataReader(&stream).ok()?;
-    reader.LoadAsync(size as u32).ok()?.get().ok()?;
+    let load_op = reader.LoadAsync(size as u32).ok()?.cast::<IAsyncOperation<u32>>();
+    wait_async_op(load_op, WINRT_ASYNC_TIMEOUT)?;
     let mut buf = vec![0u8; size as usize];
     reader.ReadBytes(&mut buf).ok()?;
     Some(buf)

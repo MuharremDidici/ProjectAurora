@@ -131,7 +131,23 @@ fn read_consent_capability(cap: &str, cached_procs: &mut Option<HashSet<String>>
                 if RegOpenKeyExW(h_cap, PCWSTR(sub_buf.as_ptr()), 0, KEY_READ, &mut h_app).is_ok() {
                     if is_consent_active(h_app) && !sub.to_ascii_lowercase().contains("aurora") {
                         let friendly = sub.split('_').next().unwrap_or(&sub).to_string();
-                        active.push(friendly);
+                        let procs = cached_procs.get_or_insert_with(snapshot_running_process_names);
+                        let pkg_low = friendly.to_ascii_lowercase();
+                        let mut matched = procs.contains(&pkg_low);
+                        if !matched {
+                            for token in pkg_low.split(['.', '-', ' ']) {
+                                if token.len() >= 4
+                                    && !matches!(token, "microsoft" | "windows" | "desktop" | "store")
+                                    && procs.iter().any(|p| p.contains(token) || token.contains(p.as_str()))
+                                {
+                                    matched = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if matched {
+                            active.push(friendly);
+                        }
                     }
                     let _ = RegCloseKey(h_app);
                 }
@@ -290,16 +306,56 @@ pub fn query_top_memory_processes(limit: usize) -> Vec<TopProcessInfo> {
 
 /// Returns `false` for critical OS processes and Aurora itself.
 pub fn is_safe_to_terminate(name: &str) -> bool {
-    let low = name.trim_end_matches(".exe").trim_end_matches(".EXE").to_ascii_lowercase();
-    !matches!(
-        low.as_str(),
-        "system" | "explorer" | "dwm" | "csrss" | "wininit" | "lsass" | "smss" | "services" | "aurora" | "aurora.app"
-    )
+    let low_full = name.trim().to_ascii_lowercase();
+    let low = low_full.trim_end_matches(".exe");
+    !low.is_empty()
+        && !matches!(
+            low,
+            "system"
+                | "idle"
+                | "registry"
+                | "memory compression"
+                | "explorer"
+                | "dwm"
+                | "csrss"
+                | "wininit"
+                | "winlogon"
+                | "lsass"
+                | "lsaiso"
+                | "smss"
+                | "services"
+                | "svchost"
+                | "fontdrvhost"
+                | "audiodg"
+                | "conhost"
+                | "runtimebroker"
+                | "sihost"
+                | "taskhostw"
+                | "spoolsv"
+                | "werfault"
+                | "ctfmon"
+                | "smartscreen"
+                | "taskmgr"
+                | "aurora"
+                | "aurora.app"
+        )
 }
 
-/// Safe user-process termination guard: strictly forbids terminating explorer, dwm, csrss, or aurora itself!
+/// Safe user-process termination guard: strictly verifies live process image stem matches `name`
+/// and forbids terminating critical OS processes or Aurora itself!
 pub fn terminate_user_process_safe(name: &str, pid: u32) -> bool {
     if pid <= 4 || pid == std::process::id() || !is_safe_to_terminate(name) {
+        return false;
+    }
+    let expected_stem = name
+        .trim()
+        .trim_end_matches(".exe")
+        .trim_end_matches(".EXE");
+    let (live_stem, _) = crate::windows_catalog::query_process_image(pid);
+    if live_stem.is_empty()
+        || !live_stem.eq_ignore_ascii_case(expected_stem)
+        || !is_safe_to_terminate(&live_stem)
+    {
         return false;
     }
     unsafe {
@@ -580,11 +636,10 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
                         };
 
                     if let Some((friendly, sub)) = resolved {
-                        let mem_mb = query_process_ws_mb(pe.th32ProcessID);
+                        let (mem_mb, live_path) = query_process_ws_and_path(pe.th32ProcessID);
                         let key_low = friendly.to_ascii_lowercase();
                         let entry = by_name.entry(key_low).or_insert_with(|| {
-                            let (_, mut full_path) =
-                                crate::windows_catalog::query_process_image(pe.th32ProcessID);
+                            let mut full_path = live_path.clone();
                             if full_path.is_empty() {
                                 if let Some((_, reg_path)) = notify_reg.get(&stem) {
                                     if !reg_path.starts_with('{') {
@@ -602,12 +657,8 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
                             }
                         });
                         entry.memory_mb = entry.memory_mb.saturating_add(mem_mb);
-                        if entry.executable_path.is_empty() {
-                            let (_, full_path) =
-                                crate::windows_catalog::query_process_image(pe.th32ProcessID);
-                            if !full_path.is_empty() {
-                                entry.executable_path = full_path;
-                            }
+                        if entry.executable_path.is_empty() && !live_path.is_empty() {
+                            entry.executable_path = live_path;
                         }
                     }
                 }
@@ -624,24 +675,40 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
     out
 }
 
-fn query_process_ws_mb(pid: u32) -> u64 {
+fn query_process_ws_and_path(pid: u32) -> (u64, String) {
     unsafe {
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return 0;
+            return (0, String::new());
         };
         let mut pmc = PROCESS_MEMORY_COUNTERS::default();
-        let ok = GetProcessMemoryInfo(
+        let mem_mb = if GetProcessMemoryInfo(
             h,
             &mut pmc,
             std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
         )
-        .is_ok();
-        let _ = CloseHandle(h);
-        if ok {
+        .is_ok()
+        {
             (pmc.WorkingSetSize as u64) / (1024 * 1024)
         } else {
             0
-        }
+        };
+        let mut buf = [0u16; 1024];
+        let mut sz = buf.len() as u32;
+        let path = if windows::Win32::System::Threading::QueryFullProcessImageNameW(
+            h,
+            windows::Win32::System::Threading::PROCESS_NAME_WIN32,
+            windows::core::PWSTR(buf.as_mut_ptr()),
+            &mut sz,
+        )
+        .is_ok()
+            && sz > 0
+        {
+            String::from_utf16_lossy(&buf[..sz as usize])
+        } else {
+            String::new()
+        };
+        let _ = CloseHandle(h);
+        (mem_mb, path)
     }
 }
 
@@ -756,5 +823,24 @@ mod tests {
         for t in &trays {
             assert!(names.insert(t.name.to_ascii_lowercase()), "duplicate tray app {}", t.name);
         }
+    }
+
+    #[test]
+    fn safe_to_terminate_blocks_expanded_critical_windows_processes() {
+        for critical in [
+            "svchost",
+            "conhost",
+            "werfault",
+            "audiodg",
+            "sihost",
+            "ctfmon",
+            "smartscreen",
+            "taskmgr",
+            "explorer",
+            "aurora",
+        ] {
+            assert!(!is_safe_to_terminate(critical), "{critical} must be blocked");
+        }
+        assert!(is_safe_to_terminate("spotify"));
     }
 }

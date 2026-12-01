@@ -220,12 +220,14 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
             let ctrl_down = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
             let now = GetTickCount64();
             if is_down && !ctrl_down && (kb.flags.0 & LLKHF_ALTDOWN) != 0 {
-                ALT_SPACE_SWALLOWED.store(true, Ordering::Relaxed);
+                let is_repeat = ALT_SPACE_SWALLOWED.swap(true, Ordering::Relaxed);
                 ALT_SPACE_TICK.store(now, Ordering::Relaxed);
-                if let Some(guard) = HOOK_TX.try_lock() {
-                    if let Some(tx) = guard.as_ref() {
-                        let _ = tx.try_send(LowLevelKeyEvent::OmniHotkeyTapped);
-                        post_wake_ui(WAKE_HWND.load(Ordering::Relaxed));
+                if !is_repeat {
+                    if let Some(guard) = HOOK_TX.try_lock() {
+                        if let Some(tx) = guard.as_ref() {
+                            let _ = tx.try_send(LowLevelKeyEvent::OmniHotkeyTapped);
+                            post_wake_ui(WAKE_HWND.load(Ordering::Relaxed));
+                        }
                     }
                 }
                 return LRESULT(1);
@@ -305,6 +307,16 @@ pub fn try_suppress_win11_shell_overlay(
         if !IsWindowVisible(hwnd).as_bool() {
             return None;
         }
+        let mut cls_buf = [0u16; 96];
+        let clen = GetClassNameW(hwnd, &mut cls_buf) as usize;
+        let cls = String::from_utf16_lossy(&cls_buf[..clen]);
+        if !matches!(
+            cls.as_str(),
+            "XamlExplorerHostIslandWindow" | "Windows.UI.Core.CoreWindow" | "NativeHWNDHost"
+        ) {
+            return None;
+        }
+
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         if pid == 0 || pid == std::process::id() {
@@ -317,16 +329,6 @@ pub fn try_suppress_win11_shell_overlay(
             "shellexperiencehost" | "shellhost" | "explorer" | "xamlhost"
         );
         if !is_shell_host {
-            return None;
-        }
-
-        let mut cls_buf = [0u16; 96];
-        let clen = GetClassNameW(hwnd, &mut cls_buf) as usize;
-        let cls = String::from_utf16_lossy(&cls_buf[..clen]);
-        if !matches!(
-            cls.as_str(),
-            "XamlExplorerHostIslandWindow" | "Windows.UI.Core.CoreWindow" | "NativeHWNDHost"
-        ) {
             return None;
         }
 
@@ -387,7 +389,7 @@ pub fn is_compact_osd_geometry(r: PhysicalRect, monitors: &[PhysicalRect]) -> bo
 }
 
 pub fn is_native_toast_banner_match(title: &str, r: PhysicalRect, monitors: &[PhysicalRect]) -> bool {
-    let t = title.trim().to_ascii_lowercase();
+    let t = title.trim().to_lowercase();
     // Strictly protect Action Center, Quick Settings, Start Menu, Tray Overflow, Search, Emoji, Clipboard!
     if t.contains("merkezi")
         || t.contains("notification center")

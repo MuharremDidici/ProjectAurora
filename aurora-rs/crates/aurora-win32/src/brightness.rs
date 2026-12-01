@@ -9,6 +9,7 @@ use windows::Win32::Devices::Display::{
     GetPhysicalMonitorsFromHMONITOR, GetVCPFeatureAndVCPFeatureReply, SetMonitorBrightness,
     SetVCPFeature, PHYSICAL_MONITOR,
 };
+use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS};
 use windows::Win32::Graphics::Gdi::{EnumDisplayDevicesW, DISPLAY_DEVICEW};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ,
@@ -60,16 +61,31 @@ impl BrightnessController {
                         pct = npct;
                         latest.insert(id, pct);
                     }
-                    let mut guard = mons_bg.lock();
-                    for (mid, target_pct) in latest {
-                        if let Some(entry) = guard.iter_mut().find(|m| m.id == mid) {
-                            let span = entry.max_v.saturating_sub(entry.min_v).max(1);
-                            let raw = entry.min_v + ((target_pct as u32 * span) + 50) / 100;
-                            unsafe {
-                                if entry.use_vcp || SetMonitorBrightness(entry.hphys, raw) == 0 {
-                                    let _ = SetVCPFeature(entry.hphys, 0x10, raw);
-                                }
+                    let work: Vec<(String, windows::Win32::Foundation::HANDLE, u32, bool, u8)> = {
+                        let guard = mons_bg.lock();
+                        latest
+                            .into_iter()
+                            .filter_map(|(mid, target_pct)| {
+                                guard.iter().find(|m| m.id == mid).map(|entry| {
+                                    let span = (entry.max_v.saturating_sub(entry.min_v)).max(1) as u64;
+                                    let raw = (entry.min_v as u64)
+                                        .saturating_add(((target_pct as u64) * span + 50) / 100)
+                                        .min(entry.max_v as u64) as u32;
+                                    (mid, entry.hphys, raw, entry.use_vcp, target_pct)
+                                })
+                            })
+                            .collect()
+                    };
+                    for (_, hphys, raw, use_vcp, _) in &work {
+                        unsafe {
+                            if *use_vcp || SetMonitorBrightness(*hphys, *raw) == 0 {
+                                let _ = SetVCPFeature(*hphys, 0x10, *raw);
                             }
+                        }
+                    }
+                    let mut guard = mons_bg.lock();
+                    for (mid, _, _, _, target_pct) in work {
+                        if let Some(entry) = guard.iter_mut().find(|m| m.id == mid) {
                             entry.cur_pct = target_pct;
                         }
                     }
@@ -130,7 +146,8 @@ impl BrightnessController {
                         continue;
                     }
 
-                    let pct = (((cur_b.saturating_sub(min_b)) * 100) / (max_b - min_b).max(1)).min(100) as u8;
+                    let span = max_b.saturating_sub(min_b).max(1) as u64;
+                    let pct = (((cur_b.saturating_sub(min_b) as u64) * 100) / span).min(100) as u8;
                     let desc_arr = pm.szPhysicalMonitorDescription;
                     let raw_desc_len = desc_arr.iter().position(|&c| c == 0).unwrap_or(desc_arr.len());
                     let dxva_desc = String::from_utf16_lossy(&desc_arr[..raw_desc_len]).trim().to_string();
@@ -253,23 +270,49 @@ fn read_edid_friendly_names() -> HashMap<String, String> {
         }
         let mut idx = 0u32;
         loop {
-            let mut name_buf = [0u16; 128];
+            let mut name_buf = [0u16; 256];
             let mut name_len = name_buf.len() as u32;
-            if RegEnumKeyExW(h_disp, idx, windows::core::PWSTR(name_buf.as_mut_ptr()), &mut name_len, None, windows::core::PWSTR::null(), None, None).is_err() {
+            let rc = RegEnumKeyExW(
+                h_disp,
+                idx,
+                windows::core::PWSTR(name_buf.as_mut_ptr()),
+                &mut name_len,
+                None,
+                windows::core::PWSTR::null(),
+                None,
+                None,
+            );
+            idx += 1;
+            if rc == ERROR_MORE_DATA {
+                continue;
+            }
+            if rc.is_err() || rc == ERROR_NO_MORE_ITEMS {
                 break;
             }
-            idx += 1;
             let hw = String::from_utf16_lossy(&name_buf[..name_len as usize]).to_ascii_uppercase();
             let mut h_hw = HKEY::default();
             if RegOpenKeyExW(h_disp, PCWSTR(name_buf.as_ptr()), 0, KEY_READ, &mut h_hw).is_ok() {
                 let mut i2 = 0u32;
                 loop {
-                    let mut inst_buf = [0u16; 128];
+                    let mut inst_buf = [0u16; 256];
                     let mut inst_len = inst_buf.len() as u32;
-                    if RegEnumKeyExW(h_hw, i2, windows::core::PWSTR(inst_buf.as_mut_ptr()), &mut inst_len, None, windows::core::PWSTR::null(), None, None).is_err() {
+                    let rc2 = RegEnumKeyExW(
+                        h_hw,
+                        i2,
+                        windows::core::PWSTR(inst_buf.as_mut_ptr()),
+                        &mut inst_len,
+                        None,
+                        windows::core::PWSTR::null(),
+                        None,
+                        None,
+                    );
+                    i2 += 1;
+                    if rc2 == ERROR_MORE_DATA {
+                        continue;
+                    }
+                    if rc2.is_err() || rc2 == ERROR_NO_MORE_ITEMS {
                         break;
                     }
-                    i2 += 1;
                     let inst = String::from_utf16_lossy(&inst_buf[..inst_len as usize]);
                     let dp: Vec<u16> = format!(r"{inst}\Device Parameters")
                         .encode_utf16()
@@ -277,10 +320,29 @@ fn read_edid_friendly_names() -> HashMap<String, String> {
                         .collect();
                     let mut h_dp = HKEY::default();
                     if RegOpenKeyExW(h_hw, PCWSTR(dp.as_ptr()), 0, KEY_READ, &mut h_dp).is_ok() {
-                        let mut edid = [0u8; 256];
+                        let mut edid = vec![0u8; 512];
                         let mut sz = edid.len() as u32;
-                        if RegQueryValueExW(h_dp, windows::core::w!("EDID"), None, None, Some(edid.as_mut_ptr()), Some(&mut sz)).is_ok() && sz >= 128 {
-                            if let Some(model) = parse_edid_model_name(&edid[..sz as usize]) {
+                        let mut q_rc = RegQueryValueExW(
+                            h_dp,
+                            windows::core::w!("EDID"),
+                            None,
+                            None,
+                            Some(edid.as_mut_ptr()),
+                            Some(&mut sz),
+                        );
+                        if q_rc == ERROR_MORE_DATA && (128..=8192).contains(&sz) {
+                            edid.resize(sz as usize, 0);
+                            q_rc = RegQueryValueExW(
+                                h_dp,
+                                windows::core::w!("EDID"),
+                                None,
+                                None,
+                                Some(edid.as_mut_ptr()),
+                                Some(&mut sz),
+                            );
+                        }
+                        if q_rc.is_ok() && sz >= 128 {
+                            if let Some(model) = parse_edid_model_name(&edid[..(sz as usize).min(edid.len())]) {
                                 map.insert(hw.clone(), model);
                             }
                         }

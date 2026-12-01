@@ -7,7 +7,7 @@ use windows::Win32::Foundation::{BOOL, ERROR_SUCCESS, HWND, LPARAM, RECT, WPARAM
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetMonitorInfoW, MonitorFromWindow,
-    SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, MONITORINFOEXW,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, MONITORINFOEXW,
     MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
@@ -234,7 +234,7 @@ pub fn query_process_meta(pid: u32) -> (String, String, Option<String>) {
         let Ok(hproc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
             return (String::new(), String::new(), None);
         };
-        let mut buf = [0u16; 520];
+        let mut buf = [0u16; 1024];
         let mut size = buf.len() as u32;
         let ok = QueryFullProcessImageNameW(hproc, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut size).is_ok();
 
@@ -734,7 +734,7 @@ unsafe fn hicon_to_premultiplied_bgra(hicon: HICON) -> Option<(u32, u32, Vec<u8>
             Some(&mut bm as *mut _ as *mut _),
         ) != 0
     {
-        (bm.bmWidth.clamp(16, 128), bm.bmHeight.saturating_abs().clamp(16, 128))
+        (bm.bmWidth.clamp(16, 512), bm.bmHeight.saturating_abs().clamp(16, 512))
     } else {
         (32, 32)
     };
@@ -759,9 +759,10 @@ unsafe fn hicon_to_premultiplied_bgra(hicon: HICON) -> Option<(u32, u32, Vec<u8>
         ..Default::default()
     };
 
-    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    let byte_len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    let mut pixels = vec![0u8; byte_len];
     let ok = if !hbm_color.0.is_null() {
-        let old = SelectObject(hdc, hbm_color);
+        // MSDN: HBITMAP must NOT be selected into the DC when calling GetDIBits.
         let lines = GetDIBits(
             hdc,
             hbm_color,
@@ -771,7 +772,6 @@ unsafe fn hicon_to_premultiplied_bgra(hicon: HICON) -> Option<(u32, u32, Vec<u8>
             &mut bmi,
             DIB_RGB_COLORS,
         );
-        SelectObject(hdc, old);
         lines > 0
     } else {
         false
@@ -781,9 +781,8 @@ unsafe fn hicon_to_premultiplied_bgra(hicon: HICON) -> Option<(u32, u32, Vec<u8>
     let any_alpha = ok && pixels.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
     let mut mask_pixels = Vec::new();
     if ok && !any_alpha && !hbm_mask.0.is_null() {
-        mask_pixels.resize((w * h * 4) as usize, 0u8);
+        mask_pixels.resize(byte_len, 0u8);
         let mut mask_bmi = bmi;
-        let old = SelectObject(hdc, hbm_mask);
         let _ = GetDIBits(
             hdc,
             hbm_mask,
@@ -793,7 +792,6 @@ unsafe fn hicon_to_premultiplied_bgra(hicon: HICON) -> Option<(u32, u32, Vec<u8>
             &mut mask_bmi,
             DIB_RGB_COLORS,
         );
-        SelectObject(hdc, old);
     }
 
     let _ = DeleteDC(hdc);
@@ -802,6 +800,47 @@ unsafe fn hicon_to_premultiplied_bgra(hicon: HICON) -> Option<(u32, u32, Vec<u8>
 
     if !ok {
         return None;
+    }
+
+    // Downsample >128px icons cleanly (preserving straight alpha, then premultiplying).
+    if w > 128 || h > 128 {
+        let mut rgba = Vec::with_capacity(byte_len);
+        for (idx, px) in pixels.as_chunks::<4>().0.iter().enumerate() {
+            let a = if !any_alpha {
+                let opaque = if mask_pixels.len() >= (idx + 1) * 4 {
+                    mask_pixels[idx * 4] == 0
+                } else {
+                    px[0] != 0 || px[1] != 0 || px[2] != 0
+                };
+                if opaque { 255 } else { 0 }
+            } else {
+                px[3]
+            };
+            rgba.extend_from_slice(&[px[2], px[1], px[0], a]);
+        }
+        let img = image::RgbaImage::from_raw(w as u32, h as u32, rgba)?;
+        let resized = image::DynamicImage::ImageRgba8(img)
+            .resize_exact(128, 128, image::imageops::FilterType::Lanczos3)
+            .to_rgba8();
+        let mut out_bgra = Vec::with_capacity(128 * 128 * 4);
+        let mut visible_count = 0usize;
+        for px in resized.pixels() {
+            let a = px[3];
+            if a >= 16 {
+                visible_count += 1;
+            }
+            let af = a as f32 / 255.0;
+            out_bgra.extend_from_slice(&[
+                (px[2] as f32 * af) as u8,
+                (px[1] as f32 * af) as u8,
+                (px[0] as f32 * af) as u8,
+                a,
+            ]);
+        }
+        if visible_count < 12 {
+            return None;
+        }
+        return Some((128, 128, out_bgra));
     }
 
     let mut visible_count = 0usize;
