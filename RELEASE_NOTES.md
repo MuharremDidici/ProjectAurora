@@ -1,5 +1,14 @@
 # Project Aurora — Sürüm Notları
 
+## v8.3.1
+> Summary: Dock Hızlı Kontroller içindeki Uygulama Ses Mikseri ve açılır pencere alanlarının sıkışıp gizlenmesine yol açan CSS flex-shrink ezilmesi ile alt Dock pencere yüksekliği sınırı düzeltildi.
+
+### Hata Düzeltmeleri
+- **Dock & Crown Açılır Pencere Yerleşimi ([dock.html](aurora-rs/crates/aurora-app/ui/dock.html), [crown.html](aurora-rs/crates/aurora-app/ui/crown.html), [main.rs](aurora-rs/crates/aurora-app/src/main.rs)):**
+  - `.qc-mixer-box` altındaki artık CSS bloğu temizlendi; `.dock-pop > *`, `.flyout-panel > *` ve `.settings-pane > *` kurallarına `flex-shrink: 0` eklenerek iç listelerin dikeyde ezilmesi engellendi.
+  - `Uygulama Ses Mikseri` satırları kendi kaydırılabilir `.qc-mixer-list` alanına alındı; `.cn-list`, `.cal-todo-list`, `.fstack-list` ve OmniSearch kapsayıcıları korundu.
+  - `compute_dock_bounds` alt Dock overlay pencere yüksekliği `660 px` (ekranın `3/4` sınırı) ve Sol/Sağ genişliği `560 px` seviyesine çıkarılarak uzun açılır menülerin üstten kırpılması giderildi.
+
 ## v8.3.0
 > Summary: Tüm uygulamalar için 4 katmanlı evrensel Dock bildirim sayısı rozeti (`wpndatabase.db` canlı `badge`, pencere başlığı sayacı, oturum içi `toast` takibi ve `HSHELL_FLASH`), Windows 11 birleşik Bluetooth kulaklık HFP koruması ve üst bildirimlerde Dinamik Ada hover koruması eklendi.
 

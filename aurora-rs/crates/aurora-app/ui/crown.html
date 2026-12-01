@@ -1007,10 +1007,12 @@ body.mode-light .cp-swatch { border-color: rgba(15,23,42,0.22); }
     pointer-events: auto;
     margin-top: 8px; border-radius: var(--radius-shell); padding: 15px;
     max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 96px); overflow-y: auto;
     display: none; flex-direction: column; gap: 11px;
     animation: flyIn 0.20s var(--spring);
 }
 .flyout-panel.open { display: flex; }
+.flyout-panel > * { flex-shrink: 0; }
 @keyframes flyIn {
     from { opacity: 0; transform: translateY(-8px) scale(0.97); }
     to { opacity: 1; transform: translateY(0) scale(1); }
@@ -1880,6 +1882,7 @@ body.theme-sunset-kyoto-dark .glass-shell {
     display: flex; flex-direction: column; gap: 11px;
     overflow-y: auto; padding-right: 5px; min-height: 0;
 }
+.settings-pane > * { flex-shrink: 0; }
 .sp-title { font-size: 15px; font-weight: 800; letter-spacing: -0.015em; }
 .sp-sub { font-size: 11.5px; color: var(--text-2); margin-top: 2px; line-height: 1.35; }
 .sp-group {
@@ -4695,7 +4698,7 @@ function buildExpandedDeckHtml() {
             <div style="display:flex;align-items:center;gap:9px;">
                 <div class="orb" onclick="openOmni()" title="Başlat & Ara">✦</div>
                 <div>
-                    <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.015em;">Aurora Ayarlar <span style="font-size:10.5px;font-weight:700;color:var(--accent-1);">v${escHtml(state.version || '8.3.0')}</span></div>
+                    <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.015em;">Aurora Ayarlar <span style="font-size:10.5px;font-weight:700;color:var(--accent-1);">v${escHtml(state.version || '8.3.1')}</span></div>
                     <div style="font-size:10.5px;color:var(--text-2);">8 Dock · 8 Dinamik Ada · ${getThemesList().length} Tema · Her değişiklik anında canlı uygulanır</div>
                 </div>
             </div>
@@ -5569,7 +5572,7 @@ function buildSettingsSectionHtml() {
     return `
         <div>
             <div class="sp-title">Sistem, Eco Guard & Güncelleme</div>
-            <div class="sp-sub">Project Aurora v${escHtml(state.version || '8.3.0')} — Saf Rust + Tek Paylaşımlı WebView2 Motoru.</div>
+            <div class="sp-sub">Project Aurora v${escHtml(state.version || '8.3.1')} — Saf Rust + Tek Paylaşımlı WebView2 Motoru.</div>
         </div>
         <div class="sp-group">
             <div class="sp-row">
@@ -5763,8 +5766,8 @@ function buildControlTab() {
                     </div>
                 </div>
 
-                <div class="card" style="flex:1;padding:11px 12px;">
-                    <div class="card-title">
+                <div class="card" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:11px 12px;">
+                    <div class="card-title" style="flex-shrink:0;">
                         <span class="card-title-l">${SVG.sliders}<span>Uygulama Ses Mikseri</span></span>
                         <div style="display:flex;align-items:center;gap:4px;">
                             <button class="pill-btn" style="height:21px;padding:0 7px;font-size:10px;" onclick="expanded=false;renderAll();send('startScreenOcr');" title="Ekrandan Metin Yakala (OCR)">${SVG.scanText}<span>OCR</span></button>
@@ -5776,15 +5779,16 @@ function buildControlTab() {
                         </div>
                     </div>
                     ${sessions.length === 0 ? `<div style="font-size:11.5px;color:var(--text-2);">Şu an ses çalan aktif uygulama oturumu yok.</div>` :
+                      `<div style="overflow-y:auto;max-height:180px;padding-right:2px;flex:1;min-height:0;">` +
                       sessions.slice(0, 8).map(s => `
                         <div class="slider-row" style="margin-bottom:5px;gap:6px;">
                             <button class="micro-btn ${s.muted ? 'danger' : ''}" style="width:22px;height:22px;flex-shrink:0;" data-act="toggle-app-mute" data-pid="${Number(s.pid)}" title="${s.muted ? 'Sesini Aç' : 'Uygulamayı Sustur'}">${s.muted ? SVG.mute : SVG.vol}</button>
                             <span style="width:82px;font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${s.muted?'opacity:0.55;text-decoration:line-through;':''}" title="${escHtml(s.name)}">${escHtml(s.name)}</span>
                             <input type="range" min="0" max="100" value="${s.volume}" oninput="send('setAppVolume',{pid:${Number(s.pid)},value:+this.value})" />
                             <span class="num" style="width:32px;text-align:right;font-size:10.5px;${s.muted?'color:var(--danger);':''}">${s.muted ? 'Sessiz' : '%' + s.volume}</span>
-                        </div>`).join('')}
+                        </div>`).join('') + `</div>`}
                     ${sessions.length > 0 && !state.perAppRoutingSupported && (state.audioOutputs || []).length > 1
-                        ? `<div style="font-size:9.5px;color:var(--text-2);margin-top:4px;">Not: Uygulama bazlı çıkış yönlendirme için Windows Sistem &gt; Ses Karıştırıcı kullanın.</div>` : ''}
+                        ? `<div style="font-size:9.5px;color:var(--text-2);margin-top:4px;flex-shrink:0;">Not: Uygulama bazlı çıkış yönlendirme için Windows Sistem &gt; Ses Karıştırıcı kullanın.</div>` : ''}
                 </div>
             </div>
         </div>
@@ -6950,7 +6954,7 @@ function renderOnboardingCard() {
     const curDock = state.dockMode || 'SmartDodge';
     const curEdge = state.dockEdge || 'Bottom';
     const omniKey = state.omniHotkeyPreset || 'Alt+Space';
-    const appVer = state.version || '8.3.0';
+    const appVer = state.version || '8.3.1';
     const sig = `${tourStep}|${curTheme}|${curDock}|${curEdge}|${omniKey}|${appVer}`;
     if (sig === lastTourSig && el.classList.contains('open')) return;
     lastTourSig = sig;

@@ -1134,7 +1134,7 @@ body.style-bento-silk #dockHoverTip {
     bottom: 62px;
     left: 50%;
     width: 288px;
-    max-height: 318px;
+    max-height: min(380px, calc(100vh - 78px));
     border-radius: var(--radius-shell);
     padding: 11px;
     display: none;
@@ -1146,12 +1146,13 @@ body.style-bento-silk #dockHoverTip {
     animation: radialBloom 0.18s var(--spring);
 }
 #folderStackCard.open { display: flex; }
+#folderStackCard > * { flex-shrink: 0; }
 .fstack-list {
     display: flex; flex-direction: column; gap: 4px;
-    max-height: 242px; overflow-y: auto;
+    max-height: 260px; overflow-y: auto; flex-shrink: 0;
 }
 .fstack-row {
-    display: flex; align-items: center; gap: 8px;
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
     padding: 6px 8px; border-radius: 10px;
     background: var(--bg-card); border: 1px solid transparent;
     cursor: pointer; transition: background 0.13s, border-color 0.13s;
@@ -2585,10 +2586,10 @@ body.mode-light .dw-ms-vol:hover { background: rgba(15, 23, 42, 0.07); }
 .dw-sys-bar { width: 4px; border-radius: 2px; background: var(--accent-1); min-height: 3px; transition: height 0.25s; }
 .dw-sys-bar.ram { background: var(--accent-2); }
 
-#dockWidgetPicker { width: 348px; max-height: 404px; overflow-y: auto; right: auto; left: 14px; transform-origin: bottom left; }
-#dockAiPop { width: 332px; max-height: 392px; overflow-y: auto; right: 16px; transform-origin: bottom right; }
+#dockWidgetPicker { width: 356px; max-height: min(540px, calc(100vh - 78px)); overflow-y: auto; right: auto; left: 14px; transform-origin: bottom left; }
+#dockAiPop { width: 332px; max-height: min(500px, calc(100vh - 78px)); overflow-y: auto; right: 16px; transform-origin: bottom right; }
 .dwp-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 7px;
+    display: flex; align-items: center; justify-content: space-between; gap: 7px; flex-shrink: 0;
     padding: 7px 9px; border-radius: 11px;
     background: var(--bg-card); border: 1px solid var(--border-subtle);
     transition: border-color 0.14s, background 0.14s;
@@ -2793,14 +2794,15 @@ body.mode-light .app-audio-badge {
     animation: popRiseIn 0.18s var(--spring);
 }
 .dock-pop.open { display: flex; }
+.dock-pop > * { flex-shrink: 0; }
 @keyframes popRiseIn {
     from { opacity: 0; transform: translateY(8px) scale(0.96); }
     to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-#dockQuickControls { width: 364px; max-height: min(468px, calc(100vh - 78px)); overflow-y: auto; }
-#dockCalNotif { width: 372px; max-height: min(490px, calc(100vh - 78px)); overflow-y: auto; }
-#dockTrayPop { width: 296px; max-height: min(390px, calc(100vh - 78px)); overflow-y: auto; right: 170px; }
+#dockQuickControls { width: 364px; max-height: min(576px, calc(100vh - 78px)); overflow-y: auto; }
+#dockCalNotif { width: 372px; max-height: min(560px, calc(100vh - 78px)); overflow-y: auto; }
+#dockTrayPop { width: 296px; max-height: min(460px, calc(100vh - 78px)); overflow-y: auto; right: 170px; }
 #dockCtxMenu {
     width: 260px; padding: 7px; gap: 3px;
     max-height: calc(100vh - 78px); overflow-y: auto;
@@ -2808,20 +2810,21 @@ body.mode-light .app-audio-badge {
 }
 
 .qc-mixer-box {
-    display: flex; flex-direction: column; gap: 6px;
+    display: flex; flex-direction: column; gap: 6px; flex-shrink: 0;
     padding: 9px 10px; border-radius: var(--radius-card);
     background: var(--bg-card); border: 1px solid var(--border-subtle);
-    max-height: 156px; overflow-y: auto;
 }
-    background: var(--bg-card); border: 1px solid var(--border-subtle);
+.qc-mixer-list {
+    display: flex; flex-direction: column; gap: 6px;
+    max-height: 156px; overflow-y: auto; padding-right: 2px;
 }
 .qc-mixer-hdr {
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
     font-size: 10px; font-weight: 800; color: var(--text-2);
     text-transform: uppercase; letter-spacing: 0.05em;
 }
 .qc-app-row {
-    display: flex; align-items: center; gap: 7px;
+    display: flex; align-items: center; gap: 7px; flex-shrink: 0;
 }
 .qc-app-name {
     width: 82px; font-size: 11px; font-weight: 600; color: var(--text-1);
@@ -2870,10 +2873,10 @@ body.mode-light .app-audio-badge {
     text-transform: uppercase; letter-spacing: 0.04em;
 }
 .cal-todo-list {
-    display: flex; flex-direction: column; gap: 4px; max-height: 104px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow-y: auto; flex-shrink: 0;
 }
 .cal-todo-row {
-    display: flex; align-items: center; gap: 7px;
+    display: flex; align-items: center; gap: 7px; flex-shrink: 0;
     padding: 5px 7px; border-radius: 9px;
     background: var(--bg-card); border: 1px solid var(--border-subtle);
     font-size: 11.5px;
@@ -2919,7 +2922,7 @@ body.mode-light .app-audio-badge {
     bottom: 64px;
     transform: translateX(-50%);
     width: min(700px, calc(100vw - 24px));
-    max-height: min(530px, calc(100vh - 82px));
+    max-height: min(560px, calc(100vh - 82px));
     overflow: hidden;
     border-radius: var(--radius-shell);
     padding: 13px;
@@ -2942,7 +2945,7 @@ body.edge-right #omnibar {
     to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 }
 .omni-input-wrap {
-    display: flex; align-items: center; gap: 9px;
+    display: flex; align-items: center; gap: 9px; flex-shrink: 0;
     background: var(--bg-inset);
     border: 1.5px solid var(--accent-ring);
     border-radius: var(--radius-card);
@@ -2960,7 +2963,7 @@ body.edge-right #omnibar {
 }
 .omni-input-wrap input::placeholder { color: var(--text-2); opacity: 0.78; }
 .omni-filters {
-    display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap; flex-shrink: 0;
 }
 .omni-chip {
     height: 24px; padding: 0 9px; border-radius: 99px;
@@ -2971,7 +2974,7 @@ body.edge-right #omnibar {
 .omni-chip:hover { color: var(--text-1); border-color: var(--border-rim); }
 .omni-chip.active { background: var(--accent-soft); border-color: var(--accent-ring); color: var(--accent-1); }
 .omni-smart-card {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0;
     padding: 9px 12px; border-radius: var(--radius-card);
     background: linear-gradient(135deg, rgba(var(--a1-rgb), 0.16), rgba(var(--a2-rgb), 0.10));
     border: 1.5px solid var(--accent-ring);
@@ -2982,11 +2985,11 @@ body.edge-right #omnibar {
     box-shadow: 0 0 0 2px rgba(var(--a1-rgb), 0.32);
 }
 .omni-list {
-    display: flex; flex-direction: column; gap: 4px;
+    display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-height: 120px;
     max-height: 276px; overflow-y: auto; padding-right: 2px;
 }
 .omni-row {
-    display: flex; align-items: center; gap: 9px;
+    display: flex; align-items: center; gap: 9px; flex-shrink: 0;
     padding: 7px 10px; border-radius: var(--radius-item);
     background: var(--bg-card); border: 1px solid transparent;
     cursor: pointer; transition: background 0.11s, border-color 0.11s, box-shadow 0.11s;
@@ -3016,7 +3019,7 @@ body.edge-right #omnibar {
 .omni-act-btn.danger:hover { background: rgba(251, 113, 133, 0.16); color: var(--danger); border-color: var(--danger); }
 .omni-grid {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 6px; max-height: 272px; overflow-y: auto; padding: 2px;
+    gap: 6px; flex: 1 1 auto; min-height: 120px; max-height: 272px; overflow-y: auto; padding: 2px;
 }
 .omni-app-card {
     position: relative;
@@ -3043,7 +3046,7 @@ body.edge-right #omnibar {
 .omni-app-card:hover .pin-mini, .omni-app-card.sel .pin-mini { opacity: 1; }
 .omni-app-card .pin-mini:hover { color: var(--accent-1); }
 .omni-foot {
-    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; flex-shrink: 0;
     padding-top: 7px; border-top: 1px solid var(--border-subtle);
 }
 .omni-row button:focus-visible, .omni-chip:focus-visible, .omni-app-card:focus-visible, .omni-input-wrap input:focus-visible {
@@ -3144,8 +3147,8 @@ body.edge-right #omnibar {
     transition: background 0.14s, color 0.14s;
 }
 .cn-tab.active { background: var(--bg-card-hover); color: var(--text-1); box-shadow: 0 2px 6px rgba(0,0,0,0.22); }
-.cn-list { display: flex; flex-direction: column; gap: 5px; max-height: 236px; overflow-y: auto; }
-.cn-search-row { display: flex; align-items: center; gap: 6px; }
+.cn-list { display: flex; flex-direction: column; gap: 5px; max-height: 248px; overflow-y: auto; flex-shrink: 0; }
+.cn-search-row { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .cn-search-inp {
     flex: 1; height: 28px; padding: 0 9px; border-radius: 8px;
     border: 1px solid var(--border-rim); background: var(--bg-inset); color: var(--text-1);
@@ -3167,7 +3170,7 @@ body.edge-right #omnibar {
 .cn-app-pill.muted { opacity: 0.65; text-decoration: line-through; }
 .cn-item-acts { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
 .cn-item {
-    display: flex; align-items: flex-start; gap: 8px;
+    display: flex; align-items: flex-start; gap: 8px; flex-shrink: 0;
     padding: 8px 10px; border-radius: 11px;
     background: var(--bg-card); border: 1px solid var(--border-subtle);
     cursor: pointer; transition: background 0.13s, border-color 0.13s;
@@ -6355,7 +6358,7 @@ function setWidgetPickerCat(catId) {
 function renderDockWidgetPickerPop() {
     const el = document.getElementById('dockWidgetPicker');
     if (!el || !state || !widgetPickerOpen) return;
-    positionDockPopover(el, { width: 356, height: 410, left: 14, align: 'top' });
+    positionDockPopover(el, { width: 356, height: 520, left: 14, align: 'top' });
 
     const list = Array.isArray(state.dockWidgets) ? state.dockWidgets : [];
     const activeCnt = list.filter(w => w.enabled).length;
@@ -6416,7 +6419,7 @@ function renderDockWidgetPickerPop() {
         <div class="dwp-cats">
             ${DOCK_WIDGET_CATEGORIES.map(c => `<button class="dwp-cat-btn ${widgetPickerCat === c.id ? 'active' : ''}" onclick="setWidgetPickerCat('${c.id}')">${escHtml(c.label)}</button>`).join('')}
         </div>
-        <div style="display:flex;flex-direction:column;gap:5px;max-height:220px;overflow-y:auto;padding-right:2px;">
+        <div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0;max-height:248px;overflow-y:auto;padding-right:2px;">
             ${rowsHtml || `<div style="padding:14px;text-align:center;font-size:11px;color:var(--text-2);">Bu kategoride widget yok.</div>`}
         </div>
         <div class="qc-foot">
@@ -6448,7 +6451,7 @@ function toggleDockAiPop(e) {
 function renderDockAiPop() {
     const el = document.getElementById('dockAiPop');
     if (!el || !state || !aiPopOpen) return;
-    positionDockPopover(el, { width: 332, height: 380, right: 16, align: 'bottom' });
+    positionDockPopover(el, { width: 332, height: 480, right: 16, align: 'bottom' });
 
     const snaps = state.aiSnapshots || [];
     const colors = { openai: '#10B981', gemini: '#38BDF8', claude: '#F59E0B' };
@@ -6620,7 +6623,7 @@ function renderQuickControlsPop() {
         return;
     }
 
-    positionDockPopover(el, { width: 364, height: 470, right: 12, align: 'bottom' });
+    positionDockPopover(el, { width: 364, height: 570, right: 12, align: 'bottom' });
     const artSrc = med?.artwork ? safeBase64ImgSrc(med.artwork, 'image/jpeg') : '';
 
     el.innerHTML = `
@@ -6682,6 +6685,7 @@ function renderQuickControlsPop() {
                     <span>Uygulama Ses Mikseri (${sessions.length})</span>
                     ${state.mic?.supported ? `<button class="dwp-mini" style="${state.mic.muted ? 'color:var(--danger);border-color:var(--danger);' : ''}" onclick="send('toggleMicMute')">${state.mic.muted ? 'Mik Kapalı' : 'Mik Açık'}</button>` : ''}
                 </div>
+                <div class="qc-mixer-list">
                 ${sessions.slice(0, 8).map(s => `
                     <div class="qc-app-row">
                         <button class="micro-btn ${s.muted ? 'danger' : ''}" style="width:22px;height:22px;" onclick="send('toggleAppMute',{pid:${Number(s.pid)}})" title="${s.muted ? 'Sesi Aç' : 'Sustur'}">${s.muted ? SVG.mute : SVG.vol}</button>
@@ -6693,6 +6697,7 @@ function renderQuickControlsPop() {
                         <span class="qc-val num" data-qc-val="app:${Number(s.pid)}" style="width:32px;font-size:10.5px;">%${Number(s.volume ?? 100)}</span>
                     </div>
                 `).join('')}
+                </div>
             </div>
         ` : ''}
 
@@ -6928,7 +6933,7 @@ function renderCalNotifPop() {
         return;
     }
 
-    positionDockPopover(el, { width: 372, height: 480, right: 12, align: 'bottom' });
+    positionDockPopover(el, { width: 372, height: 540, right: 12, align: 'bottom' });
     const monthsTr = ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'];
     const daysTr = ['Pazar','Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi'];
     const dows = ['Pt','Sa','Ça','Pe','Cu','Ct','Pz'];
@@ -7066,7 +7071,7 @@ function renderTrayPop() {
     const el = document.getElementById('dockTrayPop');
     if (!el || !state || !trayPopOpen) return;
     const trays = state.trayApps || [];
-    positionDockPopover(el, { width: 296, height: 360, right: 168, align: 'bottom' });
+    positionDockPopover(el, { width: 296, height: 440, right: 168, align: 'bottom' });
 
     el.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">

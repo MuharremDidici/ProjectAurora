@@ -533,15 +533,21 @@ fn compute_dock_bounds(
     let scale = mon.descriptor.scale_factor().max(1.0);
     match edge {
         "Left" => {
-            let w = ((460.0 * scale).round() as i32).min(b.width / 2).max(260);
+            let w = ((560.0 * scale).round() as i32)
+                .min((b.width * 2 / 3).max(320))
+                .max(260);
             PhysicalRect { x: b.x, y: b.y, width: w, height: b.height.max(320) }
         }
         "Right" => {
-            let w = ((460.0 * scale).round() as i32).min(b.width / 2).max(260);
+            let w = ((560.0 * scale).round() as i32)
+                .min((b.width * 2 / 3).max(320))
+                .max(260);
             PhysicalRect { x: b.right() - w, y: b.y, width: w, height: b.height.max(320) }
         }
         _ => {
-            let h = ((450.0 * scale).round() as i32).min(b.height / 2).max(260);
+            let h = ((660.0 * scale).round() as i32)
+                .min((b.height * 3 / 4).max(320))
+                .max(260);
             let bottom_anchor = if native_tb_hidden { b.bottom() } else { wa.bottom() };
             PhysicalRect {
                 x: b.x,
@@ -724,7 +730,7 @@ fn run_shell_host(
     sync_taskbar_and_appbar(&mut appbar, &state, false);
     monitors = enumerate_monitors();
 
-    // 4. Create Primary Crown (1260x640) + Per-Monitor Docks (450px/460px) sharing ONE WebView2 renderer!
+    // 4. Create Primary Crown (1260x640) + Per-Monitor Docks (660px/560px) sharing ONE WebView2 renderer!
     let mut primary_mon = monitors[0].clone();
     let crown_bounds = compute_crown_bounds(&primary_mon);
     let mut crown = WebViewOverlaySurface::create(
