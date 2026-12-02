@@ -3384,8 +3384,8 @@ fn spawn_background_workers(
                     }
                 }
 
-                // 20s loop: Live Connected Bluetooth Devices & Batteries (sub-3ms cfgmgr32 scan, change-filtered!)
-                if last_bt_tick.elapsed() >= Duration::from_secs(20) {
+                // 120s loop: Live Connected Bluetooth Devices & Batteries (sub-3ms cfgmgr32 scan, change-filtered; instant refresh via BgCommand::RefreshSlowHardware)
+                if last_bt_tick.elapsed() >= Duration::from_secs(120) {
                     last_bt_tick = Instant::now();
                     let fresh_bt = query_bluetooth_batteries();
                     if fresh_bt != last_bt_snapshot {
