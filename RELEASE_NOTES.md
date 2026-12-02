@@ -1,5 +1,14 @@
 # Project Aurora — Sürüm Notları
 
+## v8.3.3
+> Summary: Windows Ayarları (`ms-settings:`) Dock simgesinde içeriği boş olduğu halde `1` rozeti gösterilmesine yol açan ilgisiz Windows/eski Mail rozet eşleşmesi ve çok eski zombi ön-oturum rozetleri tamamen engellendi.
+
+### Hata Düzeltmeleri
+- **Hayalet Bildirim Rozeti & Genel Kelime Koruması ([actions.rs](aurora-rs/crates/aurora-app/src/actions.rs), [notifications.rs](aurora-rs/crates/aurora-win32/src/notifications.rs)):**
+  - `canonical_app_key` içinde `ms-settings:` / `"Windows Ayarları"` / `"Windows Settings"` anahtarları `"settings"` altında birleştirildi ve URI şemalarının `.exe` adı gibi ayrıştırılması önlendi.
+  - `GENERIC_MATCH_NOISE` filtresi (`"windows"`, `"microsoft"`, `"system"`, `"sistem"`, `"program"`, `"application"`, `"uygulama"` vb.) aday eşleştirme havuzuna da uygulanarak ilgisiz `Windows.*` veya eski Mail (`windowslive.mail`) rozetlerinin Ayarlar simgesine düşmesi engellendi.
+  - `read_wpn_snapshot` içinde 30 günden eski önceki oturumlara (`boot_id < current_boot_id`) ait terk edilmiş `ExpiryTime=0` zombi rozet kayıtları otomatik yok sayılır (yakın zamandaki gerçek okunmamış rozetler korunur).
+
 ## v8.3.2
 > Summary: Tekil Win tuşunda eski Windows Başlat/Arama menüsünün bazen açılmasına yol açan yarış durumu atomik maskelemeyle giderildi; Bluetooth mouse takılmaları için WH_MOUSE_LL lock-free hızlı yolu ve hedefli BT taraması eklendi; Yeni Microsoft Teams canlı Dock bildirim rozeti güncellemeleri ve masaüstü widget sürüklemesinde kırpılma düzeltildi.
 
