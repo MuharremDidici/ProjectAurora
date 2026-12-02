@@ -243,7 +243,14 @@ pub fn normalize_group_key(path_or_proc: &str, fallback: &str) -> String {
 fn canonical_app_key(raw: &str) -> String {
     match raw {
         "whatsapp.root" | "whatsapp" => "whatsapp".into(),
-        "ms-teams" | "msteams" | "microsoft teams" => "ms-teams".into(),
+        "ms-teams"
+        | "msteams"
+        | "teams"
+        | "microsoft teams"
+        | "microsoft teams (work or school)"
+        | "microsoft teams (work)"
+        | "microsoft teams (free)"
+        | "microsoft teams classic" => "ms-teams".into(),
         "windowsterminal" | "wt" | "windows terminal" => "windowsterminal".into(),
         "calculatorapp" | "calculator" | "hesap makinesi" => "calculator".into(),
         "winstore.app" | "microsoft store" => "store".into(),
@@ -262,7 +269,7 @@ fn pretty_process_name(proc_name: &str, title: &str) -> String {
         "chrome" => "Chrome".into(),
         "explorer" => "Dosya Gezgini".into(),
         "whatsapp" | "whatsapp.root" => "WhatsApp".into(),
-        "ms-teams" | "msteams" => "Microsoft Teams".into(),
+        "ms-teams" | "msteams" | "teams" => "Microsoft Teams".into(),
         "calculatorapp" => "Hesap Makinesi".into(),
         "winstore.app" => "Microsoft Store".into(),
         "systemsettings" => "Ayarlar".into(),
@@ -348,9 +355,10 @@ fn push_candidate_aliases(out: &mut Vec<String>, raw_key: &str) {
             out.push("visualstudiocode".into());
             out.push("vscode".into());
         }
-        "msteams" | "teams" => {
+        "msteams" | "teams" | "microsoftteams" => {
             out.push("teams".into());
             out.push("msteams".into());
+            out.push("microsoftteams".into());
         }
         "olk" | "outlook" => {
             out.push("outlook".into());
@@ -1044,5 +1052,92 @@ mod tests {
         let res = compute_dock_group_badges_with_muted(&groups, &badges, &toasts, &ack, &muted);
         assert!(!res.contains_key("whatsapp"), "muted app badge must be suppressed");
         assert_eq!(res.get("discord"), Some(&(5, false)));
+    }
+
+    #[test]
+    fn teams_badges_match_new_classic_hidden_tray_and_avoid_teamviewer_collision() {
+        // 1. Canonical key unifies New Teams, Classic Teams, and localized/work-or-school pins
+        assert_eq!(
+            normalize_group_key("appsfolder:MSTeams_8wekyb3d8bbwe!MSTeams", "Microsoft Teams"),
+            "ms-teams"
+        );
+        assert_eq!(
+            normalize_group_key(
+                "appsfolder:MSTeams_8wekyb3d8bbwe!MSTeams",
+                "Microsoft Teams (work or school)"
+            ),
+            "ms-teams"
+        );
+        assert_eq!(
+            normalize_group_key(r"C:\Users\Test\AppData\Local\Microsoft\Teams\current\Teams.exe", ""),
+            "ms-teams"
+        );
+
+        // 2. Pinned Teams hidden in tray (0 open windows) alongside TeamViewer must route all Teams IDs only to ms-teams
+        let groups = vec![
+            mk_group(
+                "ms-teams",
+                "Microsoft Teams",
+                "appsfolder:MSTeams_8wekyb3d8bbwe!MSTeams",
+                Some("MSTeams_8wekyb3d8bbwe!MSTeams"),
+                vec![],
+                false,
+            ),
+            mk_group(
+                "teamviewer",
+                "TeamViewer",
+                r"C:\Program Files\TeamViewer\TeamViewer.exe",
+                None,
+                vec![],
+                false,
+            ),
+        ];
+
+        for pid in [
+            "MSTeams_8wekyb3d8bbwe!MSTeams",
+            "MSTeams_8wekyb3d8bbwe!MSTeamsRemoteModuleContainer",
+            "com.squirrel.Teams.Teams",
+        ] {
+            assert_eq!(
+                resolve_best_group_key_for_primary_id(&groups, pid),
+                Some("ms-teams"),
+                "PrimaryId {pid} must resolve to ms-teams"
+            );
+            assert_eq!(
+                match_primary_id_to_group(&groups[1], pid),
+                0,
+                "TeamViewer must not match Teams PrimaryId {pid}"
+            );
+        }
+
+        // 3. Live Teams badge updates (count=2) while hidden in tray (windows=[])
+        let badges = vec![AppWpnBadge {
+            row_id: -1,
+            primary_id: "MSTeams_8wekyb3d8bbwe!MSTeams".into(),
+            count: Some(2),
+            is_dot: false,
+            arrival_ft: 1_000_000_000_000,
+            boot_id: 200,
+        }];
+        let res = compute_dock_group_badges(&groups, &badges, &HashMap::new(), &HashMap::new());
+        assert_eq!(res.get("ms-teams"), Some(&(2, false)));
+        assert!(!res.contains_key("teamviewer"));
+
+        // 4. Activity dot badge + 2 newer live toasts upgrades dot cleanly to count=2
+        let dot_badges = vec![AppWpnBadge {
+            row_id: 42,
+            primary_id: "MSTeams_8wekyb3d8bbwe!MSTeams".into(),
+            count: None,
+            is_dot: true,
+            arrival_ft: 1_000_000_000_000,
+            boot_id: 200,
+        }];
+        let mut toasts = HashMap::new();
+        toasts.insert(
+            "msteams_8wekyb3d8bbwe!msteams".into(),
+            vec![(1, 1_000_100_000_000), (2, 1_000_200_000_000)],
+        );
+        let res_dot = compute_dock_group_badges(&groups, &dot_badges, &toasts, &HashMap::new());
+        assert_eq!(res_dot.get("ms-teams"), Some(&(2, false)));
     }
 }

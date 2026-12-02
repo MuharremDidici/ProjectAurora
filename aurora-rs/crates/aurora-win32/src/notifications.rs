@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use aurora_core::{AppWindowEntry, SystemToastNotification};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OpenFlags};
@@ -8,6 +9,9 @@ use windows::core::{PCWSTR, HSTRING};
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
+};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Threading::{
     GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -49,6 +53,28 @@ pub struct WpnSqliteSnapshot {
     pub current_boot_id: i64,
 }
 
+pub const MS_TEAMS_AUMID: &str = "MSTeams_8wekyb3d8bbwe!MSTeams";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TeamsBadgeLogSignal {
+    Count(u32),
+    Dot,
+    Cleared,
+}
+
+#[derive(Debug, Default)]
+struct TeamsLogWatcher {
+    logs_dir: Option<PathBuf>,
+    active_log: Option<PathBuf>,
+    last_dir_sig: Option<(u64, u128)>,
+    last_file_sig: Option<(u64, u128)>,
+    read_offset: u64,
+    live_badge: Option<(Option<u32>, bool)>,
+    arrival_ft: i64,
+    last_proc_check: Option<Instant>,
+    assume_running_for_test: bool,
+}
+
 /// Schema-adaptive Windows 11 `wpndatabase.db` reader with shared-read WAL snapshot (never locks WpnUserService!).
 /// Tracks `(len, mtime)` of `wpndatabase.db` + `-wal` plus the 48-byte `-shm` `WalIndexHdr` so idle ticks perform ZERO disk copies & ZERO SQLite opens!
 pub struct WpnNotificationBridge {
@@ -58,6 +84,8 @@ pub struct WpnNotificationBridge {
     high_water_ft: i64,
     initialized: bool,
     last_db_sig: Option<(u64, u128, u64, u128, [u8; 48])>,
+    last_wpn_snap: Option<WpnSqliteSnapshot>,
+    teams_watcher: TeamsLogWatcher,
     recent: Vec<SystemToastNotification>,
 }
 
@@ -109,6 +137,11 @@ impl WpnNotificationBridge {
         let local = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
+        let teams_logs_dir = if custom_db_path.is_none() {
+            Some(local.join(r"Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\Logs"))
+        } else {
+            None
+        };
         let wpn_db_path = custom_db_path.unwrap_or_else(|| {
             local.join(r"Microsoft\Windows\Notifications\wpndatabase.db")
         });
@@ -120,6 +153,11 @@ impl WpnNotificationBridge {
             high_water_ft: 0,
             initialized: false,
             last_db_sig: None,
+            last_wpn_snap: None,
+            teams_watcher: TeamsLogWatcher {
+                logs_dir: teams_logs_dir,
+                ..Default::default()
+            },
             recent: Vec::new(),
         }
     }
@@ -129,11 +167,29 @@ impl WpnNotificationBridge {
     }
 
     /// Snapshots `wpndatabase.db` (+ `-wal`/`-shm`) ONLY when file metadata or `-shm` WAL header changed
-    /// and returns brand-new/updated toasts, active toast IDs/apps, and live per-app OS badge counts.
+    /// and returns brand-new/updated toasts, active toast IDs/apps, and live per-app OS badge counts
+    /// (supplemented by live New Teams `TaskbarModule` badge updates when Teams falls back to legacy overlay icons).
     pub fn poll_update(&mut self) -> Option<WpnPollUpdate> {
-        if !self.wpn_db_path.exists() {
-            return None;
+        let db_exists = self.wpn_db_path.exists();
+        let teams_changed = self.teams_watcher.poll();
+
+        if !db_exists {
+            if !teams_changed {
+                return None;
+            }
+            let mut app_badges = Vec::new();
+            merge_teams_live_badge(
+                &mut app_badges,
+                self.teams_watcher.live_badge,
+                self.teams_watcher.arrival_ft,
+                0,
+            );
+            return Some(WpnPollUpdate {
+                app_badges,
+                ..Default::default()
+            });
         }
+
         let wal_src = PathBuf::from(format!("{}-wal", self.wpn_db_path.display()));
         let shm_src = PathBuf::from(format!("{}-shm", self.wpn_db_path.display()));
         let read_sig = || {
@@ -144,8 +200,27 @@ impl WpnNotificationBridge {
         };
 
         let initial_sig = read_sig();
-        if self.initialized && self.last_db_sig == Some(initial_sig) {
-            return None;
+        let db_changed = !self.initialized || self.last_db_sig != Some(initial_sig);
+        if !db_changed {
+            if !teams_changed {
+                return None;
+            }
+            let snap = self.last_wpn_snap.clone().unwrap_or_default();
+            let mut app_badges = snap.app_badges;
+            merge_teams_live_badge(
+                &mut app_badges,
+                self.teams_watcher.live_badge,
+                self.teams_watcher.arrival_ft,
+                snap.current_boot_id,
+            );
+            return Some(WpnPollUpdate {
+                new_toasts: Vec::new(),
+                toast_versions: self.seen_toast_versions.clone(),
+                active_toast_ids: snap.active_toast_ids,
+                active_toast_primary_ids: snap.active_toast_primary_ids,
+                app_badges,
+                current_boot_id: snap.current_boot_id,
+            });
         }
 
         let _ = std::fs::create_dir_all(&self.snap_dir);
@@ -193,6 +268,7 @@ impl WpnNotificationBridge {
 
         let (sig_ok, snap) = committed?;
         self.last_db_sig = Some(sig_ok);
+        self.last_wpn_snap = Some(snap.clone());
         self.recent = snap.recent_toasts.iter().map(|(t, _, _)| t.clone()).collect();
 
         let live_ids: HashSet<i64> = snap.all_toast_versions.iter().map(|(id, _, _)| *id).collect();
@@ -230,12 +306,19 @@ impl WpnNotificationBridge {
                 }
             }
         }
+        let mut app_badges = snap.app_badges;
+        merge_teams_live_badge(
+            &mut app_badges,
+            self.teams_watcher.live_badge,
+            self.teams_watcher.arrival_ft,
+            snap.current_boot_id,
+        );
         Some(WpnPollUpdate {
             new_toasts: arrived,
             toast_versions,
             active_toast_ids: snap.active_toast_ids,
             active_toast_primary_ids: snap.active_toast_primary_ids,
-            app_badges: snap.app_badges,
+            app_badges,
             current_boot_id: snap.current_boot_id,
         })
     }
@@ -522,6 +605,240 @@ pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot
     })
 }
 
+/// Parses the newest `ShowBadge New Badge:...` event from a New Teams (`ms-teams.exe`) log slice.
+/// Returns `None` if no badge directive appears in `chunk`.
+pub fn parse_teams_log_badge_update(chunk: &str) -> Option<TeamsBadgeLogSignal> {
+    let mut latest: Option<TeamsBadgeLogSignal> = None;
+    for line in chunk.lines() {
+        let Some(idx) = line.find("ShowBadge New Badge:") else {
+            continue;
+        };
+        let rest = line[idx + "ShowBadge New Badge:".len()..].trim_start();
+        let token = rest.split(',').next().unwrap_or("").trim();
+        if let Some(num_body) = token
+            .strip_prefix("NumericBadge{")
+            .and_then(|s| s.split('}').next())
+        {
+            if let Ok(n) = num_body.trim().parse::<u32>() {
+                latest = Some(if n > 0 {
+                    TeamsBadgeLogSignal::Count(n.min(999))
+                } else {
+                    TeamsBadgeLogSignal::Cleared
+                });
+            }
+        } else if token.eq_ignore_ascii_case("NoBadge") {
+            latest = Some(TeamsBadgeLogSignal::Cleared);
+        } else if let Some(glyph_body) = token
+            .strip_prefix("GlyphBadge{")
+            .and_then(|s| s.split('}').next())
+        {
+            let g = glyph_body
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .to_ascii_lowercase();
+            latest = Some(match g.as_str() {
+                "newmessage" | "new_message" | "alert" | "attention" | "activity" | "alarm"
+                | "error" | "unread" | "message" => TeamsBadgeLogSignal::Dot,
+                _ => TeamsBadgeLogSignal::Cleared,
+            });
+        }
+    }
+    latest
+}
+
+fn find_newest_teams_log(dir: &Path) -> Option<PathBuf> {
+    let rd = std::fs::read_dir(dir).ok()?;
+    let mut best: Option<(u128, String, PathBuf)> = None;
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !(name.starts_with("MSTeams_") && name.ends_with(".log")) {
+            continue;
+        }
+        let (_, mtime_ns) = file_sig(&path);
+        let key = (mtime_ns, name.to_string());
+        if best
+            .as_ref()
+            .is_none_or(|(bm, bn, _)| key.0 > *bm || (key.0 == *bm && key.1 > *bn))
+        {
+            best = Some((key.0, key.1, path));
+        }
+    }
+    best.map(|(_, _, p)| p)
+}
+
+fn is_ms_teams_running() -> bool {
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return false;
+        };
+        let mut pe = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut found = false;
+        if Process32FirstW(snap, &mut pe).is_ok() {
+            loop {
+                let n = pe
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(pe.szExeFile.len());
+                let exe = String::from_utf16_lossy(&pe.szExeFile[..n]);
+                let stem = exe
+                    .trim_end_matches(".exe")
+                    .trim_end_matches(".EXE")
+                    .to_ascii_lowercase();
+                if stem == "ms-teams" || stem == "msteams" {
+                    found = true;
+                    break;
+                }
+                if Process32NextW(snap, &mut pe).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snap);
+        found
+    }
+}
+
+impl TeamsLogWatcher {
+    fn poll(&mut self) -> bool {
+        let Some(dir) = self.logs_dir.as_ref() else {
+            return false;
+        };
+        if !dir.exists() {
+            if self.live_badge.is_some() {
+                self.live_badge = None;
+                return true;
+            }
+            return false;
+        }
+
+        let dir_sig = file_sig(dir);
+        if self.active_log.is_none()
+            || self.last_dir_sig != Some(dir_sig)
+            || !self.active_log.as_ref().is_some_and(|p| p.exists())
+        {
+            self.last_dir_sig = Some(dir_sig);
+            let newest = find_newest_teams_log(dir);
+            if newest != self.active_log {
+                self.active_log = newest;
+                self.read_offset = 0;
+                self.last_file_sig = None;
+            }
+        }
+
+        let mut next_badge = self.live_badge;
+        let mut parsed_new_signal = false;
+
+        if let Some(ref log_path) = self.active_log {
+            let cur_sig = file_sig(log_path);
+            if self.last_file_sig != Some(cur_sig) {
+                self.last_file_sig = Some(cur_sig);
+                let len = cur_sig.0;
+                if len < self.read_offset {
+                    self.read_offset = 0;
+                }
+                if len > self.read_offset {
+                    if let Ok(mut f) = std::fs::File::open(log_path) {
+                        const MAX_TAIL_BYTES: u64 = 4 * 1024 * 1024;
+                        let start = if len - self.read_offset > MAX_TAIL_BYTES {
+                            len - MAX_TAIL_BYTES
+                        } else {
+                            self.read_offset
+                        };
+                        let skipped_head = start > self.read_offset;
+                        if f.seek(SeekFrom::Start(start)).is_ok() {
+                            let mut buf = Vec::with_capacity((len - start) as usize);
+                            if f.read_to_end(&mut buf).is_ok() {
+                                self.read_offset = len;
+                                let text = String::from_utf8_lossy(&buf);
+                                let slice = if skipped_head {
+                                    text.split_once('\n').map(|(_, r)| r).unwrap_or(&text)
+                                } else {
+                                    &text
+                                };
+                                if let Some(sig) = parse_teams_log_badge_update(slice) {
+                                    parsed_new_signal = true;
+                                    next_badge = match sig {
+                                        TeamsBadgeLogSignal::Count(n) => Some((Some(n), false)),
+                                        TeamsBadgeLogSignal::Dot => Some((None, true)),
+                                        TeamsBadgeLogSignal::Cleared => None,
+                                    };
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if next_badge.is_some() {
+            next_badge = None;
+        }
+
+        if next_badge.is_some() && !self.assume_running_for_test {
+            let need_proc_check = parsed_new_signal
+                || self
+                    .last_proc_check
+                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(3));
+            if need_proc_check {
+                self.last_proc_check = Some(Instant::now());
+                if !is_ms_teams_running() {
+                    next_badge = None;
+                }
+            }
+        }
+
+        if next_badge != self.live_badge {
+            self.live_badge = next_badge;
+            if self.live_badge.is_some() {
+                self.arrival_ft = unix_to_filetime(Utc::now().timestamp());
+            }
+            return true;
+        }
+        false
+    }
+}
+
+fn merge_teams_live_badge(
+    app_badges: &mut Vec<AppWpnBadge>,
+    teams_live: Option<(Option<u32>, bool)>,
+    arrival_ft: i64,
+    current_boot_id: i64,
+) {
+    let Some((t_count, t_dot)) = teams_live else {
+        return;
+    };
+    if t_count.is_none() && !t_dot {
+        return;
+    }
+    if let Some(existing) = app_badges
+        .iter_mut()
+        .find(|b| b.primary_id.to_ascii_lowercase().contains("msteams"))
+    {
+        if existing.count.is_none() && t_count.is_some() {
+            existing.count = t_count;
+            existing.is_dot = false;
+        }
+        return;
+    }
+    app_badges.push(AppWpnBadge {
+        row_id: -1,
+        primary_id: MS_TEAMS_AUMID.to_string(),
+        count: t_count,
+        is_dot: t_dot,
+        arrival_ft,
+        boot_id: current_boot_id,
+    });
+}
+
 /// Parses Windows Badge Notification XML (`<badge value="2"/>`, `<badge value="newMessage"/>`, etc.).
 /// Returns `Some((Some(count), false))` for positive counts, `Some((None, true))` for notification glyphs,
 /// `Some((None, false))` when explicitly cleared (`"0"` / `"none"` / empty), and `None` for non-notification status glyphs.
@@ -535,7 +852,8 @@ pub fn parse_badge_xml(xml: &str) -> Option<(Option<u32>, bool)> {
     if val.is_empty() || val == "0" || val == "none" {
         return Some((None, false));
     }
-    if let Ok(n) = val.parse::<u32>() {
+    let num_str = val.strip_suffix('+').unwrap_or(&val);
+    if let Ok(n) = num_str.parse::<u32>() {
         return if n > 0 {
             Some((Some(n.min(999)), false))
         } else {
@@ -543,7 +861,8 @@ pub fn parse_badge_xml(xml: &str) -> Option<(Option<u32>, bool)> {
         };
     }
     match val.as_str() {
-        "newmessage" | "alert" | "attention" | "activity" | "alarm" | "error" => Some((None, true)),
+        "newmessage" | "new_message" | "alert" | "attention" | "activity" | "alarm" | "error"
+        | "unread" | "message" => Some((None, true)),
         _ => None,
     }
 }
@@ -552,7 +871,9 @@ pub fn parse_badge_xml(xml: &str) -> Option<(Option<u32>, bool)> {
 /// `(12) Discord`, `(99+) Slack`, `[4] Telegram`, `(2) Inbox - Gmail - Chrome`, or `• Slack`.
 /// Rejects 4-digit years like `(2026) Notes`, non-numeric prefixes like `(64-bit)`, and trailing copy numbers.
 pub fn extract_title_unread_badge(title: &str) -> (u32, bool) {
-    let t = title.trim_start();
+    let t = title.trim_start_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{feff}')
+    });
     if t.is_empty() {
         return (0, false);
     }
@@ -565,6 +886,9 @@ pub fn extract_title_unread_badge(title: &str) -> (u32, bool) {
             let after_close = &open[end_idx + 1..];
             if after_close.is_empty() || after_close.starts_with(char::is_whitespace) {
                 let inner = open[..end_idx].trim();
+                if matches!(inner, "•" | "●" | "*") {
+                    return (0, true);
+                }
                 let digits = inner.strip_suffix('+').unwrap_or(inner);
                 if (1..=3).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
                     if let Ok(n) = digits.parse::<u32>() {
@@ -576,7 +900,12 @@ pub fn extract_title_unread_badge(title: &str) -> (u32, bool) {
             }
         }
     }
-    if t.starts_with("• ") || t.starts_with("● ") || t.starts_with("🔴 ") {
+    if t.starts_with("• ")
+        || t.starts_with("● ")
+        || t.starts_with("🔴 ")
+        || t.starts_with("· ")
+        || t.starts_with("* ")
+    {
         return (0, true);
     }
     (0, false)
@@ -1083,5 +1412,128 @@ mod tests {
         assert_eq!(try_extract_launch_uri(&launch, "protocol").as_deref(), Some("https://aurora.local/x"));
         assert!(try_extract_launch_uri("ms-msdt:evil", "protocol").is_none());
         assert!(try_extract_launch_uri("javascript:alert(1)", "protocol").is_none());
+    }
+
+    #[test]
+    fn parse_badge_xml_and_title_unread_cover_teams_variants() {
+        assert_eq!(parse_badge_xml(r#"<badge value="99+"/>"#), Some((Some(99), false)));
+        assert_eq!(parse_badge_xml(r#"<badge value="activity"/>"#), Some((None, true)));
+        assert_eq!(parse_badge_xml(r#"<badge value="attention"/>"#), Some((None, true)));
+        assert_eq!(parse_badge_xml(r#"<badge value="unread"/>"#), Some((None, true)));
+
+        assert_eq!(extract_title_unread_badge("(1) Sohbet | Microsoft Teams"), (1, false));
+        assert_eq!(extract_title_unread_badge("\u{200e}(4) Microsoft Teams"), (4, false));
+        assert_eq!(extract_title_unread_badge("* Microsoft Teams"), (0, true));
+        assert_eq!(extract_title_unread_badge("· Microsoft Teams"), (0, true));
+        assert_eq!(extract_title_unread_badge("(•) Microsoft Teams"), (0, true));
+        assert_eq!(extract_title_unread_badge("(*) Microsoft Teams"), (0, true));
+    }
+
+    #[test]
+    fn parse_teams_log_badge_update_handles_numeric_glyph_and_clear() {
+        let log_1 = concat!(
+            "2026-12-02T06:10:06.098Z 0x1 <DBG> TaskbarBadgeServiceLegacy:Consumer: SetBadge Setting badge: NoBadge\n",
+            "2026-12-02T06:10:07.836Z 0x1 <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{1}, overlay: 1 öğe, durum Uygun\n",
+            "2026-12-02T06:12:04.402Z 0x1 <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{3}, overlay: 3 öğe, durum Uygun\n",
+        );
+        assert_eq!(parse_teams_log_badge_update(log_1), Some(TeamsBadgeLogSignal::Count(3)));
+
+        let log_clear_num = "2026-12-02T06:14:38Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{0}, overlay: 0 öğe, durum Meşgul\n";
+        assert_eq!(parse_teams_log_badge_update(log_clear_num), Some(TeamsBadgeLogSignal::Cleared));
+
+        let log_clear_glyph = "2026-12-02T06:14:38Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:GlyphBadge{\"available\"}, overlay: Öğe yok\n";
+        assert_eq!(parse_teams_log_badge_update(log_clear_glyph), Some(TeamsBadgeLogSignal::Cleared));
+
+        let log_dot_glyph = "2026-12-02T06:14:38Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:GlyphBadge{\"activity\"}, overlay: Yeni etkinlik\n";
+        assert_eq!(parse_teams_log_badge_update(log_dot_glyph), Some(TeamsBadgeLogSignal::Dot));
+
+        let log_unrelated = "2026-12-02T06:15:00Z <INFO> TitleSubject: Next()\n";
+        assert_eq!(parse_teams_log_badge_update(log_unrelated), None);
+    }
+
+    #[test]
+    fn poll_update_tracks_teams_legacy_badge_even_when_wpndb_has_zero_badge() {
+        let cur_pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("aurora_wpn_teams_log_test_{cur_pid}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let snap_dir = dir.join("snap");
+        let logs_dir = dir.join("teams_logs");
+        std::fs::create_dir_all(&snap_dir).unwrap();
+        std::fs::create_dir_all(&logs_dir).unwrap();
+        let db_path = dir.join("wpndatabase.db");
+
+        // Real-world New Teams wpndatabase.db state: TaskbarBadgeServiceLegacy cleared WPN badge to "0"
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE NotificationHandler (RecordId INTEGER PRIMARY KEY, PrimaryId TEXT, HandlerType TEXT);
+             CREATE TABLE Notification (Id INTEGER PRIMARY KEY, HandlerId INTEGER, Type TEXT, Payload BLOB, ArrivalTime INTEGER, ExpiryTime INTEGER, DataVersion INTEGER, BootId INTEGER);",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO NotificationHandler (RecordId, PrimaryId, HandlerType) VALUES (1, 'MSTeams_8wekyb3d8bbwe!MSTeams', 'app:immersive');",
+            [],
+        )
+        .unwrap();
+        let now_ft = unix_to_filetime(Utc::now().timestamp());
+        conn.execute(
+            "INSERT INTO Notification (Id, HandlerId, Type, Payload, ArrivalTime, ExpiryTime, DataVersion, BootId) VALUES (10, 1, 'badge', ?, ?, 0, 0, 500);",
+            rusqlite::params![b"<badge value=\"0\"/>".to_vec(), now_ft - 10_000_000],
+        )
+        .unwrap();
+        drop(conn);
+
+        let log_file = logs_dir.join("MSTeams_2026-12-02_09-09-47.00.log");
+        std::fs::write(
+            &log_file,
+            "2026-12-02T06:10:07Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{1}, overlay: 1 öğe, durum Uygun\n",
+        )
+        .unwrap();
+
+        let mut bridge = WpnNotificationBridge::with_snap_dir(Some(db_path.clone()), snap_dir);
+        bridge.teams_watcher.logs_dir = Some(logs_dir.clone());
+        bridge.teams_watcher.assume_running_for_test = true;
+
+        // 1. Initial boot poll: picks up Teams badge = 1 despite <badge value="0"/> in wpndatabase.db
+        let u1 = bridge.poll_update().expect("initial poll must succeed");
+        assert_eq!(u1.app_badges.len(), 1);
+        assert_eq!(u1.app_badges[0].primary_id, MS_TEAMS_AUMID);
+        assert_eq!(u1.app_badges[0].count, Some(1));
+        assert_eq!(u1.app_badges[0].boot_id, 500);
+
+        // 2. Idle tick: nothing changed -> None
+        assert!(bridge.poll_update().is_none());
+
+        // 3. New Teams message arrives -> log appends NumericBadge{3}, wpndatabase.db untouched!
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&log_file).unwrap();
+            writeln!(
+                f,
+                "2026-12-02T06:13:55Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{{3}}, overlay: 3 öğe, durum Uygun"
+            )
+            .unwrap();
+        }
+        bridge.teams_watcher.last_file_sig = None;
+        let u2 = bridge.poll_update().expect("Teams log append must emit WpnPollUpdate");
+        assert!(u2.new_toasts.is_empty());
+        assert_eq!(u2.app_badges.len(), 1);
+        assert_eq!(u2.app_badges[0].count, Some(3));
+
+        // 4. User reads all messages -> log appends GlyphBadge{"available"} -> badge clears!
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&log_file).unwrap();
+            writeln!(
+                f,
+                "2026-12-02T06:15:00Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:GlyphBadge{{\"available\"}}, overlay: Öğe yok"
+            )
+            .unwrap();
+        }
+        bridge.teams_watcher.last_file_sig = None;
+        let u3 = bridge.poll_update().expect("Teams clear must emit WpnPollUpdate");
+        assert!(u3.app_badges.is_empty(), "cleared Teams badge must be removed");
+
+        drop(bridge);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

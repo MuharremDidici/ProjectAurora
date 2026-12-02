@@ -5223,20 +5223,45 @@ function renderDock() {
 
             const notifCount = Number(g.notifCount || 0);
             const notifDot = Boolean(g.notifDot);
+            const hasNotifBadge = notifCount > 0 || notifDot;
             const notifPop = (notifCount > (prevDockNotifCounts[g.key] || 0)) || (notifDot && !prevDockNotifDots[g.key]);
-            const badgeEl = itemEl.querySelector('.notif-badge');
-            if (badgeEl) {
+            let badgeEl = itemEl.querySelector('.notif-badge');
+            if (hasNotifBadge) {
+                if (!badgeEl) {
+                    badgeEl = document.createElement('span');
+                    const countPillEl = itemEl.querySelector('.count-pill');
+                    if (countPillEl) itemEl.insertBefore(badgeEl, countPillEl);
+                    else itemEl.appendChild(badgeEl);
+                }
                 if (notifCount > 0) {
                     const txt = notifCount > 99 ? '99+' : String(notifCount);
+                    badgeEl.className = `notif-badge num ${notifCount > 99 ? 'wide' : ''}`;
                     if (badgeEl.textContent !== txt) badgeEl.textContent = txt;
-                    badgeEl.classList.toggle('wide', notifCount > 99);
-                    badgeEl.classList.remove('dot-only');
+                } else {
+                    badgeEl.className = 'notif-badge dot-only';
+                    if (badgeEl.textContent !== '') badgeEl.textContent = '';
                 }
                 if (notifPop) {
                     badgeEl.classList.remove('pop');
                     void badgeEl.offsetWidth;
                     badgeEl.classList.add('pop');
                 }
+            } else if (badgeEl) {
+                badgeEl.remove();
+            }
+            const showAudioBadge = state?.dockPerAppAudio !== false && Boolean(g.audioPid);
+            const wantAttnPip = hasAttn && !showAudioBadge && !hasNotifBadge;
+            let attnPipEl = itemEl.querySelector('.attn-pip');
+            if (wantAttnPip && !attnPipEl) {
+                attnPipEl = document.createElement('span');
+                attnPipEl.className = 'attn-pip';
+                itemEl.prepend(attnPipEl);
+            } else if (!wantAttnPip && attnPipEl) {
+                attnPipEl.remove();
+            }
+            const countPillEl = itemEl.querySelector('.count-pill');
+            if (countPillEl) {
+                countPillEl.classList.toggle('bottom-pos', hasNotifBadge);
             }
             const audioEl = itemEl.querySelector('.app-audio-badge');
             if (audioEl) {
@@ -5278,10 +5303,35 @@ function renderDock() {
                 catEl.classList.toggle('has-active', Boolean(b.hasActive));
                 const cntEl = catEl.querySelector('.acc-count');
                 if (cntEl && cntEl.textContent !== String(b.windows.length)) cntEl.textContent = String(b.windows.length);
+                const accHead = catEl.querySelector('.acc-head');
                 const accNotifEl = catEl.querySelector('.acc-notif-badge');
-                if (accNotifEl && b.notifCount > 0) {
-                    const txt = b.notifCount > 99 ? '99+' : String(b.notifCount);
-                    if (accNotifEl.textContent !== txt) accNotifEl.textContent = txt;
+                if (accNotifEl) {
+                    if (b.notifCount > 0) {
+                        const txt = b.notifCount > 99 ? '99+' : String(b.notifCount);
+                        accNotifEl.style.cssText = '';
+                        accNotifEl.className = 'acc-notif-badge num';
+                        if (accNotifEl.textContent !== txt) accNotifEl.textContent = txt;
+                    } else if (b.notifDot) {
+                        accNotifEl.className = 'acc-notif-badge';
+                        accNotifEl.style.cssText = 'width:8px;min-width:8px;height:8px;padding:0;top:-1px;right:-1px;';
+                        if (accNotifEl.textContent !== '') accNotifEl.textContent = '';
+                    }
+                }
+                const vertNotifEl = accHead ? accHead.querySelector('.notif-badge') : null;
+                if (vertNotifEl) {
+                    if (b.notifCount > 0) {
+                        const txt = b.notifCount > 99 ? '99+' : String(b.notifCount);
+                        vertNotifEl.className = `notif-badge num ${b.notifCount > 99 ? 'wide' : ''}`;
+                        if (vertNotifEl.textContent !== txt) vertNotifEl.textContent = txt;
+                    } else if (b.notifDot) {
+                        vertNotifEl.className = 'notif-badge dot-only';
+                        if (vertNotifEl.textContent !== '') vertNotifEl.textContent = '';
+                    }
+                }
+                const vertLblEl = accHead ? accHead.querySelector('.hover-label') : null;
+                if (vertLblEl) {
+                    const vTxt = `${b.name} (${b.windows.length})${b.notifCount > 0 ? ` · ${b.notifCount} bildirim` : (b.notifDot ? ' · Yeni bildirim' : '')}`;
+                    if (vertLblEl.textContent !== vTxt) vertLblEl.textContent = vTxt;
                 }
             }
         }
