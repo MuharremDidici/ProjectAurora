@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU8, Ordering};
 use aurora_core::PhysicalRect;
 use crossbeam_channel::Sender;
 use parking_lot::Mutex;
@@ -14,7 +14,9 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, IsWindowEnabled, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS,
@@ -26,17 +28,18 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, BringWindowToTop, CallNextHookEx, CreateWindowExW, DefWindowProcW,
     DestroyWindow, GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup,
     GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
-    IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PostThreadMessageW,
-    RegisterClassW, SetForegroundWindow, SetWindowPos, SetWindowsHookExW, ShowWindow,
-    ShowWindowAsync, SwitchToThisWindow, UnhookWindowsHookEx, ASFW_ANY, EVENT_OBJECT_CREATE,
-    EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW,
-    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
-    EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE,
-    GW_OWNER, HWND_NOTOPMOST, HWND_TOPMOST, MSLLHOOKSTRUCT, MSG, SWP_ASYNCWINDOWPOS,
+    IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PeekMessageW,
+    PostThreadMessageW, RegisterClassW, SetForegroundWindow, SetWindowPos, SetWindowsHookExW,
+    ShowWindow, ShowWindowAsync, SwitchToThisWindow, UnhookWindowsHookEx, ASFW_ANY,
+    EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE,
+    EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
+    EVENT_SYSTEM_MOVESIZESTART, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE, GW_OWNER, HHOOK,
+    HWND_NOTOPMOST, HWND_TOPMOST, MSLLHOOKSTRUCT, MSG, PM_NOREMOVE, SWP_ASYNCWINDOWPOS,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW,
-    WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASSW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASSW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use crate::hardware_osd::post_wake_ui;
@@ -53,9 +56,14 @@ pub enum ShellHookEvent {
     ExternalMouseClick { px: i32, py: i32 },
 }
 
+const WM_SYNC_MOUSE_HOOK: u32 = WM_APP + 1;
+
 static EVENT_TX: Mutex<Option<Sender<ShellHookEvent>>> = Mutex::new(None);
 static MOUSE_WAKE_HWND: AtomicIsize = AtomicIsize::new(0);
+static MOUSE_HOOK_TID: AtomicU32 = AtomicU32::new(0);
 static ALT_DRAG_ENABLED: AtomicBool = AtomicBool::new(true);
+static ALT_DRAG_ACTIVE: AtomicBool = AtomicBool::new(false);
+static ALT_SWALLOWED_BTN: AtomicU8 = AtomicU8::new(0);
 static SNAP_ZONES_ENABLED: AtomicBool = AtomicBool::new(true);
 static WATCH_EXTERNAL_CLICKS: AtomicBool = AtomicBool::new(false);
 static LAST_FG_LOC_TICK: AtomicU32 = AtomicU32::new(0);
@@ -73,6 +81,98 @@ struct AltDragState {
     last_sent: [i32; 4],
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum AltMoveStep {
+    Inactive,
+    Cancelled,
+    Throttled,
+    Move { hwnd: isize, rect: [i32; 4] },
+}
+
+impl AltDragState {
+    fn begin(&mut self, btn: u8, hwnd: isize, x: i32, y: i32, rc: RECT) {
+        self.mode = btn;
+        self.swallowed_btn = btn;
+        self.hwnd = hwnd;
+        self.start_x = x;
+        self.start_y = y;
+        self.orig_rc = rc;
+        self.last_sent = [rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top];
+    }
+
+    fn reset_all(&mut self) {
+        self.mode = 0;
+        self.swallowed_btn = 0;
+        self.hwnd = 0;
+    }
+
+    fn step_move(
+        &mut self,
+        x: i32,
+        y: i32,
+        time: u32,
+        prev_tick: u32,
+        pure_left_alt: bool,
+        btn_still_down: bool,
+    ) -> AltMoveStep {
+        if self.mode == 0 || self.hwnd == 0 {
+            return AltMoveStep::Inactive;
+        }
+        if !pure_left_alt || !btn_still_down {
+            self.mode = 0;
+            self.hwnd = 0;
+            if !btn_still_down {
+                self.swallowed_btn = 0;
+            }
+            return AltMoveStep::Cancelled;
+        }
+        let dx = x - self.start_x;
+        let dy = y - self.start_y;
+        let (nx, ny, nw, nh) = if self.mode == 1 {
+            (
+                self.orig_rc.left + dx,
+                self.orig_rc.top + dy,
+                self.orig_rc.right - self.orig_rc.left,
+                self.orig_rc.bottom - self.orig_rc.top,
+            )
+        } else {
+            (
+                self.orig_rc.left,
+                self.orig_rc.top,
+                (self.orig_rc.right - self.orig_rc.left + dx).max(240),
+                (self.orig_rc.bottom - self.orig_rc.top + dy).max(160),
+            )
+        };
+        let next_rect = [nx, ny, nw, nh];
+        if next_rect != self.last_sent && time.wrapping_sub(prev_tick) >= 8 {
+            self.last_sent = next_rect;
+            AltMoveStep::Move { hwnd: self.hwnd, rect: next_rect }
+        } else {
+            AltMoveStep::Throttled
+        }
+    }
+
+    /// Returns `true` when the button-up event belongs to an Alt-Drag sequence and must be swallowed.
+    fn handle_button_up(&mut self, up_btn: u8, pure_left_alt: impl FnOnce() -> bool) -> bool {
+        if self.swallowed_btn == up_btn || self.mode == up_btn {
+            self.reset_all();
+            true
+        } else if self.mode != 0 && !pure_left_alt() {
+            self.mode = 0;
+            self.hwnd = 0;
+            false
+        } else {
+            false
+        }
+    }
+}
+
+#[inline]
+fn sync_alt_atomics(st: &AltDragState) {
+    ALT_DRAG_ACTIVE.store(st.mode != 0 && st.hwnd != 0, Ordering::Release);
+    ALT_SWALLOWED_BTN.store(st.swallowed_btn, Ordering::Release);
+}
+
 static ALT_STATE: Mutex<AltDragState> = Mutex::new(AltDragState {
     mode: 0,
     swallowed_btn: 0,
@@ -85,23 +185,80 @@ static ALT_STATE: Mutex<AltDragState> = Mutex::new(AltDragState {
 
 static SHIFT_DRAG_HWND: AtomicIsize = AtomicIsize::new(0);
 
+/// Returns true whenever at least one `WH_MOUSE_LL` feature is active so the low-level hook
+/// stays completely uninstalled (zero kernel hook overhead) when idle/disabled.
+pub fn should_install_mouse_hook_for_flags(
+    alt_drag: bool,
+    snap_zones: bool,
+    watch_external: bool,
+) -> bool {
+    alt_drag || snap_zones || watch_external
+}
+
+#[inline]
+fn should_install_mouse_hook() -> bool {
+    should_install_mouse_hook_for_flags(
+        ALT_DRAG_ENABLED.load(Ordering::Relaxed),
+        SNAP_ZONES_ENABLED.load(Ordering::Relaxed),
+        WATCH_EXTERNAL_CLICKS.load(Ordering::Relaxed),
+    )
+}
+
+#[inline]
+pub fn is_mouse_move_fast_path_bypass(msg: u32, alt_drag_active: bool) -> bool {
+    msg == WM_MOUSEMOVE && !alt_drag_active
+}
+
+fn sync_mouse_hook_state() {
+    let tid = MOUSE_HOOK_TID.load(Ordering::Acquire);
+    if tid != 0 {
+        unsafe {
+            let _ = PostThreadMessageW(tid, WM_SYNC_MOUSE_HOOK, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+unsafe fn sync_hook_handle(hhook: &mut Option<HHOOK>) -> bool {
+    let want = should_install_mouse_hook();
+    match (want, *hhook) {
+        (true, None) => {
+            *hhook = SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_proc), None, 0)
+                .ok()
+                .filter(|h| !h.0.is_null());
+            hhook.is_some()
+        }
+        (false, Some(h)) => {
+            let _ = UnhookWindowsHookEx(h);
+            *hhook = None;
+            true
+        }
+        _ => true,
+    }
+}
+
 pub fn set_alt_drag_enabled(enabled: bool) {
     ALT_DRAG_ENABLED.store(enabled, Ordering::Relaxed);
     if !enabled {
         let mut st = ALT_STATE.lock();
-        st.mode = 0;
-        st.hwnd = 0;
+        st.reset_all();
+        sync_alt_atomics(&st);
     }
+    sync_mouse_hook_state();
 }
 
 pub fn set_snap_zones_enabled(enabled: bool) {
     SNAP_ZONES_ENABLED.store(enabled, Ordering::Relaxed);
+    if !enabled {
+        SHIFT_DRAG_HWND.store(0, Ordering::Relaxed);
+    }
+    sync_mouse_hook_state();
 }
 
 /// Enables zero-overhead read-only click observation ONLY while a Crown popup is open, so clicking
 /// outside ALWAYS dismisses the popup on click #1 even when Windows Foreground Lock is active!
 pub fn set_watch_external_clicks(active: bool) {
     WATCH_EXTERNAL_CLICKS.store(active, Ordering::Relaxed);
+    sync_mouse_hook_state();
 }
 
 /// Event-driven WinEventHook listener + dedicated `aurora-mouse-hook` thread for `WH_MOUSE_LL`
@@ -151,14 +308,29 @@ impl ShellEventHooks {
         if let Ok(jh) = std::thread::Builder::new()
             .name("aurora-mouse-hook".into())
             .spawn(move || unsafe {
+                // Elevate priority so high-rate BT/2.4GHz mouse move packets are never starved by UI/background load.
+                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
                 let tid = GetCurrentThreadId();
-                let hhook = SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_proc), None, 0).ok();
-                let ok = hhook.is_some_and(|h| !h.0.is_null());
+                // Create the Win32 thread message queue upfront so PostThreadMessageW never races after ready_tx.
+                let mut msg = MSG::default();
+                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+
+                let mut hhook = None;
+                let ok = sync_hook_handle(&mut hhook);
+                if ok {
+                    MOUSE_HOOK_TID.store(tid, Ordering::Release);
+                }
                 let _ = ready_tx.send((tid, ok));
-                if let Some(h) = hhook.filter(|h| !h.0.is_null()) {
-                    let mut msg = MSG::default();
-                    while GetMessageW(&mut msg, None, 0, 0).0 > 0 {}
-                    let _ = UnhookWindowsHookEx(h);
+                if ok {
+                    while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                        if msg.message == WM_SYNC_MOUSE_HOOK {
+                            let _ = sync_hook_handle(&mut hhook);
+                        }
+                    }
+                    MOUSE_HOOK_TID.store(0, Ordering::Release);
+                    if let Some(h) = hhook.take() {
+                        let _ = UnhookWindowsHookEx(h);
+                    }
                 }
             })
         {
@@ -167,6 +339,7 @@ impl ShellEventHooks {
                     mouse_tid = Some(tid);
                     mouse_join = Some(jh);
                     mouse_hook_ok = true;
+                    sync_mouse_hook_state();
                 } else {
                     let _ = jh.join();
                 }
@@ -181,6 +354,7 @@ impl ShellEventHooks {
 
 impl Drop for ShellEventHooks {
     fn drop(&mut self) {
+        MOUSE_HOOK_TID.store(0, Ordering::Release);
         unsafe {
             for h in self.win_hooks.drain(..) {
                 let _ = UnhookWinEvent(h);
@@ -215,9 +389,7 @@ unsafe extern "system" fn win_event_proc(
     // - Also wake fullscreen/dodge detector (throttled to 120ms) when the foreground window resizes
     //   so entering/exiting fullscreen YouTube/Netflix/VLC hides & restores Dock instantaneously!
     if event == EVENT_OBJECT_LOCATIONCHANGE {
-        if SNAP_ZONES_ENABLED.load(Ordering::Relaxed)
-            && SHIFT_DRAG_HWND.load(Ordering::Relaxed) == h
-        {
+        if SHIFT_DRAG_HWND.load(Ordering::Relaxed) == h && SNAP_ZONES_ENABLED.load(Ordering::Relaxed) {
             let shift_down = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
             if shift_down {
                 if let Some(guard) = EVENT_TX.try_lock() {
@@ -230,30 +402,32 @@ unsafe extern "system" fn win_event_proc(
             }
             return;
         }
+        // Throttle BEFORE calling GetForegroundWindow() / GetWindowRect() so rapid animations never spam Win32 calls.
+        let prev = LAST_FG_LOC_TICK.load(Ordering::Relaxed);
+        if _time.wrapping_sub(prev) < 120 {
+            return;
+        }
         if hwnd == GetForegroundWindow() {
-            let prev = LAST_FG_LOC_TICK.load(Ordering::Relaxed);
-            if _time.wrapping_sub(prev) >= 120 {
-                let mut rc = RECT::default();
-                if GetWindowRect(hwnd, &mut rc).is_ok() {
-                    let rect_arr = [rc.left, rc.top, rc.right, rc.bottom];
-                    let changed = LAST_FG_LOC_RECT
-                        .try_lock()
-                        .map(|mut guard| {
-                            if *guard != (h, rect_arr) {
-                                *guard = (h, rect_arr);
-                                true
-                            } else {
-                                false
-                            }
-                        })
-                        .unwrap_or(false);
-                    if changed {
-                        LAST_FG_LOC_TICK.store(_time, Ordering::Relaxed);
-                        if let Some(guard) = EVENT_TX.try_lock() {
-                            if let Some(tx) = guard.as_ref() {
-                                let _ = tx.try_send(ShellHookEvent::WindowCatalogChanged { foreground_hwnd: h });
-                                post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
-                            }
+            let mut rc = RECT::default();
+            if GetWindowRect(hwnd, &mut rc).is_ok() {
+                let rect_arr = [rc.left, rc.top, rc.right, rc.bottom];
+                let changed = LAST_FG_LOC_RECT
+                    .try_lock()
+                    .map(|mut guard| {
+                        if *guard != (h, rect_arr) {
+                            *guard = (h, rect_arr);
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if changed {
+                    LAST_FG_LOC_TICK.store(_time, Ordering::Relaxed);
+                    if let Some(guard) = EVENT_TX.try_lock() {
+                        if let Some(tx) = guard.as_ref() {
+                            let _ = tx.try_send(ShellHookEvent::WindowCatalogChanged { foreground_hwnd: h });
+                            post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
                         }
                     }
                 }
@@ -291,10 +465,36 @@ unsafe extern "system" fn win_event_proc(
     }
 }
 
+#[inline]
+unsafe fn is_pure_left_alt_now() -> bool {
+    let lalt_down = (GetAsyncKeyState(VK_LMENU.0 as i32) as u16 & 0x8000) != 0;
+    if !lalt_down {
+        return false;
+    }
+    let ralt_down = (GetAsyncKeyState(VK_RMENU.0 as i32) as u16 & 0x8000) != 0;
+    let ctrl_down = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
+    is_pure_left_alt_drag(true, ralt_down, ctrl_down)
+}
+
 unsafe extern "system" fn low_level_mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && lparam.0 != 0 {
-        let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
         let msg = wparam.0 as u32;
+
+        // <50ns lock-free fast-path: normal WM_MOUSEMOVE (and wheel/aux events) bypass ALL
+        // GetAsyncKeyState syscalls and mutexes when no Left-Alt drag is active!
+        if is_mouse_move_fast_path_bypass(msg, ALT_DRAG_ACTIVE.load(Ordering::Relaxed)) {
+            return CallNextHookEx(None, code, wparam, lparam);
+        }
+        if msg != WM_MOUSEMOVE
+            && msg != WM_LBUTTONDOWN
+            && msg != WM_RBUTTONDOWN
+            && msg != WM_LBUTTONUP
+            && msg != WM_RBUTTONUP
+        {
+            return CallNextHookEx(None, code, wparam, lparam);
+        }
+
+        let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
 
         // 0. Read-only click observation while a Crown popup is open (NEVER swallows the click!).
         //    Allows 1-click outside-dismiss even when Windows Foreground Lock blocked SetForegroundWindow!
@@ -313,7 +513,7 @@ unsafe extern "system" fn low_level_mouse_proc(code: i32, wparam: WPARAM, lparam
         }
 
         // 1. Shift+Drag drop detection for Snap Zones (non-blocking, NEVER swallows WM_LBUTTONUP!)
-        if msg == WM_LBUTTONUP {
+        if msg == WM_LBUTTONUP && SHIFT_DRAG_HWND.load(Ordering::Relaxed) != 0 {
             let drag_hwnd = SHIFT_DRAG_HWND.swap(0, Ordering::Relaxed);
             if drag_hwnd != 0 && SNAP_ZONES_ENABLED.load(Ordering::Relaxed) {
                 let shift_down = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
@@ -337,47 +537,39 @@ unsafe extern "system" fn low_level_mouse_proc(code: i32, wparam: WPARAM, lparam
         // 2. Industrial-safe Left-Alt+Drag ONLY (STRICTLY excludes Turkish AltGr / VK_RMENU & Ctrl+Alt!).
         //    ZERO blocking SetWindowPos inside WH_MOUSE_LL; NEVER swallows clicks if AltGr/Ctrl is active!
         if ALT_DRAG_ENABLED.load(Ordering::Relaxed) {
-            let lalt_down = (GetAsyncKeyState(VK_LMENU.0 as i32) as u16 & 0x8000) != 0;
-            let ralt_down = (GetAsyncKeyState(VK_RMENU.0 as i32) as u16 & 0x8000) != 0;
-            let ctrl_down = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
-            let pure_left_alt = is_pure_left_alt_drag(lalt_down, ralt_down, ctrl_down);
-
             match msg {
-                WM_LBUTTONDOWN | WM_RBUTTONDOWN if pure_left_alt => {
-                    let target = windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(info.pt);
-                    let root = GetAncestor(target, GA_ROOT);
-                    if !root.0.is_null() && !IsZoomed(root).as_bool() {
-                        let mut pid = 0u32;
-                        GetWindowThreadProcessId(root, Some(&mut pid));
-                        if pid != 0 && pid != std::process::id() {
-                            let mut cls_buf = [0u16; 64];
-                            let clen = GetClassNameW(root, &mut cls_buf) as usize;
-                            let cls = String::from_utf16_lossy(&cls_buf[..clen]);
-                            if !is_forbidden_alt_drag_class(&cls) {
-                                let mut rc = RECT::default();
-                                if GetWindowRect(root, &mut rc).is_ok() {
-                                    // Never intercept Left-Alt+Click on borderless fullscreen windows/games!
-                                    let hmon = MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST);
-                                    let mut mi = MONITORINFO {
-                                        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                                        ..Default::default()
-                                    };
-                                    let is_fullscreen = GetMonitorInfoW(hmon, &mut mi).as_bool()
-                                        && rc.left <= mi.rcMonitor.left + 2
-                                        && rc.top <= mi.rcMonitor.top + 2
-                                        && rc.right >= mi.rcMonitor.right - 2
-                                        && rc.bottom >= mi.rcMonitor.bottom - 2;
-                                    if !is_fullscreen {
-                                        if let Some(mut st) = ALT_STATE.try_lock() {
-                                            let btn = if msg == WM_LBUTTONDOWN { 1 } else { 2 };
-                                            st.mode = btn;
-                                            st.swallowed_btn = btn;
-                                            st.hwnd = root.0 as isize;
-                                            st.start_x = info.pt.x;
-                                            st.start_y = info.pt.y;
-                                            st.orig_rc = rc;
-                                            st.last_sent = [rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top];
-                                            return LRESULT(1);
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
+                    if is_pure_left_alt_now() {
+                        let target = windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(info.pt);
+                        let root = GetAncestor(target, GA_ROOT);
+                        if !root.0.is_null() && !IsZoomed(root).as_bool() {
+                            let mut pid = 0u32;
+                            GetWindowThreadProcessId(root, Some(&mut pid));
+                            if pid != 0 && pid != std::process::id() {
+                                let mut cls_buf = [0u16; 64];
+                                let clen = GetClassNameW(root, &mut cls_buf) as usize;
+                                let cls = String::from_utf16_lossy(&cls_buf[..clen]);
+                                if !is_forbidden_alt_drag_class(&cls) {
+                                    let mut rc = RECT::default();
+                                    if GetWindowRect(root, &mut rc).is_ok() {
+                                        // Never intercept Left-Alt+Click on borderless fullscreen windows/games!
+                                        let hmon = MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST);
+                                        let mut mi = MONITORINFO {
+                                            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                                            ..Default::default()
+                                        };
+                                        let is_fullscreen = GetMonitorInfoW(hmon, &mut mi).as_bool()
+                                            && rc.left <= mi.rcMonitor.left + 2
+                                            && rc.top <= mi.rcMonitor.top + 2
+                                            && rc.right >= mi.rcMonitor.right - 2
+                                            && rc.bottom >= mi.rcMonitor.bottom - 2;
+                                        if !is_fullscreen {
+                                            if let Some(mut st) = ALT_STATE.try_lock() {
+                                                let btn = if msg == WM_LBUTTONDOWN { 1 } else { 2 };
+                                                st.begin(btn, root.0 as isize, info.pt.x, info.pt.y, rc);
+                                                sync_alt_atomics(&st);
+                                                return LRESULT(1);
+                                            }
                                         }
                                     }
                                 }
@@ -386,79 +578,67 @@ unsafe extern "system" fn low_level_mouse_proc(code: i32, wparam: WPARAM, lparam
                     }
                 }
                 WM_MOUSEMOVE => {
+                    let pure_left_alt = is_pure_left_alt_now();
                     if let Some(mut st) = ALT_STATE.try_lock() {
-                        if st.mode != 0 && st.hwnd != 0 {
-                            let btn_still_down = if st.mode == 1 {
-                                (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0
-                            } else {
-                                (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0
-                            };
-                            if !pure_left_alt || !btn_still_down {
-                                st.mode = 0;
-                                st.hwnd = 0;
-                                if !btn_still_down {
-                                    st.swallowed_btn = 0;
-                                }
-                            } else {
-                                let dx = info.pt.x - st.start_x;
-                                let dy = info.pt.y - st.start_y;
-                                let (nx, ny, nw, nh) = if st.mode == 1 {
-                                    (
-                                        st.orig_rc.left + dx,
-                                        st.orig_rc.top + dy,
-                                        st.orig_rc.right - st.orig_rc.left,
-                                        st.orig_rc.bottom - st.orig_rc.top,
-                                    )
-                                } else {
-                                    (
-                                        st.orig_rc.left,
-                                        st.orig_rc.top,
-                                        (st.orig_rc.right - st.orig_rc.left + dx).max(240),
-                                        (st.orig_rc.bottom - st.orig_rc.top + dy).max(160),
-                                    )
-                                };
-                                let next_rect = [nx, ny, nw, nh];
-                                let prev_tick = LAST_ALT_MOVE_TICK.load(Ordering::Relaxed);
-                                let should_send = next_rect != st.last_sent
-                                    && info.time.wrapping_sub(prev_tick) >= 8;
-                                if should_send {
-                                    st.last_sent = next_rect;
-                                    LAST_ALT_MOVE_TICK.store(info.time, Ordering::Relaxed);
-                                    let drag_hwnd = st.hwnd;
-                                    drop(st);
-                                    // Dispatch window move off the WH_MOUSE_LL hook thread (<1 µs hook return!)
-                                    if let Some(guard) = EVENT_TX.try_lock() {
-                                        if let Some(tx) = guard.as_ref() {
-                                            let _ = tx.try_send(ShellHookEvent::AltDragMove {
-                                                hwnd: drag_hwnd,
-                                                x: nx,
-                                                y: ny,
-                                                w: nw,
-                                                h: nh,
-                                            });
-                                            post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
-                                        }
+                        let btn_still_down = match st.mode {
+                            1 => (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0,
+                            2 => (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0,
+                            _ => false,
+                        };
+                        let prev_tick = LAST_ALT_MOVE_TICK.load(Ordering::Relaxed);
+                        match st.step_move(
+                            info.pt.x,
+                            info.pt.y,
+                            info.time,
+                            prev_tick,
+                            pure_left_alt,
+                            btn_still_down,
+                        ) {
+                            AltMoveStep::Inactive | AltMoveStep::Cancelled => {
+                                sync_alt_atomics(&st);
+                            }
+                            AltMoveStep::Throttled => {}
+                            AltMoveStep::Move { hwnd: drag_hwnd, rect: [nx, ny, nw, nh] } => {
+                                LAST_ALT_MOVE_TICK.store(info.time, Ordering::Relaxed);
+                                drop(st);
+                                // Dispatch window move off the WH_MOUSE_LL hook thread (<1 µs hook return!)
+                                if let Some(guard) = EVENT_TX.try_lock() {
+                                    if let Some(tx) = guard.as_ref() {
+                                        let _ = tx.try_send(ShellHookEvent::AltDragMove {
+                                            hwnd: drag_hwnd,
+                                            x: nx,
+                                            y: ny,
+                                            w: nw,
+                                            h: nh,
+                                        });
+                                        post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
                                     }
                                 }
                             }
                         }
                     }
                 }
-                WM_LBUTTONUP | WM_RBUTTONUP => {
+                WM_LBUTTONUP | WM_RBUTTONUP
+                    if ALT_DRAG_ACTIVE.load(Ordering::Relaxed)
+                        || ALT_SWALLOWED_BTN.load(Ordering::Relaxed) != 0 =>
+                {
                     if let Some(mut st) = ALT_STATE.try_lock() {
                         let up_btn = if msg == WM_LBUTTONUP { 1 } else { 2 };
-                        if st.swallowed_btn == up_btn || st.mode == up_btn {
-                            st.mode = 0;
-                            st.swallowed_btn = 0;
-                            st.hwnd = 0;
+                        let swallow = st.handle_button_up(up_btn, || is_pure_left_alt_now());
+                        sync_alt_atomics(&st);
+                        if swallow {
                             return LRESULT(1);
-                        } else if st.mode != 0 && !pure_left_alt {
-                            st.mode = 0;
-                            st.hwnd = 0;
                         }
                     }
                 }
                 _ => {}
+            }
+        } else if ALT_DRAG_ACTIVE.load(Ordering::Relaxed)
+            || ALT_SWALLOWED_BTN.load(Ordering::Relaxed) != 0
+        {
+            if let Some(mut st) = ALT_STATE.try_lock() {
+                st.reset_all();
+                sync_alt_atomics(&st);
             }
         }
     }
@@ -833,4 +1013,120 @@ impl Drop for DwmLivePreviewWindow {
 
 unsafe extern "system" fn preview_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mouse_move_fast_path_bypasses_when_alt_drag_idle() {
+        assert!(is_mouse_move_fast_path_bypass(WM_MOUSEMOVE, false));
+        assert!(!is_mouse_move_fast_path_bypass(WM_MOUSEMOVE, true));
+        assert!(!is_mouse_move_fast_path_bypass(WM_LBUTTONDOWN, false));
+        assert!(!is_mouse_move_fast_path_bypass(WM_LBUTTONUP, false));
+        assert!(!is_mouse_move_fast_path_bypass(WM_RBUTTONDOWN, false));
+        assert!(!is_mouse_move_fast_path_bypass(WM_RBUTTONUP, false));
+    }
+
+    #[test]
+    fn alt_drag_state_transitions_and_swallow_preservation() {
+        let mut st = AltDragState::default();
+        let rc = RECT { left: 100, top: 200, right: 600, bottom: 500 };
+
+        // Idle move -> inactive
+        assert_eq!(
+            st.step_move(110, 210, 1000, 0, false, false),
+            AltMoveStep::Inactive
+        );
+
+        // Start Left-Alt + LMB move
+        st.begin(1, 0x1234, 150, 250, rc);
+        assert_eq!(st.mode, 1);
+        assert_eq!(st.swallowed_btn, 1);
+
+        // Move within 8ms throttle window -> Throttled
+        assert_eq!(
+            st.step_move(170, 280, 1004, 1000, true, true),
+            AltMoveStep::Throttled
+        );
+
+        // Move after >=8ms -> Move rect shifted by (+20, +30)
+        assert_eq!(
+            st.step_move(170, 280, 1010, 1000, true, true),
+            AltMoveStep::Move { hwnd: 0x1234, rect: [120, 230, 500, 300] }
+        );
+
+        // Releasing Alt before LMB stops active dragging, but preserves swallowed_btn=1
+        assert_eq!(
+            st.step_move(180, 290, 1020, 1010, false, true),
+            AltMoveStep::Cancelled
+        );
+        assert_eq!(st.mode, 0);
+        assert_eq!(st.hwnd, 0);
+        assert_eq!(st.swallowed_btn, 1);
+
+        // Unrelated RMB up does not clear LMB swallow
+        assert!(!st.handle_button_up(2, || false));
+        assert_eq!(st.swallowed_btn, 1);
+
+        // Matching LMB up IS swallowed and resets state completely
+        assert!(st.handle_button_up(1, || false));
+        assert_eq!(st.mode, 0);
+        assert_eq!(st.swallowed_btn, 0);
+        assert_eq!(st.hwnd, 0);
+    }
+
+    #[test]
+    fn alt_drag_resize_clamps_minimum_window_size() {
+        let mut st = AltDragState::default();
+        let rc = RECT { left: 50, top: 60, right: 350, bottom: 260 }; // 300x200
+        st.begin(2, 0xABCD, 340, 250, rc);
+
+        assert_eq!(
+            st.step_move(140, 50, 200, 100, true, true),
+            AltMoveStep::Move { hwnd: 0xABCD, rect: [50, 60, 240, 160] }
+        );
+
+        // Releasing button during move clears both mode and swallowed_btn
+        assert_eq!(
+            st.step_move(140, 50, 220, 200, true, false),
+            AltMoveStep::Cancelled
+        );
+        assert_eq!(st.mode, 0);
+        assert_eq!(st.swallowed_btn, 0);
+    }
+
+    #[test]
+    fn dynamic_mouse_hook_gating_flags() {
+        assert!(!should_install_mouse_hook_for_flags(false, false, false));
+        assert!(should_install_mouse_hook_for_flags(true, false, false));
+        assert!(should_install_mouse_hook_for_flags(false, true, false));
+        assert!(should_install_mouse_hook_for_flags(false, false, true));
+        assert!(should_install_mouse_hook_for_flags(true, true, true));
+    }
+
+    #[test]
+    fn shell_event_hooks_install_toggle_and_drop_cleanly() {
+        let (tx, _rx) = crossbeam_channel::bounded(8);
+        set_alt_drag_enabled(false);
+        set_snap_zones_enabled(false);
+        set_watch_external_clicks(false);
+
+        let hooks = ShellEventHooks::install(tx, 0);
+        assert!(hooks.mouse_hook_ok, "aurora-mouse-hook thread must start cleanly");
+
+        // Dynamically toggle hook installation on and back off
+        set_watch_external_clicks(true);
+        set_alt_drag_enabled(true);
+        set_snap_zones_enabled(true);
+        set_watch_external_clicks(false);
+        set_alt_drag_enabled(false);
+        set_snap_zones_enabled(false);
+
+        drop(hooks);
+        // Restore defaults
+        set_alt_drag_enabled(true);
+        set_snap_zones_enabled(true);
+    }
 }

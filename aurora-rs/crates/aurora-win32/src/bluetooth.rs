@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
 use aurora_core::BluetoothBatteryDevice;
-use windows::core::GUID;
+use windows::core::{w, GUID, PCWSTR};
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_Get_DevNode_PropertyW, CM_Get_Device_ID_ListW, CM_Get_Device_ID_List_SizeW,
-    CM_Locate_DevNodeW, CM_GETIDLIST_FILTER_PRESENT, CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS,
+    CM_Locate_DevNodeW, CM_GETIDLIST_FILTER_ENUMERATOR, CM_GETIDLIST_FILTER_PRESENT,
+    CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS,
 };
 use windows::Win32::Devices::Properties::{
     DEVPKEY_Device_ContainerId, DEVPKEY_Device_FriendlyName, DEVPKEY_NAME, DEVPROPKEY, DEVPROPTYPE,
@@ -28,6 +29,21 @@ const BASE_COMPUTER_CONTAINER: [u8; 16] = [
 ];
 const ZERO_CONTAINER: [u8; 16] = [0u8; 16];
 
+const BT_BATTERY_ENUMERATORS: &[PCWSTR] = &[
+    w!("BTHENUM"),
+    w!("BTHHFENUM"),
+    w!("BTHLE"),
+    w!("BTHLEDevice"),
+];
+
+const BT_CONTAINER_ENUMERATORS: &[PCWSTR] = &[
+    w!("BTHENUM"),
+    w!("BTHHFENUM"),
+    w!("BTHLE"),
+    w!("BTHLEDevice"),
+    w!("BTH"),
+];
+
 struct BtContainerAgg {
     primary_id: String,
     best_name: String,
@@ -37,21 +53,37 @@ struct BtContainerAgg {
     battery: Option<u8>,
 }
 
-/// Collects all `DEVPKEY_Device_ContainerId` GUIDs belonging to present Bluetooth PnP devnodes
-/// (`BTHENUM\`, `BTHHFENUM\`, `BTHLE`, `BTH\`). Used by CoreAudio to reliably detect Windows 10/11
-/// unified Bluetooth headset endpoints even when `"Hands-Free"` is omitted from the friendly name.
-pub fn collect_bluetooth_container_ids() -> HashSet<[u8; 16]> {
-    let mut ids = HashSet::new();
-    unsafe {
+/// Skips non-battery BLE GATT child service devnodes — notably `0x1812` (BLE HID mouse/keyboard),
+/// `0x1800` (Generic Access), `0x1801` (Generic Attribute), and `0x180A` (Device Information) —
+/// so periodic battery scans never open/probe active BLE HID mouse devnodes unnecessarily.
+/// Primary `BTHLE\DEV_*` and GATT Battery Service `0x180F` devnodes are always preserved.
+pub fn should_skip_bt_devnode_id(dev_id: &str) -> bool {
+    let upper = dev_id.to_ascii_uppercase();
+    if let Some(rest) = upper.strip_prefix("BTHLEDEVICE\\") {
+        return rest.starts_with("{00001800-")
+            || rest.starts_with("{00001801-")
+            || rest.starts_with("{0000180A-")
+            || rest.starts_with("{00001812-");
+    }
+    false
+}
+
+/// Enumerates ONLY present PnP devnodes under the specified Bluetooth enumerators via
+/// `CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT`, avoiding a full-system
+/// PnP device tree scan across unrelated USB/PCI/ACPI/HID devnodes.
+unsafe fn for_each_present_bt_devnode<F>(enumerators: &[PCWSTR], mut f: F)
+where
+    F: FnMut(&str, &str, u32),
+{
+    let flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
+    for &enum_name in enumerators {
         let mut len = 0u32;
-        if CM_Get_Device_ID_List_SizeW(&mut len, None, CM_GETIDLIST_FILTER_PRESENT) != CR_SUCCESS
-            || len == 0
-        {
-            return ids;
+        if CM_Get_Device_ID_List_SizeW(&mut len, enum_name, flags) != CR_SUCCESS || len == 0 {
+            continue;
         }
         let mut buf = vec![0u16; len as usize];
-        if CM_Get_Device_ID_ListW(None, &mut buf, CM_GETIDLIST_FILTER_PRESENT) != CR_SUCCESS {
-            return ids;
+        if CM_Get_Device_ID_ListW(enum_name, &mut buf, flags) != CR_SUCCESS {
+            continue;
         }
         for slice in buf.split(|&c| c == 0) {
             if slice.is_empty() {
@@ -59,11 +91,7 @@ pub fn collect_bluetooth_container_ids() -> HashSet<[u8; 16]> {
             }
             let dev_id = String::from_utf16_lossy(slice);
             let upper = dev_id.to_ascii_uppercase();
-            if !upper.starts_with("BTHENUM\\")
-                && !upper.starts_with("BTHHFENUM\\")
-                && !upper.starts_with("BTHLE")
-                && !upper.starts_with("BTH\\")
-            {
+            if should_skip_bt_devnode_id(&upper) {
                 continue;
             }
             let mut wide_id: Vec<u16> = slice.to_vec();
@@ -71,18 +99,30 @@ pub fn collect_bluetooth_container_ids() -> HashSet<[u8; 16]> {
             let mut devinst = 0u32;
             if CM_Locate_DevNodeW(
                 &mut devinst,
-                windows::core::PCWSTR(wide_id.as_ptr()),
+                PCWSTR(wide_id.as_ptr()),
                 CM_LOCATE_DEVNODE_NORMAL,
-            ) != CR_SUCCESS
+            ) == CR_SUCCESS
             {
-                continue;
+                f(&dev_id, &upper, devinst);
             }
+        }
+    }
+}
+
+/// Collects all `DEVPKEY_Device_ContainerId` GUIDs belonging to present Bluetooth PnP devnodes
+/// (`BTHENUM\`, `BTHHFENUM\`, `BTHLE`, `BTHLEDevice\`, `BTH\`). Used by CoreAudio to reliably
+/// detect Windows 10/11 unified Bluetooth headset endpoints even when `"Hands-Free"` is omitted
+/// from the friendly name.
+pub fn collect_bluetooth_container_ids() -> HashSet<[u8; 16]> {
+    let mut ids = HashSet::new();
+    unsafe {
+        for_each_present_bt_devnode(BT_CONTAINER_ENUMERATORS, |_, _, devinst| {
             if let Some(cid) = read_devnode_guid(devinst, &DEVPKEY_Device_ContainerId) {
                 if cid != ZERO_CONTAINER && cid != BASE_COMPUTER_CONTAINER {
                     ids.insert(cid);
                 }
             }
-        }
+        });
     }
     ids
 }
@@ -119,69 +159,31 @@ pub fn parse_guid_bytes(raw: &str) -> Option<[u8; 16]> {
     Some(out)
 }
 
-/// Zero-PowerShell, sub-5ms native `cfgmgr32.dll` PnP Bluetooth Live Device & Battery scanner.
-/// Groups all `BTHENUM` / `BTHLE` / `BTHLEDEVICE` devnodes by `DEVPKEY_Device_ContainerId`,
-/// filters strictly to **currently connected (`DEVPKEY_Device_IsConnected == true`)** devices
-/// so previously paired / offline devices with stale cached battery levels are NEVER shown!
+/// Zero-PowerShell, enumerator-scoped `cfgmgr32.dll` PnP Bluetooth Live Device & Battery scanner.
+/// Groups `BTHENUM` / `BTHHFENUM` / `BTHLE` / `BTHLEDevice` (excluding BLE HID & generic GATT
+/// service child devnodes) by `DEVPKEY_Device_ContainerId`, filters strictly to **currently
+/// connected (`DEVPKEY_Device_IsConnected == true`)** devices so previously paired / offline
+/// devices with stale cached battery levels are NEVER shown!
 pub fn query_bluetooth_batteries() -> Vec<BluetoothBatteryDevice> {
     let mut containers: HashMap<[u8; 16], BtContainerAgg> = HashMap::new();
 
     unsafe {
-        let mut len = 0u32;
-        if CM_Get_Device_ID_List_SizeW(&mut len, None, CM_GETIDLIST_FILTER_PRESENT) != CR_SUCCESS
-            || len == 0
-        {
-            return Vec::new();
-        }
-        let mut buf = vec![0u16; len as usize];
-        if CM_Get_Device_ID_ListW(None, &mut buf, CM_GETIDLIST_FILTER_PRESENT) != CR_SUCCESS {
-            return Vec::new();
-        }
-
-        for slice in buf.split(|&c| c == 0) {
-            if slice.is_empty() {
-                continue;
-            }
-            let dev_id = String::from_utf16_lossy(slice);
-            let upper = dev_id.to_ascii_uppercase();
-            if !upper.starts_with("BTHENUM\\")
-                && !upper.starts_with("BTHHFENUM\\")
-                && !upper.starts_with("BTHLE")
-            {
-                continue;
-            }
-
-            let mut wide_id: Vec<u16> = slice.to_vec();
-            wide_id.push(0);
-            let mut devinst = 0u32;
-            if CM_Locate_DevNodeW(
-                &mut devinst,
-                windows::core::PCWSTR(wide_id.as_ptr()),
-                CM_LOCATE_DEVNODE_NORMAL,
-            ) != CR_SUCCESS
-            {
-                continue;
-            }
-
+        for_each_present_bt_devnode(BT_BATTERY_ENUMERATORS, |dev_id, upper, devinst| {
             let Some(cid) = read_devnode_guid(devinst, &DEVPKEY_Device_ContainerId) else {
-                continue;
+                return;
             };
             if cid == ZERO_CONTAINER || cid == BASE_COMPUTER_CONTAINER {
-                continue;
+                return;
             }
 
             let is_primary_dev =
                 upper.starts_with("BTHENUM\\DEV_") || upper.starts_with("BTHLE\\DEV_");
             let is_connected = read_devnode_bool(devinst, &DEVPKEY_DEVICE_IS_CONNECTED);
             let batt = read_devnode_u8(devinst, &DEVPKEY_BLUETOOTH_BATTERY).filter(|&v| v <= 100);
-            let raw_name = read_devnode_string(devinst, &DEVPKEY_Device_FriendlyName)
-                .or_else(|| read_devnode_string(devinst, &DEVPKEY_NAME))
-                .unwrap_or_default();
-            let clean = clean_bt_name(&raw_name);
-            let prio = name_priority(&clean, is_primary_dev, &upper);
+            let need_name = containers.get(&cid).is_none_or(|e| e.name_priority < 3);
 
             let entry = containers.entry(cid).or_insert_with(|| BtContainerAgg {
-                primary_id: dev_id.clone(),
+                primary_id: dev_id.to_string(),
                 best_name: String::new(),
                 best_raw_name: String::new(),
                 name_priority: 0,
@@ -198,13 +200,20 @@ pub fn query_bluetooth_batteries() -> Vec<BluetoothBatteryDevice> {
                     entry.battery = Some(b);
                 }
             }
-            if prio > entry.name_priority && !clean.is_empty() {
-                entry.name_priority = prio;
-                entry.best_name = clean;
-                entry.best_raw_name = raw_name;
-                entry.primary_id = dev_id;
+            if need_name {
+                let raw_name = read_devnode_string(devinst, &DEVPKEY_Device_FriendlyName)
+                    .or_else(|| read_devnode_string(devinst, &DEVPKEY_NAME))
+                    .unwrap_or_default();
+                let clean = clean_bt_name(&raw_name);
+                let prio = name_priority(&clean, is_primary_dev, upper);
+                if prio > entry.name_priority && !clean.is_empty() {
+                    entry.name_priority = prio;
+                    entry.best_name = clean;
+                    entry.best_raw_name = raw_name;
+                    entry.primary_id = dev_id.to_string();
+                }
             }
-        }
+        });
     }
 
     let mut results = Vec::new();
@@ -441,5 +450,51 @@ mod tests {
                 assert!(d.battery_percent <= 100);
             }
         }
+    }
+
+    #[test]
+    fn skips_ble_hid_mouse_and_generic_gatt_service_devnodes() {
+        assert!(!should_skip_bt_devnode_id(
+            "BTHLE\\DEV_F3DB0D3464DB\\7&11AA79E&0&F3DB0D3464DB"
+        ));
+        assert!(!should_skip_bt_devnode_id(
+            "BTHLEDEVICE\\{0000180F-0000-1000-8000-00805F9B34FB}_DEV_VID&02046D_PID&B021_REV&0007_F3DB0D3464DB\\8&14AFE3D4&0&001D"
+        ));
+        assert!(should_skip_bt_devnode_id(
+            "BTHLEDEVICE\\{00001812-0000-1000-8000-00805F9B34FB}_DEV_VID&02046D_PID&B021_REV&0007_F3DB0D3464DB\\8&14AFE3D4&0&0021"
+        ));
+        assert!(should_skip_bt_devnode_id(
+            "bthledevice\\{00001800-0000-1000-8000-00805f9b34fb}_dev"
+        ));
+        assert!(should_skip_bt_devnode_id(
+            "BTHLEDEVICE\\{00001801-0000-1000-8000-00805F9B34FB}_DEV"
+        ));
+        assert!(should_skip_bt_devnode_id(
+            "BTHLEDEVICE\\{0000180A-0000-1000-8000-00805F9B34FB}_DEV"
+        ));
+        assert!(!should_skip_bt_devnode_id(
+            "BTHENUM\\{0000111E-0000-1000-8000-00805F9B34FB}_VID&000107E3_PID&2002\\7&23CAD901&0&405899596650_C00000000"
+        ));
+    }
+
+    #[test]
+    fn parses_bt_category_and_name_priority_cleanly() {
+        assert_eq!(classify_bt_category("Logitech Pebble"), "mouse");
+        assert_eq!(classify_bt_category("MX Master 3S"), "mouse");
+        assert_eq!(classify_bt_category("G435 Bluetooth Gaming Headset"), "headset");
+        assert_eq!(classify_bt_category("Keychron K3"), "keyboard");
+
+        assert_eq!(name_priority("Genel Erişim Profili", false, "BTHLEDEVICE\\X"), 0);
+        assert_eq!(name_priority("G435 Avrcp Transport", false, "BTHENUM\\X"), 0);
+        assert_eq!(name_priority("Logitech Pebble", true, "BTHLE\\DEV_F3DB"), 3);
+        assert_eq!(name_priority("G435 Headset", false, "BTHENUM\\{0000110B}"), 2);
+        assert_eq!(clean_bt_name("G435 Hands-Free AG Audio"), "G435");
+    }
+
+    #[test]
+    fn collect_bluetooth_container_ids_excludes_base_and_zero_containers() {
+        let cids = collect_bluetooth_container_ids();
+        assert!(!cids.contains(&ZERO_CONTAINER));
+        assert!(!cids.contains(&BASE_COMPUTER_CONTAINER));
     }
 }
