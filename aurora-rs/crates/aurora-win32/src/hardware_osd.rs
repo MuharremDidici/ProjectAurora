@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, AtomicU8, Ordering};
 use aurora_core::PhysicalRect;
 use crossbeam_channel::Sender;
 use parking_lot::Mutex;
@@ -8,7 +8,8 @@ use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-    KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_MENU, VK_NUMLOCK, VK_SHIFT,
+    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_MENU,
+    VK_NUMLOCK, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetMessageW, GetWindowRect, GetWindowTextW,
@@ -24,9 +25,12 @@ pub const VK_VOLUME_DOWN: u32 = 0xAE;
 pub const VK_VOLUME_UP: u32 = 0xAF;
 const VK_LWIN: u32 = 0x5B;
 const VK_RWIN: u32 = 0x5C;
+const VK_MENU_MASK: u16 = 0xE8; // Unassigned VK (PowerToys/AHK Start Menu mask)
 const VK_NONAME: u16 = 0xFC;
+const LLKHF_EXTENDED: u32 = 0x01;
 const LLKHF_INJECTED: u32 = 0x10;
 const LLKHF_ALTDOWN: u32 = 0x20;
+const WIN_TAP_TIMEOUT_MS: u64 = 650;
 
 /// Custom Win32 wake message posted to the primary UI HWND whenever a background thread or
 /// dedicated low-level hook thread enqueues an event — guarantees <0.5ms UI wakeup with 0% idle CPU!
@@ -53,11 +57,110 @@ static WAKE_HWND: AtomicIsize = AtomicIsize::new(0);
 static SUPPRESS_VOL: AtomicBool = AtomicBool::new(true);
 static WIN_KEY_OMNI: AtomicBool = AtomicBool::new(false);
 static LL_OMNI_FALLBACK: AtomicBool = AtomicBool::new(false);
-static WIN_PRESSED: AtomicBool = AtomicBool::new(false);
+static WIN_DOWN_MASK: AtomicU8 = AtomicU8::new(0);
 static WIN_DOWN_TICK: AtomicU64 = AtomicU64::new(0);
 static WIN_COMBO_USED: AtomicBool = AtomicBool::new(false);
 static ALT_SPACE_SWALLOWED: AtomicBool = AtomicBool::new(false);
 static ALT_SPACE_TICK: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct WinKeyDecision {
+    pub suppress_start_menu: bool,
+    pub emit_single_win_tap: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct WinKeyTracker {
+    pub down_mask: u8,
+    pub combo_used: bool,
+    pub down_tick: u64,
+}
+
+impl WinKeyTracker {
+    #[inline]
+    fn load_from_globals() -> Self {
+        Self {
+            down_mask: WIN_DOWN_MASK.load(Ordering::Relaxed),
+            combo_used: WIN_COMBO_USED.load(Ordering::Relaxed),
+            down_tick: WIN_DOWN_TICK.load(Ordering::Relaxed),
+        }
+    }
+
+    #[inline]
+    fn store_to_globals(self) {
+        WIN_DOWN_MASK.store(self.down_mask, Ordering::Relaxed);
+        WIN_COMBO_USED.store(self.combo_used, Ordering::Relaxed);
+        WIN_DOWN_TICK.store(self.down_tick, Ordering::Relaxed);
+    }
+
+    fn reset_globals() {
+        WIN_DOWN_MASK.store(0, Ordering::Relaxed);
+        WIN_COMBO_USED.store(false, Ordering::Relaxed);
+        WIN_DOWN_TICK.store(0, Ordering::Relaxed);
+    }
+
+    /// Advances the single-Win-tap vs Win+Combo state machine for a non-injected key event.
+    /// `async_win_down_mask` (`1` = LWin, `2` = RWin) reflects `GetAsyncKeyState` prior to hook
+    /// return, allowing automatic recovery if a previous Win KEYUP was lost on Lock/UAC.
+    pub(crate) fn on_key_event(
+        &mut self,
+        vk: u32,
+        is_down: bool,
+        is_up: bool,
+        other_mod_down: bool,
+        async_win_down_mask: u8,
+        now_ms: u64,
+    ) -> WinKeyDecision {
+        if vk == VK_LWIN || vk == VK_RWIN {
+            let bit: u8 = if vk == VK_LWIN { 1 } else { 2 };
+            if is_down {
+                // Drop any tracked Win bit whose physical key is no longer down in win32k
+                // (e.g. Win+L lock screen or UAC ate the previous KEYUP).
+                self.down_mask &= async_win_down_mask;
+                if self.down_mask == 0 {
+                    self.down_mask = bit;
+                    self.down_tick = now_ms;
+                    self.combo_used = other_mod_down;
+                } else {
+                    if (self.down_mask & !bit) != 0 || other_mod_down {
+                        self.combo_used = true;
+                    }
+                    self.down_mask |= bit;
+                }
+                return WinKeyDecision::default();
+            }
+            if is_up {
+                let was_this_down = (self.down_mask & bit) != 0;
+                self.down_mask &= !bit;
+                if !was_this_down {
+                    return WinKeyDecision::default();
+                }
+                if self.down_mask != 0 {
+                    // Other Win key is still held -> treat as multi-Win combo until final release.
+                    self.combo_used = true;
+                    return WinKeyDecision::default();
+                }
+                let used_combo = self.combo_used;
+                self.combo_used = false;
+                if !used_combo && !other_mod_down {
+                    let dt = now_ms.saturating_sub(self.down_tick);
+                    return WinKeyDecision {
+                        suppress_start_menu: true,
+                        emit_single_win_tap: dt <= WIN_TAP_TIMEOUT_MS,
+                    };
+                }
+                return WinKeyDecision::default();
+            }
+        } else if is_down
+            && vk != VK_MENU_MASK as u32
+            && vk != VK_NONAME as u32
+            && self.down_mask != 0
+        {
+            self.combo_used = true;
+        }
+        WinKeyDecision::default()
+    }
+}
 
 /// Runs `WH_KEYBOARD_LL` on a dedicated ultra-fast `GetMessageW` thread (<3 µs callback) so
 /// Windows 11's `LowLevelHooksTimeout` NEVER silently unhooks Aurora under any UI or GPU load!
@@ -90,8 +193,7 @@ impl LowLevelKeyboardHook {
         SUPPRESS_VOL.store(suppress_vol, Ordering::Relaxed);
         WIN_KEY_OMNI.store(win_omni, Ordering::Relaxed);
         LL_OMNI_FALLBACK.store(ll_omni_fallback, Ordering::Relaxed);
-        WIN_PRESSED.store(false, Ordering::Relaxed);
-        WIN_COMBO_USED.store(false, Ordering::Relaxed);
+        WinKeyTracker::reset_globals();
         ALT_SPACE_SWALLOWED.store(false, Ordering::Relaxed);
         *HOOK_TX.lock() = Some(tx);
 
@@ -131,8 +233,7 @@ impl LowLevelKeyboardHook {
         WIN_KEY_OMNI.store(win_omni, Ordering::Relaxed);
         LL_OMNI_FALLBACK.store(ll_omni_fallback, Ordering::Relaxed);
         if !win_omni {
-            WIN_PRESSED.store(false, Ordering::Relaxed);
-            WIN_COMBO_USED.store(false, Ordering::Relaxed);
+            WinKeyTracker::reset_globals();
         }
     }
 
@@ -156,20 +257,63 @@ impl Drop for LowLevelKeyboardHook {
     }
 }
 
-/// Injects a single harmless masked `VK_NONAME` (0xFC) KEYUP before `VK_LWIN`/`VK_RWIN` goes up
-/// so explorer.exe suppresses the native Start Menu cleanly WITHOUT ever sticking any real key!
-unsafe fn suppress_native_start_menu_mask() {
-    let seq = [INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: VIRTUAL_KEY(VK_NONAME),
-                dwFlags: KEYEVENTF_KEYUP,
-                ..Default::default()
+pub(crate) fn build_start_menu_mask_inputs(
+    win_vk: u32,
+    scan_code: u16,
+    extended: bool,
+) -> [INPUT; 3] {
+    let win_up_flags = if extended {
+        KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY
+    } else {
+        KEYEVENTF_KEYUP
+    };
+    [
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(VK_MENU_MASK),
+                    wScan: 0,
+                    dwFlags: Default::default(),
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
             },
         },
-    }];
-    let _ = SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(VK_MENU_MASK),
+                    wScan: 0,
+                    dwFlags: KEYEVENTF_KEYUP,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        },
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(win_vk as u16),
+                    wScan: scan_code,
+                    dwFlags: win_up_flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        },
+    ]
+}
+
+/// Atomically masks a lone `VK_LWIN`/`VK_RWIN` release with an unassigned `0xE8` KEYDOWN+KEYUP
+/// followed by the synthetic `win_vk` KEYUP so `win32k` processes the mask BEFORE Win goes up.
+/// Returning `true` lets the caller swallow the physical Win KEYUP (`LRESULT(1)`) so Start Menu /
+/// SearchHost never fires; returning `false` falls back to `CallNextHookEx` so Win never sticks!
+unsafe fn suppress_native_start_menu_mask(win_vk: u32, scan_code: u16, extended: bool) -> bool {
+    let seq = build_start_menu_mask_inputs(win_vk, scan_code, extended);
+    SendInput(&seq, std::mem::size_of::<INPUT>() as i32) == seq.len() as u32
 }
 
 unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -242,28 +386,39 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
 
         // 4. Single-tap Win key -> OmniSearch while preserving 100% of Win+Key shortcuts (Win+E/D/L/V/Shift+S).
         //    INDUSTRIAL GUARDS:
-        //    - NEVER swallows VK_LWIN / VK_RWIN down or up!
-        //    - 450ms tap window prevents stale WIN_PRESSED across UAC / elevated apps!
-        //    - Checks Ctrl/Alt/Shift modifiers so combos NEVER misfire!
+        //    - Passes Win KEYDOWN through untouched and passes Win+Key KEYUP through untouched.
+        //    - On lone Win KEYUP, atomically injects 0xE8 DOWN+UP + synthetic Win KEYUP and swallows
+        //      the physical Win KEYUP so win32k never triggers StartMenuExperienceHost/SearchHost.
+        //    - Recovers cleanly if Win KEYUP was lost on Lock Screen (Win+L) or UAC/elevated windows.
+        //    - Ignores held auto-repeat KEYDOWNs cleanly and supports taps up to 650ms.
         if !is_injected && WIN_KEY_OMNI.load(Ordering::Relaxed) {
-            if vk == VK_LWIN || vk == VK_RWIN {
-                let now = GetTickCount64();
-                let other_mod = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0
-                    || (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0
-                    || (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
-                if is_down {
-                    if !WIN_PRESSED.swap(true, Ordering::Relaxed) {
-                        WIN_DOWN_TICK.store(now, Ordering::Relaxed);
-                        WIN_COMBO_USED.store(other_mod, Ordering::Relaxed);
-                    } else if other_mod {
-                        WIN_COMBO_USED.store(true, Ordering::Relaxed);
-                    }
-                } else if is_up {
-                    let was_down = WIN_PRESSED.swap(false, Ordering::Relaxed);
-                    let used_combo = WIN_COMBO_USED.swap(false, Ordering::Relaxed);
-                    let dt = now.saturating_sub(WIN_DOWN_TICK.load(Ordering::Relaxed));
-                    if was_down && !used_combo && !other_mod && dt <= 450 {
-                        suppress_native_start_menu_mask();
+            let is_win_key = vk == VK_LWIN || vk == VK_RWIN;
+            if is_win_key || (is_down && WIN_DOWN_MASK.load(Ordering::Relaxed) != 0) {
+                let (other_mod, async_win_mask, now) = if is_win_key {
+                    let other_mod = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0
+                        || (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0
+                        || (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0
+                        || (kb.flags.0 & LLKHF_ALTDOWN) != 0;
+                    let async_lwin = (GetAsyncKeyState(VK_LWIN as i32) as u16 & 0x8000) != 0;
+                    let async_rwin = (GetAsyncKeyState(VK_RWIN as i32) as u16 & 0x8000) != 0;
+                    let async_mask = (u8::from(async_lwin)) | (u8::from(async_rwin) << 1);
+                    (other_mod, async_mask, GetTickCount64())
+                } else {
+                    (false, 0, 0)
+                };
+
+                let mut tracker = WinKeyTracker::load_from_globals();
+                let decision =
+                    tracker.on_key_event(vk, is_down, is_up, other_mod, async_win_mask, now);
+                tracker.store_to_globals();
+
+                if decision.suppress_start_menu {
+                    let masked_and_released = suppress_native_start_menu_mask(
+                        vk,
+                        kb.scanCode as u16,
+                        (kb.flags.0 & LLKHF_EXTENDED) != 0,
+                    );
+                    if decision.emit_single_win_tap {
                         if let Some(guard) = HOOK_TX.try_lock() {
                             if let Some(tx) = guard.as_ref() {
                                 let _ = tx.try_send(LowLevelKeyEvent::SingleWinKeyTapped);
@@ -271,9 +426,10 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
                             }
                         }
                     }
+                    if masked_and_released {
+                        return LRESULT(1);
+                    }
                 }
-            } else if is_down && vk != VK_NONAME as u32 && WIN_PRESSED.load(Ordering::Relaxed) {
-                WIN_COMBO_USED.store(true, Ordering::Relaxed);
             }
         }
     }
@@ -436,5 +592,205 @@ pub fn compute_next_volume_step(current_pct: u8, step_up: bool) -> u8 {
         ((current_pct / 2) * 2 + 2).min(100)
     } else {
         current_pct.saturating_sub(2)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_lwin_and_rwin_taps_suppress_start_menu_and_trigger_omni() {
+        let mut tracker = WinKeyTracker::default();
+        for win_vk in [VK_LWIN, VK_RWIN] {
+            let down = tracker.on_key_event(win_vk, true, false, false, 0, 1000);
+            assert_eq!(down, WinKeyDecision::default());
+
+            let up = tracker.on_key_event(win_vk, false, true, false, 0, 1065);
+            assert_eq!(
+                up,
+                WinKeyDecision {
+                    suppress_start_menu: true,
+                    emit_single_win_tap: true,
+                }
+            );
+            assert_eq!(tracker.down_mask, 0);
+            assert!(!tracker.combo_used);
+        }
+    }
+
+    #[test]
+    fn held_win_repeats_preserve_original_press_time_up_to_timeout() {
+        let mut tracker = WinKeyTracker::default();
+        assert_eq!(
+            tracker.on_key_event(VK_LWIN, true, false, false, 0, 1000),
+            WinKeyDecision::default()
+        );
+        // Simulate auto-repeat KEYDOWNs while LWIN is physically held (async mask = 1).
+        for t in [1450, 1500, 1550, 1600] {
+            assert_eq!(
+                tracker.on_key_event(VK_LWIN, true, false, false, 1, t),
+                WinKeyDecision::default()
+            );
+        }
+        // Release at 620ms (within 650ms window, > old 450ms window) -> still opens Omni & masks!
+        assert_eq!(
+            tracker.on_key_event(VK_LWIN, false, true, false, 1, 1620),
+            WinKeyDecision {
+                suppress_start_menu: true,
+                emit_single_win_tap: true,
+            }
+        );
+
+        // Long hold > 650ms without any combo -> does not open Omni, still suppresses Start Menu.
+        assert_eq!(
+            tracker.on_key_event(VK_LWIN, true, false, false, 0, 2000),
+            WinKeyDecision::default()
+        );
+        assert_eq!(
+            tracker.on_key_event(VK_LWIN, true, false, false, 1, 2500),
+            WinKeyDecision::default()
+        );
+        assert_eq!(
+            tracker.on_key_event(VK_LWIN, false, true, false, 1, 2850),
+            WinKeyDecision {
+                suppress_start_menu: true,
+                emit_single_win_tap: false,
+            }
+        );
+    }
+
+    #[test]
+    fn win_shortcuts_are_preserved_without_masking_or_omni() {
+        let mut tracker = WinKeyTracker::default();
+        // Win+E, Win+D, Win+L, Win+V, Win+Tab, Win+Left, Win+R
+        for key in [0x45u32, 0x44, 0x4C, 0x56, 0x09, 0x25, 0x52] {
+            assert_eq!(
+                tracker.on_key_event(VK_LWIN, true, false, false, 0, 100),
+                WinKeyDecision::default()
+            );
+            assert_eq!(
+                tracker.on_key_event(key, true, false, false, 1, 120),
+                WinKeyDecision::default()
+            );
+            assert_eq!(
+                tracker.on_key_event(key, false, true, false, 1, 150),
+                WinKeyDecision::default()
+            );
+            assert_eq!(
+                tracker.on_key_event(VK_LWIN, false, true, false, 0, 180),
+                WinKeyDecision::default()
+            );
+        }
+
+        // Win+Shift+S (Win first, then Shift, then S)
+        tracker.on_key_event(VK_LWIN, true, false, false, 0, 300);
+        tracker.on_key_event(VK_SHIFT.0 as u32, true, false, false, 1, 310);
+        tracker.on_key_event(0x53, true, false, true, 1, 320);
+        assert_eq!(
+            tracker.on_key_event(VK_LWIN, false, true, true, 0, 350),
+            WinKeyDecision::default()
+        );
+
+        // Ctrl+Win (modifier held BEFORE Win)
+        tracker.on_key_event(VK_LWIN, true, false, true, 0, 400);
+        assert_eq!(
+            tracker.on_key_event(VK_LWIN, false, true, false, 0, 430),
+            WinKeyDecision::default()
+        );
+    }
+
+    #[test]
+    fn stale_win_state_after_lock_or_uac_recovers_on_next_tap() {
+        let mut tracker = WinKeyTracker::default();
+        // User presses Win+L -> LWin KEYUP is eaten by the lock screen.
+        tracker.on_key_event(VK_LWIN, true, false, false, 0, 1000);
+        tracker.on_key_event(0x4C, true, false, false, 1, 1020);
+        assert_eq!(tracker.down_mask, 1);
+        assert!(tracker.combo_used);
+
+        // After unlocking, async_win_down_mask is 0 -> tapping either LWin or RWin recovers!
+        tracker.on_key_event(VK_LWIN, true, false, false, 0, 60_000);
+        assert_eq!(
+            tracker.on_key_event(VK_LWIN, false, true, false, 0, 60_050),
+            WinKeyDecision {
+                suppress_start_menu: true,
+                emit_single_win_tap: true,
+            }
+        );
+
+        // Repeat test for LWin lost -> next tap is RWin.
+        tracker.on_key_event(VK_LWIN, true, false, false, 0, 70_000);
+        tracker.on_key_event(0x4C, true, false, false, 1, 70_020);
+        tracker.on_key_event(VK_RWIN, true, false, false, 0, 80_000);
+        assert_eq!(
+            tracker.on_key_event(VK_RWIN, false, true, false, 0, 80_045),
+            WinKeyDecision {
+                suppress_start_menu: true,
+                emit_single_win_tap: true,
+            }
+        );
+    }
+
+    #[test]
+    fn rapid_double_win_tap_masks_start_menu_on_both_taps() {
+        let mut tracker = WinKeyTracker::default();
+        // Tap 1 (0..40ms)
+        tracker.on_key_event(VK_LWIN, true, false, false, 0, 1000);
+        let tap1 = tracker.on_key_event(VK_LWIN, false, true, false, 0, 1040);
+        // Tap 2 (100..145ms, within main.rs's 220ms toggleOmni debounce window)
+        tracker.on_key_event(VK_LWIN, true, false, false, 0, 1100);
+        let tap2 = tracker.on_key_event(VK_LWIN, false, true, false, 0, 1145);
+
+        let expected = WinKeyDecision {
+            suppress_start_menu: true,
+            emit_single_win_tap: true,
+        };
+        assert_eq!(tap1, expected);
+        assert_eq!(tap2, expected);
+    }
+
+    #[test]
+    fn simultaneous_lwin_and_rwin_does_not_misfire() {
+        let mut tracker = WinKeyTracker::default();
+        tracker.on_key_event(VK_LWIN, true, false, false, 0, 100);
+        tracker.on_key_event(VK_RWIN, true, false, false, 1, 120);
+        assert_eq!(
+            tracker.on_key_event(VK_LWIN, false, true, false, 2, 150),
+            WinKeyDecision::default()
+        );
+        assert_eq!(
+            tracker.on_key_event(VK_RWIN, false, true, false, 0, 180),
+            WinKeyDecision::default()
+        );
+    }
+
+    #[test]
+    fn mask_keys_do_not_poison_win_combo_state_and_send_input_sequence_is_atomic() {
+        let mut tracker = WinKeyTracker::default();
+        tracker.on_key_event(VK_LWIN, true, false, false, 0, 500);
+        tracker.on_key_event(VK_MENU_MASK as u32, true, false, false, 1, 510);
+        tracker.on_key_event(VK_NONAME as u32, true, false, false, 1, 515);
+        assert_eq!(
+            tracker.on_key_event(VK_LWIN, false, true, false, 0, 540),
+            WinKeyDecision {
+                suppress_start_menu: true,
+                emit_single_win_tap: true,
+            }
+        );
+
+        let seq = build_start_menu_mask_inputs(VK_LWIN, 0x5B, true);
+        unsafe {
+            assert_eq!(seq[0].Anonymous.ki.wVk, VIRTUAL_KEY(VK_MENU_MASK));
+            assert_eq!(seq[0].Anonymous.ki.dwFlags, Default::default());
+            assert_eq!(seq[1].Anonymous.ki.wVk, VIRTUAL_KEY(VK_MENU_MASK));
+            assert_eq!(seq[1].Anonymous.ki.dwFlags, KEYEVENTF_KEYUP);
+            assert_eq!(seq[2].Anonymous.ki.wVk, VIRTUAL_KEY(VK_LWIN as u16));
+            assert_eq!(seq[2].Anonymous.ki.wScan, 0x5B);
+            assert_eq!(
+                seq[2].Anonymous.ki.dwFlags,
+                KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY
+            );
+        }
     }
 }
