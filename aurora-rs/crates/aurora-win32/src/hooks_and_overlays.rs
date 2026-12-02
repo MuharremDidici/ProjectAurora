@@ -19,9 +19,10 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, IsWindowEnabled, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS,
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_CONTROL, VK_LBUTTON, VK_LMENU, VK_RBUTTON,
-    VK_RMENU, VK_SHIFT,
+    GetAsyncKeyState, IsWindowEnabled, RegisterHotKey, SendInput, UnregisterHotKey,
+    HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT,
+    MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VIRTUAL_KEY, VK_CONTROL, VK_LBUTTON, VK_LMENU, VK_LWIN,
+    VK_MENU, VK_RBUTTON, VK_RMENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -773,13 +774,51 @@ pub fn resolve_active_popup_target(hwnd: HWND) -> HWND {
     }
 }
 
-/// 5-Stage Deadlock-Free Industrial Foreground & Z-Order Engine (v5.0):
+const VK_MENU_MASK: u16 = 0xE8;
+
+/// Builds a balanced 4-event `[VK_MENU DOWN, 0xE8 DOWN, 0xE8 UP, VK_MENU UP]` sequence.
+/// Injecting this only when Windows 11 Foreground Lock resists `SetForegroundWindow` satisfies the
+/// kernel's foreground-unlock input check without activating any menu bar in the prior window or
+/// calling deadlock-prone `AttachThreadInput`.
+pub(crate) fn build_foreground_unlock_inputs() -> [INPUT; 4] {
+    let mk = |vk: u16, flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(vk),
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
+    [
+        mk(VK_MENU.0, Default::default()),
+        mk(VK_MENU_MASK, Default::default()),
+        mk(VK_MENU_MASK, KEYEVENTF_KEYUP),
+        mk(VK_MENU.0, KEYEVENTF_KEYUP),
+    ]
+}
+
+unsafe fn any_modifier_physically_down() -> bool {
+    [
+        VK_CONTROL.0 as i32,
+        VK_MENU.0 as i32,
+        VK_SHIFT.0 as i32,
+        VK_LWIN.0 as i32,
+        VK_RWIN.0 as i32,
+    ]
+    .into_iter()
+    .any(|vk| (GetAsyncKeyState(vk) as u16 & 0x8000) != 0)
+}
+
+/// 5-Stage Deadlock-Free Industrial Foreground & Z-Order Engine (v8.3.4):
 /// - NEVER calls `AttachThreadInput`, so foreign Electron/Java/UWP queues can NEVER deadlock!
 /// - Resolves active modal popups (`GetLastActivePopup`, fixes Java `SunAwtFrame` + `SunAwtDialog`).
-/// - Performs a safe non-hung `HWND_TOPMOST` → `HWND_NOTOPMOST` Z-order elevation bump so stubborn
-///   Java AWT/Swing, Qt, and Electron windows physically rise above competing windows even under
-///   Windows Foreground Lock (`WS_EX_NOACTIVATE` Dock clicks).
-/// - Finishes with verified `SetForegroundWindow` + `SwitchToThisWindow(target, true)` Alt-Tab focus handoff.
+/// - Restores iconic windows & lifts healthy non-topmost Z-order SYNCHRONOUSLY (`ShowWindow` /
+///   `SetWindowPos` without `SWP_ASYNCWINDOWPOS`) so later `BringWindowToTop` / `SetForegroundWindow`
+///   never race ahead of restore, while preserving `WS_EX_TOPMOST` windows in the topmost band.
+/// - Falls back to menu-masked `SendInput` (`VK_MENU` + `0xE8`) + `SwitchToThisWindow(target, true)`
+///   ONLY if Windows Foreground Lock (`WS_EX_NOACTIVATE` Dock clicks) still rejects activation.
 pub fn force_foreground_window(hwnd: HWND) {
     unsafe {
         if hwnd.0.is_null() || !IsWindow(hwnd).as_bool() {
@@ -787,15 +826,29 @@ pub fn force_foreground_window(hwnd: HWND) {
         }
 
         let target = resolve_active_popup_target(hwnd);
+        let hwnd_hung = target != hwnd && IsHungAppWindow(hwnd).as_bool();
+        let target_hung = IsHungAppWindow(target).as_bool();
 
-        // Stage 1: Restore iconic windows cleanly (both parent and active popup if distinct)
+        // Stage 1: Restore iconic windows synchronously when healthy (so Z-lift & focus never race restore)
         if target != hwnd && IsIconic(hwnd).as_bool() {
-            let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+            if hwnd_hung {
+                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+            } else {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
         }
         if IsIconic(target).as_bool() {
-            let _ = ShowWindowAsync(target, SW_RESTORE);
-        } else {
-            let _ = ShowWindowAsync(target, SW_SHOW);
+            if target_hung {
+                let _ = ShowWindowAsync(target, SW_RESTORE);
+            } else {
+                let _ = ShowWindow(target, SW_RESTORE);
+            }
+        } else if !IsWindowVisible(target).as_bool() {
+            if target_hung {
+                let _ = ShowWindowAsync(target, SW_SHOW);
+            } else {
+                let _ = ShowWindow(target, SW_SHOW);
+            }
         }
 
         // Stage 2: Grant explicit foreground transfer permission to target PID + ASFW_ANY
@@ -806,35 +859,27 @@ pub fn force_foreground_window(hwnd: HWND) {
         }
         let _ = AllowSetForegroundWindow(ASFW_ANY);
 
-        // Stage 3: Safe physical Z-order elevation bump for healthy non-topmost windows.
-        // Guaranteed never to leave a window stuck topmost (synchronous pair, guarded by IsHungAppWindow).
+        // Stage 3: Synchronous physical Z-order elevation bump for healthy windows;
+        // hung windows keep SWP_ASYNCWINDOWPOS, and WS_EX_TOPMOST windows NEVER get stripped with HWND_NOTOPMOST.
         let lift_z_order = |w: HWND| {
-            if w.0.is_null() || !IsWindow(w).as_bool() || IsHungAppWindow(w).as_bool() {
+            if w.0.is_null() || !IsWindow(w).as_bool() {
                 return;
             }
+            let hung = IsHungAppWindow(w).as_bool();
+            let base_flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
+            let flags = if hung {
+                base_flags | SWP_ASYNCWINDOWPOS
+            } else {
+                base_flags
+            };
             let ex = GetWindowLongPtrW(w, GWL_EXSTYLE) as u32;
             let was_topmost = (ex & WS_EX_TOPMOST.0) != 0;
-            if !was_topmost {
-                let topmost_ok = SetWindowPos(
-                    w,
-                    HWND_TOPMOST,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS,
-                )
-                .is_ok();
+            if was_topmost {
+                let _ = SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, flags);
+            } else {
+                let topmost_ok = SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, flags).is_ok();
                 if topmost_ok {
-                    let _ = SetWindowPos(
-                        w,
-                        HWND_NOTOPMOST,
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS,
-                    );
+                    let _ = SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
                 }
             }
         };
@@ -848,11 +893,20 @@ pub fn force_foreground_window(hwnd: HWND) {
         let _ = BringWindowToTop(target);
         let _ = SetForegroundWindow(target);
 
-        // Stage 5: Verified fallback via Alt-Tab native focus handoff when Windows Foreground Lock resists
+        // Stage 5: SwitchToThisWindow + menu-masked SendInput unlock if Foreground Lock resisted
         if GetForegroundWindow() != target {
             SwitchToThisWindow(target, true);
             let _ = BringWindowToTop(target);
             let _ = SetForegroundWindow(target);
+        }
+        if GetForegroundWindow() != target && !target_hung && !any_modifier_physically_down() {
+            let seq = build_foreground_unlock_inputs();
+            let _ = SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
+            let _ = BringWindowToTop(target);
+            let _ = SetForegroundWindow(target);
+            if GetForegroundWindow() != target {
+                SwitchToThisWindow(target, true);
+            }
         }
     }
 }
@@ -1128,5 +1182,20 @@ mod tests {
         // Restore defaults
         set_alt_drag_enabled(true);
         set_snap_zones_enabled(true);
+    }
+
+    #[test]
+    fn foreground_unlock_inputs_emit_balanced_menu_masked_alt_sequence() {
+        let seq = build_foreground_unlock_inputs();
+        unsafe {
+            assert_eq!(seq[0].Anonymous.ki.wVk, VK_MENU);
+            assert_eq!(seq[0].Anonymous.ki.dwFlags, Default::default());
+            assert_eq!(seq[1].Anonymous.ki.wVk, VIRTUAL_KEY(VK_MENU_MASK));
+            assert_eq!(seq[1].Anonymous.ki.dwFlags, Default::default());
+            assert_eq!(seq[2].Anonymous.ki.wVk, VIRTUAL_KEY(VK_MENU_MASK));
+            assert_eq!(seq[2].Anonymous.ki.dwFlags, KEYEVENTF_KEYUP);
+            assert_eq!(seq[3].Anonymous.ki.wVk, VK_MENU);
+            assert_eq!(seq[3].Anonymous.ki.dwFlags, KEYEVENTF_KEYUP);
+        }
     }
 }

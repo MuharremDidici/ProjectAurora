@@ -2776,7 +2776,12 @@ fn run_shell_host(
             }
             if needs_widgets_sync {
                 let elevate = state.widget_edit_mode || state.widgets.iter().any(|w| w.pinned_top);
-                ws.set_desktop_elevated(elevate);
+                if ws.set_desktop_elevated(elevate, state.widget_edit_mode) {
+                    crown.reassert_topmost_noactivate();
+                    for d in &docks {
+                        d.reassert_topmost_noactivate();
+                    }
+                }
             }
         }
 

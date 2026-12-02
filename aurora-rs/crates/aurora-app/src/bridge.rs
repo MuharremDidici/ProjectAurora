@@ -23,7 +23,7 @@ use aurora_win32::{
     activate_notification, activate_or_toggle_window, arrange_window, close_window,
     compute_next_volume_step, create_virtual_desktop, cycle_keyboard_layout,
     effective_dock_folders, enumerate_monitors, extract_title_progress_percent, focus_window,
-    format_size, friendly_folder_name, is_safe_external_uri, is_startup_enabled,
+    format_size, friendly_folder_name, is_safe_external_uri, is_startup_enabled, is_window_topmost,
     is_windows_apps_sandbox_path, launch_target, launch_target_with_args, lock_workstation,
     minimize_window, open_recycle_bin, open_task_view, open_windows_notification_center,
     render_qr_svg, repair_corrupted_windows_path, reveal_local_path, run_quick_shell_command,
@@ -3383,7 +3383,17 @@ pub fn handle_bridge_action(
                 if g.windows.is_empty() {
                     launch_dock_group_reliably(env, &g);
                 } else {
-                    activate_or_toggle_window(g.windows[0].hwnd);
+                    let h = g.windows[0].hwnd;
+                    if activate_or_toggle_window(h) {
+                        env.state.last_external_hwnd = h;
+                        env.state.last_focused_by_group.insert(key.into(), h);
+                        if is_window_topmost(h) {
+                            env.crown.reassert_topmost_noactivate();
+                            for d in env.docks.iter() {
+                                d.reassert_topmost_noactivate();
+                            }
+                        }
+                    }
                 }
             }
             *env.needs_state_push = true;
@@ -3404,12 +3414,23 @@ pub fn handle_bridge_action(
                 if wins.is_empty() {
                     launch_dock_group_reliably(env, &g);
                 } else if wins.len() == 1 {
-                    if from_wheel {
-                        focus_window(wins[0].hwnd);
+                    let h = wins[0].hwnd;
+                    let activated = if from_wheel {
+                        focus_window(h);
+                        true
                     } else {
-                        activate_or_toggle_window(wins[0].hwnd);
+                        activate_or_toggle_window(h)
+                    };
+                    if activated {
+                        env.state.last_external_hwnd = h;
+                        env.state.last_focused_by_group.insert(key.into(), h);
+                        if is_window_topmost(h) {
+                            env.crown.reassert_topmost_noactivate();
+                            for d in env.docks.iter() {
+                                d.reassert_topmost_noactivate();
+                            }
+                        }
                     }
-                    env.state.last_focused_by_group.insert(key.into(), wins[0].hwnd);
                 } else {
                     let active_idx = wins
                         .iter()
@@ -3436,6 +3457,12 @@ pub fn handle_bridge_action(
                     focus_window(target);
                     env.state.last_external_hwnd = target;
                     env.state.last_focused_by_group.insert(key.into(), target);
+                    if is_window_topmost(target) {
+                        env.crown.reassert_topmost_noactivate();
+                        for d in env.docks.iter() {
+                            d.reassert_topmost_noactivate();
+                        }
+                    }
                 }
             }
             *env.needs_state_push = true;
@@ -3454,6 +3481,12 @@ pub fn handle_bridge_action(
                     };
                     focus_window(target);
                     env.state.last_external_hwnd = target;
+                    if is_window_topmost(target) {
+                        env.crown.reassert_topmost_noactivate();
+                        for d in env.docks.iter() {
+                            d.reassert_topmost_noactivate();
+                        }
+                    }
                 }
             }
             *env.needs_state_push = true;
@@ -3463,13 +3496,25 @@ pub fn handle_bridge_action(
             if h != 0 {
                 focus_window(h);
                 env.state.last_external_hwnd = h;
+                if is_window_topmost(h) {
+                    env.crown.reassert_topmost_noactivate();
+                    for d in env.docks.iter() {
+                        d.reassert_topmost_noactivate();
+                    }
+                }
             }
             *env.needs_state_push = true;
         }
         "activateWindow" => {
             let h = i64_prop(msg, "hwnd", 0) as isize;
-            if h != 0 {
-                activate_or_toggle_window(h);
+            if h != 0 && activate_or_toggle_window(h) {
+                env.state.last_external_hwnd = h;
+                if is_window_topmost(h) {
+                    env.crown.reassert_topmost_noactivate();
+                    for d in env.docks.iter() {
+                        d.reassert_topmost_noactivate();
+                    }
+                }
             }
             *env.needs_state_push = true;
         }
@@ -3529,8 +3574,42 @@ pub fn handle_bridge_action(
         "toggleTopMost" => {
             let h = i64_prop(msg, "hwnd", env.state.last_external_hwnd as i64) as isize;
             if h != 0 {
-                let on = toggle_always_on_top(h);
-                env.post_toast("Üstte Tut", if on { "Pencere her zaman üstte sabitlendi." } else { "Üstte sabitleme kaldırıldı." }, None);
+                let res = toggle_always_on_top(h);
+                for w in &mut env.state.open_windows {
+                    if w.hwnd == h {
+                        w.is_top_most = res.is_top_most;
+                    }
+                }
+                for g in &mut env.state.dock_groups {
+                    for w in &mut g.windows {
+                        if w.hwnd == h {
+                            w.is_top_most = res.is_top_most;
+                        }
+                    }
+                }
+                if res.is_top_most {
+                    env.crown.reassert_topmost_noactivate();
+                    for d in env.docks.iter() {
+                        d.reassert_topmost_noactivate();
+                    }
+                }
+                if res.blocked_by_uipi {
+                    env.post_toast(
+                        "Üstte Tut (Yönetici Penceresi)",
+                        "Bu pencere yönetici yetkisiyle çalıştığı için Windows üstte sabitlemeyi engelledi.",
+                        None,
+                    );
+                } else {
+                    env.post_toast(
+                        "Üstte Tut",
+                        if res.is_top_most {
+                            "Pencere her zaman üstte sabitlendi."
+                        } else {
+                            "Üstte sabitleme kaldırıldı."
+                        },
+                        None,
+                    );
+                }
             }
             *env.needs_state_push = true;
         }

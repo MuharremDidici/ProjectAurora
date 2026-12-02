@@ -766,39 +766,64 @@ impl WebViewOverlaySurface {
         self.post_json(r#"{"type":"syncLayout"}"#);
     }
 
-    /// Toggles desktop-layer widget canvas between strictly behind apps (`HWND_BOTTOM`)
-    /// and temporarily elevated (`HWND_TOPMOST`) during Edit Mode or pinned-top widgets.
-    pub fn set_desktop_elevated(&mut self, elevated: bool) {
-        if !self.is_desktop_layer || self.desktop_elevated == elevated {
+    /// Re-asserts Aurora's topmost band cleanly without stealing keyboard focus (`SWP_NOACTIVATE`),
+    /// preventing newly pinned-top user windows or elevated desktop widgets from covering Dock/Crown.
+    pub fn reassert_topmost_noactivate(&self) {
+        if self.suppressed_fullscreen || (self.is_desktop_layer && !self.desktop_elevated) {
             return;
         }
-        self.desktop_elevated = elevated;
         unsafe {
-            if !self.bridge_ptr.is_null() {
-                (*self.bridge_ptr).pin_to_bottom = !elevated;
+            let _ = SetWindowPos(
+                self.hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    /// Toggles desktop-layer widget canvas between strictly behind apps (`HWND_BOTTOM`)
+    /// and temporarily elevated (`HWND_TOPMOST`) during Edit Mode or pinned-top widgets.
+    /// Returns `true` when the canvas transitioned from bottom-pinned into elevated topmost.
+    pub fn set_desktop_elevated(&mut self, elevated: bool, allow_activate: bool) -> bool {
+        if !self.is_desktop_layer {
+            return false;
+        }
+        let mut transitioned_up = false;
+        if self.desktop_elevated != elevated {
+            self.desktop_elevated = elevated;
+            transitioned_up = elevated;
+            unsafe {
+                if !self.bridge_ptr.is_null() {
+                    (*self.bridge_ptr).pin_to_bottom = !elevated;
+                }
+                let z = if elevated { HWND_TOPMOST } else { HWND_NOTOPMOST };
+                let _ = SetWindowPos(self.hwnd, z, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                if !elevated {
+                    let _ = SetWindowPos(
+                        self.hwnd,
+                        HWND_BOTTOM,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
             }
-            let z = if elevated { HWND_TOPMOST } else { HWND_NOTOPMOST };
-            let _ = SetWindowPos(self.hwnd, z, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             if !elevated {
-                let _ = SetWindowPos(
-                    self.hwnd,
-                    HWND_BOTTOM,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                );
+                let mut hs = self.hit_state.borrow_mut();
+                if hs.full_canvas {
+                    hs.full_canvas = false;
+                    hs.sync_rgn(self.hwnd);
+                }
             }
         }
-        if !elevated {
-            let mut hs = self.hit_state.borrow_mut();
-            if hs.full_canvas {
-                hs.full_canvas = false;
-                hs.sync_rgn(self.hwnd);
-            }
-        }
-        self.set_allow_activate(elevated);
+        self.set_allow_activate(allow_activate);
+        transitioned_up
     }
 
     pub fn set_suppressed_fullscreen(&mut self, suppressed: bool) {

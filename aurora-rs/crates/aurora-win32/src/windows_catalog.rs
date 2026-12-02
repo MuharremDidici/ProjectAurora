@@ -1,6 +1,5 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::atomic::{AtomicIsize, Ordering};
 use aurora_core::{AppWindowEntry, MonitorDescriptor, PhysicalRect};
 use windows::core::{PCWSTR, PWSTR};
 use windows::Win32::Foundation::{BOOL, ERROR_SUCCESS, HWND, LPARAM, RECT, WPARAM};
@@ -17,13 +16,13 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetIconInfo,
-    GetLastActivePopup, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SendMessageTimeoutW,
-    SetWindowPos, ShowWindowAsync, GA_ROOTOWNER, GCLP_HICON, GCLP_HICONSM, GWL_EXSTYLE,
-    HICON, HWND_NOTOPMOST, HWND_TOPMOST, ICON_BIG, ICON_SMALL, ICON_SMALL2, SMTO_ABORTIFHUNG,
-    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE,
-    SW_MINIMIZE, SW_RESTORE, WM_CLOSE, WM_GETICON, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    GetLastActivePopup, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
+    PostMessageW, SendMessageTimeoutW, SetWindowPos, ShowWindow, ShowWindowAsync, GA_ROOTOWNER,
+    GCLP_HICON, GCLP_HICONSM, GWL_EXSTYLE, GW_HWNDPREV, GW_OWNER, HICON, HWND_NOTOPMOST,
+    HWND_TOPMOST, ICON_BIG, ICON_SMALL, ICON_SMALL2, SMTO_ABORTIFHUNG, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+    WM_CLOSE, WM_GETICON, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
 use crate::appbar::is_native_taskbar_window;
@@ -267,13 +266,10 @@ pub fn query_process_meta(pid: u32) -> (String, String, Option<String>) {
     }
 }
 
-static LAST_DOCK_ACTIVATED_HWND: AtomicIsize = AtomicIsize::new(0);
-static LAST_DOCK_ACTIVATED_FG: AtomicIsize = AtomicIsize::new(0);
-
 /// Returns true ONLY if another genuine, titled, opaque, non-topmost, non-tool, non-shell
 /// user application window sits above `hwnd` in Z-order and meaningfully overlaps it.
 /// Filters out Windows 11 invisible helper/shadow/noactivate/transparent/CoreWindow frames
-/// that previously caused intermittent click-to-minimize failures!
+/// while treating distinct top-level sibling windows of the same PID as real occluders!
 unsafe fn is_window_occluded_by_normal_window(hwnd: HWND) -> bool {
     let mut target_rc = RECT::default();
     if DwmGetWindowAttribute(
@@ -287,17 +283,12 @@ unsafe fn is_window_occluded_by_normal_window(hwnd: HWND) -> bool {
     {
         return false;
     }
-    let mut target_pid = 0u32;
-    GetWindowThreadProcessId(hwnd, Some(&mut target_pid));
     let target_root = GetAncestor(hwnd, GA_ROOTOWNER);
+    let target_owner = GetWindow(hwnd, GW_OWNER).unwrap_or_default();
     let own_pid = std::process::id();
-    let mut cur = windows::Win32::UI::WindowsAndMessaging::GetWindow(
-        hwnd,
-        windows::Win32::UI::WindowsAndMessaging::GW_HWNDPREV,
-    )
-    .unwrap_or_default();
+    let mut cur = GetWindow(hwnd, GW_HWNDPREV).unwrap_or_default();
     let mut steps = 0usize;
-    while !cur.0.is_null() && steps < 64 {
+    while !cur.0.is_null() && steps < 512 {
         steps += 1;
         if IsWindowVisible(cur).as_bool() && !IsIconic(cur).as_bool() && !is_native_taskbar_window(cur) {
             let ex = GetWindowLongPtrW(cur, GWL_EXSTYLE) as u32;
@@ -309,8 +300,12 @@ unsafe fn is_window_occluded_by_normal_window(hwnd: HWND) -> bool {
                 let mut cpid = 0u32;
                 GetWindowThreadProcessId(cur, Some(&mut cpid));
                 let cur_root = GetAncestor(cur, GA_ROOTOWNER);
-                let same_app = cpid == target_pid || (!target_root.0.is_null() && cur_root == target_root);
-                if cpid != 0 && cpid != own_pid && !same_app {
+                let cur_owner = GetWindow(cur, GW_OWNER).unwrap_or_default();
+                let same_tree = cur == hwnd
+                    || cur_owner == hwnd
+                    || (!target_owner.0.is_null() && cur == target_owner)
+                    || (!target_root.0.is_null() && cur_root == target_root);
+                if cpid != 0 && cpid != own_pid && !same_tree {
                     // Must have a real non-empty title & must not be a shell/system/IME helper class
                     let title_len = GetWindowTextW(cur, &mut [0u16; 4]);
                     if title_len > 0 {
@@ -367,30 +362,48 @@ unsafe fn is_window_occluded_by_normal_window(hwnd: HWND) -> bool {
                 }
             }
         }
-        cur = windows::Win32::UI::WindowsAndMessaging::GetWindow(
-            cur,
-            windows::Win32::UI::WindowsAndMessaging::GW_HWNDPREV,
-        )
-        .unwrap_or_default();
+        cur = GetWindow(cur, GW_HWNDPREV).unwrap_or_default();
     }
     false
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TopMostToggleResult {
+    pub is_top_most: bool,
+    pub changed: bool,
+    pub blocked_by_uipi: bool,
+}
+
+pub fn is_window_topmost(hwnd_raw: isize) -> bool {
+    if hwnd_raw == 0 {
+        return false;
+    }
+    let hwnd = HWND(hwnd_raw as *mut _);
+    unsafe {
+        IsWindow(hwnd).as_bool() && ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32) & WS_EX_TOPMOST.0) != 0
+    }
+}
+
+#[inline]
+pub(crate) fn should_minimize_on_dock_toggle(not_minimized: bool, is_fg: bool, occluded: bool) -> bool {
+    not_minimized && is_fg && !occluded
 }
 
 pub fn focus_window(hwnd_raw: isize) {
     let hwnd = HWND(hwnd_raw as *mut _);
     crate::hooks_and_overlays::force_foreground_window(hwnd);
-    unsafe {
-        LAST_DOCK_ACTIVATED_HWND.store(hwnd_raw, Ordering::Relaxed);
-        LAST_DOCK_ACTIVATED_FG.store(GetForegroundWindow().0 as isize, Ordering::Relaxed);
-    }
 }
 
-pub fn activate_or_toggle_window(hwnd_raw: isize) {
+/// Activates/raises `hwnd_raw` cleanly, or minimizes it ONLY when it is genuinely visible, already
+/// foreground, and unobstructed. Returns `true` when activated/raised and `false` when minimized.
+pub fn activate_or_toggle_window(hwnd_raw: isize) -> bool {
     let hwnd = HWND(hwnd_raw as *mut _);
     unsafe {
+        if hwnd.0.is_null() || !IsWindow(hwnd).as_bool() {
+            return false;
+        }
         let target = crate::hooks_and_overlays::resolve_active_popup_target(hwnd);
         let fg = GetForegroundWindow();
-        let fg_raw = fg.0 as isize;
         let root_h = GetAncestor(hwnd, GA_ROOTOWNER);
         let fg_root = if !fg.0.is_null() {
             GetAncestor(fg, GA_ROOTOWNER)
@@ -401,26 +414,20 @@ pub fn activate_or_toggle_window(hwnd_raw: isize) {
             || fg == target
             || (!root_h.0.is_null() && fg_root == root_h);
 
-        // Also handle the case where Windows Foreground Lock resisted SetForegroundWindow when we
-        // raised `hwnd` on the previous click, yet `hwnd` is physically on top & unobstructed right now!
-        let was_last_raised_unchanged = LAST_DOCK_ACTIVATED_HWND.load(Ordering::Relaxed) == hwnd_raw
-            && LAST_DOCK_ACTIVATED_FG.load(Ordering::Relaxed) == fg_raw;
-
         let not_minimized = !IsIconic(hwnd).as_bool() && !IsIconic(target).as_bool();
-        if not_minimized
-            && (is_fg || was_last_raised_unchanged)
-            && !is_window_occluded_by_normal_window(target)
-        {
-            LAST_DOCK_ACTIVATED_HWND.store(0, Ordering::Relaxed);
-            LAST_DOCK_ACTIVATED_FG.store(0, Ordering::Relaxed);
+        if should_minimize_on_dock_toggle(
+            not_minimized,
+            is_fg,
+            is_window_occluded_by_normal_window(target),
+        ) {
             if target != hwnd {
                 let _ = ShowWindowAsync(target, SW_MINIMIZE);
             }
             let _ = ShowWindowAsync(hwnd, SW_MINIMIZE);
+            false
         } else {
             crate::hooks_and_overlays::force_foreground_window(hwnd);
-            LAST_DOCK_ACTIVATED_HWND.store(hwnd_raw, Ordering::Relaxed);
-            LAST_DOCK_ACTIVATED_FG.store(GetForegroundWindow().0 as isize, Ordering::Relaxed);
+            true
         }
     }
 }
@@ -433,21 +440,49 @@ pub fn close_window(hwnd_raw: isize) {
     unsafe { let _ = PostMessageW(HWND(hwnd_raw as *mut _), WM_CLOSE, WPARAM(0), LPARAM(0)); }
 }
 
-pub fn toggle_always_on_top(hwnd_raw: isize) -> bool {
+pub fn toggle_always_on_top(hwnd_raw: isize) -> TopMostToggleResult {
+    if hwnd_raw == 0 {
+        return TopMostToggleResult::default();
+    }
     let hwnd = HWND(hwnd_raw as *mut _);
     unsafe {
+        if !IsWindow(hwnd).as_bool() {
+            return TopMostToggleResult::default();
+        }
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-        let next = (ex & WS_EX_TOPMOST.0) == 0;
-        let _ = SetWindowPos(
-            hwnd,
-            if next { HWND_TOPMOST } else { HWND_NOTOPMOST },
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
-        );
-        next
+        let was_topmost = (ex & WS_EX_TOPMOST.0) != 0;
+        let want = !was_topmost;
+        let hung = IsHungAppWindow(hwnd).as_bool();
+
+        if want && IsIconic(hwnd).as_bool() {
+            if hung {
+                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
+            } else {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+        }
+
+        let target = crate::hooks_and_overlays::resolve_active_popup_target(hwnd);
+        let z_insert = if want { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        let flags = if hung {
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS
+        } else {
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+        };
+        let _ = SetWindowPos(hwnd, z_insert, 0, 0, 0, 0, flags);
+        if !target.0.is_null() && target != hwnd && IsWindow(target).as_bool() {
+            if want && IsIconic(target).as_bool() && !IsHungAppWindow(target).as_bool() {
+                let _ = ShowWindow(target, SW_RESTORE);
+            }
+            let _ = SetWindowPos(target, z_insert, 0, 0, 0, 0, flags);
+        }
+
+        let actual = ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32) & WS_EX_TOPMOST.0) != 0;
+        TopMostToggleResult {
+            is_top_most: actual,
+            changed: actual != was_topmost,
+            blocked_by_uipi: !hung && actual != want,
+        }
     }
 }
 
@@ -920,5 +955,19 @@ pub fn compute_snap_zones(work: PhysicalRect, preset: &str, gap: i32) -> Vec<(&'
                 ("Yan Panel (35%)", PhysicalRect::new(x + lw + gap, y, rw, h)),
             ]
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dock_toggle_only_minimizes_when_visible_foreground_and_unoccluded() {
+        assert!(should_minimize_on_dock_toggle(true, true, false));
+        assert!(!should_minimize_on_dock_toggle(false, true, false));
+        assert!(!should_minimize_on_dock_toggle(true, false, false));
+        assert!(!should_minimize_on_dock_toggle(true, true, true));
+        assert!(!should_minimize_on_dock_toggle(true, false, true));
     }
 }
