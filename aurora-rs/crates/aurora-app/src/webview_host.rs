@@ -86,20 +86,28 @@ struct DipRect {
     h: f64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RgnState {
+    Empty,
+    FullCanvas,
+    Rects(Vec<(i32, i32, i32, i32)>),
+}
+
 struct HitState {
     bounds_px: PhysicalRect,
     dpi_scale: f32,
     is_crown: bool,
     is_desktop_layer: bool,
     force_interactive: bool,
+    full_canvas: bool,
     viewport_w: f64,
     viewport_h: f64,
     rects: Vec<DipRect>,
-    last_rgn: Option<Vec<(i32, i32, i32, i32)>>,
+    last_rgn: Option<RgnState>,
 }
 
 impl HitState {
-    fn sync_rgn(&mut self, hwnd: HWND) {
+    fn compute_target_rgn(&self) -> RgnState {
         let max_w = self.bounds_px.width.max(1);
         let max_h = self.bounds_px.height.max(1);
         // INDUSTRIAL CLICK-THROUGH INVARIANT:
@@ -107,86 +115,116 @@ impl HitState {
         // `force_interactive` is true! Transparent pixels around open popups MUST pass straight
         // through the OS kernel to underlying apps so clicking outside NEVER feels blocked and
         // immediately triggers WM_ACTIVATE(WA_INACTIVE) to close the popup cleanly!
-        let target: Vec<(i32, i32, i32, i32)> = if self.rects.is_empty() {
-            if self.is_desktop_layer {
+        // Only the desktop widget layer during an active widget drag temporarily unclips the
+        // canvas so moving cards never disappear outside their pre-drag bounding box.
+        if self.is_desktop_layer && self.full_canvas {
+            return RgnState::FullCanvas;
+        }
+        if self.rects.is_empty() {
+            return if self.is_desktop_layer {
                 // Desktop widget layer uses exact empty region when no widgets are visible -> 0% desktop blocking!
-                Vec::new()
+                RgnState::Empty
             } else {
                 // Keep a minimal 1x1 non-intrusive region until first DOM hitRects arrives
-                vec![(0, 0, 1, 1)]
-            }
-        } else {
-            let sx = if self.viewport_w > 10.0 {
-                max_w as f64 / self.viewport_w
-            } else {
-                self.dpi_scale.max(1.0) as f64
+                RgnState::Rects(vec![(0, 0, 1, 1)])
             };
-            let sy = if self.viewport_h > 10.0 {
-                max_h as f64 / self.viewport_h
-            } else {
-                self.dpi_scale.max(1.0) as f64
-            };
-            let vw = if self.viewport_w > 10.0 {
-                self.viewport_w
-            } else {
-                max_w as f64 / self.dpi_scale.max(1.0) as f64
-            };
-            let vh = if self.viewport_h > 10.0 {
-                self.viewport_h
-            } else {
-                max_h as f64 / self.dpi_scale.max(1.0) as f64
-            };
+        }
 
-            self.rects
-                .iter()
-                .filter_map(|r| {
-                    if r.w <= 0.5 || r.h <= 0.5 {
-                        return None;
-                    }
-                    // Edge-to-edge Fixed Bar gets 0px extra top/side padding so WhatsApp / Antigravity
-                    // typing boxes right above the 44/52/60px bar are NEVER covered!
-                    let is_edge_bar =
-                        !self.is_crown && !self.is_desktop_layer && (r.w >= vw - 4.0 || r.h >= vh - 4.0);
-                    let (pad_l, pad_t, pad_r, pad_b) = if is_edge_bar {
-                        (0.0, 0.0, 0.0, 0.0)
-                    } else if self.is_desktop_layer {
-                        // Tight 10 DIP halo around desktop widgets keeps adjacent desktop icons 100% clickable!
-                        (10.0 * sx, 10.0 * sy, 10.0 * sx, 12.0 * sy)
-                    } else {
-                        // Generous 24 DIP shadow halo around floating pills/cards keeps CSS drop-shadows unclipped!
-                        (24.0 * sx, 20.0 * sy, 24.0 * sx, 26.0 * sy)
-                    };
-                    let x0 = ((r.x * sx - pad_l).floor() as i32).clamp(0, max_w);
-                    let y0 = ((r.y * sy - pad_t).floor() as i32).clamp(0, max_h);
-                    let x1 = (((r.x + r.w) * sx + pad_r).ceil() as i32).clamp(0, max_w);
-                    let y1 = (((r.y + r.h) * sy + pad_b).ceil() as i32).clamp(0, max_h);
-                    if x1 > x0 && y1 > y0 {
-                        Some((x0, y0, x1, y1))
-                    } else {
-                        None
-                    }
-                })
-                .collect()
+        let sx = if self.viewport_w > 10.0 {
+            max_w as f64 / self.viewport_w
+        } else {
+            self.dpi_scale.max(1.0) as f64
+        };
+        let sy = if self.viewport_h > 10.0 {
+            max_h as f64 / self.viewport_h
+        } else {
+            self.dpi_scale.max(1.0) as f64
+        };
+        let vw = if self.viewport_w > 10.0 {
+            self.viewport_w
+        } else {
+            max_w as f64 / self.dpi_scale.max(1.0) as f64
+        };
+        let vh = if self.viewport_h > 10.0 {
+            self.viewport_h
+        } else {
+            max_h as f64 / self.dpi_scale.max(1.0) as f64
         };
 
+        let rects: Vec<(i32, i32, i32, i32)> = self
+            .rects
+            .iter()
+            .filter_map(|r| {
+                if r.w <= 0.5 || r.h <= 0.5 {
+                    return None;
+                }
+                // Edge-to-edge Fixed Bar gets 0px extra top/side padding so WhatsApp / Antigravity
+                // typing boxes right above the 44/52/60px bar are NEVER covered!
+                let is_edge_bar =
+                    !self.is_crown && !self.is_desktop_layer && (r.w >= vw - 4.0 || r.h >= vh - 4.0);
+                let (pad_l, pad_t, pad_r, pad_b) = if is_edge_bar {
+                    (0.0, 0.0, 0.0, 0.0)
+                } else if self.is_desktop_layer {
+                    // Tight 10 DIP halo around desktop widgets keeps adjacent desktop icons 100% clickable!
+                    (10.0 * sx, 10.0 * sy, 10.0 * sx, 12.0 * sy)
+                } else {
+                    // Generous 24 DIP shadow halo around floating pills/cards keeps CSS drop-shadows unclipped!
+                    (24.0 * sx, 20.0 * sy, 24.0 * sx, 26.0 * sy)
+                };
+                let x0 = ((r.x * sx - pad_l).floor() as i32).clamp(0, max_w);
+                let y0 = ((r.y * sy - pad_t).floor() as i32).clamp(0, max_h);
+                let x1 = (((r.x + r.w) * sx + pad_r).ceil() as i32).clamp(0, max_w);
+                let y1 = (((r.y + r.h) * sy + pad_b).ceil() as i32).clamp(0, max_h);
+                if x1 > x0 && y1 > y0 {
+                    Some((x0, y0, x1, y1))
+                } else {
+                    None
+                }
+            })
+            .collect();
+
+        if rects.is_empty() {
+            RgnState::Empty
+        } else {
+            RgnState::Rects(rects)
+        }
+    }
+
+    fn sync_rgn(&mut self, hwnd: HWND) {
+        let target = self.compute_target_rgn();
         if self.last_rgn.as_ref() == Some(&target) {
             return;
         }
+        let max_w = self.bounds_px.width.max(1);
+        let max_h = self.bounds_px.height.max(1);
         unsafe {
-            let combined: HRGN = if target.is_empty() {
-                CreateRectRgn(0, 0, 0, 0)
-            } else {
-                let (x0, y0, x1, y1) = target[0];
-                let base = CreateRectRgn(x0, y0, x1, y1);
-                for &(ax0, ay0, ax1, ay1) in &target[1..] {
-                    let next = CreateRectRgn(ax0, ay0, ax1, ay1);
-                    let _ = CombineRgn(base, base, next, RGN_OR);
-                    let _ = DeleteObject(next);
+            match &target {
+                RgnState::FullCanvas => {
+                    if SetWindowRgn(hwnd, HRGN::default(), true) == 0 {
+                        let full = CreateRectRgn(0, 0, max_w, max_h);
+                        if SetWindowRgn(hwnd, full, true) == 0 {
+                            let _ = DeleteObject(full);
+                        }
+                    }
                 }
-                base
-            };
-            if SetWindowRgn(hwnd, combined, true) == 0 {
-                let _ = DeleteObject(combined);
+                RgnState::Empty => {
+                    let empty = CreateRectRgn(0, 0, 0, 0);
+                    if SetWindowRgn(hwnd, empty, true) == 0 {
+                        let _ = DeleteObject(empty);
+                    }
+                }
+                RgnState::Rects(rects) => {
+                    let (x0, y0, x1, y1) = rects[0];
+                    let base = CreateRectRgn(x0, y0, x1, y1);
+                    for &(ax0, ay0, ax1, ay1) in &rects[1..] {
+                        let next = CreateRectRgn(ax0, ay0, ax1, ay1);
+                        let _ = CombineRgn(base, base, next, RGN_OR);
+                        let _ = DeleteObject(next);
+                    }
+                    if SetWindowRgn(hwnd, base, true) == 0 {
+                        let _ = DeleteObject(base);
+                    }
+                }
             }
         }
         self.last_rgn = Some(target);
@@ -460,6 +498,7 @@ impl WebViewOverlaySurface {
             is_crown,
             is_desktop_layer,
             force_interactive: false,
+            full_canvas: false,
             viewport_w: 0.0,
             viewport_h: 0.0,
             rects: Vec::new(),
@@ -536,16 +575,24 @@ impl WebViewOverlaySurface {
             }
             if val.get("type").and_then(|v| v.as_str()) == Some("hitRects") {
                 let mut hs = hs_cb.borrow_mut();
-                let first_hit = hs.last_rgn.is_none()
-                    || hs.last_rgn.as_deref() == Some(&[(0, 0, 1, 1)])
-                    || hs.last_rgn.as_deref() == Some(&[]);
+                let first_hit = matches!(hs.last_rgn, None | Some(RgnState::Empty))
+                    || matches!(
+                        hs.last_rgn.as_ref(),
+                        Some(RgnState::Rects(r)) if r.as_slice() == [(0, 0, 1, 1)]
+                    );
                 if let Some(vw) = val.get("vw").and_then(|v| v.as_f64()) {
                     hs.viewport_w = vw;
                 }
                 if let Some(vh) = val.get("vh").and_then(|v| v.as_f64()) {
                     hs.viewport_h = vh;
                 }
-                if let Some(arr) = val.get("rects").and_then(|v| v.as_array()) {
+                let full_canvas = val
+                    .get("fullCanvas")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+                hs.full_canvas = hs.is_desktop_layer && full_canvas;
+                let arr_opt = val.get("rects").and_then(|v| v.as_array());
+                if let Some(arr) = arr_opt {
                     hs.rects.clear();
                     for item in arr {
                         let x = item.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -554,6 +601,8 @@ impl WebViewOverlaySurface {
                         let h = item.get("h").and_then(|v| v.as_f64()).unwrap_or(0.0);
                         hs.rects.push(DipRect { x, y, w, h });
                     }
+                }
+                if arr_opt.is_some() || hs.full_canvas {
                     hs.sync_rgn(hwnd);
                     if first_hit {
                         let _ = tx_cb.try_send(SurfaceMessage::Diag {
@@ -740,6 +789,13 @@ impl WebViewOverlaySurface {
                     0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                 );
+            }
+        }
+        if !elevated {
+            let mut hs = self.hit_state.borrow_mut();
+            if hs.full_canvas {
+                hs.full_canvas = false;
+                hs.sync_rgn(self.hwnd);
             }
         }
         self.set_allow_activate(elevated);
@@ -1092,4 +1148,84 @@ unsafe extern "system" fn host_wnd_proc(
     }
 
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn desktop_hit_state(w: i32, h: i32, dpi: f32) -> HitState {
+        HitState {
+            bounds_px: PhysicalRect {
+                x: 0,
+                y: 0,
+                width: w,
+                height: h,
+            },
+            dpi_scale: dpi,
+            is_crown: false,
+            is_desktop_layer: true,
+            force_interactive: false,
+            full_canvas: false,
+            viewport_w: (w as f64) / (dpi as f64),
+            viewport_h: (h as f64) / (dpi as f64),
+            rects: vec![DipRect {
+                x: 100.0,
+                y: 120.0,
+                w: 320.0,
+                h: 140.0,
+            }],
+            last_rgn: None,
+        }
+    }
+
+    #[test]
+    fn desktop_layer_uses_tight_halo_when_not_dragging() {
+        let hs = desktop_hit_state(1920, 1080, 1.0);
+        assert_eq!(
+            hs.compute_target_rgn(),
+            RgnState::Rects(vec![(90, 110, 430, 272)])
+        );
+    }
+
+    #[test]
+    fn desktop_layer_expands_to_full_canvas_during_drag_and_restores_on_drop() {
+        let mut hs = desktop_hit_state(2560, 1440, 1.25);
+        hs.full_canvas = true;
+        assert_eq!(hs.compute_target_rgn(), RgnState::FullCanvas);
+
+        // Moving the widget to a far corner and ending drag restores tight halo at the new position
+        hs.full_canvas = false;
+        hs.rects = vec![DipRect {
+            x: 1500.0,
+            y: 800.0,
+            w: 320.0,
+            h: 140.0,
+        }];
+        assert_eq!(
+            hs.compute_target_rgn(),
+            RgnState::Rects(vec![(1862, 987, 2288, 1190)])
+        );
+    }
+
+    #[test]
+    fn non_desktop_layer_never_expands_to_full_canvas() {
+        let mut hs = desktop_hit_state(1920, 1080, 1.0);
+        hs.is_desktop_layer = false;
+        hs.force_interactive = true;
+        hs.full_canvas = true;
+        assert_eq!(
+            hs.compute_target_rgn(),
+            RgnState::Rects(vec![(76, 100, 444, 286)])
+        );
+    }
+
+    #[test]
+    fn desktop_layer_empty_rects_without_drag_remains_empty() {
+        let mut hs = desktop_hit_state(1920, 1080, 1.0);
+        hs.rects.clear();
+        assert_eq!(hs.compute_target_rgn(), RgnState::Empty);
+        hs.full_canvas = true;
+        assert_eq!(hs.compute_target_rgn(), RgnState::FullCanvas);
+    }
 }

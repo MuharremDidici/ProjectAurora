@@ -1440,30 +1440,41 @@ function applyTheme(t, radiusPreset, eco) {
 }
 
 function reportHitRects() {
+    clearTimeout(hitTimer);
+    hitTimer = null;
+    const vw = window.innerWidth || 1920;
+    const vh = window.innerHeight || 1080;
+    const fullCanvas = Boolean(dragCtx);
     const rects = [];
-    const addEl = el => {
-        if (!el) return;
-        const r = el.getBoundingClientRect();
-        if (r.width > 4 && r.height > 4) {
-            rects.push({ x: Math.floor(r.left - 3), y: Math.floor(r.top - 3), w: Math.ceil(r.width + 6), h: Math.ceil(r.height + 6) });
+    if (fullCanvas) {
+        rects.push({ x: 0, y: 0, w: vw, h: vh });
+    } else {
+        const addEl = el => {
+            if (!el) return;
+            const r = el.getBoundingClientRect();
+            if (r.width > 4 && r.height > 4) {
+                rects.push({ x: Math.floor(r.left - 3), y: Math.floor(r.top - 3), w: Math.ceil(r.width + 6), h: Math.ceil(r.height + 6) });
+            }
+        };
+        if (state?.widgetEditMode) {
+            addEl(document.getElementById('editBanner'));
         }
-    };
-    if (state?.widgetEditMode) {
-        addEl(document.getElementById('editBanner'));
+        document.querySelectorAll('.widget-card').forEach(addEl);
+        const insp = document.getElementById('widgetInspector');
+        if (insp && insp.classList.contains('open')) addEl(insp);
     }
-    document.querySelectorAll('.widget-card').forEach(addEl);
-    const insp = document.getElementById('widgetInspector');
-    if (insp && insp.classList.contains('open')) addEl(insp);
     try {
         window.chrome.webview.postMessage({
             type: 'hitRects',
+            fullCanvas,
             rects,
-            vw: window.innerWidth || 1920,
-            vh: window.innerHeight || 1080
+            vw,
+            vh
         });
     } catch (_) {}
 }
 function scheduleHitRects() {
+    if (dragCtx) return;
     clearTimeout(hitTimer);
     hitTimer = setTimeout(reportHitRects, 28);
 }
@@ -3239,6 +3250,9 @@ function renderWidgets(force) {
     const canvas = document.getElementById('canvas');
     const widgets = state.widgets || [];
     const desiredIds = new Set(widgets.map(w => w.id));
+    if (dragCtx && (!state.widgetEditMode || state.widgetsLocked || !desiredIds.has(dragCtx.id))) {
+        cancelWidgetDrag(false);
+    }
     if (selectedWid && !desiredIds.has(selectedWid)) {
         selectedWid = null;
     }
@@ -3268,10 +3282,11 @@ function renderWidgets(force) {
             card = createWidgetCardElement(w);
         }
 
-        const nextClass = `widget-card w-sz-${size} w-kind-${kind} w-variant-${variant} skin-${skin}${w.id === selectedWid ? ' selected' : ''}`;
+        const isDraggingThis = Boolean(dragCtx && dragCtx.id === w.id);
+        const nextClass = `widget-card w-sz-${size} w-kind-${kind} w-variant-${variant} skin-${skin}${w.id === selectedWid ? ' selected' : ''}${isDraggingThis ? ' dragging' : ''}`;
         if (card.className !== nextClass) card.className = nextClass;
 
-        if (!dragCtx || dragCtx.id !== w.id) {
+        if (!isDraggingThis) {
             const leftPx = `${pos.left}px`;
             const topPx = `${pos.top}px`;
             if (card.style.left !== leftPx) card.style.left = leftPx;
@@ -3299,7 +3314,7 @@ function renderWidgets(force) {
         }
 
         const refNode = canvas.children[idx] || null;
-        if (refNode !== card) {
+        if (refNode !== card && (!isDraggingThis || !card.parentElement)) {
             canvas.insertBefore(card, refNode);
         }
     });
@@ -3428,9 +3443,25 @@ function startWidgetDrag(e, el, id) {
     if (!state?.widgetEditMode || state?.widgetsLocked || e.button !== 0) return;
     closeWidgetInspector();
     const r = el.getBoundingClientRect();
-    dragCtx = { id, el, offX: e.clientX - r.left, offY: e.clientY - r.top, curX: r.left, curY: r.top };
+    const curLeft = parseFloat(el.style.left);
+    const curTop = parseFloat(el.style.top);
+    const baseX = Number.isFinite(curLeft) ? curLeft : r.left;
+    const baseY = Number.isFinite(curTop) ? curTop : r.top;
+    dragCtx = {
+        id,
+        el,
+        pointerId: e.pointerId,
+        offX: e.clientX - baseX,
+        offY: e.clientY - baseY,
+        startX: baseX,
+        startY: baseY,
+        curX: baseX,
+        curY: baseY,
+        moved: false
+    };
     el.classList.add('dragging');
-    el.setPointerCapture?.(e.pointerId);
+    try { el.setPointerCapture?.(e.pointerId); } catch (_) {}
+    reportHitRects();
 }
 
 /* ═══════════ DELEGATED EVENT LISTENERS (EDIT BANNER, INSPECTOR, CANVAS) ═══════════ */
@@ -3632,6 +3663,7 @@ document.addEventListener('pointerdown', e => {
 
 document.addEventListener('pointermove', e => {
     if (!dragCtx) return;
+    if (dragCtx.pointerId != null && e.pointerId !== dragCtx.pointerId) return;
     const rawX = e.clientX - dragCtx.offX;
     const rawY = e.clientY - dragCtx.offY;
     const useSnap = (state?.widgetsSnapGrid !== false) && !e.shiftKey;
@@ -3639,32 +3671,71 @@ document.addEventListener('pointermove', e => {
     const candY = useSnap ? Math.round(rawY / 16) * 16 : Math.round(rawY);
     const snapX = Math.max(12, Math.min(window.innerWidth - dragCtx.el.offsetWidth - 12, candX));
     const snapY = Math.max(12, Math.min(window.innerHeight - dragCtx.el.offsetHeight - 12, candY));
+    if (snapX !== dragCtx.curX || snapY !== dragCtx.curY) {
+        dragCtx.moved = true;
+    }
     dragCtx.curX = snapX;
     dragCtx.curY = snapY;
     dragCtx.el.style.left = snapX + 'px';
     dragCtx.el.style.top = snapY + 'px';
 });
 
-function finishWidgetDrag() {
+function releaseDragCapture(d) {
+    try {
+        if (d.pointerId != null && d.el?.hasPointerCapture?.(d.pointerId)) {
+            d.el.releasePointerCapture(d.pointerId);
+        }
+    } catch (_) {}
+}
+
+function finishWidgetDrag(e) {
+    if (!dragCtx) return;
+    if (e && e.type === 'pointerup' && dragCtx.pointerId != null && e.pointerId !== dragCtx.pointerId) return;
+    const d = dragCtx;
+    dragCtx = null;
+    d.el.classList.remove('dragging');
+    releaseDragCapture(d);
+    if (d.moved) {
+        const vw = window.innerWidth || 1920;
+        const saveX = (d.curX > vw * 0.55) ? (d.curX - vw) : d.curX;
+        const w = (state?.widgets || []).find(x => x.id === d.id);
+        if (w) {
+            w.x = Math.round(saveX);
+            w.y = Math.round(d.curY);
+        }
+        send('updateDesktopWidget', { id: d.id, x: Math.round(saveX), y: Math.round(d.curY) });
+    }
+    reportHitRects();
+}
+
+function cancelWidgetDrag(revertPos) {
     if (!dragCtx) return;
     const d = dragCtx;
     dragCtx = null;
     d.el.classList.remove('dragging');
-    const vw = window.innerWidth || 1920;
-    const saveX = (d.curX > vw * 0.55) ? (d.curX - vw) : d.curX;
-    const w = (state?.widgets || []).find(x => x.id === d.id);
-    if (w) {
-        w.x = Math.round(saveX);
-        w.y = Math.round(d.curY);
+    releaseDragCapture(d);
+    if (revertPos && d.el?.isConnected) {
+        d.el.style.left = Math.round(d.startX) + 'px';
+        d.el.style.top = Math.round(d.startY) + 'px';
     }
-    send('updateDesktopWidget', { id: d.id, x: Math.round(saveX), y: Math.round(d.curY) });
-    scheduleHitRects();
+    reportHitRects();
 }
+
 document.addEventListener('pointerup', finishWidgetDrag);
 document.addEventListener('pointercancel', finishWidgetDrag);
+document.addEventListener('lostpointercapture', e => {
+    if (dragCtx && e.target === dragCtx.el) finishWidgetDrag();
+});
+window.addEventListener('blur', () => {
+    if (dragCtx) finishWidgetDrag();
+});
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden && dragCtx) finishWidgetDrag();
+});
 
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+        if (dragCtx) { cancelWidgetDrag(true); return; }
         if (inspectorWid) closeWidgetInspector();
         else if (state?.widgetEditMode) send('setWidgetEditMode', { active: false });
         return;
@@ -3708,7 +3779,7 @@ document.addEventListener('keydown', e => {
     w.x = Math.round(saveX);
     w.y = Math.round(nextTop);
     send('updateDesktopWidget', { id: w.id, x: w.x, y: w.y });
-    scheduleHitRects();
+    reportHitRects();
 });
 
 window.addEventListener('resize', () => { renderWidgets(true); scheduleHitRects(); });
