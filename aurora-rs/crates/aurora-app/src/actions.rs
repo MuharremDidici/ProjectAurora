@@ -254,7 +254,14 @@ fn canonical_app_key(raw: &str) -> String {
         "windowsterminal" | "wt" | "windows terminal" => "windowsterminal".into(),
         "calculatorapp" | "calculator" | "hesap makinesi" => "calculator".into(),
         "winstore.app" | "microsoft store" => "store".into(),
-        "systemsettings" | "ayarlar" | "settings" => "settings".into(),
+        "ms-settings:"
+        | "ms-settings"
+        | "windows ayarları"
+        | "windows ayarlari"
+        | "windows settings"
+        | "systemsettings"
+        | "ayarlar"
+        | "settings" => "settings".into(),
         "photosapp" | "microsoft.photos" | "photos" => "photos".into(),
         other => other.to_string(),
     }
@@ -328,16 +335,48 @@ fn compact_alnum(s: &str) -> String {
         .collect()
 }
 
+const GENERIC_MATCH_NOISE: &[&str] = &[
+    "com",
+    "org",
+    "net",
+    "app",
+    "desktop",
+    "electron",
+    "squirrel",
+    "microsoft",
+    "windows",
+    "google",
+    "software",
+    "stable",
+    "release",
+    "root",
+    "exe",
+    "client",
+    "main",
+    "helper",
+    "service",
+    "host",
+    "inc",
+    "corp",
+    "ltd",
+    "llc",
+    "browser",
+    "web",
+    "system",
+    "sistem",
+    "program",
+    "application",
+    "uygulama",
+];
+
 fn extract_pid_tokens(pid_low: &str) -> Vec<String> {
-    const NOISE: &[&str] = &[
-        "com", "org", "net", "app", "desktop", "electron", "squirrel", "microsoft", "windows",
-        "google", "software", "stable", "release", "root", "exe", "client", "main", "helper",
-        "service", "host", "inc", "corp", "ltd", "llc", "browser", "web",
-    ];
     let mut out = Vec::new();
     for raw in pid_low.split(['.', '_', '!', '/', '\\', '-', ':', ' ', '\t']) {
         let tok = compact_alnum(raw);
-        if tok.len() >= 3 && !NOISE.contains(&tok.as_str()) && !tok.bytes().all(|b| b.is_ascii_digit()) {
+        if tok.len() >= 3
+            && !GENERIC_MATCH_NOISE.contains(&tok.as_str())
+            && !tok.bytes().all(|b| b.is_ascii_digit())
+        {
             out.push(tok);
         }
     }
@@ -346,7 +385,7 @@ fn extract_pid_tokens(pid_low: &str) -> Vec<String> {
 
 fn push_candidate_aliases(out: &mut Vec<String>, raw_key: &str) {
     let compact = compact_alnum(raw_key);
-    if compact.len() < 3 {
+    if compact.len() < 3 || GENERIC_MATCH_NOISE.contains(&compact.as_str()) {
         return;
     }
     out.push(compact.clone());
@@ -389,7 +428,11 @@ fn group_candidate_keys(g: &DockAppGroup) -> Vec<String> {
     push_candidate_aliases(&mut keys, &g.group_key);
 
     let exe_trim = g.executable_path.trim();
-    if !exe_trim.is_empty() && !exe_trim.to_ascii_lowercase().starts_with("appsfolder:") {
+    if !exe_trim.is_empty()
+        && !exe_trim.to_ascii_lowercase().starts_with("appsfolder:")
+        && !exe_trim.contains("://")
+        && !exe_trim.ends_with(':')
+    {
         let stem = std::path::Path::new(exe_trim)
             .file_stem()
             .and_then(|s| s.to_str())
@@ -406,6 +449,7 @@ fn group_candidate_keys(g: &DockAppGroup) -> Vec<String> {
     }
     push_candidate_aliases(&mut keys, &g.display_name);
 
+    keys.retain(|k| !GENERIC_MATCH_NOISE.contains(&k.as_str()));
     keys.sort();
     keys.dedup();
     keys
@@ -1139,5 +1183,94 @@ mod tests {
         );
         let res_dot = compute_dock_group_badges(&groups, &dot_badges, &toasts, &HashMap::new());
         assert_eq!(res_dot.get("ms-teams"), Some(&(2, false)));
+    }
+
+    #[test]
+    fn windows_settings_pin_never_inherits_unrelated_windows_mail_or_defender_badges() {
+        assert_eq!(
+            normalize_group_key("ms-settings:", "Windows Ayarları"),
+            "settings"
+        );
+        assert_eq!(
+            normalize_group_key("SystemSettings.exe", "Ayarlar"),
+            "settings"
+        );
+
+        let groups = vec![
+            mk_group(
+                "settings",
+                "Windows Ayarları",
+                "ms-settings:",
+                None,
+                vec![],
+                false,
+            ),
+            mk_group(
+                "whatsapp",
+                "WhatsApp",
+                "appsfolder:5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
+                Some("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"),
+                vec![],
+                false,
+            ),
+            mk_group(
+                "ms-teams",
+                "Microsoft Teams",
+                "appsfolder:MSTeams_8wekyb3d8bbwe!MSTeams",
+                Some("MSTeams_8wekyb3d8bbwe!MSTeams"),
+                vec![],
+                false,
+            ),
+        ];
+
+        assert_eq!(
+            match_primary_id_to_group(
+                &groups[0],
+                "microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.mail"
+            ),
+            0
+        );
+        assert_eq!(
+            match_primary_id_to_group(&groups[0], "Windows.Defender.SecurityCenter"),
+            0
+        );
+
+        let badges = vec![
+            AppWpnBadge {
+                row_id: 71589,
+                primary_id: "microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.mail".into(),
+                count: Some(1),
+                is_dot: false,
+                arrival_ft: 1_000_000,
+                boot_id: 100,
+            },
+            AppWpnBadge {
+                row_id: 71590,
+                primary_id: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into(),
+                count: Some(3),
+                is_dot: false,
+                arrival_ft: 2_000_000,
+                boot_id: 200,
+            },
+            AppWpnBadge {
+                row_id: -1,
+                primary_id: "MSTeams_8wekyb3d8bbwe!MSTeams".into(),
+                count: Some(2),
+                is_dot: false,
+                arrival_ft: 2_000_000,
+                boot_id: 200,
+            },
+        ];
+
+        let mut live_toasts = HashMap::new();
+        live_toasts.insert(
+            "windows.defender.securitycenter".into(),
+            vec![(699960, 2_000_000)],
+        );
+
+        let res = compute_dock_group_badges(&groups, &badges, &live_toasts, &HashMap::new());
+        assert!(!res.contains_key("settings"), "settings must not inherit unrelated Windows badges");
+        assert_eq!(res.get("whatsapp"), Some(&(3, false)));
+        assert_eq!(res.get("ms-teams"), Some(&(2, false)));
     }
 }

@@ -557,6 +557,7 @@ pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot
          ORDER BY n.ArrivalTime DESC, n.Id DESC;"
     );
 
+    const MAX_STALE_PREBOOT_BADGE_AGE_FT: i64 = 30 * 86_400 * 10_000_000;
     let mut app_badges = Vec::new();
     let mut seen_badge_apps = HashSet::new();
     if let Ok(mut b_stmt) = conn.prepare(&badge_sql) {
@@ -572,6 +573,14 @@ pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot
             for (row_id, primary_id, bytes, expiry_ft, arrival_ft, boot_id) in rows.flatten() {
                 let pid_trim = primary_id.trim();
                 if pid_trim.is_empty() || (expiry_ft > 0 && expiry_ft < now_ft) {
+                    continue;
+                }
+                if boot_id > 0
+                    && current_boot_id > 0
+                    && boot_id < current_boot_id
+                    && arrival_ft > 0
+                    && now_ft.saturating_sub(arrival_ft) > MAX_STALE_PREBOOT_BADGE_AGE_FT
+                {
                     continue;
                 }
                 let pid_key = pid_trim.to_ascii_lowercase();
@@ -1535,5 +1544,54 @@ mod tests {
 
         drop(bridge);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_wpn_snapshot_ignores_ancient_preboot_badges_while_keeping_recent_ones() {
+        let cur_pid = std::process::id();
+        let db_path = std::env::temp_dir().join(format!("aurora_wpn_ancient_badge_{cur_pid}.db"));
+        let _ = std::fs::remove_file(&db_path);
+
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE NotificationHandler (RecordId INTEGER PRIMARY KEY, PrimaryId TEXT, HandlerType TEXT);
+             CREATE TABLE Notification (Id INTEGER PRIMARY KEY, HandlerId INTEGER, Type TEXT, Payload BLOB, ArrivalTime INTEGER, ExpiryTime INTEGER, DataVersion INTEGER, BootId INTEGER);",
+        )
+        .unwrap();
+        conn.execute_batch(
+            "INSERT INTO NotificationHandler (RecordId, PrimaryId, HandlerType) VALUES
+             (1, 'microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.mail', 'app:immersive'),
+             (2, '5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App', 'app:immersive');",
+        )
+        .unwrap();
+
+        let now_ft = unix_to_filetime(Utc::now().timestamp());
+        let sixty_days_ft: i64 = 60 * 86_400 * 10_000_000;
+        let one_day_ft: i64 = 86_400 * 10_000_000;
+
+        conn.execute(
+            "INSERT INTO Notification (Id, HandlerId, Type, Payload, ArrivalTime, ExpiryTime, DataVersion, BootId) VALUES
+             (1, 1, 'badge', ?, ?, 0, 0, 100),
+             (2, 2, 'badge', ?, ?, 0, 0, 150),
+             (3, 2, 'toast', ?, ?, 0, 1, 200);",
+            rusqlite::params![
+                b"<badge value=\"1\"/>".to_vec(),
+                now_ft - sixty_days_ft,
+                b"<badge value=\"4\"/>".to_vec(),
+                now_ft - one_day_ft,
+                b"<toast><visual><binding><text>WhatsApp</text><text>Hi</text></binding></visual></toast>".to_vec(),
+                now_ft - 1_000_000,
+            ],
+        )
+        .unwrap();
+        drop(conn);
+
+        let snap = read_wpn_snapshot_from_sqlite(&db_path).expect("snapshot should read cleanly");
+        assert_eq!(snap.current_boot_id, 200);
+        assert_eq!(snap.app_badges.len(), 1);
+        assert_eq!(snap.app_badges[0].row_id, 2);
+        assert_eq!(snap.app_badges[0].count, Some(4));
+
+        let _ = std::fs::remove_file(&db_path);
     }
 }
