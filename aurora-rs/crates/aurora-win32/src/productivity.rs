@@ -867,6 +867,13 @@ mod tests {
             assert!(txt.to_ascii_lowercase().contains("application/octet-stream"), "{txt}");
             assert!(txt.contains("aurora-qr-bytes-payload"), "{txt}");
         }
+        // `aurora-qr-xfer` increments `dl_c` right after `req.respond(resp).is_ok()`, which can trail client EOF by a millisecond on loaded runners.
+        for _ in 0..100 {
+            if srv.download_count() >= 1 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         assert_eq!(srv.download_count(), 1);
         srv.stop();
         let _ = std::fs::remove_dir_all(&dir);
