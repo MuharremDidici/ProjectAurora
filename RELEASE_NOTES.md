@@ -1,5 +1,16 @@
 # Project Aurora — Sürüm Notları
 
+## v8.3.4
+> Summary: Üstte Tut (`toggle_always_on_top` / widget `pinnedTop`) Z-sırası ve UI durum senkronizasyonu düzeltildi; Dock'tan tıklandığında bazı pencerelerin ön tarafa gelmemesine yol açan asenkron yarışlar, Windows 11 Foreground Lock direnci ve örtülme algılama hataları giderildi.
+
+### Hata Düzeltmeleri
+- **Üstte Tut Kararlılığı & UIPI/Widget Koruması ([windows_catalog.rs](aurora-rs/crates/aurora-win32/src/windows_catalog.rs), [bridge.rs](aurora-rs/crates/aurora-app/src/bridge.rs), [webview_host.rs](aurora-rs/crates/aurora-app/src/webview_host.rs), [main.rs](aurora-rs/crates/aurora-app/src/main.rs)):**
+  - `toggle_always_on_top` sağlıklı pencerelerde senkron `ShowWindow(SW_RESTORE)` + `SetWindowPos`, modal alt pencere desteği ve gerçek `WS_EX_TOPMOST` doğrulaması (`TopMostToggleResult { is_top_most, changed, blocked_by_uipi }`) ile güncellendi; yönetici (UIPI) pencerelerinde kullanıcıya doğru bilgilendirme tostu gösterilir.
+  - `open_windows` ve `dock_groups` durumundaki `is_top_most` bayrağı anlık senkronize edildi; üstte sabitlenen pencereler veya masaüstü widget'ları yükseldiğinde Dock ve Crown `reassert_topmost_noactivate()` ile en üst katmanda tutuldu ve düzenleme modu dışındaki sabit widget'ların odak çalmaması sağlandı.
+- **Kesintisiz Ön Tarafa Getirme & Örtülme Algılama ([hooks_and_overlays.rs](aurora-rs/crates/aurora-win32/src/hooks_and_overlays.rs), [windows_catalog.rs](aurora-rs/crates/aurora-win32/src/windows_catalog.rs)):**
+  - `force_foreground_window` sağlıklı pencerelerde asenkron yarışa yol açan `ShowWindowAsync` / `SWP_ASYNCWINDOWPOS` yerine senkron geri yükleme ve Z-yükseltme uygulayacak, `WS_EX_TOPMOST` pencereleri `HWND_NOTOPMOST` ile bozmayacak ve Windows 11 Foreground Lock direndiğinde menü çubuğunu açmayan atomik `SendInput` (`VK_MENU` + `0xE8`) ile kilidi aşacak şekilde iyileştirildi.
+  - `is_window_occluded_by_normal_window` Z-tarama limiti `64`'ten `512` pencereye çıkarıldı, aynı `PID`'li kardeş pencereler artık gerçek örtücü sayılır ve 2. tıkta yanlışlıkla küçültmeye neden olan `was_last_raised_unchanged` mantığı kaldırıldı.
+
 ## v8.3.3
 > Summary: Windows Ayarları (`ms-settings:`) Dock simgesinde içeriği boş olduğu halde `1` rozeti gösterilmesine yol açan ilgisiz Windows/eski Mail rozet eşleşmesi ve çok eski zombi ön-oturum rozetleri tamamen engellendi.
 

@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.3.3)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.3.4)'
         required: true
-        default: '8.3.3'
+        default: '8.3.4'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.3.3: Windows Ayarları simgesine ilgisiz eski Mail/Windows bildirimlerinden sızan hayalet rozet hatası, genel kelime eşleştirme filtresi ve 30 günden eski ön-oturum zombi rozet temizliğiyle giderildi.'
+        default: 'Project Aurora v8.3.4: Üstte Tut senkronizasyon, UIPI uyarı ve Dock/Crown Z-sırası kararlılığı; senkron pencere öne getirme, menü-maskeli Foreground Lock açma ve 512 pencereye çıkarılmış gerçek örtülme algılaması eklendi.'
 
 permissions:
   contents: write
