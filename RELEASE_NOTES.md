@@ -1,5 +1,19 @@
 # Project Aurora — Sürüm Notları
 
+## v8.3.2
+> Summary: Tekil Win tuşunda eski Windows Başlat/Arama menüsünün bazen açılmasına yol açan yarış durumu atomik maskelemeyle giderildi; Bluetooth mouse takılmaları için WH_MOUSE_LL lock-free hızlı yolu ve hedefli BT taraması eklendi; Yeni Microsoft Teams canlı Dock bildirim rozeti güncellemeleri ve masaüstü widget sürüklemesinde kırpılma düzeltildi.
+
+### Hata Düzeltmeleri & Performans
+- **Win Tuşunda Eski Başlat / Arama Menüsü Maskelemesi ([hardware_osd.rs](aurora-rs/crates/aurora-win32/src/hardware_osd.rs)):**
+  - Yalnızca tek `KEYUP` maskesi yerine atomik 3 olaylı `SendInput` dizisi (`0xE8` `KEYDOWN` + `KEYUP` + `VK_LWIN`/`VK_RWIN` `KEYUP`) ve `LWin`/`RWin` bitmask takibi (`WinKeyTracker`) eklendi; `SendInput` başarılı olduğunda fiziksel bırakma olayı bastırılırken başarısızlıkta `CallNextHookEx` fallback'i ile tuş takılması riski ortadan kaldırıldı (`Win+E/D/L/V/Shift+S` %100 korunur).
+- **Bluetooth Mouse Takılmalarının Giderilmesi ([hooks_and_overlays.rs](aurora-rs/crates/aurora-win32/src/hooks_and_overlays.rs), [bluetooth.rs](aurora-rs/crates/aurora-win32/src/bluetooth.rs), [main.rs](aurora-rs/crates/aurora-app/src/main.rs)):**
+  - `WH_MOUSE_LL` (`low_level_mouse_proc`) içine lock-free `ALT_DRAG_ACTIVE` / `ALT_SWALLOWED_BTN` hızlı çıkış yolu, `THREAD_PRIORITY_HIGHEST` iş parçacığı önceliği, özellikler kapalıyken dinamik hook/unhook ve `EVENT_OBJECT_LOCATIONCHANGE` ön-kısması eklendi.
+  - PnP Bluetooth taraması tüm aygıtlar yerine `BTHENUM` / `BTHHFENUM` / `BTHLE` / `BTHLEDevice` enumerator filtresine geçirildi, BLE HID mouse/klavye alt düğümleri (`0x1812` vb.) atlandı ve arka plan BT pil tarama aralığı `120 sn`'ye çıkarıldı.
+- **Microsoft Teams Canlı Dock Bildirim Rozetleri ([notifications.rs](aurora-rs/crates/aurora-win32/src/notifications.rs), [actions.rs](aurora-rs/crates/aurora-app/src/actions.rs), [dock.html](aurora-rs/crates/aurora-app/ui/dock.html)):**
+  - Yeni Teams'in (`ms-teams.exe`) dahili bildirim kipinde `wpndatabase.db`'yi `0` bırakabildiği durumlarda `MSTeams_*.log` içindeki canlı `TaskbarModule: ShowBadge` geçişleri (`TeamsLogWatcher`) otomatik izlenmeye alındı; `ms-teams` alias/başlık eşleşmesi ve `dock.html` yerinde DOM rozet/pip/SmartTidy yaması tamamlandı.
+- **Masaüstü Widget Taşımada Görüntü Kaybolması ([webview_host.rs](aurora-rs/crates/aurora-app/src/webview_host.rs), [widgets.html](aurora-rs/crates/aurora-app/ui/widgets.html)):**
+  - Sürükleme başlarken masaüstü katmanında `fullCanvas: true` ile Win32 `SetWindowRgn` kırpması geçici olarak kaldırılır; bırakma, `Escape`, iptal veya odak kaybında sıkı tık-geçiş bölgesi anında geri yüklenir.
+
 ## v8.3.1
 > Summary: Dock Hızlı Kontroller içindeki Uygulama Ses Mikseri ve açılır pencere alanlarının sıkışıp gizlenmesine yol açan CSS flex-shrink ezilmesi ile alt Dock pencere yüksekliği sınırı düzeltildi.
 
