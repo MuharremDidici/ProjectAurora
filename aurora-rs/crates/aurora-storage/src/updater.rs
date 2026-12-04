@@ -9,6 +9,10 @@ use crate::storage_logger;
 
 pub const OFFICIAL_GITHUB_RELEASE_PREFIX: &str =
     "https://github.com/MuharremDidici/ProjectAurora/";
+pub const OFFICIAL_GITHUB_API_PREFIX: &str =
+    "https://api.github.com/repos/MuharremDidici/ProjectAurora/";
+pub const OFFICIAL_GITHUB_RAW_PREFIX: &str =
+    "https://raw.githubusercontent.com/MuharremDidici/ProjectAurora/";
 pub const OFFICIAL_GITHUB_OBJECTS_PREFIX: &str =
     "https://objects.githubusercontent.com/";
 
@@ -25,11 +29,15 @@ pub fn is_allowed_release_url(url: &str) -> bool {
         || trimmed
             .bytes()
             .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+        || trimmed.contains("..")
+        || trimmed.contains('\\')
     {
         return false;
     }
     let lower = trimmed.to_ascii_lowercase();
     let allowed_prefix = lower.starts_with("https://github.com/muharremdidici/projectaurora/")
+        || lower.starts_with("https://api.github.com/repos/muharremdidici/projectaurora/")
+        || lower.starts_with("https://raw.githubusercontent.com/muharremdidici/projectaurora/")
         || lower.starts_with("https://objects.githubusercontent.com/");
     if !allowed_prefix {
         return false;
@@ -366,7 +374,7 @@ pub fn check_for_updates(custom_manifest_url: &str) -> UpdateCheckOutcome {
     };
 
     let fetch_body = |target_url: &str, accept_github: bool| -> Option<String> {
-        if !target_url.starts_with("https://") {
+        if !is_allowed_release_url(target_url) {
             return None;
         }
         let mut req = ureq::get(target_url)
@@ -376,6 +384,9 @@ pub fn check_for_updates(custom_manifest_url: &str) -> UpdateCheckOutcome {
             req = req.set("Accept", "application/vnd.github+json");
         }
         let resp = req.call().ok()?;
+        if !is_allowed_release_url(resp.get_url()) {
+            return None;
+        }
         resp.into_string().ok()
     };
 
@@ -459,6 +470,12 @@ where
         .set("User-Agent", &format!("ProjectAurora/{AURORA_VERSION}"))
         .timeout(std::time::Duration::from_secs(90))
         .call()?;
+    if !is_allowed_release_url(resp.get_url()) {
+        anyhow::bail!(
+            "Yönlendirme sonrası güncelleme kaynağı güvenilir değil: {}",
+            resp.get_url()
+        );
+    }
 
     let total_len: u64 = resp
         .header("Content-Length")
@@ -494,18 +511,14 @@ where
     }
 
     let actual_hex = hex::encode_upper(hasher.finalize());
-    verify_and_finalize_downloaded_file(&tmp_path, &out_path, &actual_hex, &expected)?;
-    if let Err(err) = verify_installer_authenticode(&out_path) {
-        let _ = std::fs::remove_file(&out_path);
-        return Err(err);
-    }
+    verify_staged_hash_and_authenticode(&tmp_path, &actual_hex, &expected)?;
+    finalize_staged_installer(&tmp_path, &out_path)?;
     on_progress(100);
     Ok(out_path)
 }
 
-fn verify_and_finalize_downloaded_file(
+fn verify_staged_hash(
     tmp_path: &Path,
-    out_path: &Path,
     actual_hex: &str,
     expected_hex: &str,
 ) -> anyhow::Result<()> {
@@ -513,11 +526,39 @@ fn verify_and_finalize_downloaded_file(
         let _ = std::fs::remove_file(tmp_path);
         anyhow::bail!("SHA-256 doğrulama hatası! İndirilen dosya reddedildi.");
     }
+    Ok(())
+}
+
+fn verify_staged_hash_and_authenticode(
+    tmp_path: &Path,
+    actual_hex: &str,
+    expected_hex: &str,
+) -> anyhow::Result<()> {
+    verify_staged_hash(tmp_path, actual_hex, expected_hex)?;
+    if let Err(err) = verify_installer_authenticode(tmp_path) {
+        let _ = std::fs::remove_file(tmp_path);
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn finalize_staged_installer(tmp_path: &Path, out_path: &Path) -> anyhow::Result<()> {
     if out_path.exists() {
         let _ = std::fs::remove_file(out_path);
     }
     std::fs::rename(tmp_path, out_path)?;
     Ok(())
+}
+
+#[cfg(test)]
+fn verify_and_finalize_downloaded_file(
+    tmp_path: &Path,
+    out_path: &Path,
+    actual_hex: &str,
+    expected_hex: &str,
+) -> anyhow::Result<()> {
+    verify_staged_hash(tmp_path, actual_hex, expected_hex)?;
+    finalize_staged_installer(tmp_path, out_path)
 }
 
 #[cfg(test)]
@@ -636,9 +677,26 @@ mod tests {
             "https://github.com/MuharremDidici/ProjectAurora/releases/download/v8.4.0/Aurora-Kurulum-v8.4.0-x64.exe"
         ));
         assert!(is_allowed_release_url(
+            "https://api.github.com/repos/MuharremDidici/ProjectAurora/releases/latest"
+        ));
+        assert!(is_allowed_release_url(
+            "https://raw.githubusercontent.com/MuharremDidici/ProjectAurora/main/release-manifest.json"
+        ));
+        assert!(is_allowed_release_url(
             "https://objects.githubusercontent.com/github-production-release-asset-2e65be/asset.exe"
         ));
         assert!(!is_allowed_release_url("https://github.com/other/ProjectAurora/releases/latest"));
+        assert!(!is_allowed_release_url("https://api.github.com/repos/other/ProjectAurora/releases/latest"));
+        assert!(!is_allowed_release_url("https://raw.githubusercontent.com/other/ProjectAurora/main/release-manifest.json"));
+        assert!(!is_allowed_release_url(
+            "https://github.com/MuharremDidici/ProjectAurora/releases/../../other/repo/setup.exe"
+        ));
+        assert!(!is_allowed_release_url(
+            "https://github.com/MuharremDidici/ProjectAurora/releases\\evil\\setup.exe"
+        ));
+        assert!(!is_allowed_release_url(
+            "https://objects.githubusercontent.com/bucket/../secret.exe"
+        ));
 
         // 2. HTTP and untrusted HTTPS download URLs are rejected
         let valid_sha = "A".repeat(64);
@@ -785,6 +843,39 @@ mod tests {
         verify_and_finalize_downloaded_file(&tmp, &out, &"A".repeat(64), &"A".repeat(64)).unwrap();
         assert!(!tmp.exists());
         assert_eq!(std::fs::read(&out).unwrap(), b"valid-bytes");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn staged_authenticode_failure_preserves_existing_installer_and_removes_tmp() {
+        let dir = std::env::temp_dir().join(format!("aurora_upd_stage_auth_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let out = dir.join("Aurora-Kurulum-v8.4.0-x64.exe");
+        let tmp = dir.join("Aurora-Kurulum-v8.4.0-x64.exe.tmp");
+        std::fs::write(&out, b"existing-valid-installer").unwrap();
+
+        // Invalid/non-PE staged .tmp file fails Authenticode BEFORE out_path is touched
+        std::fs::write(&tmp, b"tampered-not-a-pe").unwrap();
+        let sha = "A".repeat(64);
+        assert!(verify_staged_hash_and_authenticode(&tmp, &sha, &sha).is_err());
+        assert!(!tmp.exists(), "failed Authenticode must delete .tmp");
+        assert_eq!(
+            std::fs::read(&out).unwrap(),
+            b"existing-valid-installer",
+            "existing installer must not be destroyed by staged Authenticode failure"
+        );
+
+        // Unsigned valid PE staged as .exe.tmp succeeds and can then be finalized
+        let current = std::env::current_exe().unwrap();
+        std::fs::copy(&current, &tmp).unwrap();
+        verify_staged_hash_and_authenticode(&tmp, &sha, &sha).unwrap();
+        finalize_staged_installer(&tmp, &out).unwrap();
+        assert!(!tmp.exists());
+        assert!(out.exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

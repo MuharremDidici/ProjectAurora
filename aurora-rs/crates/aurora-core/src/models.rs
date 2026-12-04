@@ -1118,6 +1118,8 @@ pub struct ShellRuntimePreferences {
     pub muted_notification_apps: Vec<String>,
     #[serde(default = "default_true")]
     pub widgets_snap_grid: bool,
+    #[serde(default)]
+    pub widgets_monitor_id: String,
     // ── Weather Location Settings ──
     #[serde(default = "default_weather_city")]
     pub weather_city: String,
@@ -1186,6 +1188,7 @@ impl Default for ShellRuntimePreferences {
             notification_mode: "windows-native".into(),
             muted_notification_apps: Vec::new(),
             widgets_snap_grid: true,
+            widgets_monitor_id: String::new(),
             weather_city: default_weather_city(),
             weather_lat: default_weather_lat(),
             weather_lon: default_weather_lon(),
@@ -1202,6 +1205,16 @@ impl ShellRuntimePreferences {
         self.dock_scale_percent = self.dock_scale_percent.clamp(75, 135);
         self.dock_offset_percent = self.dock_offset_percent.clamp(-100, 100);
         self.dock_indicator_style = self.effective_dock_indicator_style().into();
+        self.widgets_monitor_id = self.widgets_monitor_id.trim().to_string();
+        self.shell_architecture = match self.shell_architecture.trim().to_ascii_lowercase().as_str() {
+            "nothing-hardware" | "braun-atelier" => "braun-atelier".into(),
+            "vision-orb" | "tahoe-glass" => "tahoe-glass".into(),
+            "swiss-editorial" | "cockpit-hud" | "linear-studio" => "linear-studio".into(),
+            "arc-split" => "arc-split".into(),
+            "fluent-mica" | "fluent-aurora" => "fluent-mica".into(),
+            "zen-ghost" => "zen-ghost".into(),
+            _ => "tahoe-glass".into(),
+        };
         if self.weather_city.trim().is_empty() {
             self.weather_city = default_weather_city();
         }
@@ -1861,5 +1874,50 @@ mod tests {
         let prefs: ShellRuntimePreferences = serde_json::from_str("{}").unwrap();
         assert!(prefs.muted_notification_apps.is_empty());
         assert!(prefs.widgets_snap_grid);
+        assert_eq!(prefs.widgets_monitor_id, "");
+    }
+
+    #[test]
+    fn retired_architectures_migrate_canonically_and_widgets_monitor_id_defaults() {
+        let mut defaults = ShellRuntimePreferences::default();
+        assert_eq!(defaults.widgets_monitor_id, "");
+        defaults.widgets_monitor_id = "  \\\\.\\DISPLAY2  ".into();
+        defaults.normalize();
+        assert_eq!(defaults.widgets_monitor_id, "\\\\.\\DISPLAY2");
+
+        let from_empty: ShellRuntimePreferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(from_empty.widgets_monitor_id, "");
+
+        for (retired, canonical) in [
+            ("nothing-hardware", "braun-atelier"),
+            ("vision-orb", "tahoe-glass"),
+            ("swiss-editorial", "linear-studio"),
+            ("cockpit-hud", "linear-studio"),
+            ("  NOTHING-HARDWARE  ", "braun-atelier"),
+        ] {
+            let mut prefs = ShellRuntimePreferences {
+                shell_architecture: retired.into(),
+                ..Default::default()
+            };
+            prefs.normalize();
+            assert_eq!(prefs.shell_architecture, canonical, "failed migration for {retired}");
+            assert_eq!(prefs.effective_shell_architecture(), canonical);
+        }
+
+        for curated in [
+            "tahoe-glass",
+            "linear-studio",
+            "arc-split",
+            "braun-atelier",
+            "fluent-mica",
+            "zen-ghost",
+        ] {
+            let mut prefs = ShellRuntimePreferences {
+                shell_architecture: curated.into(),
+                ..Default::default()
+            };
+            prefs.normalize();
+            assert_eq!(prefs.shell_architecture, curated);
+        }
     }
 }
