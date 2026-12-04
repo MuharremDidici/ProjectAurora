@@ -2817,54 +2817,13 @@ pub fn handle_bridge_action(
             env.save_prefs();
             *env.needs_state_push = true;
         }
-        // ── v8.1 Flagship Shell Architectures (10 Distinct Styles) & Live Dynamic Island (8 Styles) ──
+        // ── v8.1+ Flagship Shell Architectures & Live Dynamic Island (8 Styles) ──
         "setShellArchitecture" => {
-            let raw = str_prop(msg, "arch").trim().to_ascii_lowercase();
-            let arch = match raw.as_str() {
-                "nothing-hardware" => "nothing-hardware",
-                "linear-studio" => "linear-studio",
-                "vision-orb" => "vision-orb",
-                "arc-split" => "arc-split",
-                "braun-atelier" => "braun-atelier",
-                "swiss-editorial" => "swiss-editorial",
-                "cockpit-hud" => "cockpit-hud",
-                "fluent-mica" | "fluent-aurora" => "fluent-mica",
-                "zen-ghost" => "zen-ghost",
-                _ => "tahoe-glass",
-            };
-            env.state.prefs.shell_architecture = arch.into();
-            if bool_prop(msg, "applyPresetDefaults") {
-                env.state.prefs.dock_silhouette = match arch {
-                    "tahoe-glass" | "vision-orb" | "braun-atelier" | "cockpit-hud" => "floating",
-                    "nothing-hardware" | "arc-split" | "zen-ghost" => "islands",
-                    "linear-studio" => "minimal-rail",
-                    _ => "fixed",
-                }
-                .into();
-                env.state.prefs.island_style = match arch {
-                    "nothing-hardware" => "nothing-glyph",
-                    "braun-atelier" => "studio-strip",
-                    "linear-studio" | "swiss-editorial" => "horizon-bar",
-                    "arc-split" | "cockpit-hud" => "twin-split",
-                    "zen-ghost" => "stealth-horizon",
-                    "vision-orb" => "orbital-ring",
-                    "fluent-mica" => "mac-notch",
-                    _ => "liquid-pill",
-                }
-                .into();
-            }
-            let toast_name = match arch {
-                "nothing-hardware" => "Nothing 3-Ada Donanım Mimarisi",
-                "linear-studio" => "Linear Ultra-Craft (40px)",
-                "vision-orb" => "visionOS Spatial Küre Mimarisi",
-                "arc-split" => "Arc Çift Bölümlü Mimari",
-                "braun-atelier" => "Braun Dieter Rams Konsol",
-                "swiss-editorial" => "İsviçre Editoryal Izgara",
-                "cockpit-hud" => "Aero Kokpit HUD Mimarisi",
-                "fluent-mica" => "Windows 11 Fluent Pro",
-                "zen-ghost" => "Zen Şeffaf Hayalet Şerit",
-                _ => "macOS Tahoe Spatial Mimarisi",
-            };
+            let (_, toast_name) = apply_shell_architecture_to_prefs(
+                &mut env.state.prefs,
+                str_prop(msg, "arch"),
+                bool_prop(msg, "applyPresetDefaults"),
+            );
             env.save_prefs();
             *env.needs_taskbar_sync = true;
             *env.needs_bounds_sync = true;
@@ -5764,6 +5723,79 @@ pub fn widgets_work_area_dip_size(desc: &MonitorDescriptor) -> (i32, i32) {
     (w_dip.max(640), h_dip.max(480))
 }
 
+/// Applies a shell architecture selection (plus optional silhouette/island preset defaults)
+/// to runtime preferences and returns `(canonical_arch, toast_title)`.
+fn apply_shell_architecture_to_prefs(
+    prefs: &mut ShellRuntimePreferences,
+    raw_arch: &str,
+    apply_preset_defaults: bool,
+) -> (&'static str, &'static str) {
+    let raw = raw_arch.trim().to_ascii_lowercase();
+    let arch = match raw.as_str() {
+        "nothing-hardware" => "nothing-hardware",
+        "linear-studio" => "linear-studio",
+        "vision-orb" => "vision-orb",
+        "arc-split" => "arc-split",
+        "braun-atelier" => "braun-atelier",
+        "swiss-editorial" => "swiss-editorial",
+        "cockpit-hud" => "cockpit-hud",
+        "fluent-mica" | "fluent-aurora" => "fluent-mica",
+        "zen-ghost" => "zen-ghost",
+        "tri-island" => "tri-island",
+        "shelf-pedestal" => "shelf-pedestal",
+        "peninsula-tab" => "peninsula-tab",
+        "keycap-deck" => "keycap-deck",
+        "command-rail" => "command-rail",
+        _ => "tahoe-glass",
+    };
+    prefs.shell_architecture = arch.into();
+    if apply_preset_defaults {
+        prefs.dock_silhouette = match arch {
+            "tahoe-glass"
+            | "vision-orb"
+            | "braun-atelier"
+            | "cockpit-hud"
+            | "shelf-pedestal"
+            | "peninsula-tab"
+            | "keycap-deck"
+            | "command-rail" => "floating",
+            "nothing-hardware" | "arc-split" | "zen-ghost" | "tri-island" => "islands",
+            "linear-studio" => "minimal-rail",
+            _ => "fixed",
+        }
+        .into();
+        prefs.island_style = match arch {
+            "nothing-hardware" | "keycap-deck" => "nothing-glyph",
+            "braun-atelier" | "command-rail" => "studio-strip",
+            "linear-studio" | "swiss-editorial" => "horizon-bar",
+            "arc-split" | "cockpit-hud" | "tri-island" => "twin-split",
+            "zen-ghost" => "stealth-horizon",
+            "vision-orb" | "shelf-pedestal" => "orbital-ring",
+            "fluent-mica" | "peninsula-tab" => "mac-notch",
+            _ => "liquid-pill",
+        }
+        .into();
+    }
+    let toast_name = match arch {
+        "nothing-hardware" => "Nothing 3-Ada Donanım Mimarisi",
+        "linear-studio" => "Linear Ultra-Craft (40px)",
+        "vision-orb" => "visionOS Spatial Küre Mimarisi",
+        "arc-split" => "Arc Çift Bölümlü Mimari",
+        "braun-atelier" => "Braun Dieter Rams Konsol",
+        "swiss-editorial" => "İsviçre Editoryal Izgara",
+        "cockpit-hud" => "Aero Kokpit HUD Mimarisi",
+        "fluent-mica" => "Windows 11 Fluent Pro",
+        "zen-ghost" => "Zen Şeffaf Hayalet Şerit",
+        "tri-island" => "Üçlü Ada (Tri-Pod)",
+        "shelf-pedestal" => "Kürsü Raf (3D Ledge)",
+        "peninsula-tab" => "Yarımada (Fitts Kenar)",
+        "keycap-deck" => "Mekanik Tuş (Keycap)",
+        "command-rail" => "Komut Şeridi (HMI Rail)",
+        _ => "macOS Tahoe Spatial Mimarisi",
+    };
+    (arch, toast_name)
+}
+
 fn apply_day_night_themes_to_state(
     state: &mut RuntimeState,
     day: &str,
@@ -7247,5 +7279,53 @@ mod tests {
         assert_eq!(mons[0]["isPrimary"], true);
         assert_eq!(mons[1]["id"], r"\\.\DISPLAY2");
         assert_eq!(mons[1]["isPrimary"], false);
+    }
+
+    #[test]
+    fn set_shell_architecture_round_trips_all_five_new_architectures() {
+        let cases = [
+            ("tri-island", "islands", "twin-split", "Üçlü Ada (Tri-Pod)"),
+            ("shelf-pedestal", "floating", "orbital-ring", "Kürsü Raf (3D Ledge)"),
+            ("peninsula-tab", "floating", "mac-notch", "Yarımada (Fitts Kenar)"),
+            ("keycap-deck", "floating", "nothing-glyph", "Mekanik Tuş (Keycap)"),
+            ("command-rail", "floating", "studio-strip", "Komut Şeridi (HMI Rail)"),
+        ];
+
+        // 1. applyPresetDefaults == false preserves existing silhouette & island_style
+        let mut state = mk_test_state();
+        for (arch, _, _, expected_toast) in cases {
+            state.prefs.dock_silhouette = "fixed".into();
+            state.prefs.island_style = "horizon-bar".into();
+            let (resolved, toast) = apply_shell_architecture_to_prefs(&mut state.prefs, arch, false);
+            assert_eq!(resolved, arch);
+            assert_eq!(toast, expected_toast);
+            assert_eq!(state.prefs.shell_architecture, arch);
+            assert_eq!(state.prefs.effective_shell_architecture(), arch);
+            assert_eq!(state.prefs.dock_silhouette, "fixed");
+            assert_eq!(state.prefs.island_style, "horizon-bar");
+
+            let dj: Value = serde_json::from_str(&state.build_dock_state_json_for_surface(1, "MON1", true, 1000)).unwrap();
+            let wj: Value = serde_json::from_str(&state.build_widgets_state_json()).unwrap();
+            let cj: Value = serde_json::from_str(&state.build_crown_state_json_for_surface(0, "MON1", 1, true, 1000)).unwrap();
+            assert_eq!(dj["payload"]["shellArchitecture"], arch);
+            assert_eq!(wj["payload"]["shellArchitecture"], arch);
+            assert_eq!(cj["payload"]["shellArchitecture"], arch);
+        }
+
+        // 2. applyPresetDefaults == true sets exact silhouette, island_style & toast title
+        for (arch, expected_silhouette, expected_island, expected_toast) in cases {
+            let input_variant = format!("  {}  ", arch.to_ascii_uppercase());
+            let (resolved, toast) = apply_shell_architecture_to_prefs(&mut state.prefs, &input_variant, true);
+            assert_eq!(resolved, arch);
+            assert_eq!(toast, expected_toast);
+            assert_eq!(state.prefs.shell_architecture, arch);
+            assert_eq!(state.prefs.dock_silhouette, expected_silhouette);
+            assert_eq!(state.prefs.island_style, expected_island);
+
+            let dj: Value = serde_json::from_str(&state.build_dock_state_json_for_surface(1, "MON1", true, 2000)).unwrap();
+            assert_eq!(dj["payload"]["shellArchitecture"], arch);
+            assert_eq!(dj["payload"]["dockSilhouette"], expected_silhouette);
+            assert_eq!(dj["payload"]["islandStyle"], expected_island);
+        }
     }
 }

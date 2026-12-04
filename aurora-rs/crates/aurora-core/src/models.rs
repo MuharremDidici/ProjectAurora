@@ -1213,6 +1213,11 @@ impl ShellRuntimePreferences {
             "arc-split" => "arc-split".into(),
             "fluent-mica" | "fluent-aurora" => "fluent-mica".into(),
             "zen-ghost" => "zen-ghost".into(),
+            "tri-island" => "tri-island".into(),
+            "shelf-pedestal" => "shelf-pedestal".into(),
+            "peninsula-tab" => "peninsula-tab".into(),
+            "keycap-deck" => "keycap-deck".into(),
+            "command-rail" => "command-rail".into(),
             _ => "tahoe-glass".into(),
         };
         if self.weather_city.trim().is_empty() {
@@ -1249,6 +1254,11 @@ impl ShellRuntimePreferences {
             "cockpit-hud" => "cockpit-hud",
             "fluent-mica" | "fluent-aurora" => "fluent-mica",
             "zen-ghost" => "zen-ghost",
+            "tri-island" => "tri-island",
+            "shelf-pedestal" => "shelf-pedestal",
+            "peninsula-tab" => "peninsula-tab",
+            "keycap-deck" => "keycap-deck",
+            "command-rail" => "command-rail",
             _ => "tahoe-glass",
         }
     }
@@ -1507,7 +1517,8 @@ pub fn compute_appbar_strip_rect(
     }
 }
 
-/// Architecture-aware WorkArea reservation matching v6.0 visual heights (e.g. Linear Studio razor-thin 42px bottom bar).
+/// Architecture-aware WorkArea reservation matching v6.0+ visual heights
+/// (e.g. Linear Studio razor-thin 40px bar, Peninsula flush tab, Shelf Pedestal raised-icon clearance).
 pub fn compute_dock_reserved_work_area_for_arch(
     monitor_bounds: PhysicalRect,
     scale_factor: f64,
@@ -1520,22 +1531,30 @@ pub fn compute_dock_reserved_work_area_for_arch(
     if !reserve || monitor_bounds.width <= 0 || monitor_bounds.height <= 0 {
         return monitor_bounds;
     }
-    if shell_architecture.eq_ignore_ascii_case("linear-studio")
-        && !dock_edge.eq_ignore_ascii_case("Left")
-        && !dock_edge.eq_ignore_ascii_case("Right")
-    {
-        let dpi = scale_factor.max(1.0);
-        let mul = (if dock_scale_percent <= 0 { 100 } else { dock_scale_percent }).clamp(75, 135) as f64 / 100.0;
-        let base = if dock_density.eq_ignore_ascii_case("Compact") {
-            36.0
-        } else if dock_density.eq_ignore_ascii_case("Cozy") {
-            46.0
-        } else {
-            40.0
+    if !dock_edge.eq_ignore_ascii_case("Left") && !dock_edge.eq_ignore_ascii_case("Right") {
+        let arch = shell_architecture.trim().to_ascii_lowercase();
+        let bottom_spec: Option<(f64, f64, f64, f64, f64)> = match arch.as_str() {
+            "linear-studio" => Some((36.0, 40.0, 46.0, 34.0, 72.0)),
+            "peninsula-tab" => Some((42.0, 48.0, 56.0, 32.0, 84.0)),
+            // Icons perch -7px above the shelf ledge: +6px logical top clearance over standard (44/52/60).
+            "shelf-pedestal" => Some((50.0, 58.0, 66.0, 36.0, 92.0)),
+            "tri-island" | "keycap-deck" | "command-rail" => Some((50.0, 56.0, 62.0, 36.0, 88.0)),
+            _ => None,
         };
-        let inset = ((base * mul).clamp(34.0, 72.0) * dpi).round() as i32;
-        let bottom = (monitor_bounds.y + 240).max(monitor_bounds.bottom() - inset);
-        return PhysicalRect::new(monitor_bounds.x, monitor_bounds.y, monitor_bounds.width, bottom - monitor_bounds.y);
+        if let Some((compact_h, standard_h, cozy_h, min_h, max_h)) = bottom_spec {
+            let dpi = scale_factor.max(1.0);
+            let mul = (if dock_scale_percent <= 0 { 100 } else { dock_scale_percent }).clamp(75, 135) as f64 / 100.0;
+            let base = if dock_density.eq_ignore_ascii_case("Compact") {
+                compact_h
+            } else if dock_density.eq_ignore_ascii_case("Cozy") {
+                cozy_h
+            } else {
+                standard_h
+            };
+            let inset = ((base * mul).clamp(min_h, max_h) * dpi).round() as i32;
+            let bottom = (monitor_bounds.y + 240).max(monitor_bounds.bottom() - inset);
+            return PhysicalRect::new(monitor_bounds.x, monitor_bounds.y, monitor_bounds.width, bottom - monitor_bounds.y);
+        }
     }
     compute_dock_reserved_work_area(
         monitor_bounds,
@@ -1911,6 +1930,11 @@ mod tests {
             "braun-atelier",
             "fluent-mica",
             "zen-ghost",
+            "tri-island",
+            "shelf-pedestal",
+            "peninsula-tab",
+            "keycap-deck",
+            "command-rail",
         ] {
             let mut prefs = ShellRuntimePreferences {
                 shell_architecture: curated.into(),
@@ -1918,6 +1942,63 @@ mod tests {
             };
             prefs.normalize();
             assert_eq!(prefs.shell_architecture, curated);
+            assert_eq!(prefs.effective_shell_architecture(), curated);
         }
+    }
+
+    #[test]
+    fn new_architectures_reserve_exact_work_area_heights() {
+        let mon = PhysicalRect::new(0, 0, 2560, 1440);
+        // peninsula-tab: flush bottom (42 / 48 / 56) scaled by scale * dpi
+        assert_eq!(
+            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Compact", "peninsula-tab").bottom(),
+            42
+        );
+        assert_eq!(
+            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Standard", "peninsula-tab").bottom(),
+            48
+        );
+        assert_eq!(
+            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Cozy", "peninsula-tab").bottom(),
+            56
+        );
+        assert_eq!(
+            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.25, "Bottom", 100, true, "Standard", "peninsula-tab").bottom(),
+            60
+        );
+
+        // shelf-pedestal: +6px logical top clearance over standard (44/52/60 -> 50/58/66)
+        for (density, expected_delta) in [("Compact", 50), ("Standard", 58), ("Cozy", 66)] {
+            let std_inset = mon.bottom() - compute_dock_reserved_work_area(mon, 1.0, "Bottom", 100, true, density).bottom();
+            let shelf_inset = mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, density, "shelf-pedestal").bottom();
+            assert_eq!(shelf_inset, expected_delta);
+            assert_eq!(shelf_inset - std_inset, 6);
+        }
+
+        // tri-island, keycap-deck, command-rail: balanced floating work-area (50/56/62)
+        for arch in ["tri-island", "keycap-deck", "command-rail"] {
+            assert_eq!(
+                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Compact", arch).bottom(),
+                50
+            );
+            assert_eq!(
+                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Standard", arch).bottom(),
+                56
+            );
+            assert_eq!(
+                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Cozy", arch).bottom(),
+                62
+            );
+        }
+
+        // reserve=false or Left/Right edge respects existing behavior
+        assert_eq!(
+            compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, false, "Standard", "peninsula-tab"),
+            mon
+        );
+        assert_eq!(
+            compute_dock_reserved_work_area_for_arch(mon, 1.0, "Left", 100, true, "Standard", "shelf-pedestal").x - mon.x,
+            58
+        );
     }
 }
