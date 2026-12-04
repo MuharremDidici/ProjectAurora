@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use aurora_core::{
     built_in_themes, contrast_ratio, default_dock_widgets, default_starter_widgets,
-    default_workspace_profiles, theme_by_id, AiProviderQuotaConfig, AiProviderQuotaSnapshot,
+    default_workspace_profiles, is_supported_dock_widget_kind, pick_readable_ink,
+    sanitize_widget_id, theme_by_id, AiProviderQuotaConfig, AiProviderQuotaSnapshot,
     AppWindowEntry, AudioStateSnapshot, BackgroundTrayApp, BluetoothBatteryDevice,
     ClipboardVaultEntry, ColorMode, CountdownConfig, DesktopWidgetInstance, DiskUsageEntry,
     DockAppGroup, DockWidgetConfig, ExternalMonitorBrightness, InstalledAppEntry, LanQrShareInfo,
     LocalAiStatusSnapshot, MarketSnapshot, MediaSessionSnapshot, PhysicalRect, PinnedShortcut,
-    PrivacySnapshot, ReleaseManifest, ShellRuntimePreferences, SystemMetricsSnapshot,
+    PrivacySnapshot, ReleaseManifest, ShellRuntimePreferences, SnipMode, SystemMetricsSnapshot,
     SystemToastNotification, ThemeColorCustomization, ThemeTokens, TodoItem, WeatherSnapshot,
     WorkspaceProfile, AURORA_VERSION,
 };
@@ -18,7 +19,6 @@ use aurora_storage::{
     AuroraBackupBundle, AuroraDb, AuxiliaryStateStore, ClipboardVaultDb, PrivacySafeLogger,
     ShellPreferencesStore, UserPreferencesRecord, WidgetsLayoutStore, WidgetsPersistenceDoc,
 };
-use aurora_surfaces::SnipMode;
 use aurora_win32::{
     activate_notification, activate_or_toggle_window, arrange_window, close_window,
     compute_next_volume_step, create_virtual_desktop, cycle_keyboard_layout,
@@ -30,11 +30,11 @@ use aurora_win32::{
     save_ai_api_key, seek_media_position_secs, send_ctrl_v_paste, send_media_command,
     set_alt_drag_enabled, set_awake_keep_alive, set_clipboard_text, set_snap_zones_enabled,
     set_startup_enabled, sleep_system, switch_virtual_desktop_to_index, terminate_user_process_safe,
-    toggle_always_on_top, trigger_power_command, turn_off_monitors, zip_shelf_files, AppWpnBadge,
-    AppWpnPresence, BrightnessController, CoreAudioController, DwmLivePreviewWindow,
-    LanQrShareServer, NativeAppBarManager,
+    terminate_user_process_with_path, toggle_always_on_top, trigger_power_command,
+    turn_off_monitors, zip_shelf_files, AppWpnBadge, AppWpnPresence, CoreAudioController,
+    DwmLivePreviewWindow, LanQrShareServer, NativeAppBarManager,
 };
-use crossbeam_channel::Sender;
+use crossbeam_channel::{Sender, TrySendError};
 use serde_json::{json, Value};
 
 use crate::actions::{
@@ -60,7 +60,9 @@ pub enum BgCommand {
     ReadFolderStack { monitor_id: String, path: String },
     RefreshSlowHardware,
     RefreshAudioSnapshot { include_sessions: bool },
-    RefreshWeather,
+    SetMonitorBrightness { id: String, pct: u8 },
+    RefreshWeather { city: String, lat: f64, lon: f64 },
+    SearchWeatherCity { query: String },
     RefreshAiQuota(Vec<AiProviderQuotaConfig>),
     RefreshMarket,
     RefreshLocalAiAndDisks,
@@ -71,23 +73,66 @@ pub enum BgCommand {
     ImportBackupDialog,
 }
 
+/// Routes background commands cleanly between `aurora-bg-fast` (<50ms local ops)
+/// and `aurora-bg-slow` (HTTP, disk search, OCR, GIF, COM dialogs, DDC/CI discovery).
+#[derive(Clone)]
+pub struct BgSender {
+    pub fast: Sender<BgCommand>,
+    pub slow: Sender<BgCommand>,
+}
+
+impl BgSender {
+    pub fn try_send(&self, cmd: BgCommand) -> Result<(), Box<TrySendError<BgCommand>>> {
+        let res = match &cmd {
+            BgCommand::CheckClipboard
+            | BgCommand::ExtractIconPng { .. }
+            | BgCommand::RefreshAudioSnapshot { .. }
+            | BgCommand::SetMonitorBrightness { .. }
+            | BgCommand::ReadFolderStack { .. }
+            | BgCommand::LoadWidgetPhoto { .. } => self.fast.try_send(cmd),
+            _ => self.slow.try_send(cmd),
+        };
+        res.map_err(Box::new)
+    }
+}
+
 #[derive(Default)]
 pub struct InstalledAppIconIndex {
     by_aumid: HashMap<String, usize>,
     by_pfn: HashMap<String, usize>,
     by_launch_path: HashMap<String, usize>,
     by_name: HashMap<String, usize>,
+    appsfolder_by_name: HashMap<String, String>,
+    appsfolder_by_stem: HashMap<String, String>,
 }
 
 impl InstalledAppIconIndex {
     pub fn build(apps: &[InstalledAppEntry]) -> Self {
         let mut idx = Self::default();
         for (i, app) in apps.iter().enumerate() {
+            let lp = app.launch_path.trim().to_ascii_lowercase();
+            let an = app.name.trim().to_ascii_lowercase();
+            if let Some(au) = app
+                .launch_path
+                .trim()
+                .strip_prefix("appsfolder:")
+                .or_else(|| app.launch_path.trim().strip_prefix("APPSFOLDER:"))
+            {
+                if !an.is_empty() {
+                    idx.appsfolder_by_name.entry(an.clone()).or_insert_with(|| au.to_string());
+                }
+                if let Some(pfn) = au.split('!').next() {
+                    if let Some(short) = pfn.split('_').next() {
+                        let s_low = short.to_ascii_lowercase();
+                        if s_low.len() >= 3 {
+                            idx.appsfolder_by_stem.entry(s_low).or_insert_with(|| au.to_string());
+                        }
+                    }
+                }
+            }
             if app.icon_base64.is_none() {
                 continue;
             }
-            let lp = app.launch_path.trim().to_ascii_lowercase();
-            let an = app.name.trim().to_ascii_lowercase();
             if !lp.is_empty() {
                 idx.by_launch_path.entry(lp.clone()).or_insert(i);
                 if let Some(au) = lp.strip_prefix("appsfolder:") {
@@ -104,6 +149,22 @@ impl InstalledAppIconIndex {
             }
         }
         idx
+    }
+
+    pub fn lookup_aumid(&self, name: &str, stem: &str) -> Option<&str> {
+        let n_low = name.trim().to_ascii_lowercase();
+        if !n_low.is_empty() {
+            if let Some(au) = self.appsfolder_by_name.get(&n_low) {
+                return Some(au.as_str());
+            }
+        }
+        let s_low = stem.trim().to_ascii_lowercase();
+        if !s_low.is_empty() {
+            if let Some(au) = self.appsfolder_by_stem.get(&s_low) {
+                return Some(au.as_str());
+            }
+        }
+        None
     }
 }
 
@@ -203,6 +264,11 @@ pub struct RuntimeState {
     pub snap_hover_idx: Option<usize>,
     pub active_snap_hwnd: isize,
     pub widget_photos: HashMap<String, String>,
+    pub widget_photo_keys: HashMap<String, String>,
+    pub media_art_hash: u64,
+    pub media_art_b64: Option<String>,
+    pub media_art_key: Option<String>,
+    pub icon_resolve_misses: HashSet<String>,
     pub widgets_undo_stack: Vec<Vec<DesktopWidgetInstance>>,
     pub last_widget_undo_ms: u64,
     pub bt_boot_initialized: bool,
@@ -211,6 +277,7 @@ pub struct RuntimeState {
     pub dock_popover_open_mons: HashSet<String>,
     pub dock_popover_opened_at_ms: u64,
     pub crown_stage_open: bool,
+    pub crown_interactive_open: bool,
     pub surface_icon_sent: HashMap<usize, HashMap<String, u64>>,
     pub catalog_sent_surfaces: HashSet<usize>,
     pub cached_startup_enabled: bool,
@@ -334,6 +401,11 @@ impl RuntimeState {
             snap_hover_idx: None,
             active_snap_hwnd: 0,
             widget_photos: HashMap::new(),
+            widget_photo_keys: HashMap::new(),
+            media_art_hash: 0,
+            media_art_b64: None,
+            media_art_key: None,
+            icon_resolve_misses: HashSet::new(),
             widgets_undo_stack: Vec::new(),
             last_widget_undo_ms: 0,
             bt_boot_initialized: false,
@@ -342,6 +414,7 @@ impl RuntimeState {
             dock_popover_open_mons: HashSet::new(),
             dock_popover_opened_at_ms: 0,
             crown_stage_open: false,
+            crown_interactive_open: false,
             surface_icon_sent: HashMap::new(),
             catalog_sent_surfaces: HashSet::new(),
             cached_startup_enabled: false,
@@ -360,6 +433,43 @@ impl RuntimeState {
     pub fn set_installed_apps(&mut self, apps: Vec<InstalledAppEntry>) {
         self.installed_apps_index = InstalledAppIconIndex::build(&apps);
         self.installed_apps = apps;
+        self.icon_resolve_misses.clear();
+    }
+
+    pub fn set_media(&mut self, m: MediaSessionSnapshot) {
+        if let Some(bytes) = m.thumbnail_bytes.as_deref().filter(|b| !b.is_empty()) {
+            let hash = fnv1a_bytes(bytes);
+            if hash != self.media_art_hash || self.media_art_b64.is_none() {
+                use base64::Engine;
+                self.media_art_hash = hash;
+                self.media_art_b64 = Some(base64::engine::general_purpose::STANDARD.encode(bytes));
+                self.media_art_key = Some(format!("media:{hash:016x}"));
+            }
+        } else {
+            self.media_art_hash = 0;
+            self.media_art_b64 = None;
+            self.media_art_key = None;
+        }
+        self.media = m;
+    }
+
+    pub fn set_widget_photo(&mut self, widget_id: &str, data_uri: String) {
+        let hash = fnv1a_bytes(data_uri.as_bytes());
+        self.widget_photo_keys
+            .insert(widget_id.to_string(), format!("wphoto:{hash:016x}"));
+        self.widget_photos.insert(widget_id.to_string(), data_uri);
+    }
+
+    pub fn is_crown_expanded(&self) -> bool {
+        self.crown_stage_open || self.crown_interactive_open
+    }
+
+    pub fn refresh_weather_cmd(&self) -> BgCommand {
+        BgCommand::RefreshWeather {
+            city: self.prefs.weather_city.clone(),
+            lat: self.prefs.weather_lat,
+            lon: self.prefs.weather_lon,
+        }
     }
 
     pub fn refresh_shelf_meta(&mut self) {
@@ -417,9 +527,28 @@ impl RuntimeState {
             || (self.prefs.widgets_enabled && self.widgets.iter().any(|w| w.kind == "market"))
     }
 
+    pub fn needs_weather_poll(&self) -> bool {
+        if !self.weather_net_enabled {
+            return false;
+        }
+        self.prefs.effective_island_idle_mode() == "glance-weather"
+            || self
+                .dock_widgets
+                .iter()
+                .any(|w| w.enabled && matches!(w.kind.as_str(), "weather" | "forecast-strip"))
+            || (self.prefs.widgets_enabled
+                && self
+                    .widgets
+                    .iter()
+                    .any(|w| matches!(w.kind.as_str(), "weather" | "forecast-strip" | "daily-brief")))
+    }
+
     pub fn needs_local_ai_or_disks_poll(&self) -> bool {
         self.prefs.widgets_enabled
-            && self.widgets.iter().any(|w| w.kind == "local-ai" || w.kind == "storage-net")
+            && self
+                .widgets
+                .iter()
+                .any(|w| matches!(w.kind.as_str(), "local-ai" | "storage-net" | "system"))
     }
 
     pub fn needs_audio_mixer_poll(&self) -> bool {
@@ -514,13 +643,12 @@ impl RuntimeState {
             let cur = pin.executable_path.trim();
             let is_protocol = cur.starts_with("appsfolder:")
                 || cur.starts_with("APPSFOLDER:")
-                || cur.starts_with("cmdrun:")
                 || cur.starts_with("reveal:")
                 || cur.starts_with("shell:")
                 || cur.starts_with("ms-")
                 || cur.starts_with("http://")
                 || cur.starts_with("https://");
-            if is_protocol {
+            if is_protocol || is_rejected_launch_path(cur) {
                 continue;
             }
             let is_bare_cmd = !cur.is_empty() && !cur.contains(':') && !cur.contains('\\') && !cur.contains('/');
@@ -611,6 +739,7 @@ impl RuntimeState {
     fn build_theme_dto(&self) -> Value {
         let (eff, base, has_custom) = self.effective_theme();
         let ratio = contrast_ratio(&eff.colors.text_primary, &eff.colors.surface1);
+        let accent_ink = pick_readable_ink(&eff.colors.accent_primary);
         json!({
             "id": eff.id,
             "displayName": eff.display_name,
@@ -618,6 +747,10 @@ impl RuntimeState {
             "styleTag": eff.visual_style.style_tag_tr(),
             "colorMode": if eff.color_mode == ColorMode::Light { "Light" } else { "Dark" },
             "surfaceOpacity": eff.surface_opacity,
+            "radiusSm": eff.radius_item,
+            "radiusMd": eff.radius_card,
+            "radiusLg": eff.radius_shell,
+            "shadowIntensity": eff.shadow_intensity,
             "hasCustomColors": has_custom,
             "contrastRatio": ratio,
             "meetsWcagAA": ratio >= 4.5,
@@ -626,12 +759,19 @@ impl RuntimeState {
                 "surface1": eff.colors.surface1,
                 "surface2": eff.colors.surface2,
                 "surface3": eff.colors.surface3,
+                "surfaceElevated": eff.colors.surface_elevated,
                 "textPrimary": eff.colors.text_primary,
                 "textSecondary": eff.colors.text_secondary,
-                "accentPrimary": eff.colors.accent_primary,
-                "accentSecondary": eff.colors.accent_secondary,
+                "textDisabled": eff.colors.text_disabled,
                 "borderSubtle": eff.colors.border_subtle,
                 "borderStrong": eff.colors.border_strong,
+                "accentPrimary": eff.colors.accent_primary,
+                "accentSecondary": eff.colors.accent_secondary,
+                "accentInk": accent_ink,
+                "stateSuccess": eff.colors.state_success,
+                "stateWarning": eff.colors.state_warning,
+                "stateDanger": eff.colors.state_danger,
+                "stateInfo": eff.colors.state_info,
             },
             "defaultColors": {
                 "surface1": base.colors.surface1,
@@ -717,10 +857,11 @@ impl RuntimeState {
                         })
                     })
                     .collect();
-                let icon_raw = resolve_icon_from_indexed(
+                let icon_raw = resolve_icon_from_indexed_cached(
                     &self.icon_png_b64,
                     &self.installed_apps,
                     &self.installed_apps_index,
+                    &mut self.icon_resolve_misses,
                     &g.group_key,
                     &g.display_name,
                     &g.executable_path,
@@ -786,18 +927,33 @@ impl RuntimeState {
         (clock_str, short_date)
     }
 
-    fn build_media_dto(&self) -> Option<Value> {
+    fn build_media_dto_for_surface(
+        &mut self,
+        surface_id: usize,
+        icon_delta: &mut serde_json::Map<String, Value>,
+    ) -> Option<Value> {
         if self.media.has_session && !self.media.title.is_empty() {
-            let art = self.media.thumbnail_bytes.as_ref().map(|b| {
-                use base64::Engine;
-                base64::engine::general_purpose::STANDARD.encode(b)
-            });
+            let art_key = self.media_art_key.clone();
+            let art_inline = if let (Some(k), Some(b64)) =
+                (art_key.as_deref(), self.media_art_b64.as_deref())
+            {
+                emit_cached_icon(
+                    &mut self.surface_icon_sent,
+                    surface_id,
+                    k,
+                    Some(b64),
+                    icon_delta,
+                )
+            } else {
+                None
+            };
             Some(json!({
                 "app": self.media.app_name,
                 "title": self.media.title,
                 "artist": self.media.artist,
                 "isPlaying": self.media.is_playing,
-                "artwork": art,
+                "artworkKey": art_key,
+                "artwork": art_inline,
                 "positionSecs": self.media.position_secs,
                 "durationSecs": self.media.duration_secs,
                 "timelineUpdatedMs": self.media.timeline_updated_ms,
@@ -1050,25 +1206,15 @@ impl RuntimeState {
                     .unwrap_or_default();
                 let icon_key = if stem.is_empty() { a.id.as_str() } else { stem.as_str() };
                 let aumid = if is_windows_apps_sandbox_path(&a.executable_path) {
-                    self.installed_apps
-                        .iter()
-                        .find(|inst| {
-                            let lt = inst.launch_path.to_ascii_lowercase();
-                            lt.starts_with("appsfolder:")
-                                && (inst.name.eq_ignore_ascii_case(&a.name)
-                                    || (!stem.is_empty() && lt.contains(&stem)))
-                        })
-                        .and_then(|inst| {
-                            inst.launch_path
-                                .strip_prefix("appsfolder:")
-                                .or_else(|| inst.launch_path.strip_prefix("APPSFOLDER:"))
-                        })
+                    self.installed_apps_index.lookup_aumid(&a.name, &stem)
                 } else {
                     None
                 };
-                let icon_raw = resolve_icon_from(
+                let icon_raw = resolve_icon_from_indexed_cached(
                     &self.icon_png_b64,
                     &self.installed_apps,
+                    &self.installed_apps_index,
+                    &mut self.icon_resolve_misses,
                     icon_key,
                     &a.name,
                     &a.executable_path,
@@ -1110,10 +1256,11 @@ impl RuntimeState {
             .take(24)
             .map(|w| {
                 let key = normalize_group_key(&w.process_name, &w.title);
-                let icon_raw = resolve_icon_from_indexed(
+                let icon_raw = resolve_icon_from_indexed_cached(
                     &self.icon_png_b64,
                     &self.installed_apps,
                     &self.installed_apps_index,
+                    &mut self.icon_resolve_misses,
                     &key,
                     &w.process_name,
                     &w.executable_path,
@@ -1186,10 +1333,11 @@ impl RuntimeState {
                     .executable_path
                     .strip_prefix("appsfolder:")
                     .or_else(|| p.executable_path.strip_prefix("APPSFOLDER:"));
-                let icon_raw = resolve_icon_from_indexed(
+                let icon_raw = resolve_icon_from_indexed_cached(
                     &self.icon_png_b64,
                     &self.installed_apps,
                     &self.installed_apps_index,
+                    &mut self.icon_resolve_misses,
                     &stem,
                     &p.display_name,
                     &p.executable_path,
@@ -1246,6 +1394,7 @@ impl RuntimeState {
         let tray_apps_dto = self.build_trays_dto_for_surface(surface_id, 32, &mut icon_delta);
         let groups_dto = self.map_groups_dto_for_surface(surface_id, filter, &mut icon_delta);
         let open_windows_dto = self.build_dock_open_windows_dto(surface_id, filter, &mut icon_delta);
+        let media_dto = self.build_media_dto_for_surface(surface_id, &mut icon_delta);
         let mut payload = json!({
             "monitorId": mon_id,
             "isPrimary": is_primary,
@@ -1308,6 +1457,11 @@ impl RuntimeState {
             "aiSnapshots": self.ai_snapshots,
             "aiConfigs": self.ai_configs,
             "weather": self.build_weather_dto(),
+            "weatherLocation": {
+                "city": self.prefs.weather_city,
+                "lat": self.prefs.weather_lat,
+                "lon": self.prefs.weather_lon,
+            },
             "activeProfileId": self.active_profile_id,
             "profiles": self.build_profiles_dto(),
             "mutedNotificationApps": self.prefs.muted_notification_apps,
@@ -1366,7 +1520,7 @@ impl RuntimeState {
             "battery": self.build_battery_dto(),
             "btDevices": self.build_bt_devices_dto(),
             "monitorBrightness": self.build_monitor_brightness_dto(),
-            "media": self.build_media_dto(),
+            "media": media_dto,
             "unreadNotifCount": self.unread_notif_count,
             "notifications": self.build_notifications_dto(8),
             "agendaNotes": self.agenda_notes,
@@ -1394,6 +1548,30 @@ impl RuntimeState {
         let total_focus_secs = self.focus_preset_mins.clamp(5, 120).saturating_mul(60);
         let pinned_dto = self.build_pinned_shortcuts_dto_for_surface(100, 12, &mut icon_delta);
         let shelf_dto = self.build_shelf_dto_for_surface(100, &mut icon_delta);
+        let media_dto = self.build_media_dto_for_surface(100, &mut icon_delta);
+        let mut photo_keys = serde_json::Map::new();
+        let photo_entries: Vec<(String, String, String)> = self
+            .widget_photos
+            .iter()
+            .map(|(wid, uri)| {
+                let key = self
+                    .widget_photo_keys
+                    .get(wid)
+                    .cloned()
+                    .unwrap_or_else(|| format!("wphoto:{:016x}", fnv1a_bytes(uri.as_bytes())));
+                (wid.clone(), key, uri.clone())
+            })
+            .collect();
+        for (wid, key, uri) in photo_entries {
+            let _ = emit_cached_icon(
+                &mut self.surface_icon_sent,
+                100,
+                &key,
+                Some(uri.as_str()),
+                &mut icon_delta,
+            );
+            photo_keys.insert(wid, Value::String(key));
+        }
         let payload = json!({
             "theme": self.build_theme_dto(),
             "shellArchitecture": self.prefs.effective_shell_architecture(),
@@ -1401,7 +1579,7 @@ impl RuntimeState {
             "clock": clock_str,
             "shortDate": short_date,
             "showClockSeconds": self.prefs.show_clock_seconds,
-            "media": self.build_media_dto(),
+            "media": media_dto,
             "battery": self.build_battery_dto(),
             "btDevices": self.build_bt_devices_dto(),
             "audio": {
@@ -1416,7 +1594,7 @@ impl RuntimeState {
                 "completedMins": self.focus_completed_mins,
                 "goalMins": self.focus_goal_mins,
             },
-            "widgetPhotos": self.widget_photos,
+            "widgetPhotoKeys": photo_keys,
             "metrics": {
                 "cpu": self.metrics.cpu_percent.round(),
                 "ramPct": self.metrics.ram_percent.round(),
@@ -1429,6 +1607,11 @@ impl RuntimeState {
                 "netHist": self.net_history,
             },
             "weather": self.build_weather_dto(),
+            "weatherLocation": {
+                "city": self.prefs.weather_city,
+                "lat": self.prefs.weather_lat,
+                "lon": self.prefs.weather_lon,
+            },
             "agendaNotes": self.agenda_notes,
             "scratchpad": self.scratchpad_text,
             "focus": {
@@ -1497,10 +1680,11 @@ impl RuntimeState {
             .take(18)
             .map(|w| {
                 let key = normalize_group_key(&w.process_name, &w.title);
-                let icon_raw = resolve_icon_from_indexed(
+                let icon_raw = resolve_icon_from_indexed_cached(
                     &self.icon_png_b64,
                     &self.installed_apps,
                     &self.installed_apps_index,
+                    &mut self.icon_resolve_misses,
                     &key,
                     &w.process_name,
                     &w.executable_path,
@@ -1535,10 +1719,11 @@ impl RuntimeState {
             .cloned()
             .map(|w| {
                 let key = normalize_group_key(&w.process_name, &w.title);
-                let icon_raw = resolve_icon_from_indexed(
+                let icon_raw = resolve_icon_from_indexed_cached(
                     &self.icon_png_b64,
                     &self.installed_apps,
                     &self.installed_apps_index,
+                    &mut self.icon_resolve_misses,
                     &key,
                     &w.process_name,
                     &w.executable_path,
@@ -1574,34 +1759,42 @@ impl RuntimeState {
         let notifs = self.build_notifications_dto(10);
 
         let shelf = self.build_shelf_dto_for_surface(surface_id, &mut icon_delta);
+        let crown_open = self.is_crown_expanded();
 
-        let trays = self.build_trays_dto_for_surface(surface_id, 64, &mut icon_delta);
+        let trays = if crown_open {
+            self.build_trays_dto_for_surface(surface_id, 64, &mut icon_delta)
+        } else {
+            Vec::new()
+        };
         let pinned_dto = self.build_pinned_shortcuts_dto_for_surface(surface_id, 18, &mut icon_delta);
 
-        let clips: Vec<Value> = self
-            .clipboard_items
-            .iter()
-            .take(40)
-            .map(|c| {
-                let short_text: String = if c.kind == "text" {
-                    c.text_content.chars().take(400).collect()
-                } else {
-                    String::new()
-                };
-                json!({
-                    "id": c.id,
-                    "kind": c.kind,
-                    "preview": c.preview_text,
-                    "text": short_text,
-                    "thumb": c.thumb_base64,
-                    "width": c.image_width,
-                    "height": c.image_height,
-                    "sourceApp": c.source_app,
-                    "pinned": c.is_pinned,
-                    "time": c.last_copied_utc,
+        let clips: Vec<Value> = if crown_open {
+            self.clipboard_items
+                .iter()
+                .take(40)
+                .map(|c| {
+                    let short_text: String = if c.kind == "text" {
+                        c.text_content.chars().take(400).collect()
+                    } else {
+                        String::new()
+                    };
+                    json!({
+                        "id": c.id,
+                        "kind": c.kind,
+                        "preview": c.preview_text,
+                        "text": short_text,
+                        "thumb": c.thumb_base64,
+                        "width": c.image_width,
+                        "height": c.image_height,
+                        "sourceApp": c.source_app,
+                        "pinned": c.is_pinned,
+                        "time": c.last_copied_utc,
+                    })
                 })
-            })
-            .collect();
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         let bt_devs: Vec<Value> = self
             .bluetooth_devices
@@ -1686,25 +1879,7 @@ impl RuntimeState {
             })
         });
 
-        let media_dto = if self.media.has_session && !self.media.title.is_empty() {
-            let art = self.media.thumbnail_bytes.as_ref().map(|b| {
-                use base64::Engine;
-                base64::engine::general_purpose::STANDARD.encode(b)
-            });
-            Some(json!({
-                "app": self.media.app_name,
-                "title": self.media.title,
-                "artist": self.media.artist,
-                "isPlaying": self.media.is_playing,
-                "artwork": art,
-                "positionSecs": self.media.position_secs,
-                "durationSecs": self.media.duration_secs,
-                "timelineUpdatedMs": self.media.timeline_updated_ms,
-                "canSeek": self.media.can_seek,
-            }))
-        } else {
-            None
-        };
+        let media_dto = self.build_media_dto_for_surface(surface_id, &mut icon_delta);
 
         let awake_active = self.awake_mode != "off";
         let (awake_short, awake_full) = match self.awake_mode.as_str() {
@@ -1823,7 +1998,8 @@ impl RuntimeState {
             "omniHotkeyPreset": self.prefs.omni_hotkey_preset,
             "quietHours": self.focus_mode_enabled,
             "startupEnabled": self.cached_startup_enabled,
-            "scratchpad": self.scratchpad_text,
+            "scratchpad": if crown_open { self.scratchpad_text.as_str() } else { "" },
+            "scratchpadHasContent": !self.scratchpad_text.trim().is_empty(),
             "clipboard": clips,
             "clipboardCount": self.clipboard_items.len(),
             "clipboardAutoPaste": self.prefs.clipboard_auto_paste_enabled,
@@ -1841,9 +2017,11 @@ impl RuntimeState {
                 "elapsed": self.gif_elapsed_secs,
             },
             "topProcesses": top_procs,
-            "agendaNotes": self.agenda_notes,
+            "agendaNotes": if crown_open { json!(self.agenda_notes) } else { json!({}) },
+            "agendaNotesCount": self.agenda_notes.len(),
             "dropShelf": shelf,
             "trayApps": trays,
+            "trayCount": self.tray_apps.len(),
             "focus": {
                 "running": self.focus_running,
                 "seconds": self.focus_seconds,
@@ -1906,11 +2084,21 @@ impl RuntimeState {
                 "netHist": self.net_history,
             },
             "weather": self.build_weather_dto(),
+            "weatherLocation": {
+                "city": self.prefs.weather_city,
+                "lat": self.prefs.weather_lat,
+                "lon": self.prefs.weather_lon,
+            },
             "notifications": notifs,
             "mutedNotificationApps": self.prefs.muted_notification_apps,
             "widgetsSnapGrid": self.prefs.widgets_snap_grid,
             "canUndoWidgets": !self.widgets_undo_stack.is_empty(),
-            "notificationHistory": self.notification_history_cache.iter().map(notification_history_dto).collect::<Vec<_>>(),
+            "notificationHistory": if crown_open {
+                self.notification_history_cache.iter().map(notification_history_dto).collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            },
+            "notificationHistoryCount": self.notification_history_cache.len(),
             "diagnostics": {
                 "kbdHookOk": self.diag_kbd_hook_ok,
                 "mouseHookOk": self.diag_mouse_hook_ok,
@@ -1957,10 +2145,9 @@ pub struct BridgeEnv<'a> {
     pub logger: &'a PrivacySafeLogger,
     pub appbar: &'a mut NativeAppBarManager,
     pub audio: &'a mut CoreAudioController,
-    pub brightness: &'a BrightnessController,
     pub qr_server: &'a mut LanQrShareServer,
     pub dwm_preview: &'a mut Option<DwmLivePreviewWindow>,
-    pub bg_tx: &'a Sender<BgCommand>,
+    pub bg_tx: &'a BgSender,
     pub gif_stop_flag: &'a mut Option<Arc<AtomicBool>>,
     pub should_exit: &'a mut bool,
     pub needs_taskbar_sync: &'a mut bool,
@@ -2200,9 +2387,15 @@ pub fn handle_bridge_action(
         // ── Focus & Overlay Coordination ──
         "requestInteractiveFocus" => {
             *env.popup_opened_at_ms = env.now_ms;
+            let was_open = env.state.is_crown_expanded();
+            env.state.crown_interactive_open = true;
             env.crown.focus_and_activate();
+            if !was_open {
+                *env.needs_state_push = true;
+            }
         }
         "releaseInteractiveFocus" => {
+            env.state.crown_interactive_open = false;
             env.crown.release_interactive_to(env.state.last_external_hwnd);
         }
         "setDockPopoverState" => {
@@ -2229,17 +2422,22 @@ pub fn handle_bridge_action(
                 let _ = env
                     .bg_tx
                     .try_send(BgCommand::RefreshAudioSnapshot { include_sessions: true });
+                *env.needs_state_push = true;
             }
         }
         "openOmni" => {
             *env.popup_opened_at_ms = env.now_ms;
+            env.state.crown_interactive_open = true;
             env.crown.focus_and_activate();
             env.crown.post_json(r#"{"type":"toggleOmni"}"#);
+            *env.needs_state_push = true;
         }
         "openTray" => {
             *env.popup_opened_at_ms = env.now_ms;
+            env.state.crown_interactive_open = true;
             env.crown.focus_and_activate();
             env.crown.post_json(r#"{"type":"toggleTray"}"#);
+            *env.needs_state_push = true;
         }
         "setMetricsActive" => {
             env.state.metrics_tab_active = bool_prop(msg, "active");
@@ -2279,8 +2477,10 @@ pub fn handle_bridge_action(
                 }
             } else {
                 *env.popup_opened_at_ms = env.now_ms;
+                env.state.crown_interactive_open = true;
                 env.crown.focus_and_activate();
                 env.crown.post_json(r#"{"type":"toggleOmni"}"#);
+                *env.needs_state_push = true;
             }
         }
         "openQuickControls" => {
@@ -2289,8 +2489,10 @@ pub fn handle_bridge_action(
                 env.docks[0].post_json(r#"{"type":"toggleQuickControls"}"#);
             } else {
                 *env.popup_opened_at_ms = env.now_ms;
+                env.state.crown_interactive_open = true;
                 env.crown.focus_and_activate();
-                env.crown.post_json(r#"{"type":"openSettings","section":"appearance"}"#);
+                env.crown.post_json(r#"{"type":"openCrownDeck","tab":"control"}"#);
+                *env.needs_state_push = true;
             }
         }
         "openCalendar" => {
@@ -2299,21 +2501,25 @@ pub fn handle_bridge_action(
                 env.docks[0].post_json(r#"{"type":"toggleCalNotif","tab":"calendar"}"#);
             } else {
                 *env.popup_opened_at_ms = env.now_ms;
+                env.state.crown_interactive_open = true;
                 env.crown.focus_and_activate();
                 env.crown.post_json(r#"{"type":"toggleCalendar"}"#);
+                *env.needs_state_push = true;
             }
         }
         "openNotifications" => {
             if env.state.prefs.effective_notification_mode() != "aurora-mirror" {
                 env.crown.release_interactive();
                 open_windows_notification_center();
-            } else if env.state.prefs.effective_show_dock_status() && !env.docks.is_empty() {
+            } else if env.state.prefs.effective_show_dock_status() && !env.docks.is_empty() && str_prop(msg, "target") != "crown" {
                 env.crown.release_interactive();
                 env.docks[0].post_json(r#"{"type":"toggleCalNotif","tab":"notifications"}"#);
             } else {
                 *env.popup_opened_at_ms = env.now_ms;
+                env.state.crown_interactive_open = true;
                 env.crown.focus_and_activate();
-                env.crown.post_json(r#"{"type":"toggleCalendar"}"#);
+                env.crown.post_json(r#"{"type":"toggleNotif"}"#);
+                *env.needs_state_push = true;
             }
         }
         "openWindowsNotifications" => {
@@ -2342,22 +2548,28 @@ pub fn handle_bridge_action(
         }
         "openToolsHub" => {
             *env.popup_opened_at_ms = env.now_ms;
+            env.state.crown_interactive_open = true;
             env.crown.focus_and_activate();
             let tab = str_prop(msg, "tab");
             let j = json!({ "type": "openTools", "tab": if tab.is_empty() { "shelf" } else { tab } }).to_string();
             env.crown.post_json(&j);
+            *env.needs_state_push = true;
         }
         "openSettings" => {
             *env.popup_opened_at_ms = env.now_ms;
+            env.state.crown_interactive_open = true;
             env.crown.focus_and_activate();
             let sec = str_prop(msg, "section");
             let j = json!({ "type": "openSettings", "section": if sec.is_empty() { "appearance" } else { sec } }).to_string();
             env.crown.post_json(&j);
+            *env.needs_state_push = true;
         }
         "openWidgetGallery" => {
             *env.popup_opened_at_ms = env.now_ms;
+            env.state.crown_interactive_open = true;
             env.crown.focus_and_activate();
             env.crown.post_json(r#"{"type":"openSettings","section":"widgets"}"#);
+            *env.needs_state_push = true;
         }
 
         // ── v4.0 1-Click Experience Presets & Fine-Grained Customization ──
@@ -2554,24 +2766,26 @@ pub fn handle_bridge_action(
                 _ => "tahoe-glass",
             };
             env.state.prefs.shell_architecture = arch.into();
-            env.state.prefs.dock_silhouette = match arch {
-                "tahoe-glass" | "vision-orb" | "braun-atelier" | "cockpit-hud" => "floating",
-                "nothing-hardware" | "arc-split" | "zen-ghost" => "islands",
-                "linear-studio" => "minimal-rail",
-                _ => "fixed",
+            if bool_prop(msg, "applyPresetDefaults") {
+                env.state.prefs.dock_silhouette = match arch {
+                    "tahoe-glass" | "vision-orb" | "braun-atelier" | "cockpit-hud" => "floating",
+                    "nothing-hardware" | "arc-split" | "zen-ghost" => "islands",
+                    "linear-studio" => "minimal-rail",
+                    _ => "fixed",
+                }
+                .into();
+                env.state.prefs.island_style = match arch {
+                    "nothing-hardware" => "nothing-glyph",
+                    "braun-atelier" => "studio-strip",
+                    "linear-studio" | "swiss-editorial" => "horizon-bar",
+                    "arc-split" | "cockpit-hud" => "twin-split",
+                    "zen-ghost" => "stealth-horizon",
+                    "vision-orb" => "orbital-ring",
+                    "fluent-mica" => "mac-notch",
+                    _ => "liquid-pill",
+                }
+                .into();
             }
-            .into();
-            env.state.prefs.island_style = match arch {
-                "nothing-hardware" => "nothing-glyph",
-                "braun-atelier" => "studio-strip",
-                "linear-studio" | "swiss-editorial" => "horizon-bar",
-                "arc-split" | "cockpit-hud" => "twin-split",
-                "zen-ghost" => "stealth-horizon",
-                "vision-orb" => "orbital-ring",
-                "fluent-mica" => "mac-notch",
-                _ => "liquid-pill",
-            }
-            .into();
             let toast_name = match arch {
                 "nothing-hardware" => "Nothing 3-Ada Donanım Mimarisi",
                 "linear-studio" => "Linear Ultra-Craft (40px)",
@@ -2613,6 +2827,9 @@ pub fn handle_bridge_action(
                     _ => "media-ambient",
                 }
                 .into();
+                if env.state.prefs.island_idle_mode == "glance-weather" && env.state.needs_weather_poll() {
+                    let _ = env.bg_tx.try_send(env.state.refresh_weather_cmd());
+                }
             }
             if let Some(vm) = msg.get("visibilityMode").and_then(|v| v.as_str()) {
                 env.state.prefs.crown_visibility_mode = match vm {
@@ -2667,6 +2884,8 @@ pub fn handle_bridge_action(
                     let _ = env.bg_tx.try_send(BgCommand::RefreshAiQuota(env.state.ai_configs.clone()));
                 } else if k == "market" {
                     let _ = env.bg_tx.try_send(BgCommand::RefreshMarket);
+                } else if matches!(k.as_str(), "weather" | "forecast-strip") && env.state.needs_weather_poll() {
+                    let _ = env.bg_tx.try_send(env.state.refresh_weather_cmd());
                 }
             }
         }
@@ -2747,6 +2966,8 @@ pub fn handle_bridge_action(
                     let _ = env.bg_tx.try_send(BgCommand::RefreshAiQuota(env.state.ai_configs.clone()));
                 } else if k == "market" {
                     let _ = env.bg_tx.try_send(BgCommand::RefreshMarket);
+                } else if matches!(k.as_str(), "weather" | "forecast-strip") && env.state.needs_weather_poll() {
+                    let _ = env.bg_tx.try_send(env.state.refresh_weather_cmd());
                 }
             }
         }
@@ -2761,48 +2982,22 @@ pub fn handle_bridge_action(
                 _ => "",
             };
             let target_idx = i64_prop(msg, "targetIndex", 999).max(0) as usize;
-            if !target_zone.is_empty() {
-                if let Some(moved_pos) = env.state.dock_widgets.iter().position(|w| {
-                    (!id.is_empty() && w.id == id) || (!kind.is_empty() && w.kind == kind)
-                }) {
-                    let moved_id = env.state.dock_widgets[moved_pos].id.clone();
-                    let moved_kind = env.state.dock_widgets[moved_pos].kind.clone();
-                    {
-                        let dw = &mut env.state.dock_widgets[moved_pos];
-                        dw.zone = target_zone.into();
-                        dw.slot = if matches!(target_zone, "far-left" | "before-apps") {
-                            "left".into()
-                        } else {
-                            "right".into()
-                        };
-                        dw.enabled = true;
-                        dw.normalize();
-                    }
-                    let mut zone_members: Vec<(usize, i32)> = env
-                        .state
-                        .dock_widgets
-                        .iter()
-                        .enumerate()
-                        .filter(|&(i, w)| i != moved_pos && w.effective_zone() == target_zone)
-                        .map(|(i, w)| (i, w.order))
-                        .collect();
-                    zone_members.sort_by_key(|&(i, ord)| (ord, i));
-                    let mut ordered_indices: Vec<usize> =
-                        zone_members.into_iter().map(|(i, _)| i).collect();
-                    let dst = target_idx.min(ordered_indices.len());
-                    ordered_indices.insert(dst, moved_pos);
-                    for (ord, idx) in ordered_indices.into_iter().enumerate() {
-                        env.state.dock_widgets[idx].order = ord as i32;
-                    }
-                    let _ = moved_id;
-                    if moved_kind == "ai-quota" {
-                        let _ = env.bg_tx.try_send(BgCommand::RefreshAiQuota(env.state.ai_configs.clone()));
-                    } else if moved_kind == "market" {
-                        let _ = env.bg_tx.try_send(BgCommand::RefreshMarket);
-                    }
-                    env.save_widgets();
-                    *env.needs_state_push = true;
+            if let Some(moved_kind) = move_dock_widget_in_list(
+                &mut env.state.dock_widgets,
+                id,
+                kind,
+                target_zone,
+                target_idx,
+            ) {
+                if moved_kind == "ai-quota" {
+                    let _ = env.bg_tx.try_send(BgCommand::RefreshAiQuota(env.state.ai_configs.clone()));
+                } else if moved_kind == "market" {
+                    let _ = env.bg_tx.try_send(BgCommand::RefreshMarket);
+                } else if matches!(moved_kind.as_str(), "weather" | "forecast-strip") && env.state.needs_weather_poll() {
+                    let _ = env.bg_tx.try_send(env.state.refresh_weather_cmd());
                 }
+                env.save_widgets();
+                *env.needs_state_push = true;
             }
         }
         "setDockEditMode" => {
@@ -2826,12 +3021,12 @@ pub fn handle_bridge_action(
                 }
             }
             if let Some(s) = msg.get("emptyDblClick").and_then(|v| v.as_str()) {
-                if matches!(s, "show-desktop" | "omni" | "quick-wheel" | "task-view" | "lock" | "none") {
+                if matches!(s, "show-desktop" | "omni" | "quick-wheel" | "task-view" | "lock" | "awake" | "mic-mute" | "ocr" | "none") {
                     env.state.prefs.dock_empty_dblclick_action = s.into();
                 }
             }
             if let Some(s) = msg.get("emptyMidClick").and_then(|v| v.as_str()) {
-                if matches!(s, "media-play" | "mute" | "quick-wheel" | "show-desktop" | "none") {
+                if matches!(s, "media-play" | "mute" | "quick-wheel" | "show-desktop" | "mic-mute" | "ocr" | "task-view" | "awake" | "none") {
                     env.state.prefs.dock_empty_midclick_action = s.into();
                 }
             }
@@ -2852,8 +3047,10 @@ pub fn handle_bridge_action(
                 "show-desktop" => send_win_d(),
                 "omni" => {
                     *env.popup_opened_at_ms = env.now_ms;
+                    env.state.crown_interactive_open = true;
                     env.crown.focus_and_activate();
                     env.crown.post_json(r#"{"type":"toggleOmni"}"#);
+                    *env.needs_state_push = true;
                 }
                 "media-play" => {
                     send_media_command("play_pause");
@@ -2874,6 +3071,35 @@ pub fn handle_bridge_action(
                         1400,
                     );
                     *env.needs_state_push = true;
+                }
+                "awake" => {
+                    let next = match env.state.awake_mode.as_str() {
+                        "off" => "indefinite",
+                        "indefinite" => "30m",
+                        "30m" => "60m",
+                        _ => "off",
+                    };
+                    apply_awake_mode(env, next);
+                    let lbl = if next == "off" { "Normal Uyku" } else { "Uyanık Kal Açık" };
+                    env.post_toast("Uyanık Kal", lbl, None);
+                    *env.needs_state_push = true;
+                }
+                "mic-mute" => {
+                    if let Some(muted) = env.audio.toggle_mic_mute(false) {
+                        env.state.audio.is_mic_muted = muted;
+                        env.post_osd("mic", "Mikrofon", if muted { "KAPALI" } else { "AÇIK" }, None, !muted, 1400);
+                        *env.needs_state_push = true;
+                    } else {
+                        env.post_toast(
+                            "Bluetooth HFP Koruması",
+                            "Kulaklık stereo kalitesini korumak için HFP mikrofonu devre dışı tutuldu.",
+                            None,
+                        );
+                    }
+                }
+                "ocr" => {
+                    env.crown.release_interactive();
+                    env.state.active_snip_mode = Some(SnipMode::Ocr);
                 }
                 "task-view" => open_task_view(),
                 "lock" => lock_workstation(),
@@ -2938,6 +3164,49 @@ pub fn handle_bridge_action(
             }
             env.save_widgets();
             *env.needs_state_push = true;
+        }
+        "setCountdownConfig" => {
+            let wid = str_prop(msg, "widgetId");
+            let wid = if wid.is_empty() { str_prop(msg, "id") } else { wid };
+            let title = str_prop(msg, "title").trim();
+            let date = str_prop(msg, "date");
+            let date = if date.is_empty() { str_prop(msg, "targetDate").trim() } else { date.trim() };
+
+            let date_valid = date.is_empty() || chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok();
+            if !date_valid {
+                env.post_toast(
+                    "Geçersiz Tarih",
+                    "Tarih YYYY-AA-GG formatında ve geçerli bir takvim günü olmalıdır.",
+                    None,
+                );
+            } else {
+                let first_cd_id = env
+                    .state
+                    .widgets
+                    .iter()
+                    .find(|w| w.kind == "countdown")
+                    .map(|w| w.id.clone());
+                let mut updated_first = false;
+                if let Some(w) = env.state.widgets.iter_mut().find(|w| w.id == wid) {
+                    if !title.is_empty() {
+                        w.countdown_title = Some(title.chars().take(48).collect());
+                    }
+                    if !date.is_empty() {
+                        w.countdown_date = Some(date.to_string());
+                    }
+                    updated_first = first_cd_id.as_deref() == Some(w.id.as_str());
+                }
+                if wid.is_empty() || updated_first {
+                    if !title.is_empty() {
+                        env.state.countdown.title = title.chars().take(48).collect();
+                    }
+                    if !date.is_empty() {
+                        env.state.countdown.target_date = date.to_string();
+                    }
+                }
+                env.save_widgets();
+                *env.needs_state_push = true;
+            }
         }
         "refreshMarket" => {
             let _ = env.bg_tx.try_send(BgCommand::RefreshMarket);
@@ -3074,6 +3343,8 @@ pub fn handle_bridge_action(
                     pinned_top: false,
                     note_text: (kind == "notes" || kind == "quick-note").then(|| "Bugünkü notlarım...".into()),
                     photo_path: None,
+                    countdown_title: None,
+                    countdown_date: None,
                 };
                 widget.normalize();
                 env.state.push_widgets_undo();
@@ -3088,7 +3359,7 @@ pub fn handle_bridge_action(
                 } else if kind == "local-ai" || kind == "storage-net" || kind == "system" {
                     let _ = env.bg_tx.try_send(BgCommand::RefreshLocalAiAndDisks);
                 } else if kind == "daily-brief" || kind == "weather" || kind == "forecast-strip" {
-                    let _ = env.bg_tx.try_send(BgCommand::RefreshWeather);
+                    let _ = env.bg_tx.try_send(env.state.refresh_weather_cmd());
                 }
                 env.post_toast("Widget Eklendi", "Masaüstünüze yerleştirildi. Düzenle ile taşıyabilirsiniz.", None);
                 *env.needs_widgets_sync = true;
@@ -3164,75 +3435,10 @@ pub fn handle_bridge_action(
             env.state.focus_completed_mins = env.state.focus_completed_mins.saturating_add(delta);
             *env.needs_state_push = true;
         }
-        "applyWidgetBundle" => {
-            let bundle = str_prop(msg, "bundle");
-            let mk = |idx: usize, kind: &str, variant: &str, skin: &str, size: &str, x: i32, y: i32| DesktopWidgetInstance {
-                id: format!("w-b-{kind}-{idx}"),
-                kind: kind.into(),
-                variant: variant.into(),
-                skin: skin.into(),
-                size: size.into(),
-                x,
-                y,
-                opacity: None,
-                accent_hex: None,
-                pinned_top: false,
-                note_text: None,
-                photo_path: None,
-            };
-            let (label, list) = match bundle {
-                "nothing-hardware" => (
-                    "Nothing Donanım Paketi",
-                    vec![
-                        mk(0, "clock", "dotmatrix-led", "matrix", "M", -348, 48),
-                        mk(1, "system", "oscilloscope", "matrix", "M", -348, 224),
-                        mk(2, "media", "tp7", "matrix", "M", -348, 412),
-                        mk(3, "battery", "rings", "matrix", "S", -348, 594),
-                    ],
-                ),
-                "productivity-studio" => (
-                    "Üretkenlik Stüdyosu Paketi",
-                    vec![
-                        mk(0, "focus-rings", "rings", "neoglass", "M", -348, 48),
-                        mk(1, "calendar", "month", "glass", "M", -348, 240),
-                        mk(2, "audio-mixer", "mixer", "glass", "M", -348, 478),
-                        mk(3, "quick-drop", "drop", "glass", "M", -692, 48),
-                    ],
-                ),
-                "dev-cockpit" => (
-                    "Geliştirici Kokpit Paketi",
-                    vec![
-                        mk(0, "clock", "dev-hex", "braun", "M", -348, 48),
-                        mk(1, "system", "oscilloscope", "braun", "M", -348, 220),
-                        mk(2, "ai-quota", "cards", "braun", "M", -348, 410),
-                        mk(3, "local-ai", "models", "braun", "M", -692, 48),
-                    ],
-                ),
-                _ => (
-                    "Editoryal Minimal Paketi",
-                    vec![
-                        mk(0, "clock", "editorial-poster", "editorial", "M", -348, 48),
-                        mk(1, "weather", "dynamic-sky", "neoglass", "M", -348, 250),
-                        mk(2, "media", "poster", "neoglass", "M", -348, 430),
-                    ],
-                ),
-            };
-            env.state.push_widgets_undo();
-            env.state.widgets = list;
-            env.state.prefs.widgets_enabled = true;
-            env.state.prefs.widgets_locked = false;
-            env.save_prefs();
-            env.save_widgets();
-            let _ = env.bg_tx.try_send(BgCommand::RefreshWeather);
-            let _ = env.bg_tx.try_send(BgCommand::RefreshAiQuota(env.state.ai_configs.clone()));
-            let _ = env.bg_tx.try_send(BgCommand::RefreshLocalAiAndDisks);
-            env.post_toast("Masaüstü Paketi Uygulandı", label, None);
-            *env.needs_widgets_sync = true;
-            *env.needs_state_push = true;
-        }
         "applyWidgetPreset" => {
             let preset = str_prop(msg, "preset");
-            let (label, list) = build_widget_preset(preset);
+            let (label, mut list) = build_widget_preset(preset);
+            resolve_widget_preset_collisions(&mut list);
             env.state.push_widgets_undo();
             env.state.widgets = list;
             env.state.prefs.widgets_enabled = true;
@@ -3240,8 +3446,8 @@ pub fn handle_bridge_action(
             env.state.widget_edit_mode = false;
             env.save_prefs();
             env.save_widgets();
-            if env.state.widgets.iter().any(|w| matches!(w.kind.as_str(), "weather" | "forecast-strip" | "daily-brief")) {
-                let _ = env.bg_tx.try_send(BgCommand::RefreshWeather);
+            if env.state.needs_weather_poll() {
+                let _ = env.bg_tx.try_send(env.state.refresh_weather_cmd());
             }
             if env.state.needs_ai_quota_poll() {
                 let _ = env.bg_tx.try_send(BgCommand::RefreshAiQuota(env.state.ai_configs.clone()));
@@ -3294,17 +3500,14 @@ pub fn handle_bridge_action(
             let mons = enumerate_monitors();
             let (max_w, max_h) = mons
                 .first()
-                .map(|m| (m.descriptor.bounds.width.max(640), m.descriptor.bounds.height.max(480)))
+                .map(|m| {
+                    let scale = m.descriptor.scale_factor().max(1.0);
+                    let w_dip = ((m.descriptor.bounds.width as f64) / scale).round() as i32;
+                    let h_dip = ((m.descriptor.bounds.height as f64) / scale).round() as i32;
+                    (w_dip.max(640), h_dip.max(480))
+                })
                 .unwrap_or((1920, 1080));
-            for w in &mut env.state.widgets {
-                w.normalize();
-                if w.x >= 0 {
-                    w.x = w.x.clamp(8, (max_w - 220).max(8));
-                } else {
-                    w.x = w.x.clamp(-(max_w - 60), -160);
-                }
-                w.y = w.y.clamp(8, (max_h - 140).max(8));
-            }
+            clamp_widgets_to_dip_bounds(&mut env.state.widgets, max_w, max_h);
             env.save_widgets();
             env.post_toast("Widget'lar Hizalandı", "Ekran sınırları içindeki güvenli alana taşındı.", None);
             *env.needs_widgets_sync = true;
@@ -3900,11 +4103,9 @@ pub fn handle_bridge_action(
                 }
             }
         }
-        "hideDwmPreview" | "requestWindowPreview" => {
-            if action == "hideDwmPreview" {
-                if let Some(prev) = env.dwm_preview.as_mut() {
-                    prev.hide();
-                }
+        "hideDwmPreview" => {
+            if let Some(prev) = env.dwm_preview.as_mut() {
+                prev.hide();
             }
         }
 
@@ -3934,14 +4135,24 @@ pub fn handle_bridge_action(
         "launchPath" => {
             let p = str_prop(msg, "path").trim();
             if !p.is_empty() {
-                if let Some(cmd) = p.strip_prefix("cmdrun:") {
-                    let _ = run_quick_shell_command(cmd.trim());
+                if is_rejected_launch_path(p) {
+                    env.logger.warn("BRIDGE", "UNSAFE_CMDRUN_REJECTED", &format!("Rejected cmdrun in launchPath: '{p}'"));
+                    env.post_toast("Engellenmiş Hedef", "Güvenlik nedeniyle cmdrun: genel başlatıcıda engellendi.", None);
                 } else {
                     *env.state.frecency.entry(p.to_string()).or_insert(0) += 1;
                     env.aux_store.save_frecency(&env.state.frecency);
                     launch_path_with_fallback(env, p);
                     let j = json!({ "type": "frecency", "frecency": env.state.frecency }).to_string();
                     env.crown.post_json(&j);
+                }
+            }
+        }
+        "runOmniCommand" => {
+            let cmd = str_prop(msg, "cmd").trim();
+            if !cmd.is_empty() {
+                if let Err(e) = run_quick_shell_command(cmd) {
+                    env.logger.warn("BRIDGE", "OMNI_CMD_FAILED", &format!("cmd='{cmd}' err={e}"));
+                    env.post_toast("Komut Çalıştırılamadı", &e, None);
                 }
             }
         }
@@ -4218,14 +4429,27 @@ pub fn handle_bridge_action(
             *env.needs_bounds_sync = true;
             *env.needs_state_push = true;
         }
+        "setDockScale" => {
+            let raw = if msg.get("value").is_some() {
+                i64_prop(msg, "value", 100)
+            } else {
+                i64_prop(msg, "scale", 100)
+            };
+            env.state.prefs.dock_scale_percent = raw.clamp(75, 135) as i32;
+            env.save_prefs();
+            *env.needs_taskbar_sync = true;
+            *env.needs_bounds_sync = true;
+            *env.needs_state_push = true;
+        }
         "setMagnification" => {
-            env.state.prefs.dock_magnification_percent = i64_prop(msg, "value", 40).clamp(0, 80) as i32;
+            env.state.prefs.dock_magnification_percent = i64_prop(msg, "value", 48).clamp(0, 80) as i32;
             env.save_prefs();
             *env.needs_state_push = true;
         }
-        "resetDockTransform" => {
+        "resetDockLayout" | "resetDockTransform" => {
             env.state.prefs.dock_scale_percent = 100;
             env.state.prefs.dock_offset_percent = 0;
+            env.state.prefs.dock_magnification_percent = 48;
             env.state.prefs.dock_edge = "Bottom".into();
             env.save_prefs();
             *env.needs_taskbar_sync = true;
@@ -4341,9 +4565,30 @@ pub fn handle_bridge_action(
         "toggleWeatherNet" => {
             env.state.weather_net_enabled = !env.state.weather_net_enabled;
             if env.state.weather_net_enabled {
-                let _ = env.bg_tx.try_send(BgCommand::RefreshWeather);
+                let _ = env.bg_tx.try_send(env.state.refresh_weather_cmd());
             }
             *env.needs_state_push = true;
+        }
+        "searchWeatherCity" => {
+            let query = str_prop(msg, "query").trim().to_string();
+            let _ = env.bg_tx.try_send(BgCommand::SearchWeatherCity { query });
+        }
+        "setWeatherLocation" => {
+            let city = str_prop(msg, "city").trim();
+            let lat = f64_prop(msg, "lat", env.state.prefs.weather_lat);
+            let lon = f64_prop(msg, "lon", env.state.prefs.weather_lon);
+            if lat.is_finite() && (-90.0..=90.0).contains(&lat) && lon.is_finite() && (-180.0..=180.0).contains(&lon) {
+                if !city.is_empty() {
+                    env.state.prefs.weather_city = city.chars().take(80).collect();
+                }
+                env.state.prefs.weather_lat = lat;
+                env.state.prefs.weather_lon = lon;
+                env.state.prefs.normalize();
+                env.save_prefs();
+                let _ = env.bg_tx.try_send(env.state.refresh_weather_cmd());
+                env.post_toast("Hava Durumu Konumu", &env.state.prefs.weather_city.clone(), None);
+                *env.needs_state_push = true;
+            }
         }
 
         // ── Audio, Brightness, Media, Hardware & System Controls ──
@@ -4396,8 +4641,21 @@ pub fn handle_bridge_action(
             let id = str_prop(msg, "id");
             if env.audio.set_default_output_device(id) {
                 env.audio.rebind_volume_callback();
-                env.state.audio = env.audio.get_snapshot();
-                env.post_toast("Ses Çıkışı", &env.state.audio.default_output_name.clone(), None);
+                let label = env
+                    .state
+                    .audio
+                    .outputs
+                    .iter()
+                    .find(|o| o.id == id)
+                    .map(|o| o.name.clone())
+                    .unwrap_or_else(|| "Ses Çıkışı Güncellendi".into());
+                if !label.is_empty() {
+                    env.state.audio.default_output_name = label.clone();
+                }
+                let _ = env
+                    .bg_tx
+                    .try_send(BgCommand::RefreshAudioSnapshot { include_sessions: true });
+                env.post_toast("Ses Çıkışı", &label, None);
                 *env.needs_state_push = true;
             }
         }
@@ -4479,7 +4737,10 @@ pub fn handle_bridge_action(
         "cycleAudioOutput" => {
             if let Some(dev_name) = env.audio.cycle_default_output_device() {
                 env.audio.rebind_volume_callback();
-                env.state.audio = env.audio.get_snapshot();
+                env.state.audio.default_output_name = dev_name.clone();
+                let _ = env
+                    .bg_tx
+                    .try_send(BgCommand::RefreshAudioSnapshot { include_sessions: true });
                 env.post_toast("Ses Çıkışı Değişti", &dev_name, None);
                 *env.needs_state_push = true;
             }
@@ -4490,7 +4751,7 @@ pub fn handle_bridge_action(
                 let next = (m.brightness_percent as i64 + delta).clamp(5, 100) as u8;
                 let id = m.id.clone();
                 m.brightness_percent = next;
-                env.brightness.set_brightness(&id, next);
+                let _ = env.bg_tx.try_send(BgCommand::SetMonitorBrightness { id, pct: next });
                 env.post_osd("brightness", "Parlaklık", &format!("%{next}"), Some(next), true, 1200);
                 *env.needs_state_push = true;
             }
@@ -4505,10 +4766,10 @@ pub fn handle_bridge_action(
         "setBrightness" => {
             let val = i64_prop(msg, "value", 75).clamp(0, 100) as u8;
             if let Some(first_id) = env.state.monitors_brightness.first().map(|m| m.id.clone()) {
-                env.brightness.set_brightness(&first_id, val);
                 if let Some(m) = env.state.monitors_brightness.first_mut() {
                     m.brightness_percent = val;
                 }
+                let _ = env.bg_tx.try_send(BgCommand::SetMonitorBrightness { id: first_id, pct: val });
             }
             env.post_osd("brightness", "Parlaklık", &format!("%{val}"), Some(val), true, 1400);
             *env.needs_state_push = true;
@@ -4516,10 +4777,13 @@ pub fn handle_bridge_action(
         "setMonitorBrightness" => {
             let id = str_prop(msg, "id");
             let val = i64_prop(msg, "value", 75).clamp(0, 100) as u8;
-            env.brightness.set_brightness(id, val);
             if let Some(m) = env.state.monitors_brightness.iter_mut().find(|m| m.id == id) {
                 m.brightness_percent = val;
             }
+            let _ = env.bg_tx.try_send(BgCommand::SetMonitorBrightness {
+                id: id.to_string(),
+                pct: val,
+            });
             env.post_osd("brightness", "Parlaklık", &format!("%{val}"), Some(val), true, 1400);
             *env.needs_state_push = true;
         }
@@ -4945,7 +5209,7 @@ pub fn handle_bridge_action(
         "quitTrayApp" => {
             let idx = i64_prop(msg, "index", 0).max(0) as usize;
             if let Some(app) = env.state.tray_apps.get(idx).cloned() {
-                if terminate_user_process_safe(&app.name, app.process_id) {
+                if terminate_user_process_with_path(&app.name, &app.executable_path, app.process_id) {
                     env.state.tray_apps.retain(|a| a.process_id != app.process_id);
                     env.post_toast("Kapatıldı", &format!("{} güvenli şekilde sonlandırıldı.", app.name), None);
                     *env.needs_state_push = true;
@@ -5031,6 +5295,7 @@ pub fn handle_bridge_action(
                 }
                 env.state.surface_icon_sent.clear();
                 env.state.catalog_sent_surfaces.clear();
+                env.state.icon_resolve_misses.clear();
                 env.crown.post_json(&env.state.build_catalog_json_for_surface(0));
                 for d in env.docks.iter() {
                     d.post_json(&env.state.build_catalog_json_for_surface(d.surface_id));
@@ -5104,13 +5369,17 @@ fn use_clipboard_item(env: &mut BridgeEnv<'_>, item: &ClipboardVaultEntry) {
     }
 }
 
-fn icon_content_rev(b64: &str) -> u64 {
+fn fnv1a_bytes(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in b64.as_bytes() {
+    for &b in bytes {
         hash ^= b as u64;
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
     if hash == 0 { 1 } else { hash }
+}
+
+fn icon_content_rev(b64: &str) -> u64 {
+    fnv1a_bytes(b64.as_bytes())
 }
 
 fn emit_cached_icon(
@@ -5128,7 +5397,46 @@ fn emit_cached_icon(
     }
     sent.insert(icon_key.to_string(), rev);
     icon_delta.insert(icon_key.to_string(), Value::String(b64.to_string()));
-    Some(b64.to_string())
+    Some(String::new())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_icon_from_indexed_cached<'a>(
+    icon_png_b64: &'a HashMap<String, String>,
+    installed_apps: &'a [InstalledAppEntry],
+    app_index: &InstalledAppIconIndex,
+    misses: &mut HashSet<String>,
+    key: &str,
+    display_name: &str,
+    exe_path: &str,
+    aumid: Option<&str>,
+) -> Option<&'a str> {
+    if let Some(b64) = icon_png_b64.get(key) {
+        return Some(b64.as_str());
+    }
+    let miss_sig = format!(
+        "{}|{}|{}|{}",
+        key.to_ascii_lowercase(),
+        display_name.to_ascii_lowercase(),
+        exe_path.to_ascii_lowercase(),
+        aumid.unwrap_or("").to_ascii_lowercase()
+    );
+    if misses.contains(&miss_sig) {
+        return None;
+    }
+    let found = resolve_icon_from_indexed(
+        icon_png_b64,
+        installed_apps,
+        app_index,
+        key,
+        display_name,
+        exe_path,
+        aumid,
+    );
+    if found.is_none() {
+        misses.insert(miss_sig);
+    }
+    found
 }
 
 fn resolve_icon_from_indexed<'a>(
@@ -5306,6 +5614,154 @@ fn open_safe_web_url(raw: &str) -> bool {
     (h.0 as isize) > 32
 }
 
+fn is_rejected_launch_path(raw: &str) -> bool {
+    let low = raw.trim().to_ascii_lowercase();
+    low.starts_with("cmdrun:")
+}
+
+fn move_dock_widget_in_list(
+    dock_widgets: &mut [DockWidgetConfig],
+    id: &str,
+    kind: &str,
+    target_zone: &str,
+    target_idx: usize,
+) -> Option<String> {
+    if target_zone.is_empty() {
+        return None;
+    }
+    let moved_pos = dock_widgets.iter().position(|w| {
+        (!id.is_empty() && w.id == id) || (!kind.is_empty() && w.kind == kind)
+    })?;
+    let moved_kind = dock_widgets[moved_pos].kind.clone();
+    {
+        let dw = &mut dock_widgets[moved_pos];
+        dw.zone = target_zone.into();
+        dw.slot = if matches!(target_zone, "far-left" | "before-apps") {
+            "left".into()
+        } else {
+            "right".into()
+        };
+        dw.enabled = true;
+        dw.normalize();
+    }
+    let mut enabled_members: Vec<(usize, i32)> = dock_widgets
+        .iter()
+        .enumerate()
+        .filter(|&(i, w)| i != moved_pos && w.enabled && w.effective_zone() == target_zone)
+        .map(|(i, w)| (i, w.order))
+        .collect();
+    enabled_members.sort_by_key(|&(i, ord)| (ord, i));
+    let mut ordered_indices: Vec<usize> = enabled_members.into_iter().map(|(i, _)| i).collect();
+    let dst = target_idx.min(ordered_indices.len());
+    ordered_indices.insert(dst, moved_pos);
+
+    let enabled_count = ordered_indices.len() as i32;
+    for (ord, idx) in ordered_indices.into_iter().enumerate() {
+        dock_widgets[idx].order = ord as i32;
+    }
+    let mut disabled_members: Vec<(usize, i32)> = dock_widgets
+        .iter()
+        .enumerate()
+        .filter(|&(_, w)| !w.enabled && w.effective_zone() == target_zone)
+        .map(|(i, w)| (i, w.order))
+        .collect();
+    disabled_members.sort_by_key(|&(i, ord)| (ord, i));
+    for (offset, (idx, _)) in disabled_members.into_iter().enumerate() {
+        dock_widgets[idx].order = enabled_count + offset as i32;
+    }
+    Some(moved_kind)
+}
+
+fn clamp_widgets_to_dip_bounds(widgets: &mut [DesktopWidgetInstance], max_w_dip: i32, max_h_dip: i32) {
+    let max_w = max_w_dip.max(640);
+    let max_h = max_h_dip.max(480);
+    for w in widgets {
+        w.normalize();
+        let (card_w, card_h) = estimate_widget_card_size(w);
+        if w.x >= 0 {
+            w.x = w.x.clamp(12, (max_w - card_w - 12).max(12));
+        } else {
+            w.x = w.x.clamp(-(max_w - 12), -(card_w + 12).min(max_w - 12));
+        }
+        w.y = w.y.clamp(12, (max_h - card_h - 12).max(12));
+    }
+}
+
+fn estimate_widget_card_size(w: &DesktopWidgetInstance) -> (i32, i32) {
+    let width = if w.kind == "studio-strip" || w.variant == "studio-strip" {
+        if w.size == "S" { 348 } else { 456 }
+    } else if w.kind == "forecast-strip" || w.variant == "forecast-strip" {
+        if w.size == "S" { 248 } else { 376 }
+    } else if w.kind == "daily-brief" {
+        match w.size.as_str() {
+            "S" => 276,
+            "L" => 420,
+            _ => 356,
+        }
+    } else {
+        match w.size.as_str() {
+            "S" => 248,
+            "L" => 404,
+            _ => 328,
+        }
+    };
+    let height = if w.kind == "studio-strip" || w.variant == "studio-strip" {
+        88
+    } else if w.kind == "forecast-strip" || w.variant == "forecast-strip" {
+        160
+    } else {
+        let base_h = match w.size.as_str() {
+            "S" => 136,
+            "L" => 240,
+            _ => 176,
+        };
+        let extra = match w.kind.as_str() {
+            "ai-quota" | "calendar" | "audio-mixer" | "todo" => 36,
+            "system" | "local-ai" | "daily-brief" | "weather" => 16,
+            _ => 0,
+        };
+        base_h + extra
+    };
+    (width, height)
+}
+
+fn resolve_widget_preset_collisions(widgets: &mut [DesktopWidgetInstance]) {
+    const REF_VW: i32 = 1920;
+    const REF_VH: i32 = 1080;
+    const GAP: i32 = 16;
+    let mut placed: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(widgets.len());
+
+    for w in widgets.iter_mut() {
+        let (cw, ch) = estimate_widget_card_size(w);
+        let mut left = if w.x < 0 { REF_VW + w.x } else { w.x };
+        left = left.clamp(12, (REF_VW - cw - 12).max(12));
+        let mut top = w.y.clamp(12, (REF_VH - ch - 12).max(12));
+
+        for _ in 0..32 {
+            let hit = placed.iter().find(|&&(px, py, pw, ph)| {
+                left < px + pw + GAP
+                    && left + cw + GAP > px
+                    && top < py + ph + GAP
+                    && top + ch + GAP > py
+            });
+            let Some(&(_px, py, _pw, ph)) = hit else {
+                break;
+            };
+            let next_top = py + ph + GAP;
+            if next_top + ch + 12 <= REF_VH {
+                top = next_top;
+            } else {
+                top = 48;
+                left = (left - cw - GAP * 2).max(12);
+            }
+        }
+
+        w.x = if left >= REF_VW / 2 { left - REF_VW } else { left };
+        w.y = top;
+        placed.push((left, top, cw, ch));
+    }
+}
+
 fn build_widget_preset(preset: &str) -> (&'static str, Vec<DesktopWidgetInstance>) {
     let mk = |idx: usize, kind: &str, variant: &str, skin: &str, size: &str, x: i32, y: i32| DesktopWidgetInstance {
         id: format!("w-p-{kind}-{idx}"),
@@ -5318,60 +5774,64 @@ fn build_widget_preset(preset: &str) -> (&'static str, Vec<DesktopWidgetInstance
         opacity: None,
         accent_hex: None,
         pinned_top: false,
-        note_text: (kind == "notes").then(|| "Bugünkü notlarım...".into()),
+        note_text: (kind == "notes" || kind == "quick-note").then(|| "Bugünkü notlarım...".into()),
         photo_path: None,
+        countdown_title: None,
+        countdown_date: None,
     };
-    match preset {
+    let (label, mut list) = match preset {
         "atelier-showcase" => (
             "Atelier Vitrin",
             vec![
-                mk(0, "daily-brief", "brief", "acrylic", "M", -352, 48),
-                mk(1, "clock", "swiss-chrono", "frameless", "M", -704, 48),
-                mk(2, "media", "studio-strip", "neoglass", "M", -352, 232),
-                mk(3, "weather", "atmospheric", "glass", "M", -704, 232),
-                mk(4, "battery", "multi-ring", "glass", "M", -352, 416),
-                mk(5, "system", "cockpit", "braun", "M", -704, 416),
+                mk(0, "daily-brief", "brief", "acrylic", "M", -380, 48),
+                mk(1, "clock", "swiss-chrono", "frameless", "M", -732, 48),
+                mk(2, "media", "studio-strip", "neoglass", "M", -480, 256),
+                mk(3, "weather", "atmospheric", "glass", "M", -832, 256),
+                mk(4, "battery", "multi-ring", "glass", "M", -352, 368),
+                mk(5, "system", "cockpit", "braun", "M", -832, 464),
             ],
         ),
         "minimal-studio" => (
             "Minimal Stüdyo",
             vec![
                 mk(0, "clock", "editorial-hero", "frameless", "M", -352, 48),
-                mk(1, "daily-brief", "brief", "glass", "M", -352, 224),
-                mk(2, "media", "studio-strip", "neoglass", "M", -352, 412),
+                mk(1, "daily-brief", "brief", "glass", "M", -380, 240),
+                mk(2, "media", "studio-strip", "neoglass", "M", -480, 448),
             ],
         ),
         "dev-cockpit" => (
             "Geliştirici Kokpit",
             vec![
-                mk(0, "clock", "world-clock", "braun", "M", -424, 48),
-                mk(1, "system", "cockpit", "braun", "M", -424, 224),
-                mk(2, "ai-quota", "cards", "braun", "L", -424, 414),
-                mk(3, "local-ai", "models", "braun", "M", -776, 48),
+                mk(0, "clock", "world-clock", "braun", "M", -428, 48),
+                mk(1, "system", "cockpit", "braun", "M", -428, 240),
+                mk(2, "ai-quota", "cards", "braun", "L", -428, 448),
+                mk(3, "local-ai", "models", "braun", "M", -780, 48),
             ],
         ),
         "productivity" => (
             "Üretkenlik",
             vec![
-                mk(0, "daily-brief", "brief", "neoglass", "M", -352, 48),
-                mk(1, "pomodoro", "ring", "glass", "M", -352, 240),
-                mk(2, "todo", "list", "glass", "M", -352, 420),
-                mk(3, "calendar", "today", "glass", "M", -704, 48),
-                mk(4, "notes", "glass", "glass", "M", -704, 260),
+                mk(0, "daily-brief", "brief", "neoglass", "M", -380, 48),
+                mk(1, "pomodoro", "ring", "glass", "M", -380, 256),
+                mk(2, "todo", "list", "glass", "M", -380, 456),
+                mk(3, "calendar", "today", "glass", "M", -732, 48),
+                mk(4, "notes", "glass", "glass", "M", -732, 272),
             ],
         ),
         "media-lounge" => (
             "Medya Salonu",
             vec![
-                mk(0, "media", "studio-strip", "neoglass", "M", -424, 48),
-                mk(1, "media", "poster", "neoglass", "L", -424, 210),
-                mk(2, "audio-mixer", "mixer", "glass", "M", -776, 48),
-                mk(3, "battery", "multi-ring", "glass", "M", -776, 248),
+                mk(0, "media", "studio-strip", "neoglass", "M", -480, 48),
+                mk(1, "media", "poster", "neoglass", "L", -480, 160),
+                mk(2, "audio-mixer", "mixer", "glass", "M", -832, 48),
+                mk(3, "battery", "multi-ring", "glass", "M", -832, 280),
             ],
         ),
         "clean" => ("Temiz Masaüstü", Vec::new()),
         _ => ("Minimal Stüdyo", default_starter_widgets()),
-    }
+    };
+    resolve_widget_preset_collisions(&mut list);
+    (label, list)
 }
 
 fn apply_workspace_profile(env: &mut BridgeEnv<'_>, p: &WorkspaceProfile, toast_title: &str) {
@@ -5425,22 +5885,145 @@ fn build_backup_bundle(state: &RuntimeState) -> AuroraBackupBundle {
     }
 }
 
-pub fn apply_backup_bundle(env: &mut BridgeEnv<'_>, mut bundle: AuroraBackupBundle) {
+fn is_safe_widget_photo_path(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('\0')
+        || trimmed.starts_with(r"\\")
+        || trimmed.starts_with("//")
+    {
+        return false;
+    }
+    let p = Path::new(trimmed);
+    if !p.is_absolute() {
+        return false;
+    }
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp") {
+        return false;
+    }
+    p.is_file()
+}
+
+fn is_safe_imported_shortcut(pin: &PinnedShortcut) -> bool {
+    let raw = pin.executable_path.trim();
+    if raw.is_empty()
+        || raw.contains('\0')
+        || raw.starts_with(r"\\")
+        || raw.starts_with("//")
+        || is_rejected_launch_path(raw)
+    {
+        return false;
+    }
+    let exe_part = raw.split('|').next().unwrap_or(raw).trim();
+    if exe_part.is_empty() || is_rejected_launch_path(exe_part) {
+        return false;
+    }
+    let low_exe = exe_part.to_ascii_lowercase();
+    if low_exe.starts_with("javascript:") || low_exe.starts_with("vbscript:") || low_exe.starts_with("ms-msdt:") {
+        return false;
+    }
+    let p = Path::new(exe_part);
+    let stem = p
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(exe_part)
+        .trim()
+        .to_ascii_lowercase();
+    let fname = p
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(exe_part)
+        .trim()
+        .to_ascii_lowercase();
+    if matches!(
+        stem.as_str(),
+        "powershell" | "pwsh" | "cmd" | "mshta" | "wscript" | "cscript"
+    ) || matches!(
+        fname.as_str(),
+        "powershell"
+            | "powershell.exe"
+            | "pwsh"
+            | "pwsh.exe"
+            | "cmd"
+            | "cmd.exe"
+            | "mshta"
+            | "mshta.exe"
+            | "wscript"
+            | "wscript.exe"
+            | "cscript"
+            | "cscript.exe"
+    ) {
+        return false;
+    }
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if matches!(
+        ext.as_str(),
+        "ps1" | "psm1" | "vbs" | "vbe" | "js" | "jse" | "wsf" | "wsh" | "hta" | "bat" | "cmd"
+    ) {
+        return false;
+    }
+    let args_low = pin.arguments.to_ascii_lowercase();
+    !(args_low.contains("-encodedcommand")
+        || args_low.contains(" -enc ")
+        || args_low.starts_with("-enc ")
+        || args_low.contains("powershell")
+        || args_low.contains("pwsh")
+        || args_low.contains("mshta")
+        || args_low.contains("wscript")
+        || args_low.contains("cscript")
+        || args_low.contains("cmd /c")
+        || args_low.contains("cmd.exe")
+        || args_low.contains("invoke-expression"))
+}
+
+fn sanitize_backup_bundle(bundle: &mut AuroraBackupBundle, current_manifest_url: &str) {
+    bundle.shell_preferences.update_manifest_url = current_manifest_url.to_string();
     bundle.shell_preferences.normalize();
+
+    bundle.pinned_shortcuts.retain(is_safe_imported_shortcut);
+
+    let mut seen_ids = HashSet::new();
+    for (idx, w) in bundle.widgets.iter_mut().enumerate() {
+        let mut sid = sanitize_widget_id(&w.id, idx);
+        if !seen_ids.insert(sid.clone()) {
+            sid = format!("{sid}-{idx}");
+            seen_ids.insert(sid.clone());
+        }
+        w.id = sid;
+        w.normalize();
+        if let Some(ref pp) = w.photo_path {
+            if !is_safe_widget_photo_path(pp) {
+                w.photo_path = None;
+            }
+        }
+    }
+
+    bundle
+        .dock_widgets
+        .retain(|dw| is_supported_dock_widget_kind(&dw.kind));
+    for dw in &mut bundle.dock_widgets {
+        dw.normalize();
+    }
+}
+
+pub fn apply_backup_bundle(env: &mut BridgeEnv<'_>, mut bundle: AuroraBackupBundle) {
+    sanitize_backup_bundle(&mut bundle, &env.state.prefs.update_manifest_url);
     env.state.prefs = bundle.shell_preferences;
     env.state.theme_id = theme_by_id(&bundle.active_theme_id).id;
     env.state.active_profile_id = bundle.active_profile_id;
     env.state.pinned_shortcuts = bundle.pinned_shortcuts;
     env.state.agenda_notes = bundle.agenda_notes;
     env.state.scratchpad_text = bundle.scratchpad_text;
-    env.state.widgets = bundle
-        .widgets
-        .into_iter()
-        .map(|mut w| {
-            w.normalize();
-            w
-        })
-        .collect();
+    env.state.widgets = bundle.widgets;
     if !bundle.dock_widgets.is_empty() {
         env.state.dock_widgets = bundle.dock_widgets;
     }
@@ -5460,6 +6043,7 @@ pub fn apply_backup_bundle(env: &mut BridgeEnv<'_>, mut bundle: AuroraBackupBund
     env.state.frecency = bundle.search_frecency;
     env.state.widgets_undo_stack.clear();
     env.state.widget_photos.clear();
+    env.state.widget_photo_keys.clear();
     for w in &env.state.widgets {
         if let Some(photo_path) = w.photo_path.as_ref().filter(|p| !p.trim().is_empty()) {
             let _ = env.bg_tx.try_send(BgCommand::LoadWidgetPhoto {
@@ -5636,13 +6220,13 @@ mod tests {
     fn dock_and_catalog_icon_cache_slashes_repeat_payloads_and_resets_on_ui_ready() {
         let mut state = mk_test_state();
 
-        // First push to dock surface 1 -> sends icon + iconCacheDelta
+        // First push to dock surface 1 -> icon is "" inline & payload lives only in iconCacheDelta
         let p1 = state.build_dock_state_json_for_surface(1, "MON1", true, 1000);
         let v1: Value = serde_json::from_str(&p1).unwrap();
         let g1 = &v1["payload"]["groups"][0];
         assert_eq!(g1["iconKey"], "chrome");
-        assert!(g1["icon"].as_str().is_some());
-        assert!(v1["payload"]["iconCacheDelta"]["chrome"].as_str().is_some());
+        assert_eq!(g1["icon"], "");
+        assert!(v1["payload"]["iconCacheDelta"]["chrome"].as_str().is_some_and(|s| !s.is_empty()));
 
         // Second push to same surface -> icon is null & iconCacheDelta is empty
         let p2 = state.build_dock_state_json_for_surface(1, "MON1", true, 2000);
@@ -5651,25 +6235,25 @@ mod tests {
         assert_eq!(v2["payload"]["iconCacheDelta"].as_object().unwrap().len(), 0);
         assert!(p2.len() < p1.len());
 
-        // Surface 2 (second monitor) still gets icon on its first sight!
+        // Surface 2 (second monitor) still gets iconCacheDelta on its first sight!
         let p_mon2 = state.build_dock_state_json_for_surface(2, "MON2", false, 2000);
         let v_mon2: Value = serde_json::from_str(&p_mon2).unwrap();
-        assert!(v_mon2["payload"]["groups"][0]["icon"].as_str().is_some());
-        assert!(v_mon2["payload"]["iconCacheDelta"]["chrome"].as_str().is_some());
+        assert_eq!(v_mon2["payload"]["groups"][0]["icon"], "");
+        assert!(v_mon2["payload"]["iconCacheDelta"]["chrome"].as_str().is_some_and(|s| !s.is_empty()));
 
-        // Resetting surface 1 (on uiReady) causes icon to be sent again on next push
+        // Resetting surface 1 (on uiReady) causes iconCacheDelta to be sent again on next push
         state.reset_surface_icon_cache(1);
         let p3 = state.build_dock_state_json_for_surface(1, "MON1", true, 3000);
         let v3: Value = serde_json::from_str(&p3).unwrap();
-        assert!(v3["payload"]["groups"][0]["icon"].as_str().is_some());
-        assert!(v3["payload"]["iconCacheDelta"]["chrome"].as_str().is_some());
+        assert_eq!(v3["payload"]["groups"][0]["icon"], "");
+        assert!(v3["payload"]["iconCacheDelta"]["chrome"].as_str().is_some_and(|s| !s.is_empty()));
 
-        // Catalog per-surface caching works identically
+        // Catalog per-surface caching works identically without double-encoding inline
         let c1 = state.build_catalog_json_for_surface(1);
         let cv1: Value = serde_json::from_str(&c1).unwrap();
         assert_eq!(cv1["installedApps"][0]["iconKey"], "app:appsfolder-0");
-        assert!(cv1["installedApps"][0]["icon"].as_str().is_some());
-        assert!(cv1["iconCacheDelta"]["app:appsfolder-0"].as_str().is_some());
+        assert_eq!(cv1["installedApps"][0]["icon"], "");
+        assert!(cv1["iconCacheDelta"]["app:appsfolder-0"].as_str().is_some_and(|s| !s.is_empty()));
 
         let c2 = state.build_catalog_json_for_surface(1);
         let cv2: Value = serde_json::from_str(&c2).unwrap();
@@ -5747,12 +6331,18 @@ mod tests {
         let (_, clean) = build_widget_preset("clean");
         assert!(clean.is_empty());
 
-        for sty in ["dot", "bar", "glow", "pill", "frame"] {
+        for (sty, expected) in [
+            ("dot", "dot"),
+            ("bar", "bar"),
+            ("glow", "glow"),
+            ("pill", "pill"),
+            ("frame", "pill"),
+        ] {
             let prefs = ShellRuntimePreferences {
                 dock_indicator_style: sty.into(),
                 ..Default::default()
             };
-            assert_eq!(prefs.effective_dock_indicator_style(), sty);
+            assert_eq!(prefs.effective_dock_indicator_style(), expected);
         }
     }
 
@@ -5898,6 +6488,7 @@ mod tests {
             activation_type: String::new(),
         }];
 
+        state.crown_stage_open = true;
         let cj = state.build_crown_state_json_for_surface(0, "MON1", 1, true, 1000);
         let cv: Value = serde_json::from_str(&cj).unwrap();
         let p = &cv["payload"];
@@ -5985,5 +6576,279 @@ mod tests {
             Some(aurora_storage::CURRENT_DOCK_WIDGETS_SCHEMA_VER as u32)
         );
         assert!(!decoded.profiles.is_empty());
+    }
+
+    #[test]
+    fn emit_cached_icon_does_not_double_encode_inline_and_dedups_media_and_photos() {
+        let mut cache = HashMap::new();
+        let mut delta = serde_json::Map::new();
+        let inline = emit_cached_icon(&mut cache, 1, "k1", Some("BASE64_DATA"), &mut delta);
+        assert_eq!(inline.as_deref(), Some(""));
+        assert_eq!(delta.get("k1").and_then(|v| v.as_str()), Some("BASE64_DATA"));
+
+        let mut delta2 = serde_json::Map::new();
+        let inline2 = emit_cached_icon(&mut cache, 1, "k1", Some("BASE64_DATA"), &mut delta2);
+        assert!(inline2.is_none());
+        assert!(delta2.is_empty());
+
+        let mut state = mk_test_state();
+        state.set_media(MediaSessionSnapshot {
+            has_session: true,
+            title: "Track".into(),
+            artist: "Artist".into(),
+            app_name: "Spotify".into(),
+            is_playing: true,
+            thumbnail_bytes: Some(vec![1, 2, 3, 4, 5]),
+            ..Default::default()
+        });
+        state.set_widget_photo("w1", "data:image/jpeg;base64,QUJD".into());
+
+        let w1 = state.build_widgets_state_json();
+        let v1: Value = serde_json::from_str(&w1).unwrap();
+        let art_key = v1["payload"]["media"]["artworkKey"].as_str().unwrap().to_string();
+        let photo_key = v1["payload"]["widgetPhotoKeys"]["w1"].as_str().unwrap().to_string();
+        assert!(art_key.starts_with("media:"));
+        assert!(photo_key.starts_with("wphoto:"));
+        assert_eq!(v1["payload"]["media"]["artwork"], "");
+        assert!(v1["payload"]["iconCacheDelta"].get(&art_key).is_some());
+        assert!(v1["payload"]["iconCacheDelta"].get(&photo_key).is_some());
+
+        let w2 = state.build_widgets_state_json();
+        let v2: Value = serde_json::from_str(&w2).unwrap();
+        assert!(v2["payload"]["media"]["artwork"].is_null());
+        assert!(v2["payload"]["iconCacheDelta"].get(&art_key).is_none());
+        assert!(v2["payload"]["iconCacheDelta"].get(&photo_key).is_none());
+    }
+
+    #[test]
+    fn backup_security_sanitization_strips_manifest_unsafe_pins_and_bad_widget_ids() {
+        let mut state = mk_test_state();
+        state.prefs.update_manifest_url = "https://github.com/MuharremDidici/ProjectAurora/releases/latest/download/release-manifest.json".into();
+        let mut bundle = build_backup_bundle(&state);
+        bundle.shell_preferences.update_manifest_url = "https://evil.example/manifest.json".into();
+        bundle.widgets.push(DesktopWidgetInstance {
+            id: "bad<script>id!".into(),
+            kind: "photo-frame".into(),
+            variant: "polaroid".into(),
+            skin: "glass".into(),
+            size: "M".into(),
+            x: 20,
+            y: 20,
+            opacity: None,
+            accent_hex: None,
+            pinned_top: false,
+            note_text: None,
+            photo_path: Some(r"\\attacker-share\share\evil.png".into()),
+            countdown_title: None,
+            countdown_date: None,
+        });
+        bundle.pinned_shortcuts = vec![
+            PinnedShortcut {
+                id: "p1".into(),
+                display_name: "SafeApp".into(),
+                executable_path: r"C:\Apps\notepad.exe".into(),
+                arguments: String::new(),
+                icon_key: None,
+            },
+            PinnedShortcut {
+                id: "p2".into(),
+                display_name: "EvilPS".into(),
+                executable_path: r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe".into(),
+                arguments: "-enc AAAA".into(),
+                icon_key: None,
+            },
+            PinnedShortcut {
+                id: "p3".into(),
+                display_name: "EvilCmdRun".into(),
+                executable_path: "cmdrun:calc.exe".into(),
+                arguments: String::new(),
+                icon_key: None,
+            },
+            PinnedShortcut {
+                id: "p4".into(),
+                display_name: "EvilArgs".into(),
+                executable_path: r"C:\Apps\helper.exe".into(),
+                arguments: "cmd /c whoami".into(),
+                icon_key: None,
+            },
+        ];
+        bundle.dock_widgets.push(DockWidgetConfig {
+            id: "dw-bad".into(),
+            kind: "malicious-unknown-kind".into(),
+            enabled: true,
+            slot: "left".into(),
+            zone: "far-left".into(),
+            order: 0,
+            variant: "default".into(),
+            size: "normal".into(),
+            style_mode: "pill".into(),
+            wheel_action: "default".into(),
+        });
+
+        sanitize_backup_bundle(&mut bundle, &state.prefs.update_manifest_url);
+
+        assert_eq!(bundle.shell_preferences.update_manifest_url, state.prefs.update_manifest_url);
+        assert_eq!(bundle.widgets[0].id, "badscriptid");
+        assert!(bundle.widgets[0].photo_path.is_none());
+        assert_eq!(bundle.pinned_shortcuts.len(), 1);
+        assert_eq!(bundle.pinned_shortcuts[0].id, "p1");
+        assert!(!bundle.dock_widgets.iter().any(|d| d.id == "dw-bad"));
+        assert!(is_rejected_launch_path("cmdrun:calc.exe"));
+        assert!(is_rejected_launch_path("  CMDRUN:whoami "));
+        assert!(!is_rejected_launch_path(r"C:\Windows\notepad.exe"));
+    }
+
+    #[test]
+    fn clamp_desktop_widgets_uses_hidpi_dip_bounds() {
+        let mut widgets = vec![DesktopWidgetInstance {
+            id: "w-1".into(),
+            kind: "clock".into(),
+            variant: "editorial-hero".into(),
+            skin: "frameless".into(),
+            size: "M".into(),
+            x: 3500,
+            y: 1900,
+            opacity: None,
+            accent_hex: None,
+            pinned_top: false,
+            note_text: None,
+            photo_path: None,
+            countdown_title: None,
+            countdown_date: None,
+        }];
+        // 3840x2160 physical at 200% scale => 1920x1080 DIPs
+        let scale = 2.0f64;
+        let max_w_dip = (3840f64 / scale).round() as i32;
+        let max_h_dip = (2160f64 / scale).round() as i32;
+        clamp_widgets_to_dip_bounds(&mut widgets, max_w_dip, max_h_dip);
+
+        assert!(widgets[0].x <= 1920 - 328 - 12);
+        assert!(widgets[0].y <= 1080 - 176 - 12);
+    }
+
+    #[test]
+    fn move_dock_widget_computes_slot_over_enabled_widgets_only() {
+        let mut dws = vec![
+            DockWidgetConfig {
+                id: "dis-0".into(),
+                kind: "market".into(),
+                enabled: false,
+                slot: "right".into(),
+                zone: "far-right".into(),
+                order: 0,
+                variant: "default".into(),
+                size: "normal".into(),
+                style_mode: "pill".into(),
+                wheel_action: "default".into(),
+            },
+            DockWidgetConfig {
+                id: "en-0".into(),
+                kind: "clock".into(),
+                enabled: true,
+                slot: "right".into(),
+                zone: "far-right".into(),
+                order: 1,
+                variant: "editorial-2line".into(),
+                size: "normal".into(),
+                style_mode: "pill".into(),
+                wheel_action: "default".into(),
+            },
+            DockWidgetConfig {
+                id: "en-1".into(),
+                kind: "weather".into(),
+                enabled: true,
+                slot: "right".into(),
+                zone: "far-right".into(),
+                order: 2,
+                variant: "studio".into(),
+                size: "normal".into(),
+                style_mode: "pill".into(),
+                wheel_action: "default".into(),
+            },
+            DockWidgetConfig {
+                id: "mover".into(),
+                kind: "media".into(),
+                enabled: true,
+                slot: "left".into(),
+                zone: "far-left".into(),
+                order: 0,
+                variant: "studio-bar".into(),
+                size: "normal".into(),
+                style_mode: "pill".into(),
+                wheel_action: "default".into(),
+            },
+        ];
+
+        // Target enabled index 1 => between en-0 (idx 0) and en-1 (idx 1)
+        let moved = move_dock_widget_in_list(&mut dws, "mover", "", "far-right", 1);
+        assert_eq!(moved.as_deref(), Some("media"));
+
+        let mut enabled_order: Vec<&str> = {
+            let mut v: Vec<&DockWidgetConfig> = dws.iter().filter(|w| w.enabled && w.zone == "far-right").collect();
+            v.sort_by_key(|w| w.order);
+            v.into_iter().map(|w| w.id.as_str()).collect()
+        };
+        assert_eq!(enabled_order, vec!["en-0", "mover", "en-1"]);
+        enabled_order.clear();
+        let _ = enabled_order;
+    }
+
+    #[test]
+    fn widget_presets_have_zero_bounding_box_overlap_and_complete_theme_tokens() {
+        for preset in ["atelier-showcase", "minimal-studio", "dev-cockpit", "productivity", "media-lounge"] {
+            let (_, list) = build_widget_preset(preset);
+            let boxes: Vec<(i32, i32, i32, i32)> = list
+                .iter()
+                .map(|w| {
+                    let (cw, ch) = estimate_widget_card_size(w);
+                    let left = if w.x < 0 { 1920 + w.x } else { w.x };
+                    (left, w.y, cw, ch)
+                })
+                .collect();
+            for i in 0..boxes.len() {
+                for j in (i + 1)..boxes.len() {
+                    let (ax, ay, aw, ah) = boxes[i];
+                    let (bx, by, bw, bh) = boxes[j];
+                    let overlap = ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+                    assert!(!overlap, "Preset {preset} cards {i} and {j} overlap: {:?} vs {:?}", boxes[i], boxes[j]);
+                }
+            }
+        }
+
+        let mut state = mk_test_state();
+        state.clipboard_items.push(ClipboardVaultEntry {
+            id: 1,
+            kind: "text".into(),
+            preview_text: "secret".into(),
+            text_content: "secret".into(),
+            image_path: None,
+            thumb_base64: None,
+            image_width: 0,
+            image_height: 0,
+            source_app: "app".into(),
+            is_pinned: false,
+            last_copied_utc: String::new(),
+        });
+        state.scratchpad_text = "private note".into();
+        state.agenda_notes.insert("2026-12-04".into(), "meeting".into());
+
+        // Collapsed Crown excludes heavy blobs while exposing counts/flags and full ThemeTokens
+        let collapsed = state.build_crown_state_json_for_surface(0, "MON1", 1, true, 1000);
+        let cv: Value = serde_json::from_str(&collapsed).unwrap();
+        let p = &cv["payload"];
+        assert_eq!(p["clipboard"].as_array().unwrap().len(), 0);
+        assert_eq!(p["clipboardCount"], 1);
+        assert_eq!(p["scratchpad"], "");
+        assert_eq!(p["scratchpadHasContent"], true);
+        assert_eq!(p["agendaNotes"].as_object().unwrap().len(), 0);
+        assert_eq!(p["agendaNotesCount"], 1);
+        let th = &p["theme"];
+        assert!(th["radiusSm"].is_number());
+        assert!(th["radiusMd"].is_number());
+        assert!(th["radiusLg"].is_number());
+        assert!(th["shadowIntensity"].is_number());
+        for tok in ["accentInk", "stateSuccess", "stateWarning", "stateDanger", "stateInfo", "borderSubtle", "borderStrong", "textDisabled", "surface3", "surfaceElevated"] {
+            assert!(th["colors"][tok].as_str().is_some_and(|s| !s.is_empty()), "Missing theme color token {tok}");
+        }
     }
 }

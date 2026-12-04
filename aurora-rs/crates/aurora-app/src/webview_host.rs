@@ -13,11 +13,18 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2File, ICoreWebView2Settings3, ICoreWebView2WebMessageReceivedEventArgs2,
     ICoreWebView2_19, ICoreWebView2_3, COREWEBVIEW2_COLOR,
     COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
+    COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED,
 };
 use webview2_com::{
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
-    CoreWebView2EnvironmentOptions, NavigationCompletedEventHandler, WebMessageReceivedEventHandler,
+    CoreWebView2EnvironmentOptions, NavigationCompletedEventHandler,
+    NavigationStartingEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler,
+    WebMessageReceivedEventHandler,
 };
 use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -56,6 +63,10 @@ pub enum SurfaceMessage {
     Diag {
         surface_id: usize,
         detail: String,
+    },
+    ProcessFailed {
+        surface_id: usize,
+        reason: String,
     },
     BridgeAction {
         monitor_id: String,
@@ -239,6 +250,15 @@ struct HostBridge {
     shell_hook_msg: u32,
     tx: Sender<SurfaceMessage>,
     wake_hwnd: isize,
+    hit_state: Option<Rc<RefCell<HitState>>>,
+    controller: Option<ICoreWebView2Controller>,
+}
+
+fn is_allowed_webview_url(uri: &str) -> bool {
+    let trimmed = uri.trim();
+    trimmed.eq_ignore_ascii_case("about:blank")
+        || trimmed.starts_with("https://aurora.local/")
+        || trimmed.eq_ignore_ascii_case("https://aurora.local")
 }
 
 /// Creates ONE shared ultra-lean `CoreWebView2Environment` using `--process-per-site` + stripped
@@ -250,7 +270,7 @@ pub fn create_shared_webview_env(user_data_dir: &Path) -> Result<ICoreWebView2En
     let opts = CoreWebView2EnvironmentOptions::default();
     unsafe {
         opts.set_additional_browser_arguments(
-            "--process-per-site --renderer-process-limit=1 --disable-extensions --disable-sync --disable-background-networking --disable-component-update --disable-back-forward-cache --disable-gpu-shader-disk-cache --gpu-program-cache-size-kb=2048 --disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication,BackForwardCache --js-flags=--max-old-space-size=48".into(),
+            "--process-per-site --renderer-process-limit=1 --disable-extensions --disable-sync --disable-background-networking --disable-component-update --disable-back-forward-cache --gpu-program-cache-size-kb=2048 --disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication,BackForwardCache --js-flags=--max-old-space-size=128".into(),
         );
     }
     let opts_iface: ICoreWebView2EnvironmentOptions = opts.into();
@@ -389,6 +409,8 @@ impl WebViewOverlaySurface {
             shell_hook_msg,
             tx: tx.clone(),
             wake_hwnd,
+            hit_state: None,
+            controller: None,
         });
         let bridge_ptr = Box::into_raw(bridge);
         struct PartialHostCleanup {
@@ -504,6 +526,10 @@ impl WebViewOverlaySurface {
             rects: Vec::new(),
             last_rgn: None,
         }));
+        unsafe {
+            (*bridge_ptr).hit_state = Some(Rc::clone(&hit_state));
+            (*bridge_ptr).controller = Some(controller.clone());
+        }
 
         // Wire JS -> Rust message handler (+ native WebView2 File Drag-and-Drop!)
         let hs_cb = Rc::clone(&hit_state);
@@ -671,6 +697,78 @@ impl WebViewOverlaySurface {
                 Ok(())
             }));
             let _ = webview.add_NavigationCompleted(&nav_handler, &mut nav_token);
+
+            // Trust lockdown: allow only https://aurora.local/ and about:blank; block popups/external windows
+            let tx_nav_start = tx.clone();
+            let mut nav_start_token = EventRegistrationToken::default();
+            let nav_start_handler = NavigationStartingEventHandler::create(Box::new(move |_wv, args| {
+                if let Some(a) = args {
+                    let mut uri_pw = PWSTR::null();
+                    let uri = if a.Uri(&mut uri_pw).is_ok() && !uri_pw.0.is_null() {
+                        let s = uri_pw.to_string().unwrap_or_default();
+                        CoTaskMemFree(Some(uri_pw.0 as *const _));
+                        s
+                    } else {
+                        String::new()
+                    };
+                    if !is_allowed_webview_url(&uri) {
+                        let _ = a.SetCancel(true);
+                        let _ = tx_nav_start.try_send(SurfaceMessage::Diag {
+                            surface_id,
+                            detail: format!("blocked external navigation url={uri}"),
+                        });
+                        post_wake_ui(wake_hwnd);
+                    }
+                }
+                Ok(())
+            }));
+            let _ = webview.add_NavigationStarting(&nav_start_handler, &mut nav_start_token);
+
+            let mut new_win_token = EventRegistrationToken::default();
+            let new_win_handler = NewWindowRequestedEventHandler::create(Box::new(move |_wv, args| {
+                if let Some(a) = args {
+                    let _ = a.SetHandled(true);
+                }
+                Ok(())
+            }));
+            let _ = webview.add_NewWindowRequested(&new_win_handler, &mut new_win_token);
+
+            let tx_pf = tx.clone();
+            let mut pf_token = EventRegistrationToken::default();
+            let pf_handler = ProcessFailedEventHandler::create(Box::new(move |_wv, args| {
+                let mut reason = "ProcessFailed".to_string();
+                if let Some(a) = args {
+                    let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED;
+                    if a.ProcessFailedKind(&mut kind).is_ok() {
+                        reason = match kind {
+                            k if k == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
+                                "BrowserProcessExited".to_string()
+                            }
+                            k if k == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => {
+                                "RenderProcessExited".to_string()
+                            }
+                            k if k == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => {
+                                "RenderProcessUnresponsive".to_string()
+                            }
+                            k if k == COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED => {
+                                "FrameRenderProcessExited".to_string()
+                            }
+                            k if k == COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED => {
+                                "UtilityProcessExited".to_string()
+                            }
+                            k if k == COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED => {
+                                "GpuProcessExited".to_string()
+                            }
+                            k => format!("ProcessFailed({})", k.0),
+                        };
+                    }
+                }
+                let _ = tx_pf.try_send(SurfaceMessage::ProcessFailed { surface_id, reason });
+                post_wake_ui(wake_hwnd);
+                Ok(())
+            }));
+            let _ = webview.add_ProcessFailed(&pf_handler, &mut pf_token);
+
             let target_url = format!("https://aurora.local/{page_file}");
             if !defer_navigate {
                 let url = HSTRING::from(target_url.as_str());
@@ -1146,12 +1244,50 @@ unsafe extern "system" fn host_wnd_proc(
                 post_wake_ui(bridge.wake_hwnd);
                 return LRESULT(0);
             }
-            WM_DISPLAYCHANGE | WM_DPICHANGED => {
+            WM_DISPLAYCHANGE => {
                 let _ = bridge.tx.try_send(SurfaceMessage::DisplayChanged);
                 post_wake_ui(bridge.wake_hwnd);
-                if msg == WM_DPICHANGED {
-                    return LRESULT(0);
+            }
+            WM_DPICHANGED => {
+                if lparam.0 != 0 {
+                    let new_dpi = ((wparam.0 & 0xFFFF) as u16).max(96) as f32;
+                    let new_scale = (new_dpi / 96.0).max(1.0);
+                    let suggested = *(lparam.0 as *const RECT);
+                    let w = (suggested.right - suggested.left).max(4);
+                    let h = (suggested.bottom - suggested.top).max(4);
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        suggested.left,
+                        suggested.top,
+                        w,
+                        h,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                    if let Some(ref ctrl) = bridge.controller {
+                        let rc = RECT { left: 0, top: 0, right: w, bottom: h };
+                        let _ = ctrl.SetBounds(rc);
+                        let _ = ctrl.NotifyParentWindowPositionChanged();
+                    }
+                    if let Some(ref hs_rc) = bridge.hit_state {
+                        if let Ok(mut hs) = hs_rc.try_borrow_mut() {
+                            hs.bounds_px = PhysicalRect {
+                                x: suggested.left,
+                                y: suggested.top,
+                                width: w,
+                                height: h,
+                            };
+                            hs.dpi_scale = new_scale;
+                            hs.viewport_w = w as f64 / new_scale as f64;
+                            hs.viewport_h = h as f64 / new_scale as f64;
+                            hs.last_rgn = None;
+                            hs.sync_rgn(hwnd);
+                        }
+                    }
                 }
+                let _ = bridge.tx.try_send(SurfaceMessage::DisplayChanged);
+                post_wake_ui(bridge.wake_hwnd);
+                return LRESULT(0);
             }
             0x031D /* WM_CLIPBOARDUPDATE */ => {
                 let _ = bridge.tx.try_send(SurfaceMessage::ClipboardChanged);
@@ -1243,6 +1379,17 @@ mod tests {
             hs.compute_target_rgn(),
             RgnState::Rects(vec![(76, 100, 444, 286)])
         );
+    }
+
+    #[test]
+    fn allowed_webview_url_restricts_to_aurora_local_and_about_blank() {
+        assert!(is_allowed_webview_url("https://aurora.local/crown.html"));
+        assert!(is_allowed_webview_url("https://aurora.local/dock.html?v=1"));
+        assert!(is_allowed_webview_url("about:blank"));
+        assert!(!is_allowed_webview_url("https://evil.com/phish"));
+        assert!(!is_allowed_webview_url("http://aurora.local/crown.html"));
+        assert!(!is_allowed_webview_url("file:///C:/Windows/win.ini"));
+        assert!(!is_allowed_webview_url("javascript:alert(1)"));
     }
 
     #[test]
