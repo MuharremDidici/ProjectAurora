@@ -2,43 +2,11 @@
         <html lang="tr">
         <head>
         <meta charset="UTF-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://aurora.local data: blob:; style-src 'self' 'unsafe-inline' https://aurora.local; script-src 'self' 'unsafe-inline' https://aurora.local; img-src 'self' https://aurora.local data: blob:; connect-src 'self' https://aurora.local;">
+        <link rel="stylesheet" href="https://aurora.local/shared/tokens.css">
+        <script src="https://aurora.local/shared/common.js"></script>
+        <script src="https://aurora.local/shared/omni.js"></script>
         <style>
-        :root {
-    --bg-glass-1: rgba(15, 23, 42, 0.90);
-    --bg-glass-2: rgba(22, 32, 56, 0.94);
-    --bg-card: rgba(255, 255, 255, 0.045);
-    --bg-card-hover: rgba(255, 255, 255, 0.09);
-    --bg-inset: rgba(0, 0, 0, 0.28);
-    --border-rim: rgba(255, 255, 255, 0.14);
-    --border-subtle: rgba(255, 255, 255, 0.075);
-    --text-1: #F8FAFC;
-    --text-2: #B6C4D8;
-    --accent-1: #38BDF8;
-    --accent-2: #818CF8;
-    --a1-rgb: 56, 189, 248;
-    --a2-rgb: 129, 140, 248;
-    --accent-soft: rgba(var(--a1-rgb), 0.13);
-    --accent-tint: rgba(var(--a1-rgb), 0.22);
-    --accent-ring: rgba(var(--a1-rgb), 0.46);
-    --accent-glow: rgba(var(--a1-rgb), 0.30);
-    --accent-ink: #04101F;
-    --success: #34D399;
-    --warning: #FBBF24;
-    --danger: #FB7185;
-    --radius-shell: 22px;
-    --radius-card: 15px;
-    --radius-item: 12px;
-    --radius-btn: 999px;
-    --shadow-shell:
-        0 22px 54px -14px rgba(0, 0, 0, 0.72),
-        0 4px 16px -4px rgba(0, 0, 0, 0.38),
-        inset 0 1px 0 rgba(255, 255, 255, 0.22),
-        inset 0 0 0 0.5px rgba(255, 255, 255, 0.07);
-    --font: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-    --font-mono: 'Cascadia Mono', 'JetBrains Mono', ui-monospace, Consolas, monospace;
-    --spring: cubic-bezier(0.22, 1.12, 0.36, 1);
-    --ease: cubic-bezier(0.22, 1, 0.36, 1);
-}
 * { box-sizing: border-box; user-select: none; -webkit-user-drag: none; }
 html, body {
     margin: 0; padding: 0; width: 100%; height: 100%;
@@ -511,8 +479,6 @@ body.mode-light .orb-halo-arc {
     border-radius: 50% !important;
     background:
         radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.05) 46%, rgba(11, 15, 26, 0.88) 100%) !important;
-    backdrop-filter: blur(18px) saturate(160%);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
     border: 1.25px solid rgba(255, 255, 255, 0.24) !important;
     box-shadow:
         0 14px 28px -6px rgba(0, 0, 0, 0.72),
@@ -676,8 +642,6 @@ body.mode-light .orb-node.hovered .orb-cap {
     padding: 0 6px 0 11px;
     border-radius: 999px !important;
     background: linear-gradient(168deg, rgba(20, 26, 40, 0.94), rgba(10, 14, 24, 0.98)) !important;
-    backdrop-filter: blur(18px) saturate(150%);
-    -webkit-backdrop-filter: blur(18px) saturate(150%);
     border: 1px solid rgba(255, 255, 255, 0.16) !important;
     box-shadow:
         0 10px 24px -6px rgba(0, 0, 0, 0.72),
@@ -989,6 +953,71 @@ body:not(.state-ready) #dockBar {
 #dockBar[data-crowd="4"] .dw-zone[data-dw-zone="before-apps"],
 #dockBar[data-crowd="4"] .dw-zone[data-dw-zone="after-apps"] {
     display: none !important;
+}
+.dw-overflow-btn {
+    display: none;
+    align-items: center;
+    gap: 3px;
+    height: calc(var(--item-sz) * 0.78);
+    padding: 0 7px;
+    border-radius: var(--radius-btn);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    color: var(--text-1);
+    font-family: var(--font);
+    font-size: 10.5px;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.dw-overflow-btn:hover,
+.dw-overflow-btn.open {
+    background: var(--accent-soft);
+    border-color: var(--accent-ring);
+    color: var(--accent-1);
+}
+#dockBar[data-crowd="4"] .dw-overflow-btn {
+    display: inline-flex;
+}
+#dockOverflowPop {
+    width: min(340px, calc(100vw - 24px));
+    max-height: min(420px, calc(100vh - 78px));
+    overflow-y: auto;
+    right: 14px;
+    transform-origin: bottom right;
+}
+.dw-overflow-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.dw-overflow-folders {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-subtle);
+}
+.dw-overflow-folder-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: var(--radius-item);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    color: var(--text-1);
+    font-family: var(--font);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+}
+.dw-overflow-folder-btn:hover {
+    background: var(--bg-card-hover);
+    border-color: var(--border-rim);
 }
 
 /* TUCKED INTELLIHIDE / AUTO-HIDE HOME INDICATOR — Ultra-slim 4px flush edge trigger! */
@@ -2300,10 +2329,8 @@ body.style-cyber-prism #dockBar.tucked {
     box-shadow: 0 0 14px var(--accent-1);
 }
 
-/* ========== v4.0 12-THEME SIGNATURES & CORNER RADIUS PRESETS ========== */
-body.radius-sharp { --radius-shell: 8px; --radius-card: 6px; --radius-item: 6px; --radius-btn: 6px; }
-body.radius-modern { --radius-shell: 20px; --radius-card: 14px; --radius-item: 12px; --radius-btn: 11px; }
-body.radius-capsule { --radius-shell: 999px; --radius-card: 18px; --radius-item: 14px; --radius-btn: 999px; }
+/* ========== v4.0 CORNER RADIUS PRESETS (Base tokens from shared/tokens.css) ========== */
+body.radius-capsule #dockBar:not(.pinned-bar):not(.tucked) { border-radius: 999px; }
 body.radius-capsule #dockBar.pinned-bar { border-radius: 0 !important; }
 body.radius-capsule .dock-pop { border-radius: 24px !important; }
 
@@ -2510,31 +2537,25 @@ body.ind-glow.edge-right .dock-item.active .dock-dot {
     width: 3px !important; height: 20px !important;
 }
 
-body.ind-pill .dock-item.active,
-body.ind-frame .dock-item.active {
+body.ind-pill .dock-item.active {
     border: 1.5px solid var(--accent-1) !important;
     background: linear-gradient(180deg, rgba(var(--a1-rgb), 0.22), rgba(var(--a1-rgb), 0.11)) !important;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 12px -4px var(--accent-glow) !important;
 }
-body.ind-pill.mode-light .dock-item.active,
-body.ind-frame.mode-light .dock-item.active {
+body.ind-pill.mode-light .dock-item.active {
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 4px 12px -4px var(--accent-glow) !important;
 }
-body.ind-pill .dock-item.running:not(.active),
-body.ind-frame .dock-item.running:not(.active) {
+body.ind-pill .dock-item.running:not(.active) {
     border-color: var(--border-rim) !important;
     background: var(--bg-card) !important;
 }
-body.ind-pill .dock-item.active .dock-dot,
-body.ind-frame .dock-item.active .dock-dot {
+body.ind-pill .dock-item.active .dock-dot {
     width: 11px !important; height: 2.5px !important; border-radius: 99px !important;
     bottom: 1px !important;
     background: var(--accent-1) !important; box-shadow: none !important;
 }
 body.ind-pill.edge-left .dock-item.active .dock-dot,
-body.ind-pill.edge-right .dock-item.active .dock-dot,
-body.ind-frame.edge-left .dock-item.active .dock-dot,
-body.ind-frame.edge-right .dock-item.active .dock-dot {
+body.ind-pill.edge-right .dock-item.active .dock-dot {
     width: 2.5px !important; height: 11px !important;
 }
 
@@ -2564,6 +2585,25 @@ body.ind-frame.edge-right .dock-item.active .dock-dot {
     background: var(--accent-soft);
     border-color: var(--accent-ring);
     color: var(--text-1);
+}
+.dw-pill.dw-disabled {
+    opacity: 0.62;
+    cursor: default;
+}
+.dw-pill.dw-disabled:hover {
+    transform: none;
+    border-color: var(--border-subtle);
+    background: var(--bg-card);
+}
+.dw-bat-bt {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding-left: 5px;
+    margin-left: 2px;
+    border-left: 1px solid var(--border-subtle);
+    color: var(--text-2);
+    font-size: 10px;
 }
 /* Flagship Reference-Grade Borderless Studio Media & Stacked Micro-Widgets */
 .dw-media-studio {
@@ -3009,6 +3049,12 @@ body.mode-light .app-audio-badge {
 .qc-pwr-btn.danger:hover {
     background: rgba(251, 113, 133, 0.15); border-color: var(--danger); color: var(--danger);
 }
+.qc-pwr-btn.danger.armed,
+.micro-btn.danger.armed {
+    background: rgba(251, 113, 133, 0.24) !important;
+    border-color: var(--danger) !important;
+    color: var(--danger) !important;
+}
 
 /* Calendar Hero, Tasks & Countdown inside #dockCalNotif */
 .cal-today-hero {
@@ -3076,7 +3122,7 @@ body.mode-light .app-audio-badge {
     padding: 4px 2px 1px;
 }
 
-/* ========== BOTTOM OMNISEARCH (#omnibar) ========== */
+/* ========== BOTTOM OMNISEARCH (#omnibar — unified .aurora-omni styles in tokens.css) ========== */
 #omnibar {
     pointer-events: auto;
     position: fixed;
@@ -3106,119 +3152,6 @@ body.edge-right #omnibar {
     from { opacity: 0; transform: translateX(-50%) translateY(10px) scale(0.97); }
     to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 }
-.omni-input-wrap {
-    display: flex; align-items: center; gap: 9px; flex-shrink: 0;
-    background: var(--bg-inset);
-    border: 1.5px solid var(--accent-ring);
-    border-radius: var(--radius-card);
-    padding: 8px 11px;
-    box-shadow: 0 0 0 3px rgba(var(--a1-rgb), 0.10);
-}
-.omni-input-wrap:focus-within {
-    border-color: var(--accent-1);
-    box-shadow: 0 0 0 3px rgba(var(--a1-rgb), 0.22);
-}
-.omni-input-wrap input {
-    flex: 1; min-width: 0; background: transparent; border: none; outline: none;
-    color: var(--text-1); font-family: var(--font); font-size: 13.5px; font-weight: 500;
-    user-select: text;
-}
-.omni-input-wrap input::placeholder { color: var(--text-2); opacity: 0.78; }
-.omni-filters {
-    display: flex; align-items: center; gap: 5px; flex-wrap: wrap; flex-shrink: 0;
-}
-.omni-chip {
-    height: 24px; padding: 0 9px; border-radius: 99px;
-    border: 1px solid var(--border-subtle); background: var(--bg-card);
-    color: var(--text-2); font-family: var(--font); font-size: 10.5px; font-weight: 700;
-    cursor: pointer; transition: all 0.12s;
-}
-.omni-chip:hover { color: var(--text-1); border-color: var(--border-rim); }
-.omni-chip.active { background: var(--accent-soft); border-color: var(--accent-ring); color: var(--accent-1); }
-.omni-smart-card {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0;
-    padding: 9px 12px; border-radius: var(--radius-card);
-    background: linear-gradient(135deg, rgba(var(--a1-rgb), 0.16), rgba(var(--a2-rgb), 0.10));
-    border: 1.5px solid var(--accent-ring);
-    cursor: pointer; transition: border-color 0.12s, box-shadow 0.12s;
-}
-.omni-smart-card.sel, .omni-smart-card:hover {
-    border-color: var(--accent-1);
-    box-shadow: 0 0 0 2px rgba(var(--a1-rgb), 0.32);
-}
-.omni-list {
-    display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-height: 120px;
-    max-height: 276px; overflow-y: auto; padding-right: 2px;
-}
-.omni-row {
-    display: flex; align-items: center; gap: 9px; flex-shrink: 0;
-    padding: 7px 10px; border-radius: var(--radius-item);
-    background: var(--bg-card); border: 1px solid transparent;
-    cursor: pointer; transition: background 0.11s, border-color 0.11s, box-shadow 0.11s;
-}
-.omni-row:hover {
-    background: var(--bg-card-hover); border-color: var(--border-rim);
-}
-.omni-row.sel {
-    background: var(--accent-soft);
-    border-color: var(--accent-1);
-    box-shadow: 0 0 0 2px rgba(var(--a1-rgb), 0.34);
-}
-.omni-row img { width: 22px; height: 22px; border-radius: 5px; flex-shrink: 0; object-fit: contain; }
-.omni-row-acts {
-    display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
-}
-.omni-act-btn {
-    height: 22px; padding: 0 7px; border-radius: 6px;
-    border: 1px solid var(--border-subtle); background: var(--bg-inset);
-    color: var(--text-2); font-family: var(--font); font-size: 9.5px; font-weight: 700;
-    display: inline-flex; align-items: center; gap: 4px; cursor: pointer;
-    opacity: 0.78; transition: opacity 0.12s, background 0.12s, color 0.12s, border-color 0.12s;
-}
-.omni-row:hover .omni-act-btn, .omni-row.sel .omni-act-btn,
-.omni-smart-card:hover .omni-act-btn, .omni-smart-card.sel .omni-act-btn { opacity: 1; }
-.omni-act-btn:hover { background: var(--accent-soft); color: var(--accent-1); border-color: var(--accent-ring); }
-.omni-act-btn.danger:hover { background: rgba(251, 113, 133, 0.16); color: var(--danger); border-color: var(--danger); }
-.omni-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 6px; flex: 1 1 auto; min-height: 120px; max-height: 272px; overflow-y: auto; padding: 2px;
-}
-.omni-app-card {
-    position: relative;
-    display: flex; align-items: center; gap: 8px;
-    padding: 7px 9px; border-radius: var(--radius-item);
-    background: var(--bg-card); border: 1px solid var(--border-subtle);
-    cursor: pointer; transition: background 0.12s, border-color 0.12s, box-shadow 0.12s;
-}
-.omni-app-card:hover {
-    background: var(--bg-card-hover); border-color: var(--border-rim);
-}
-.omni-app-card.sel {
-    background: var(--accent-soft);
-    border-color: var(--accent-1);
-    box-shadow: 0 0 0 2px rgba(var(--a1-rgb), 0.36);
-}
-.omni-app-card img { width: 22px; height: 22px; border-radius: 5px; flex-shrink: 0; object-fit: contain; }
-.omni-app-card .pin-mini {
-    opacity: 0; width: 20px; height: 20px; border-radius: 6px;
-    display: inline-flex; align-items: center; justify-content: center;
-    background: var(--bg-inset); color: var(--text-2); flex-shrink: 0;
-    transition: opacity 0.12s, color 0.12s;
-}
-.omni-app-card:hover .pin-mini, .omni-app-card.sel .pin-mini { opacity: 1; }
-.omni-app-card .pin-mini:hover { color: var(--accent-1); }
-.omni-foot {
-    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; flex-shrink: 0;
-    padding-top: 7px; border-top: 1px solid var(--border-subtle);
-}
-.omni-row button:focus-visible, .omni-chip:focus-visible, .omni-app-card:focus-visible, .omni-input-wrap input:focus-visible {
-    outline: none;
-}
-.omni-kbd {
-    font-family: var(--font-mono); font-size: 9.5px; font-weight: 700;
-    padding: 1px 5px; border-radius: 5px;
-    background: var(--bg-inset); border: 1px solid var(--border-subtle); color: var(--text-2);
-}
 
 .qc-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
 .qc-tile {
@@ -3241,8 +3174,15 @@ body.edge-right #omnibar {
     display: flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
 .qc-tile.on .qc-ic { background: var(--accent-1); color: var(--accent-ink); }
-.qc-tile .qc-lbl { font-size: 12px; font-weight: 700; line-height: 1.15; }
+.qc-tile.qc-link .qc-ic { background: var(--accent-soft); color: var(--accent-1); }
+.qc-tile .qc-lbl { font-size: 12px; font-weight: 700; line-height: 1.15; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .qc-tile .qc-sub { font-size: 10px; color: var(--text-2); margin-top: 1px; }
+.qc-link-badge {
+    font-size: 9px; font-weight: 700; color: var(--accent-1);
+    padding: 1px 5px; border-radius: 99px;
+    background: var(--accent-soft); border: 1px solid var(--accent-ring);
+    flex-shrink: 0;
+}
 
 .qc-slider-box {
     display: flex; flex-direction: column; gap: 8px;
@@ -3824,7 +3764,7 @@ body.arch-tahoe-glass:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .ba
 body.arch-tahoe-glass .dock-pop,
 body.arch-tahoe-glass #omnibar { border-radius: 22px !important; }
 
-/* 2. NOTHING HARDWARE — 3 Detached Matte Dot-Matrix Hardware Islands (#EF4444 LED Dot) */
+/* 2. NOTHING HARDWARE (Legacy Fallback — Theme-Aware Dot-Matrix Islands) */
 body.arch-nothing-hardware:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) { padding-bottom: 8px !important; }
 body.arch-nothing-hardware:not(.edge-left):not(.edge-right) #dockBar:not(.tucked):not([data-dock-layout="measure"]) {
     width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
@@ -3839,29 +3779,17 @@ body.arch-nothing-hardware:not(.edge-left):not(.edge-right) #dockBar:not(.tucked
 body.arch-nothing-hardware.edge-left #dockBar:not(.tucked),
 body.arch-nothing-hardware.edge-right #dockBar:not(.tucked) {
     background:
-        radial-gradient(rgba(255,255,255,0.07) 1px, transparent 1px),
-        linear-gradient(180deg, rgba(16, 17, 22, 0.96), rgba(9, 10, 14, 0.98)) !important;
+        radial-gradient(rgba(var(--a1-rgb), 0.12) 1px, transparent 1px),
+        linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2)) !important;
     background-size: 9px 9px, 100% 100% !important;
-    border: 1px solid rgba(255, 255, 255, 0.16) !important;
-    box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.74), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell) !important;
 }
 body.arch-nothing-hardware:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
 body.arch-nothing-hardware:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center,
 body.arch-nothing-hardware:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
     pointer-events: auto; height: calc(46px * var(--ds));
     padding: 0 calc(10px * var(--ds)); border-radius: 14px !important;
-}
-body.arch-nothing-hardware.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
-body.arch-nothing-hardware.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center,
-body.arch-nothing-hardware.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right,
-body.arch-nothing-hardware.mode-light.edge-left #dockBar:not(.tucked),
-body.arch-nothing-hardware.mode-light.edge-right #dockBar:not(.tucked) {
-    background:
-        radial-gradient(rgba(15,23,42,0.08) 1px, transparent 1px),
-        linear-gradient(180deg, rgba(249, 249, 251, 0.98), rgba(235, 238, 244, 0.99)) !important;
-    background-size: 9px 9px, 100% 100% !important;
-    border-color: rgba(15, 23, 42, 0.16) !important;
-    box-shadow: 0 14px 32px -12px rgba(15, 23, 42, 0.18), inset 0 1px 0 #FFFFFF !important;
 }
 body.arch-nothing-hardware .dock-item,
 body.arch-nothing-hardware .dw-pill,
@@ -3870,21 +3798,14 @@ body.arch-nothing-hardware .num,
 body.arch-nothing-hardware .dock-clock-time,
 body.arch-nothing-hardware .dw-ed-time { font-family: var(--font-mono) !important; }
 body.arch-nothing-hardware .dock-item.active .dock-dot {
-    background: #EF4444 !important; box-shadow: 0 0 8px rgba(239, 68, 68, 0.78) !important;
+    background: var(--accent-1) !important; box-shadow: 0 0 8px var(--accent-glow) !important;
 }
 body.arch-nothing-hardware .dock-pop,
 body.arch-nothing-hardware #omnibar {
     border-radius: 15px !important;
     background:
-        radial-gradient(rgba(255,255,255,0.04) 1px, transparent 1px),
-        linear-gradient(180deg, rgba(16, 17, 22, 0.97), rgba(10, 11, 15, 0.99)) !important;
-    background-size: 10px 10px, 100% 100% !important;
-}
-body.arch-nothing-hardware.mode-light .dock-pop,
-body.arch-nothing-hardware.mode-light #omnibar {
-    background:
-        radial-gradient(rgba(15,23,42,0.05) 1px, transparent 1px),
-        linear-gradient(180deg, rgba(250, 250, 252, 0.98), rgba(239, 241, 246, 0.99)) !important;
+        radial-gradient(rgba(var(--a1-rgb), 0.08) 1px, transparent 1px),
+        linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2)) !important;
     background-size: 10px 10px, 100% 100% !important;
 }
 
@@ -4051,7 +3972,7 @@ body.arch-arc-split .dock-item.active {
     border: 1px solid rgba(var(--a1-rgb), 0.42) !important;
 }
 
-/* 6. BRAUN ATELIER — Solid Anodized Matte Aluminum/Ceramic Slab, Recessed Controls, Signal Orange #EA580C */
+/* 6. BRAUN ATELIER — Tactile Console Bar, Recessed Controls, Theme Accent LED */
 body.arch-braun-atelier:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) { padding-bottom: 8px !important; }
 body.arch-braun-atelier:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
     width: calc(100vw - 28px) !important; max-width: calc(100vw - 28px) !important;
@@ -4060,55 +3981,44 @@ body.arch-braun-atelier:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-ba
 }
 body.arch-braun-atelier #dockBar:not(.pinned-bar):not(.tucked) {
     border-radius: 10px !important;
-    background: #17181C !important;
-    border: 1px solid rgba(255, 255, 255, 0.14) !important;
-    box-shadow: 0 18px 36px -10px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255, 255, 255, 0.11), inset 0 -1px 0 rgba(0, 0, 0, 0.55) !important;
+    background: linear-gradient(180deg, var(--bg-glass-2), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell) !important;
 }
 body.arch-braun-atelier #dockBar:not(.pinned-bar):not(.tucked)::after { display: none !important; }
-body.arch-braun-atelier.mode-light #dockBar:not(.pinned-bar):not(.tucked) {
-    background: #EAE6DF !important;
-    border: 1px solid rgba(24, 24, 27, 0.18) !important;
-    box-shadow: 0 14px 30px -10px rgba(24,24,27,0.18), inset 0 1px 0 #FFFFFF, inset 0 -1px 0 rgba(0, 0, 0, 0.08) !important;
-}
 body.arch-braun-atelier .dw-pill:not(.dw-st-clean),
 body.arch-braun-atelier .dock-status-pill,
 body.arch-braun-atelier .dock-clock-pill,
 body.arch-braun-atelier .tray-btn {
-    border-radius: 7px !important; background: rgba(0, 0, 0, 0.28) !important;
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
-    box-shadow: inset 0 1.5px 3px rgba(0, 0, 0, 0.35) !important;
+    border-radius: 7px !important; background: var(--bg-inset) !important;
+    border: 1px solid var(--border-subtle) !important;
+    box-shadow: inset 0 1.5px 3px rgba(0, 0, 0, 0.20) !important;
 }
 body.arch-braun-atelier.mode-light .dw-pill:not(.dw-st-clean),
 body.arch-braun-atelier.mode-light .dock-status-pill,
 body.arch-braun-atelier.mode-light .dock-clock-pill,
 body.arch-braun-atelier.mode-light .tray-btn {
-    background: #DFDAD0 !important; border-color: rgba(24, 24, 27, 0.14) !important;
-    box-shadow: inset 0 1.5px 3px rgba(0, 0, 0, 0.10) !important;
+    box-shadow: inset 0 1.5px 3px rgba(15, 23, 42, 0.08) !important;
 }
 body.arch-braun-atelier .dock-item { border-radius: 8px !important; }
 body.arch-braun-atelier .dock-item.active {
-    background: rgba(234, 88, 12, 0.14) !important;
-    border-color: rgba(234, 88, 12, 0.36) !important;
-    box-shadow: inset 0 1px 3px rgba(0,0,0,0.3) !important;
+    background: var(--accent-soft) !important;
+    border-color: var(--accent-ring) !important;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18) !important;
 }
 body.arch-braun-atelier .dock-item.active .dock-dot {
-    background: #EA580C !important; box-shadow: 0 0 6px rgba(234,88,12,0.72) !important;
+    background: var(--accent-1) !important; box-shadow: 0 0 6px var(--accent-glow) !important;
 }
 body.arch-braun-atelier .dock-pop,
 body.arch-braun-atelier #omnibar {
     border-radius: 11px !important;
-    background: #1B1C21 !important;
-    border-color: rgba(255, 255, 255, 0.14) !important;
-}
-body.arch-braun-atelier.mode-light .dock-pop,
-body.arch-braun-atelier.mode-light #omnibar {
-    background: #F4F1EB !important;
-    border-color: rgba(24, 24, 27, 0.18) !important;
+    background: linear-gradient(180deg, var(--bg-glass-2), var(--bg-glass-1)) !important;
+    border-color: var(--border-rim) !important;
 }
 
-/* 7. SWISS EDITORIAL — Architectural Poster Bar, Bold 2px Top Ink Rule, Hairline Grid Cells */
+/* 7. SWISS EDITORIAL (Legacy Fallback — Theme-Aware Editorial Rule Bar) */
 body.arch-swiss-editorial #dockBar:not(.tucked) {
-    background: #0B0D12 !important;
+    background: var(--bg-glass-1) !important;
     border-color: var(--border-rim) !important;
     box-shadow: none !important;
 }
@@ -4117,12 +4027,6 @@ body.arch-swiss-editorial:not(.edge-left):not(.edge-right) #dockBar.pinned-bar {
 }
 body.arch-swiss-editorial.edge-left #dockBar:not(.tucked) { border-right: 2px solid var(--accent-1) !important; }
 body.arch-swiss-editorial.edge-right #dockBar:not(.tucked) { border-left: 2px solid var(--accent-1) !important; }
-body.arch-swiss-editorial.mode-light #dockBar:not(.tucked) {
-    background: #FAF9F6 !important;
-}
-body.arch-swiss-editorial.mode-light:not(.edge-left):not(.edge-right) #dockBar.pinned-bar {
-    border-top: 2px solid #111827 !important;
-}
 body.arch-swiss-editorial .dw-pill:not(.dw-st-clean),
 body.arch-swiss-editorial .dock-status-pill,
 body.arch-swiss-editorial .dock-clock-pill,
@@ -4140,14 +4044,10 @@ body.arch-swiss-editorial .dock-item.active {
 body.arch-swiss-editorial .dock-pop,
 body.arch-swiss-editorial #omnibar {
     border-radius: 4px !important; border-width: 1.5px !important;
-    background: #0D1017 !important;
-}
-body.arch-swiss-editorial.mode-light .dock-pop,
-body.arch-swiss-editorial.mode-light #omnibar {
-    background: #FAF9F6 !important;
+    background: var(--bg-glass-1) !important;
 }
 
-/* 8. COCKPIT HUD — Chamfered 45° Octagon Aerospace Rail, Blueprint Grid, Laser Top Reticle */
+/* 8. COCKPIT HUD (Legacy Fallback — Theme-Aware Chamfered Aerospace Rail) */
 body.arch-cockpit-hud:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) { padding-bottom: 8px !important; }
 body.arch-cockpit-hud:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
     width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
@@ -4167,14 +4067,7 @@ body.arch-cockpit-hud:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar)
     background:
         linear-gradient(rgba(var(--a1-rgb), 0.06) 1px, transparent 1px),
         linear-gradient(90deg, rgba(var(--a1-rgb), 0.06) 1px, transparent 1px),
-        linear-gradient(180deg, rgba(8, 13, 24, 0.96), rgba(4, 8, 16, 0.98));
-    background-size: 14px 14px, 14px 14px, 100% 100%;
-}
-body.arch-cockpit-hud.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
-    background:
-        linear-gradient(rgba(var(--a1-rgb), 0.09) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(var(--a1-rgb), 0.09) 1px, transparent 1px),
-        linear-gradient(180deg, rgba(242, 247, 255, 0.97), rgba(229, 238, 250, 0.99));
+        linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2));
     background-size: 14px 14px, 14px 14px, 100% 100%;
 }
 body.arch-cockpit-hud #dockBar.pinned-bar:not(.tucked),
@@ -4185,22 +4078,13 @@ body.arch-cockpit-hud.edge-right #dockBar:not(.tucked) {
     background:
         linear-gradient(rgba(var(--a1-rgb), 0.06) 1px, transparent 1px),
         linear-gradient(90deg, rgba(var(--a1-rgb), 0.06) 1px, transparent 1px),
-        linear-gradient(180deg, rgba(8, 13, 24, 0.96), rgba(4, 8, 16, 0.98)) !important;
+        linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2)) !important;
     background-size: 14px 14px, 14px 14px, 100% 100% !important;
 }
 body.arch-cockpit-hud.edge-left #dockBar:not(.tucked),
 body.arch-cockpit-hud.edge-right #dockBar:not(.tucked) {
     border-radius: 4px !important;
     border: 1px solid rgba(var(--a1-rgb), 0.42) !important;
-}
-body.arch-cockpit-hud.mode-light #dockBar.pinned-bar:not(.tucked),
-body.arch-cockpit-hud.mode-light.edge-left #dockBar:not(.tucked),
-body.arch-cockpit-hud.mode-light.edge-right #dockBar:not(.tucked) {
-    background:
-        linear-gradient(rgba(var(--a1-rgb), 0.09) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(var(--a1-rgb), 0.09) 1px, transparent 1px),
-        linear-gradient(180deg, rgba(242, 247, 255, 0.97), rgba(229, 238, 250, 0.99)) !important;
-    background-size: 14px 14px, 14px 14px, 100% 100% !important;
 }
 body.arch-cockpit-hud .num,
 body.arch-cockpit-hud .dock-clock-time,
@@ -4295,7 +4179,7 @@ body.arch-zen-ghost.mode-light .dock-clock-pill {
 
 /* 1-Click Dock Design Switcher Chips inside Picker & Context Menu */
 .dwp-design-grid {
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
 }
 .dwp-design-btn {
     padding: 5px 4px; border-radius: 8px;
@@ -4319,8 +4203,9 @@ body.arch-zen-ghost.mode-light .dock-clock-pill {
             <div id="dockWidgetInspector" class="glass-shell dock-pop"></div>
             <div id="dockAiPop" class="glass-shell dock-pop"></div>
             <div id="dockCtxMenu" class="glass-shell dock-pop"></div>
+            <div id="dockOverflowPop" class="glass-shell dock-pop"></div>
             <div id="quickWheelPop" class="glass-shell"></div>
-            <div id="omnibar" class="glass-shell" role="dialog" aria-label="OmniSearch"></div>
+            <div id="omnibar" class="glass-shell aurora-omni" role="dialog" aria-label="OmniSearch"></div>
             <div id="scrubToast" class="glass-shell"></div>
             <div id="dockHoverTip" class="glass-shell"></div>
             <div id="dockBar" class="glass-shell"></div>
@@ -4461,14 +4346,7 @@ const PRESENCE_META = {
 };
 let dockCatalog = { installedApps: [], themes: [], frecency: {} };
 let omniOpen = false;
-let omniFilter = 'all';
-let omniIdx = 0;
-let currentOmniItems = [];
-let omniQuery = '';
-let omniFileSearchTimer = null;
-let omniFileSearchSeq = 0;
-let omniLatestFileQuery = '';
-let omniLatestFileHits = [];
+let overflowPopOpen = false;
 let calCdEditOpen = false;
 let widgetPickerCat = 'all';
 let dockFocusRequested = false;
@@ -4484,42 +4362,17 @@ let lastDockTrayHtml = '';
 let lastDockFallbackCalHtml = '';
 
 function ingestIconCache(obj) {
-    if (!obj || typeof obj !== 'object') return;
-    const delta = obj.iconCacheDelta;
-    if (delta && typeof delta === 'object') {
-        if (Array.isArray(delta)) {
-            for (const entry of delta) {
-                if (Array.isArray(entry) && entry[0] && entry[1]) ICON_CACHE.set(String(entry[0]), String(entry[1]));
-                else if (entry && entry.key && entry.icon) ICON_CACHE.set(String(entry.key), String(entry.icon));
-            }
-        } else {
-            for (const [k, v] of Object.entries(delta)) {
-                if (k && typeof v === 'string' && v.length > 0) ICON_CACHE.set(k, v);
-            }
-        }
-    }
-    for (const arr of [obj.groups, obj.trayApps, obj.openWindows, obj.installedApps, obj.pinnedShortcuts]) {
-        if (!Array.isArray(arr)) continue;
-        for (const it of arr) {
-            if (it && it.iconKey && typeof it.icon === 'string' && it.icon.length > 0) {
-                ICON_CACHE.set(String(it.iconKey), it.icon);
-            }
-        }
-    }
+    AuroraCommon.ingestIconCache(ICON_CACHE, obj);
 }
 
 function resolveItemIcon(item) {
-    if (!item || typeof item !== 'object') return null;
-    const ik = item.iconKey ? String(item.iconKey) : '';
-    const fbKey = item.key ? String(item.key) : '';
-    if (typeof item.icon === 'string' && item.icon.length > 0) {
-        if (ik) ICON_CACHE.set(ik, item.icon);
-        else if (fbKey) ICON_CACHE.set(fbKey, item.icon);
-        return item.icon;
-    }
-    if (ik && ICON_CACHE.has(ik)) return ICON_CACHE.get(ik);
-    if (fbKey && ICON_CACHE.has(fbKey)) return ICON_CACHE.get(fbKey);
-    return null;
+    return AuroraCommon.resolveItemIcon(ICON_CACHE, item);
+}
+
+function resolveMediaArtSrc(med) {
+    if (!med) return '';
+    const raw = (med.artworkKey && ICON_CACHE.get(String(med.artworkKey))) || med.artwork || '';
+    return raw ? AuroraCommon.toImageDataUri(raw, 'image/jpeg') : '';
 }
 
 function requestDockInputFocus() {
@@ -4672,15 +4525,13 @@ const DOCK_WIDGET_META = {
 };
 const DOCK_DESIGNS = [
     { id: 'tahoe-glass', name: 'Tahoe Cam', sub: 'Yüzen Kristal' },
-    { id: 'arc-split', name: 'Arc İkili', sub: 'Bölümlü Ada' },
-    { id: 'linear-studio', name: 'Linear 40px', sub: 'Sıfır Parıltı' },
-    { id: 'nothing-hardware', name: 'Nothing 3-Ada', sub: 'Dot-Matrix' },
-    { id: 'vision-orb', name: 'Vision Küre', sub: 'Dairesel Halo' },
-    { id: 'braun-atelier', name: 'Braun Konsol', sub: 'Mat Anodize' },
-    { id: 'zen-ghost', name: 'Zen Hayalet', sub: 'Şeffaf Şerit' },
-    { id: 'cockpit-hud', name: 'Kokpit HUD', sub: 'Taktik Izgara' }
+    { id: 'fluent-mica', name: 'Fluent Mica', sub: 'Akıcı Yüzey' },
+    { id: 'linear-studio', name: 'Linear Stüdyo', sub: 'Sıfır Parıltı' },
+    { id: 'arc-split', name: 'Arc Bölünmüş', sub: 'Bölümlü Ada' },
+    { id: 'braun-atelier', name: 'Braun Atölye', sub: 'Mat Konsol' },
+    { id: 'zen-ghost', name: 'Zen Hayalet', sub: 'Şeffaf Şerit' }
 ];
-const ALL_SHELL_ARCHS = ['tahoe-glass', 'nothing-hardware', 'linear-studio', 'vision-orb', 'arc-split', 'braun-atelier', 'swiss-editorial', 'cockpit-hud', 'fluent-mica', 'zen-ghost'];
+const ALL_SHELL_ARCHS = ['tahoe-glass', 'fluent-mica', 'linear-studio', 'arc-split', 'braun-atelier', 'zen-ghost', 'nothing-hardware', 'vision-orb', 'swiss-editorial', 'cockpit-hud'];
 const FLOATING_ARCHS = ['tahoe-glass', 'vision-orb', 'braun-atelier', 'cockpit-hud'];
 const SPLIT_ARCHS = ['nothing-hardware', 'arc-split', 'zen-ghost'];
 function getShellArchitecture() {
@@ -4882,66 +4733,15 @@ function send(action, payload = {}) {
     window.chrome.webview.postMessage({ action, ...payload });
 }
 
-function escHtml(s) {
-    return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-function escJsStr(s) {
-    return String(s ?? '')
-        .replace(/\\/g, '\\\\')
-        .replace(/'/g, "\\'")
-        .replace(/"/g, '\\"')
-        .replace(/&/g, '\\x26')
-        .replace(/</g, '\\x3c')
-        .replace(/>/g, '\\x3e')
-        .replace(/\r/g, '\\r')
-        .replace(/\n/g, '\\n')
-        .replace(/\u2028/g, '\\u2028')
-        .replace(/\u2029/g, '\\u2029');
-}
-function safeBase64ImgSrc(raw, defaultMime = 'image/png') {
-    if (!raw || typeof raw !== 'string') return '';
-    const trimmed = raw.trim();
-    if (!trimmed) return '';
-    if (/^data:/i.test(trimmed)) {
-        return /^data:image\/(png|jpeg|jpg|webp|gif|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)
-            ? trimmed.replace(/\s+/g, '')
-            : '';
-    }
-    const clean = trimmed.replace(/\s+/g, '');
-    if (!/^[A-Za-z0-9+/=]+$/.test(clean)) return '';
-    const mime = /^(jpeg|jpg|webp|png|gif)$/i.test(defaultMime) ? `image/${defaultMime.toLowerCase()}` : defaultMime;
-    return `data:${mime};base64,${clean}`;
-}
-function safeCssColor(raw) {
-    const s = String(raw ?? '').trim();
-    if (/^#[0-9a-f]{3,8}$/i.test(s)) return s;
-    if (/^(rgb|hsl)a?\(\s*[0-9.,%\s]+\)$/i.test(s)) return s;
-    return '';
-}
-
-function parseHexRgb(hex, fallback = [56, 189, 248]) {
-    const h = String(hex || '').replace('#', '').trim();
-    const clean = h.length === 8 ? h.slice(2) : h;
-    if (clean.length !== 6) return fallback;
-    const n = parseInt(clean, 16);
-    if (Number.isNaN(n)) return fallback;
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-function hexToRgba(hex, alpha) {
-    const [r, g, b] = parseHexRgb(hex, [15, 23, 42]);
-    return `rgba(${r},${g},${b},${alpha})`;
-}
-
-function relativeLum(hex) {
-    const [r, g, b] = parseHexRgb(hex, [56, 189, 248]).map(v => {
-        const c = v / 255;
-        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-const ALL_VISUAL_STYLES = ['liquid-glass', 'bento-silk', 'linear-precision', 'mono-matrix', 'spatial-vision', 'cyber-prism', 'high-contrast'];
+const escHtml = AuroraCommon.escHtml;
+const escJsAttr = AuroraCommon.escJsAttr;
+const safeDomId = AuroraCommon.safeDomId;
+const safeBase64ImgSrc = AuroraCommon.toImageDataUri;
+const safeCssColor = AuroraCommon.safeCssColor;
+const parseHexRgb = AuroraCommon.parseHexRgb;
+const hexToRgba = AuroraCommon.hexToRgba;
+const normTr = AuroraCommon.normTr;
+const ALL_VISUAL_STYLES = AuroraCommon.ALL_VISUAL_STYLES;
 
 function applyThemeVars(t) {
     if (!t) return;
@@ -4951,8 +4751,7 @@ function applyThemeVars(t) {
     const rad = state?.cornerRadiusPreset || 'modern';
     const hov = state?.dockHoverStyle || 'lift';
     const sil = getDockSilhouette();
-    const rawInd = state?.dockIndicatorStyle || 'dot';
-    const ind = rawInd === 'frame' ? 'pill' : rawInd;
+    const ind = state?.dockIndicatorStyle || 'dot';
     const eco = Boolean(state?.ecoModeActive);
     const themeSig = [
         t.id || '', t.colorMode || '', styleId, t.surfaceOpacity ?? '',
@@ -4964,79 +4763,22 @@ function applyThemeVars(t) {
     if (lastAppliedThemeSig === themeSig) return;
     lastAppliedThemeSig = themeSig;
 
-    const root = document.documentElement.style;
-    for (const s of ALL_VISUAL_STYLES) {
-        document.body.classList.toggle('style-' + s, s === styleId);
-    }
     for (const a of ALL_SHELL_ARCHS) {
         document.body.classList.toggle('arch-' + a, a === archId);
     }
-    document.body.classList.toggle('mode-light', isLight);
-    if (lastThemeIdApplied && lastThemeIdApplied !== t.id) {
-        document.body.classList.remove('theme-' + lastThemeIdApplied);
-    }
-    if (t.id) {
-        document.body.classList.add('theme-' + t.id);
-        lastThemeIdApplied = t.id;
-    }
-    document.body.classList.toggle('radius-sharp', rad === 'sharp');
-    document.body.classList.toggle('radius-modern', rad === 'modern');
-    document.body.classList.toggle('radius-capsule', rad === 'capsule');
     document.body.classList.toggle('hover-glow', hov === 'glow');
     for (const s of ['fixed', 'floating', 'islands', 'minimal-rail', 'compact']) {
         document.body.classList.toggle('sil-' + s, s === sil);
     }
-    for (const ii of ['dot', 'bar', 'glow', 'pill', 'frame']) {
+    for (const ii of ['dot', 'bar', 'glow', 'pill']) {
         document.body.classList.toggle('ind-' + ii, ii === ind);
     }
-    document.body.classList.toggle('eco-mode', eco);
-
-    const op1 = typeof t.surfaceOpacity === 'number' ? Math.max(0.55, Math.min(1.0, t.surfaceOpacity)) : (isLight ? 0.94 : 0.92);
-    const op2 = Math.min(1.0, op1 + 0.04);
-    const [a1r, a1g, a1b] = parseHexRgb(t.colors.accentPrimary, [56, 189, 248]);
-    const [a2r, a2g, a2b] = parseHexRgb(t.colors.accentSecondary, [129, 140, 248]);
-    const accentInk = relativeLum(t.colors.accentPrimary) > 0.36 ? '#050B16' : '#FFFFFF';
-
-    root.setProperty('--bg-glass-1', hexToRgba(t.colors.surface1, op1));
-    root.setProperty('--bg-glass-2', hexToRgba(t.colors.surface2, op2));
-    root.setProperty('--bg-card', isLight ? 'rgba(20,22,26,0.048)' : 'rgba(255,255,255,0.05)');
-    root.setProperty('--bg-card-hover', isLight ? 'rgba(20,22,26,0.095)' : 'rgba(255,255,255,0.105)');
-    root.setProperty('--bg-inset', isLight ? 'rgba(15,23,42,0.068)' : 'rgba(0,0,0,0.28)');
-    root.setProperty('--border-rim', isLight ? 'rgba(20,22,26,0.15)' : 'rgba(255,255,255,0.15)');
-    root.setProperty('--border-subtle', isLight ? 'rgba(20,22,26,0.09)' : 'rgba(255,255,255,0.08)');
-    root.setProperty('--shadow-shell', isLight
-        ? '0 20px 46px -14px rgba(15, 23, 42, 0.22), 0 4px 14px -4px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.94), inset 0 0 0 0.5px rgba(15, 23, 42, 0.08)'
-        : '0 22px 54px -14px rgba(0, 0, 0, 0.72), 0 4px 16px -4px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 0 0 0.5px rgba(255, 255, 255, 0.07)');
-    root.setProperty('--text-1', t.colors.textPrimary);
-    root.setProperty('--text-2', t.colors.textSecondary);
-    root.setProperty('--accent-1', t.colors.accentPrimary);
-    root.setProperty('--accent-2', t.colors.accentSecondary);
-    root.setProperty('--a1-rgb', `${a1r},${a1g},${a1b}`);
-    root.setProperty('--a2-rgb', `${a2r},${a2g},${a2b}`);
-    root.setProperty('--accent-soft', `rgba(${a1r},${a1g},${a1b},${isLight ? 0.12 : 0.14})`);
-    root.setProperty('--accent-tint', `rgba(${a1r},${a1g},${a1b},${isLight ? 0.20 : 0.23})`);
-    root.setProperty('--accent-ring', `rgba(${a1r},${a1g},${a1b},${isLight ? 0.44 : 0.48})`);
-    root.setProperty('--accent-glow', `rgba(${a1r},${a1g},${a1b},${isLight ? 0.24 : 0.32})`);
-    root.setProperty('--accent-ink', accentInk);
-    root.setProperty('--success', isLight ? '#059669' : '#34D399');
-    root.setProperty('--warning', isLight ? '#D97706' : '#FBBF24');
-    root.setProperty('--danger', isLight ? '#E11D48' : '#FB7185');
-
-    root.setProperty('--radial-orb-bg', isLight ? 'rgba(20,22,26,0.05)' : 'rgba(255,255,255,0.07)');
-    root.setProperty('--radial-orb-border', isLight ? 'rgba(20,22,26,0.14)' : 'rgba(255,255,255,0.15)');
-    root.setProperty('--radial-orb-hover', `rgba(${a1r},${a1g},${a1b},${isLight ? 0.16 : 0.22})`);
-    root.setProperty('--radial-orbit-bg', hexToRgba(t.colors.surface1, 0.97));
-    root.setProperty('--radial-caption-bg', hexToRgba(t.colors.surface1, 0.975));
-    root.setProperty('--radial-ring-stroke', isLight ? 'rgba(20,22,26,0.20)' : 'rgba(148,163,184,0.30)');
-    root.setProperty('--radial-shadow', isLight
-        ? '0 22px 46px -12px rgba(20,22,26,0.26), 0 6px 18px -4px rgba(20,22,26,0.14)'
-        : '0 22px 52px -10px rgba(0,0,0,0.78), 0 6px 20px -4px rgba(0,0,0,0.44)');
-    root.setProperty('--acc-bg', isLight ? 'rgba(20,22,26,0.045)' : 'rgba(255,255,255,0.045)');
-    root.setProperty('--acc-open-bg', `rgba(${a1r},${a1g},${a1b},${isLight ? 0.10 : 0.12})`);
+    lastThemeIdApplied = t.id || '';
+    AuroraCommon.applyThemeVars(t, { cornerRadiusPreset: rad, eco, visualStyles: ALL_VISUAL_STYLES });
 }
 
 function isDockTuckedNow() {
-    if (radialGroupKey || openFolderPath || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || omniOpen || state?.dockEditMode || autoHideRevealed || isDraggingFileOverDock)
+    if (radialGroupKey || openFolderPath || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen || state?.dockEditMode || autoHideRevealed || isDraggingFileOverDock)
         return false;
     if (manualTucked)
         return true;
@@ -5048,6 +4790,10 @@ function isDockTuckedNow() {
     }
     return false;
 }
+
+const dockHitRectReporter = AuroraCommon.createHitRectReporter(msg => {
+    window.chrome.webview.postMessage(msg);
+});
 
 let pointerOverDock = false;
 let lastReportedDockPopOpen = false;
@@ -5083,6 +4829,7 @@ function reportHitRectsNow() {
     const wiPop = document.getElementById('dockWidgetInspector');
     const aiPop = document.getElementById('dockAiPop');
     const ctxPop = document.getElementById('dockCtxMenu');
+    const ovPop = document.getElementById('dockOverflowPop');
     const qwPop = document.getElementById('quickWheelPop');
     const omniPop = document.getElementById('omnibar');
     const edge = getDockEdge();
@@ -5157,7 +4904,7 @@ function reportHitRectsNow() {
         }
     }
 
-    for (const pop of [hub, fcard, qcPop, cnPop, trPop, wpPop, wiPop, aiPop, ctxPop, qwPop, omniPop]) {
+    for (const pop of [hub, fcard, qcPop, cnPop, trPop, wpPop, wiPop, aiPop, ctxPop, ovPop, qwPop, omniPop]) {
         if (pop && getComputedStyle(pop).display !== 'none') {
             const hr = pop.getBoundingClientRect();
             if (hr.width > 0 && hr.height > 0) {
@@ -5190,15 +4937,14 @@ function reportHitRectsNow() {
     const anyPopOpen = Boolean(
         radialGroupKey || branchCatId || openFolderPath || expandedAccordionCat
         || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen
-        || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || omniOpen
+        || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen
     );
     if (anyPopOpen !== lastReportedDockPopOpen) {
         lastReportedDockPopOpen = anyPopOpen;
         send('setDockPopoverState', { open: anyPopOpen });
     }
 
-    window.chrome.webview.postMessage({
-        type: 'hitRects',
+    dockHitRectReporter.report({
         vw: window.innerWidth,
         vh: window.innerHeight,
         rects
@@ -5359,10 +5105,15 @@ function renderDock() {
         'far-right': zFarRight
     };
 
+    const overflowItemsCount = (!isVert ? (zFarLeft.length + zBeforeApps.length + zAfterApps.length + dockFolders.length) : 0);
+    const overflowBtnHtml = (!isVert && overflowItemsCount > 0)
+        ? `<button class="dw-overflow-btn ${overflowPopOpen ? 'open' : ''}" onclick="toggleDockOverflowPop(event)" title="Gizlenen Araçlar & Klasörler (${overflowItemsCount})">${SVG.chevU}<span class="num">+${overflowItemsCount}</span></button>`
+        : '';
+
     const structSig = [
         isVert ? 1 : 0, pinnedBar ? 1 : 0, splitLayout ? 1 : 0, densCls, startStyle, editMode ? 1 : 0,
         showStatus ? 1 : 0, hasEnabledClock ? 1 : 0, mirrorMode ? 1 : 0, state.smartTidy ? 1 : 0,
-        state.dockPerAppAudio !== false ? 1 : 0,
+        state.dockPerAppAudio !== false ? 1 : 0, overflowItemsCount > 0 ? 1 : 0,
         dockFolders.map(f => f.path).join(','),
         groups.map(g => `${g.key}|${g.isPinned?1:0}|${g.windows.length}|${g.audioPid||0}|${(g.progress>0&&g.progress<100)?1:0}|${g.notifCount>0?'c':(g.notifDot?'d':'0')}|${g.hasAttention?1:0}|${resolveItemIcon(g)?1:0}`).join(';'),
         dockWidgets.filter(w => w.enabled).map(w => `${w.kind}:${getWidgetZone(w)}:${w.order||0}:${w.variant||''}:${w.size||''}:${w.styleMode||''}`).join(',')
@@ -5410,6 +5161,13 @@ function renderDock() {
         if (startBtn) startBtn.classList.toggle('active', omniOpen);
         const addBtn = dock.querySelector('.dw-add-btn');
         if (addBtn) addBtn.classList.toggle('open', widgetPickerOpen);
+        const ovBtn = dock.querySelector('.dw-overflow-btn');
+        if (ovBtn) {
+            ovBtn.classList.toggle('open', overflowPopOpen);
+            const ovSpan = ovBtn.querySelector('span');
+            const wantOv = '+' + overflowItemsCount;
+            if (ovSpan && ovSpan.textContent !== wantOv) ovSpan.textContent = wantOv;
+        }
         dock.querySelectorAll('.folder-chip[data-folder-idx]').forEach(fc => {
             const idx = Number(fc.getAttribute('data-folder-idx'));
             const f = dockFolders[idx];
@@ -5617,14 +5375,17 @@ function renderDock() {
                         }
                         return;
                     }
+                    const existingEl = dock.querySelector(`.dw-pill[data-dw-kind="${CSS.escape(w.kind)}"]`);
+                    if (existingEl && patchDockWidgetInPlace(existingEl, w)) {
+                        return;
+                    }
                     const wHtml = renderDockMicroWidgetHtml(w, zoneId, idx);
                     if (wHtml !== lastDockZoneWidgetHtml[w.kind]) {
                         lastDockZoneWidgetHtml[w.kind] = wHtml;
-                        const oldEl = dock.querySelector(`.dw-pill[data-dw-kind="${CSS.escape(w.kind)}"]`);
-                        if (oldEl && wHtml) {
+                        if (existingEl && wHtml) {
                             const tmp = document.createElement('div');
                             tmp.innerHTML = wHtml;
-                            if (tmp.firstElementChild) oldEl.replaceWith(tmp.firstElementChild);
+                            if (tmp.firstElementChild) existingEl.replaceWith(tmp.firstElementChild);
                             layoutDirty = true;
                         }
                     }
@@ -5698,7 +5459,7 @@ function renderDock() {
         const afterAppsZoneHtml = renderZoneContainer('after-apps', zAfterApps);
         const farRightZoneHtml = renderZoneContainer('far-right', zFarRight);
         const addWidgetBtnHtml = !isVert
-            ? `<button class="dw-add-btn ${widgetPickerOpen ? 'open' : ''}" onclick="toggleDockWidgetPicker(event)" title="Alt Dock Widget Ekle / Özelleştir (15 Pro Widget)">${SVG.plus}</button>${editMode ? `<button class="dw-edit-done" onclick="send('setDockEditMode',{active:false})" title="Düzenleme Modunu Kapat (ESC)">✓ Bitti</button>` : ''}`
+            ? `<button class="dw-add-btn ${widgetPickerOpen ? 'open' : ''}" onclick="toggleDockWidgetPicker(event)" title="Alt Dock Widget Ekle / Özelleştir (${dockWidgets.length || Object.keys(DOCK_WIDGET_META).length} Widget)">${SVG.plus}</button>${editMode ? `<button class="dw-edit-done" onclick="send('setDockEditMode',{active:false})" title="Düzenleme Modunu Kapat (ESC)">✓ Bitti</button>` : ''}`
             : '';
 
         let appsHtml = '';
@@ -5821,7 +5582,7 @@ function renderDock() {
                 <span class="hover-label">${escHtml(pinLabel)}</span>
             </button>
         `;
-        const utilsHtml = (!isVert) ? `${farRightZoneHtml}${statusClusterHtml}` : statusClusterHtml;
+        const utilsHtml = (!isVert) ? `${farRightZoneHtml}${overflowBtnHtml}${statusClusterHtml}` : statusClusterHtml;
 
         let html;
         if (!isVert) {
@@ -5910,6 +5671,7 @@ function renderDock() {
     if (quickWheelOpen) renderQuickWheelPop();
     if (aiPopOpen) renderDockAiPop();
     if (ctxMenuOpen) renderCtxMenuPop();
+    if (overflowPopOpen) renderDockOverflowPop();
     if (omniOpen) positionOmniBar();
     reportHitRects();
     if (edgeChanged) { setTimeout(() => reportHitRects(), 140); setTimeout(() => reportHitRects(), 320); }
@@ -5956,15 +5718,17 @@ function renderDockDot5x7Svg(hhmm) {
     }
     return `<svg class="dw-dot5x7-svg" id="dockDot5x7" viewBox="0 0 ${Math.ceil(cx)} 17">${dots}</svg>`;
 }
-function renderDockSparkSvg(arr1, arr2) {
-    const mapPts = (arr) => {
-        const a = (Array.isArray(arr) && arr.length > 1) ? arr : [10, 14, 12, 18, 16, 20];
-        return a.map((v, i) => `${((i / (a.length - 1)) * 46).toFixed(1)},${(17 - Math.max(0, Math.min(100, v)) / 100 * 15).toFixed(1)}`).join(' ');
-    };
-    return `<svg class="dw-spark-svg" viewBox="0 0 46 18">
-        <polyline points="${mapPts(arr2)}" fill="none" stroke="var(--accent-2)" stroke-width="1.4" opacity="0.65" stroke-linecap="round" stroke-linejoin="round"/>
-        <polyline points="${mapPts(arr1)}" fill="none" stroke="var(--accent-1)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>`;
+function renderDockSparkSvg(arr1) {
+    return AuroraCommon.buildSparklineSvg(arr1, {
+        width: 46,
+        height: 18,
+        pad: 1.5,
+        fixedMax: 100,
+        gradId: 'dock-cpu',
+        className: 'dw-spark-svg',
+        style: 'width:46px;height:18px;display:block;flex-shrink:0;',
+        color: 'var(--accent-1)'
+    });
 }
 
 function updateDockClockDom(clk) {
@@ -6072,6 +5836,157 @@ function renderClockInnerByVariant(variant) {
     `;
 }
 
+function patchDockWidgetInPlace(el, w) {
+    if (!el || !w || !state) return false;
+    const v = w.variant || 'default';
+    if (w.kind === 'system') {
+        const cpu = Number(state.metrics?.cpu || 0);
+        const ram = Number(state.metrics?.ramPct || 0);
+        el.title = `CPU %${cpu} · RAM %${ram}`;
+        if (v === 'studio' || v === 'default') {
+            const bars = el.querySelectorAll('.dw-sys-bar');
+            if (bars[0]) bars[0].style.height = `${Math.max(20, Math.min(100, cpu))}%`;
+            if (bars[1]) bars[1].style.height = `${Math.max(20, Math.min(100, ram))}%`;
+            const topEl = el.querySelector('.dw-st-top');
+            const botEl = el.querySelector('.dw-st-bot');
+            if (topEl && topEl.textContent !== `CPU %${cpu}`) topEl.textContent = `CPU %${cpu}`;
+            if (botEl && botEl.textContent !== `RAM %${ram}`) botEl.textContent = `RAM %${ram}`;
+            return true;
+        }
+        if (v === 'spark') {
+            const host = el.querySelector('.dw-spark-host');
+            if (host) host.innerHTML = renderDockSparkSvg(state.metrics?.cpuHist);
+            const valEl = el.querySelector('.dw-spark-val');
+            if (valEl && valEl.textContent !== `${cpu}%`) valEl.textContent = `${cpu}%`;
+            return true;
+        }
+        if (v === 'text') {
+            const cEl = el.querySelector('.dw-sys-cpu');
+            const rEl = el.querySelector('.dw-sys-ram');
+            if (cEl && cEl.textContent !== `C ${cpu}%`) cEl.textContent = `C ${cpu}%`;
+            if (rEl && rEl.textContent !== `R ${ram}%`) rEl.textContent = `R ${ram}%`;
+            return true;
+        }
+        const bars = el.querySelectorAll('.dw-sys-bar');
+        if (bars[0]) bars[0].style.height = `${Math.max(20, Math.min(100, cpu))}%`;
+        if (bars[1]) bars[1].style.height = `${Math.max(20, Math.min(100, ram))}%`;
+        const valEl = el.querySelector('.dw-sys-val');
+        if (valEl && valEl.textContent !== `${cpu}%`) valEl.textContent = `${cpu}%`;
+        return true;
+    }
+    if (w.kind === 'network') {
+        const rx = Number(state.metrics?.rxKbps || 0);
+        const tx = Number(state.metrics?.txKbps || 0);
+        const fmt = kb => kb >= 1000 ? (kb / 1024).toFixed(1) + 'M' : Math.round(kb) + 'K';
+        const rxEl = el.querySelector('.dw-net-rx');
+        const txEl = el.querySelector('.dw-net-tx');
+        const rxTxt = `↓${fmt(rx)}`;
+        const txTxt = `↑${fmt(tx)}`;
+        if (rxEl && rxEl.textContent !== rxTxt) rxEl.textContent = rxTxt;
+        if (txEl && txEl.textContent !== txTxt) txEl.textContent = txTxt;
+        return Boolean(rxEl && txEl);
+    }
+    if (w.kind === 'pomodoro') {
+        const f = state.focus || { running: false, label: '25:00' };
+        const total = Math.max(1, Number(f.totalSeconds || f.durationSecs || 1500));
+        const rem = Math.max(0, Math.min(total, Number(f.seconds ?? total)));
+        const frac = f.running ? Math.max(0.05, Math.min(1, rem / total)) : (rem < total ? rem / total : 1);
+        const dashOffset = (44 * (1 - frac)).toFixed(1);
+        el.classList.toggle('active', Boolean(f.running));
+        const valEl = el.querySelector('.dw-pomo-val');
+        const lblTxt = f.label || '25:00';
+        if (valEl && valEl.textContent !== lblTxt) valEl.textContent = lblTxt;
+        const arc = el.querySelector('.dw-pomo-ring circle:nth-child(2)');
+        if (arc) {
+            arc.setAttribute('stroke', f.running ? 'var(--accent-1)' : 'var(--text-2)');
+            arc.setAttribute('stroke-dashoffset', dashOffset);
+        }
+        const icWrap = el.querySelector('.dw-pomo-ic');
+        if (icWrap) icWrap.style.color = f.running ? 'var(--accent-1)' : 'var(--text-2)';
+        return Boolean(valEl);
+    }
+    if (w.kind === 'media') {
+        const med = state.media;
+        const dur = Math.max(0, Number(med?.durationSecs) || 0);
+        const isStudio = (v === 'studio-bar' || v === 'default');
+        const modeKey = !med ? 'empty' : (isStudio ? (dur > 0 ? 'live:tl' : 'live:eq') : 'live');
+        if (el.dataset.mediaMode !== modeKey) return false;
+        if (!med) return true;
+
+        const playing = Boolean(med.isPlaying);
+        const artSrc = resolveMediaArtSrc(med);
+        const artSig = med.artworkKey || (artSrc ? 'inline' : '');
+        el.title = `${med.title} — ${med.artist || med.app || ''}${isStudio ? ' · Sağ Tık: Özelleştir' : ''}`;
+
+        const titleEl = el.querySelector('.dw-ms-title, .dw-st-top, .dw-media-txt');
+        if (titleEl && titleEl.textContent !== med.title) titleEl.textContent = med.title;
+        const artistEl = el.querySelector('.dw-ms-artist, .dw-st-bot');
+        const artistTxt = med.artist || med.app || (isStudio ? 'Medya' : '');
+        if (artistEl && artistEl.textContent !== artistTxt) artistEl.textContent = artistTxt;
+
+        el.querySelectorAll('.dw-eq, .dw-vinyl-disc').forEach(node => {
+            node.classList.toggle('paused', !playing);
+        });
+
+        if (el.dataset.artSig !== artSig) {
+            el.dataset.artSig = artSig;
+            const artBox = el.querySelector('.dw-ms-art, .dw-art-thumb, .dw-vinyl-disc');
+            if (artBox) {
+                if (artSrc) {
+                    let img = artBox.querySelector('img');
+                    if (!img) {
+                        img = document.createElement('img');
+                        artBox.replaceChildren(img);
+                    }
+                    img.src = artSrc;
+                } else {
+                    artBox.innerHTML = artBox.classList.contains('dw-vinyl-disc') ? '' : SVG.musicSm;
+                }
+            }
+        }
+
+        const playBtn = el.querySelector('[data-media-play]');
+        if (playBtn && el.dataset.playing !== (playing ? '1' : '0')) {
+            el.dataset.playing = playing ? '1' : '0';
+            playBtn.innerHTML = playing ? SVG.pause : SVG.play;
+            playBtn.title = playing ? 'Duraklat' : 'Oynat';
+        }
+
+        if (isStudio) {
+            const vol = Math.max(0, Math.min(100, Math.round(Number(state.audio?.volume ?? 50))));
+            const muted = Boolean(state.audio?.muted);
+            const audioDev = state.audio?.device || 'Ses Çıkışı';
+            const volBtn = el.querySelector('.dw-ms-vol');
+            if (volBtn) {
+                volBtn.title = `${audioDev} · Ses %${vol} · Tıkla: Sessiz`;
+                const ic = volBtn.querySelector('.dw-ms-vol-ic');
+                const txt = volBtn.querySelector('.dw-ms-vol-txt');
+                if (ic && volBtn.dataset.muted !== (muted ? '1' : '0')) {
+                    volBtn.dataset.muted = muted ? '1' : '0';
+                    ic.style.color = muted ? 'var(--danger)' : '';
+                    ic.innerHTML = muted ? SVG.mute : SVG.vol;
+                }
+                const pctTxt = `%${muted ? 0 : vol}`;
+                if (txt && txt.textContent !== pctTxt) txt.textContent = pctTxt;
+            }
+            if (dur > 0 && !window.__dockMediaSeeking) {
+                const pos = getDockLiveMediaPosSecs(med);
+                const pct = Math.max(0, Math.min(100, (pos / dur) * 100)).toFixed(2) + '%';
+                const posEl = document.getElementById('dwMediaPos');
+                const durEl = document.getElementById('dwMediaDur');
+                const fillEl = document.getElementById('dwMediaFill');
+                const knobEl = document.getElementById('dwMediaKnob');
+                if (posEl) posEl.textContent = formatDockMediaTime(pos);
+                if (durEl) durEl.textContent = formatDockMediaTime(dur);
+                if (fillEl) fillEl.style.width = pct;
+                if (knobEl) knobEl.style.left = pct;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
 function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
     if (!w || !w.enabled) return '';
     const v = w.variant || 'default';
@@ -6121,7 +6036,15 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
     }
     if (w.kind === 'brightness-slider') {
         const mons = state.monitorBrightness || [];
-        const bri = Math.max(0, Math.min(100, Math.round(mons.length > 0 ? Number(mons[0].percent ?? 80) : 80)));
+        if (mons.length === 0) {
+            return `
+                <div class="${baseCls} dw-disabled" ${dwAttrs} title="Bu ekranda parlaklık kontrolü desteklenmiyor · Sağ Tık: Özelleştir">
+                    <span style="color:var(--text-2);display:inline-flex;">${SVG.sun}</span>
+                    <span class="dw-sub">Desteklenmiyor</span>
+                </div>
+            `;
+        }
+        const bri = Math.max(5, Math.min(100, Math.round(Number(mons[0].percent ?? 80))));
         if (v === 'mini') {
             return `
                 <div class="${baseCls} num" ${dwAttrs} onclick="${guardClick}toggleQuickControls(event)" title="Ekran Parlaklığı %${bri} · Tekerlek: Ayarla · Sağ Tık: Özelleştir">
@@ -6182,7 +6105,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         if (!med) {
             if (v === 'capsule') {
                 return `
-                    <div class="${baseCls}" ${dwAttrs} title="Müzik Çalar · Tıkla: Oynat · Sağ Tık: Özelleştir">
+                    <div class="${baseCls}" data-media-mode="empty" ${dwAttrs} title="Müzik Çalar · Tıkla: Oynat · Sağ Tık: Özelleştir">
                         <span style="color:var(--accent-1);display:inline-flex;">${SVG.musicSm}</span>
                         <button class="dw-mini-act" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();send('mediaCmd',{cmd:'prev'});" title="Önceki">${SVG.prev}</button>
                         <button class="dw-mini-act" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();send('mediaCmd',{cmd:'play_pause'});" title="Oynat / Başlat">${SVG.play}</button>
@@ -6192,7 +6115,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
             }
             if (v === 'studio-bar' || v === 'default') {
                 return `
-                    <div class="${baseCls} dw-media-studio" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="Müzik Stüdyo · Oynatmak için tıklayın · Sağ Tık: Özelleştir">
+                    <div class="${baseCls} dw-media-studio" data-media-mode="empty" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="Müzik Stüdyo · Oynatmak için tıklayın · Sağ Tık: Özelleştir">
                         <span class="dw-ms-art">${SVG.musicSm}</span>
                         <div class="dw-ms-meta">
                             <span class="dw-ms-title">Medya Hazır</span>
@@ -6207,7 +6130,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
                 `;
             }
             return `
-                <div class="${baseCls}" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="Müzik Çalar · Oynatmak için tıklayın · Sağ Tık: Özelleştir">
+                <div class="${baseCls}" data-media-mode="empty" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="Müzik Çalar · Oynatmak için tıklayın · Sağ Tık: Özelleştir">
                     <span style="color:var(--accent-1);display:inline-flex;">${SVG.musicSm}</span>
                     <span class="dw-sub">Müzik</span>
                     <button class="dw-mini-act" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();send('mediaCmd',{cmd:'play_pause'});" title="Oynat">${SVG.play}</button>
@@ -6215,10 +6138,11 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
             `;
         }
         const playing = Boolean(med.isPlaying);
-        const artSrc = safeBase64ImgSrc(med.artwork, 'image/jpeg');
+        const artSrc = resolveMediaArtSrc(med);
+        const artSig = escHtml(med.artworkKey || (artSrc ? 'inline' : ''));
         if (v === 'art-pill') {
             return `
-                <div class="${baseCls}" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="${escHtml(med.title)} — ${escHtml(med.artist || med.app)}">
+                <div class="${baseCls}" data-media-mode="live" data-art-sig="${artSig}" data-playing="${playing ? '1' : '0'}" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="${escHtml(med.title)} — ${escHtml(med.artist || med.app)}">
                     <span class="dw-art-thumb">${artSrc ? `<img src="${artSrc}"/>` : SVG.musicSm}</span>
                     <span class="dw-eq ${playing ? '' : 'paused'}"><span></span><span></span><span></span></span>
                     <span class="dw-stack-2" style="max-width:112px;">
@@ -6231,7 +6155,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         }
         if (v === 'eq') {
             return `
-                <div class="${baseCls}" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="${escHtml(med.title)} — ${escHtml(med.artist || med.app)}">
+                <div class="${baseCls}" data-media-mode="live" data-playing="${playing ? '1' : '0'}" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="${escHtml(med.title)} — ${escHtml(med.artist || med.app)}">
                     <span class="dw-eq ${playing ? '' : 'paused'}"><span></span><span></span><span></span><span></span></span>
                     <span class="dw-media-txt">${escHtml(med.title)}</span>
                     <button class="dw-mini-act" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();send('mediaCmd',{cmd:'next'});" title="Sonraki">${SVG.next}</button>
@@ -6240,9 +6164,9 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         }
         if (v === 'capsule') {
             return `
-                <div class="${baseCls}" ${dwAttrs} title="${escHtml(med.title)}">
+                <div class="${baseCls}" data-media-mode="live" data-playing="${playing ? '1' : '0'}" ${dwAttrs} title="${escHtml(med.title)}">
                     <button class="dw-mini-act" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();send('mediaCmd',{cmd:'prev'});">${SVG.prev}</button>
-                    <button class="dw-mini-act" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();send('mediaCmd',{cmd:'play_pause'});">${playing ? SVG.pause : SVG.play}</button>
+                    <button class="dw-mini-act" data-media-play="1" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();send('mediaCmd',{cmd:'play_pause'});">${playing ? SVG.pause : SVG.play}</button>
                     <button class="dw-mini-act" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();send('mediaCmd',{cmd:'next'});">${SVG.next}</button>
                     <span class="dw-media-txt" style="max-width:84px;">${escHtml(med.title)}</span>
                 </div>
@@ -6250,7 +6174,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         }
         if (v === 'vinyl') {
             return `
-                <div class="${baseCls}" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="${escHtml(med.title)} — Tıkla: Oynat/Duraklat">
+                <div class="${baseCls}" data-media-mode="live" data-art-sig="${artSig}" data-playing="${playing ? '1' : '0'}" ${dwAttrs} onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="${escHtml(med.title)} — Tıkla: Oynat/Duraklat">
                     <span class="dw-vinyl-disc ${playing ? '' : 'paused'}">${artSrc ? `<img src="${artSrc}"/>` : ''}</span>
                     <span class="dw-media-txt">${escHtml(med.title)}</span>
                     <button class="dw-mini-act" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();send('mediaCmd',{cmd:'next'});" title="Sonraki">${SVG.next}</button>
@@ -6274,7 +6198,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
             </div>
         ` : `<span class="dw-eq ${playing ? '' : 'paused'}" style="margin:0 2px;"><span></span><span></span><span></span></span>`;
         return `
-            <div class="${baseCls} dw-media-studio" ${dwAttrs} title="${escHtml(med.title)} — ${escHtml(med.artist || med.app || '')} · Sağ Tık: Özelleştir">
+            <div class="${baseCls} dw-media-studio" data-media-mode="${dur > 0 ? 'live:tl' : 'live:eq'}" data-art-sig="${artSig}" data-playing="${playing ? '1' : '0'}" ${dwAttrs} title="${escHtml(med.title)} — ${escHtml(med.artist || med.app || '')} · Sağ Tık: Özelleştir">
                 <span class="dw-ms-art" onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})" title="Oynat / Duraklat">${artSrc ? `<img src="${artSrc}"/>` : SVG.musicSm}</span>
                 <div class="dw-ms-meta" onclick="${guardClick}send('mediaCmd',{cmd:'play_pause'})">
                     <span class="dw-ms-title">${escHtml(med.title)}</span>
@@ -6283,13 +6207,12 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
                 ${timelineHtml}
                 <div class="dw-ms-ctrls" onpointerdown="event.stopPropagation()">
                     <button class="dw-ms-btn" onclick="event.stopPropagation();send('mediaCmd',{cmd:'prev'});" title="Önceki">${SVG.prev}</button>
-                    <button class="dw-ms-btn box" onclick="event.stopPropagation();send('mediaCmd',{cmd:'play_pause'});" title="${playing ? 'Duraklat' : 'Oynat'}">${playing ? SVG.pause : SVG.play}</button>
+                    <button class="dw-ms-btn box" data-media-play="1" onclick="event.stopPropagation();send('mediaCmd',{cmd:'play_pause'});" title="${playing ? 'Duraklat' : 'Oynat'}">${playing ? SVG.pause : SVG.play}</button>
                     <button class="dw-ms-btn" onclick="event.stopPropagation();send('mediaCmd',{cmd:'next'});" title="Sonraki">${SVG.next}</button>
-                    <button class="dw-ms-btn box" style="${muted ? 'color:var(--danger);' : ''}" onclick="event.stopPropagation();send('toggleMute');" onauxclick="if(event.button===1){event.stopPropagation();send('cycleAudioOutput');}" title="Sessiz / Aç (Orta Tık: Çıkış Değiştir)">${muted ? SVG.mute : SVG.vol}</button>
                 </div>
-                <button class="dw-ms-vol num" onpointerdown="event.stopPropagation()" onclick="event.stopPropagation();send('toggleMute');" onauxclick="if(event.button===1){event.stopPropagation();send('cycleAudioOutput');}" title="${escHtml(audioDev)} · Ses %${vol} · Tıkla: Sessiz">
-                    <span style="display:inline-flex;opacity:0.86;${muted ? 'color:var(--danger);' : ''}">${muted ? SVG.mute : SVG.vol}</span>
-                    <span>%${muted ? 0 : vol}</span>
+                <button class="dw-ms-vol num" data-muted="${muted ? '1' : '0'}" onpointerdown="event.stopPropagation()" onclick="event.stopPropagation();send('toggleMute');" onauxclick="if(event.button===1){event.stopPropagation();send('cycleAudioOutput');}" title="${escHtml(audioDev)} · Ses %${vol} · Tıkla: Sessiz">
+                    <span class="dw-ms-vol-ic" style="display:inline-flex;opacity:0.86;${muted ? 'color:var(--danger);' : ''}">${muted ? SVG.mute : SVG.vol}</span>
+                    <span class="dw-ms-vol-txt">%${muted ? 0 : vol}</span>
                 </button>
             </div>
         `;
@@ -6297,7 +6220,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
     if (w.kind === 'weather') {
         const wt = state.weather;
         if (!wt || !wt.live) {
-            return `<button class="${baseCls}" ${dwAttrs} onclick="${guardClick}send('toggleWeatherNet')" title="Hava Durumu (Yenile)"><span style="color:var(--warning);display:inline-flex;">${SVG.cloud}</span><span class="dw-sub">Hava</span></button>`;
+            return `<button class="${baseCls}" ${dwAttrs} onclick="${guardClick}send('refreshWeather')" title="Hava Durumu Çevrimdışı · Tıkla: Yenile"><span style="color:var(--warning);display:inline-flex;">${SVG.cloud}</span><span class="dw-sub">Yenile</span></button>`;
         }
         const isSunny = /(açık|güneş|clear|sun)/i.test(wt.summary || '');
         const ic = `<span style="color:${isSunny ? 'var(--warning)' : 'var(--accent-1)'};display:inline-flex;">${isSunny ? SVG.sun : SVG.cloud}</span>`;
@@ -6308,22 +6231,24 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         return `<button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}send('openToolsHub',{tab:'telemetry'})" title="${escHtml(wt.city || '')} · ${escHtml(wt.summary || '')}">${ic}<span>${wt.temp}°</span></button>`;
     }
     if (w.kind === 'ai-quota') {
-        const snaps = state.aiSnapshots || [];
+        const snaps = Array.isArray(state.aiSnapshots) ? state.aiSnapshots : [];
         const colors = { openai: '#10B981', gemini: '#38BDF8', claude: '#F59E0B' };
         const shortN = { openai: 'G', gemini: 'Ge', claude: 'C' };
-        const items = snaps.length > 0 ? snaps : [
-            { provider: 'openai', remainingPercent: 100 },
-            { provider: 'gemini', remainingPercent: 100 },
-            { provider: 'claude', remainingPercent: 100 }
-        ];
+        if (snaps.length === 0) {
+            return `<button class="${baseCls} ${aiPopOpen ? 'open' : ''}" ${dwAttrs} onclick="${guardClick}toggleDockAiPop(event)" title="AI Kota · Tıkla: Detaylar"><span style="color:var(--accent-1);display:inline-flex;">${SVG.sparkles}</span><span class="dw-sub">AI Kota</span></button>`;
+        }
+        const isApiLinkedOnly = s => s.sourceBadge === 'API Bağlı';
         if (v === 'rings') {
             return `
                 <button class="${baseCls} num ${aiPopOpen ? 'open' : ''}" ${dwAttrs} onclick="${guardClick}toggleDockAiPop(event)" title="AI Kota Durumu (ChatGPT · Gemini · Claude)">
                     <span class="dw-ai-rings">
-                        ${items.map(s => {
-                            const p = Math.max(0, Math.min(100, Number(s.remainingPercent ?? 100)));
-                            const d = (37.7 * (1 - p / 100)).toFixed(1);
+                        ${snaps.map(s => {
                             const col = colors[s.provider] || 'var(--accent-1)';
+                            if (isApiLinkedOnly(s)) {
+                                return `<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="${col}" stroke-width="1.8" stroke-dasharray="3 2.5" opacity="0.85"/><circle cx="8" cy="8" r="2.2" fill="${col}"/></svg>`;
+                            }
+                            const p = Math.max(0, Math.min(100, Number(s.remainingPercent ?? 0)));
+                            const d = (37.7 * (1 - p / 100)).toFixed(1);
                             return `<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-subtle)" stroke-width="2"/><circle cx="8" cy="8" r="6" fill="none" stroke="${col}" stroke-width="2" stroke-dasharray="37.7" stroke-dashoffset="${d}" stroke-linecap="round" transform="rotate(-90 8 8)"/></svg>`;
                         }).join('')}
                     </span>
@@ -6331,13 +6256,19 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
             `;
         }
         if (v === 'compact') {
-            const minPct = Math.min(...items.map(s => Number(s.remainingPercent ?? 100)));
-            return `<button class="${baseCls} num ${aiPopOpen ? 'open' : ''}" ${dwAttrs} onclick="${guardClick}toggleDockAiPop(event)" title="AI Kota Durumu (ChatGPT · Gemini · Claude)"><span style="color:var(--accent-1);display:inline-flex;">${SVG.sparkles}</span><span>${minPct}%</span></button>`;
+            const quotaSnaps = snaps.filter(s => !isApiLinkedOnly(s));
+            const label = quotaSnaps.length > 0
+                ? `${Math.min(...quotaSnaps.map(s => Number(s.remainingPercent ?? 0)))}%`
+                : 'API Bağlı';
+            return `<button class="${baseCls} num ${aiPopOpen ? 'open' : ''}" ${dwAttrs} onclick="${guardClick}toggleDockAiPop(event)" title="AI Kota Durumu (ChatGPT · Gemini · Claude)"><span style="color:var(--accent-1);display:inline-flex;">${SVG.sparkles}</span><span>${label}</span></button>`;
         }
         return `
             <button class="${baseCls} num ${aiPopOpen ? 'open' : ''}" ${dwAttrs} onclick="${guardClick}toggleDockAiPop(event)" title="AI Kota Durumu (ChatGPT · Gemini · Claude)">
                 <span class="dw-ai-dots">
-                    ${items.map(s => `<span class="dw-ai-chip"><span class="dw-ai-dot" style="background:${colors[s.provider] || 'var(--accent-1)'};"></span>${shortN[s.provider] || 'AI'} ${s.remainingPercent ?? 100}%</span>`).join('')}
+                    ${snaps.map(s => {
+                        const valTxt = isApiLinkedOnly(s) ? 'Bağlı' : `${Number(s.remainingPercent ?? 0)}%`;
+                        return `<span class="dw-ai-chip"><span class="dw-ai-dot" style="background:${colors[s.provider] || 'var(--accent-1)'};"></span>${shortN[s.provider] || 'AI'} ${valTxt}</span>`;
+                    }).join('')}
                 </span>
             </button>
         `;
@@ -6345,25 +6276,42 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
     if (w.kind === 'battery') {
         const bat = state.battery || { present: false, percent: 100, charging: false };
         const bt = (state.btDevices || []).find(d => d.hasBattery);
-        const pct = bt ? bt.percent : bat.percent;
-        const lbl = bt ? bt.name.slice(0, 9) : (bat.charging ? 'Şarjda' : 'Pil');
-        const dash = (44 * (1 - Math.max(0, Math.min(100, pct)) / 100)).toFixed(1);
-        const ringSvg = `<svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="none" stroke="var(--border-subtle)" stroke-width="2.2"/><circle cx="9" cy="9" r="7" fill="none" stroke="${pct <= 20 ? 'var(--danger)' : 'var(--success)'}" stroke-width="2.2" stroke-dasharray="44" stroke-dashoffset="${dash}" stroke-linecap="round" transform="rotate(-90 9 9)"/></svg>`;
+        if (!bat.present && !bt) {
+            return `
+                <button class="${baseCls}" ${dwAttrs} onclick="${guardClick}toggleQuickControls(event)" title="Masaüstü · AC Güç">
+                    <span style="color:var(--success);display:inline-flex;">${SVG.bolt}</span>
+                    <span>AC</span>
+                </button>
+            `;
+        }
+        const primaryPct = bat.present ? Math.max(0, Math.min(100, Number(bat.percent ?? 100))) : Math.max(0, Math.min(100, Number(bt.percent ?? 0)));
+        const primaryLbl = bat.present ? (bat.charging ? 'Şarjda' : 'Pil') : bt.name.slice(0, 9);
+        const dash = (44 * (1 - primaryPct / 100)).toFixed(1);
+        const ringSvg = `<svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="none" stroke="var(--border-subtle)" stroke-width="2.2"/><circle cx="9" cy="9" r="7" fill="none" stroke="${primaryPct <= 20 ? 'var(--danger)' : 'var(--success)'}" stroke-width="2.2" stroke-dasharray="44" stroke-dashoffset="${dash}" stroke-linecap="round" transform="rotate(-90 9 9)"/></svg>`;
+        const btAlongsideHtml = (bat.present && bt)
+            ? `<span class="dw-bat-bt" title="${escHtml(bt.name)} (${bt.percent}%)">${bt.category === 'mouse' ? SVG.mouse : SVG.headphones}<span>${bt.percent}%</span></span>`
+            : '';
+        const titleStr = bat.present
+            ? `Pil %${primaryPct}${bat.charging ? ' (Şarjda)' : ''}${bt ? ' · ' + bt.name + ' %' + bt.percent : ''}`
+            : `${bt.name} (%${primaryPct})`;
         if (v === 'studio' || v === 'default') {
             return `
-                <button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}toggleQuickControls(event)" title="${bt ? escHtml(bt.name) : 'Pil Durumu'} (%${pct})">
+                <button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}toggleQuickControls(event)" title="${escHtml(titleStr)}">
                     ${ringSvg}
-                    <span class="dw-stack-2"><span class="dw-st-top">%${pct}</span><span class="dw-st-bot">${escHtml(lbl)}</span></span>
+                    <span class="dw-stack-2"><span class="dw-st-top">%${primaryPct}</span><span class="dw-st-bot">${escHtml(primaryLbl)}</span></span>
+                    ${btAlongsideHtml}
                 </button>
             `;
         }
         if (v === 'pill') {
-            return `<button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}toggleQuickControls(event)" title="${bt ? escHtml(bt.name) : 'Pil Durumu'}">${bt ? SVG.headphones : (bat.charging ? SVG.bolt : SVG.battery)}<span>%${pct}</span></button>`;
+            const ic = bat.present ? (bat.charging ? SVG.bolt : SVG.battery) : SVG.headphones;
+            return `<button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}toggleQuickControls(event)" title="${escHtml(titleStr)}">${ic}<span>%${primaryPct}</span>${btAlongsideHtml}</button>`;
         }
         return `
-            <button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}toggleQuickControls(event)" title="${bt ? escHtml(bt.name) : 'Pil Durumu'} (${pct}%)">
+            <button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}toggleQuickControls(event)" title="${escHtml(titleStr)}">
                 ${ringSvg}
-                <span>${escHtml(lbl)} ${pct}%</span>
+                <span>${escHtml(primaryLbl)} ${primaryPct}%</span>
+                ${btAlongsideHtml}
             </button>
         `;
     }
@@ -6382,10 +6330,10 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
             `;
         }
         if (v === 'spark') {
-            return `<button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}send('openToolsHub',{tab:'telemetry'})" title="CPU %${cpu} · RAM %${ram}">${renderDockSparkSvg(state.metrics?.cpuHist, state.metrics?.ramHist)}<span>${cpu}%</span></button>`;
+            return `<button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}send('openToolsHub',{tab:'telemetry'})" title="CPU %${cpu} · RAM %${ram}"><span class="dw-spark-host" style="display:inline-flex;width:46px;height:18px;">${renderDockSparkSvg(state.metrics?.cpuHist)}</span><span class="dw-spark-val">${cpu}%</span></button>`;
         }
         if (v === 'text') {
-            return `<button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}send('openToolsHub',{tab:'telemetry'})" title="CPU %${cpu} · RAM %${ram}"><span>C ${cpu}%</span><span class="dw-sub">R ${ram}%</span></button>`;
+            return `<button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}send('openToolsHub',{tab:'telemetry'})" title="CPU %${cpu} · RAM %${ram}"><span class="dw-sys-cpu">C ${cpu}%</span><span class="dw-sub dw-sys-ram">R ${ram}%</span></button>`;
         }
         return `
             <button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}send('openToolsHub',{tab:'telemetry'})" title="CPU %${cpu} · RAM %${ram}">
@@ -6393,7 +6341,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
                     <span class="dw-sys-bar" style="height:${Math.max(20, Math.min(100, cpu))}%;"></span>
                     <span class="dw-sys-bar ram" style="height:${Math.max(20, Math.min(100, ram))}%;"></span>
                 </span>
-                <span>${cpu}%</span>
+                <span class="dw-sys-val">${cpu}%</span>
             </button>
         `;
     }
@@ -6401,7 +6349,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         const rx = Number(state.metrics?.rxKbps || 0);
         const tx = Number(state.metrics?.txKbps || 0);
         const fmt = kb => kb >= 1000 ? (kb / 1024).toFixed(1) + 'M' : Math.round(kb) + 'K';
-        return `<button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}send('openToolsHub',{tab:'telemetry'})" title="Canlı Ağ Hızı"><span>↓${fmt(rx)}</span><span class="dw-sub">↑${fmt(tx)}</span></button>`;
+        return `<button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}send('openToolsHub',{tab:'telemetry'})" title="Canlı Ağ Hızı"><span class="dw-net-rx">↓${fmt(rx)}</span><span class="dw-sub dw-net-tx">↑${fmt(tx)}</span></button>`;
     }
     if (w.kind === 'quick-tools') {
         const isCompact = v === 'compact';
@@ -6421,7 +6369,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         const frac = f.running ? Math.max(0.05, Math.min(1, rem / total)) : (rem < total ? rem / total : 1);
         const dashOffset = (44 * (1 - frac)).toFixed(1);
         if (v === 'pill') {
-            return `<button class="${baseCls} num ${f.running ? 'active' : ''}" ${dwAttrs} onclick="${guardClick}send('toggleFocus')" title="Pomodoro (Tıkla: Başlat / Duraklat)"><span style="color:${f.running ? 'var(--accent-1)' : 'var(--text-2)'};display:inline-flex;">${SVG.timer}</span><span>${escHtml(f.label || '25:00')}</span></button>`;
+            return `<button class="${baseCls} num ${f.running ? 'active' : ''}" ${dwAttrs} onclick="${guardClick}send('toggleFocus')" title="Pomodoro (Tıkla: Başlat / Duraklat)"><span class="dw-pomo-ic" style="color:${f.running ? 'var(--accent-1)' : 'var(--text-2)'};display:inline-flex;">${SVG.timer}</span><span class="dw-pomo-val">${escHtml(f.label || '25:00')}</span></button>`;
         }
         return `
             <button class="${baseCls} num ${f.running ? 'active' : ''}" ${dwAttrs} onclick="${guardClick}send('toggleFocus')" title="Pomodoro Odak · Tıkla: Başlat / Duraklat · Sağ Tık: Özelleştir">
@@ -6430,7 +6378,7 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
                     <circle cx="9" cy="9" r="7" fill="none" stroke="${f.running ? 'var(--accent-1)' : 'var(--text-2)'}" stroke-width="2.1"
                             stroke-dasharray="44" stroke-dashoffset="${dashOffset}" stroke-linecap="round" transform="rotate(-90 9 9)"/>
                 </svg>
-                <span>${escHtml(f.label || '25:00')}</span>
+                <span class="dw-pomo-val">${escHtml(f.label || '25:00')}</span>
             </button>
         `;
     }
@@ -6462,6 +6410,7 @@ function handleDockWidgetWheel(e, kind) {
         else act = 'none';
     }
     if (act === 'none') return;
+    if (act === 'brightness' && (state?.monitorBrightness || []).length === 0) return;
     e.preventDefault();
     e.stopPropagation();
     const up = e.deltaY < 0;
@@ -6503,11 +6452,68 @@ function moveWidgetStepInZone(kind, delta) {
     if (nextIdx !== idx) send('moveDockWidget', { kind, targetZone: z, targetIndex: nextIdx });
 }
 
+function handleArmableAction(btn, armedText, onConfirm) {
+    if (!btn) return;
+    if (btn.dataset.armed === '1') {
+        clearTimeout(Number(btn.dataset.armTimer || 0));
+        btn.dataset.armed = '0';
+        btn.classList.remove('armed');
+        onConfirm();
+        return;
+    }
+    btn.dataset.armed = '1';
+    btn.classList.add('armed');
+    const origHtml = btn.innerHTML;
+    const origTitle = btn.title;
+    const origStyle = btn.getAttribute('style') || '';
+    if (armedText) {
+        const span = btn.querySelector('span:last-child');
+        if (span) span.textContent = armedText;
+    } else {
+        btn.style.width = 'auto';
+        btn.style.minWidth = '22px';
+        btn.style.padding = '0 6px';
+        btn.style.fontSize = '10px';
+        btn.style.fontWeight = '700';
+        btn.textContent = 'Kapat?';
+    }
+    btn.title = 'Onaylamak için tekrar tıklayın';
+    const tid = setTimeout(() => {
+        if (!btn.isConnected) return;
+        btn.dataset.armed = '0';
+        btn.classList.remove('armed');
+        if (origStyle) btn.setAttribute('style', origStyle);
+        else btn.removeAttribute('style');
+        btn.innerHTML = origHtml;
+        btn.title = origTitle;
+    }, 3500);
+    btn.dataset.armTimer = String(tid);
+}
+
 function renderWidgetInspectorPop() {
     const el = document.getElementById('dockWidgetInspector');
     if (!el || !state || !widgetInspectorKind) return;
     const dw = (state.dockWidgets || []).find(w => w.kind === widgetInspectorKind);
     if (!dw) { closeAllDockPopovers(true); return; }
+    if (!el.dataset.dwiBound) {
+        el.dataset.dwiBound = '1';
+        el.addEventListener('click', ev => {
+            const btn = ev.target.closest('[data-dwi-act]');
+            if (!btn) return;
+            ev.stopPropagation();
+            const act = btn.dataset.dwiAct;
+            const kind = btn.dataset.dwKind || '';
+            const val = btn.dataset.dwiVal || '';
+            if (act === 'close') closeAllDockPopovers(true);
+            else if (act === 'zone' && kind) send('moveDockWidget', { kind, targetZone: val, targetIndex: 99 });
+            else if (act === 'variant' && kind) send('updateDockWidget', { kind, variant: val });
+            else if (act === 'size' && kind) send('updateDockWidget', { kind, size: val });
+            else if (act === 'style' && kind) send('updateDockWidget', { kind, styleMode: val });
+            else if (act === 'wheel' && kind) send('updateDockWidget', { kind, wheelAction: val });
+            else if (act === 'step' && kind) moveWidgetStepInZone(kind, Number(val) || 0);
+            else if (act === 'remove' && kind) { send('toggleDockWidget', { kind }); closeAllDockPopovers(true); }
+        });
+    }
     const m = DOCK_WIDGET_META[dw.kind] || { name: dw.kind, icon: '✦', variants: [['default','Varsayılan']] };
     const curZone = getWidgetZone(dw);
     const curSize = dw.size || 'normal';
@@ -6515,47 +6521,46 @@ function renderWidgetInspectorPop() {
     const curWheel = dw.wheelAction || 'default';
     positionDockPopover(el, { width: 282, height: 340, anchorX: widgetInspectorX });
     const skHtml = escHtml(dw.kind);
-    const skJs = escJsStr(dw.kind);
     el.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
             <span style="display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:800;"><span class="dw-ic-badge">${m.icon}</span><span>${escHtml(m.name)}</span></span>
-            <button class="micro-btn" onclick="closeAllDockPopovers(true)">${SVG.close}</button>
+            <button class="micro-btn" data-dwi-act="close">${SVG.close}</button>
         </div>
         <div>
             <div class="dwi-lbl">Konum (4 Bölge · Sürükleyerek de Taşınır)</div>
             <div class="dwi-seg c4">
-                ${DOCK_ZONES.map(([z, lbl]) => `<button class="dwi-btn ${curZone === z ? 'active' : ''}" onclick="send('moveDockWidget',{kind:'${skJs}',targetZone:'${z}',targetIndex:99})">${lbl}</button>`).join('')}
+                ${DOCK_ZONES.map(([z, lbl]) => `<button class="dwi-btn ${curZone === z ? 'active' : ''}" data-dwi-act="zone" data-dw-kind="${skHtml}" data-dwi-val="${escHtml(z)}">${escHtml(lbl)}</button>`).join('')}
             </div>
         </div>
         ${m.variants.length > 1 ? `
             <div>
                 <div class="dwi-lbl">Tasarım Varyantı</div>
                 <div class="dwi-seg ${m.variants.length >= 3 ? 'c3' : 'c2'}">
-                    ${m.variants.map(([vk, vl]) => `<button class="dwi-btn ${dw.variant === vk ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${skJs}',variant:'${escJsStr(vk)}'})">${escHtml(vl)}</button>`).join('')}
+                    ${m.variants.map(([vk, vl]) => `<button class="dwi-btn ${dw.variant === vk ? 'active' : ''}" data-dwi-act="variant" data-dw-kind="${skHtml}" data-dwi-val="${escHtml(vk)}">${escHtml(vl)}</button>`).join('')}
                 </div>
             </div>
         ` : ''}
         <div>
             <div class="dwi-lbl">Boyut & Yüzey Arketipi</div>
             <div class="dwi-seg c3" style="margin-bottom:4px;">
-                ${[['compact','Kompakt'],['normal','Normal'],['wide','Geniş']].map(([k,l]) => `<button class="dwi-btn ${curSize === k ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${skJs}',size:'${k}'})">${l}</button>`).join('')}
+                ${[['compact','Kompakt'],['normal','Normal'],['wide','Geniş']].map(([k,l]) => `<button class="dwi-btn ${curSize === k ? 'active' : ''}" data-dwi-act="size" data-dw-kind="${skHtml}" data-dwi-val="${escHtml(k)}">${escHtml(l)}</button>`).join('')}
             </div>
             <div class="dwi-seg c3">
-                ${[['clean','Çerçevesiz'],['glass','Optik Cam'],['pill','Kapsül'],['hardware','Donanım'],['tinted','Vurgulu']].map(([k,l]) => `<button class="dwi-btn ${curStyle === k ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${skJs}',styleMode:'${k}'})">${l}</button>`).join('')}
+                ${[['clean','Çerçevesiz'],['glass','Optik Cam'],['pill','Kapsül'],['hardware','Donanım'],['tinted','Vurgulu']].map(([k,l]) => `<button class="dwi-btn ${curStyle === k ? 'active' : ''}" data-dwi-act="style" data-dw-kind="${skHtml}" data-dwi-val="${escHtml(k)}">${escHtml(l)}</button>`).join('')}
             </div>
         </div>
         <div>
             <div class="dwi-lbl">Tekerlek Aksiyonu</div>
             <div class="dwi-seg c3">
-                ${[['default','Varsayılan'],['volume','Ses'],['brightness','Parlaklık'],['desktop','Masaüstü'],['media','Medya'],['none','Yok']].map(([k,l]) => `<button class="dwi-btn ${curWheel === k ? 'active' : ''}" onclick="send('updateDockWidget',{kind:'${skJs}',wheelAction:'${k}'})">${l}</button>`).join('')}
+                ${[['default','Varsayılan'],['volume','Ses'],['brightness','Parlaklık'],['desktop','Masaüstü'],['media','Medya'],['none','Yok']].map(([k,l]) => `<button class="dwi-btn ${curWheel === k ? 'active' : ''}" data-dwi-act="wheel" data-dw-kind="${skHtml}" data-dwi-val="${escHtml(k)}">${escHtml(l)}</button>`).join('')}
             </div>
         </div>
         <div class="qc-foot">
             <div style="display:flex;gap:4px;">
-                <button class="dwp-mini" data-dw-kind="${skHtml}" onclick="moveWidgetStepInZone(this.dataset.dwKind,-1)" title="Sola Kaydır">← Sola</button>
-                <button class="dwp-mini" data-dw-kind="${skHtml}" onclick="moveWidgetStepInZone(this.dataset.dwKind,1)" title="Sağa Kaydır">Sağa →</button>
+                <button class="dwp-mini" data-dwi-act="step" data-dw-kind="${skHtml}" data-dwi-val="-1" title="Sola Kaydır">← Sola</button>
+                <button class="dwp-mini" data-dwi-act="step" data-dw-kind="${skHtml}" data-dwi-val="1" title="Sağa Kaydır">Sağa →</button>
             </div>
-            <button class="pill-btn subtle" style="height:24px;font-size:10.5px;color:var(--danger);" data-dw-kind="${skHtml}" onclick="send('toggleDockWidget',{kind:this.dataset.dwKind});closeAllDockPopovers(true);">Kaldır</button>
+            <button class="pill-btn subtle" style="height:24px;font-size:10.5px;color:var(--danger);" data-dwi-act="remove" data-dw-kind="${skHtml}">Kaldır</button>
         </div>
     `;
     el.classList.add('open');
@@ -6697,7 +6702,7 @@ function renderDockWidgetPickerPop() {
     el.innerHTML = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
             <div>
-                <div style="font-size:12.5px;font-weight:800;">Alt Dock Widget'ları (${activeCnt}/${list.length || 15})</div>
+                <div style="font-size:12.5px;font-weight:800;">Alt Dock Widget'ları (${activeCnt}/${list.length || Object.keys(DOCK_WIDGET_META).length})</div>
                 <div style="font-size:10px;color:var(--text-2);">4 bölge arasında sürükleyin · Sağ tıkla boyut/stil/tekerlek</div>
             </div>
             <button class="micro-btn" onclick="closeAllDockPopovers(true)">${SVG.close}</button>
@@ -6758,6 +6763,10 @@ function renderDockAiPop() {
         </div>
         ${snaps.length === 0 ? `<div style="padding:18px;text-align:center;font-size:11.5px;color:var(--text-2);">Kotalar taranıyor…</div>` : snaps.map((s, idx) => {
             const col = colors[s.provider] || 'var(--accent-1)';
+            const isLinkedOnly = s.sourceBadge === 'API Bağlı';
+            const rightLabel = isLinkedOnly ? 'API Bağlı' : `${s.remainingPercent}%`;
+            const barWidth = isLinkedOnly ? 100 : Math.max(0, Math.min(100, Number(s.remainingPercent ?? 0)));
+            const barOpacity = isLinkedOnly ? 'opacity:0.38;' : '';
             return `
                 <div class="ai-pop-card">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
@@ -6765,9 +6774,9 @@ function renderDockAiPop() {
                             <span class="ai-brand-ic">${brandSvg[s.provider] || SVG.sparkles}</span>${escHtml(s.displayName)}
                             <span style="font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:99px;background:var(--bg-inset);color:var(--text-2);">${escHtml(s.sourceBadge)}</span>
                         </span>
-                        <span class="num" style="font-size:12px;font-weight:800;color:${col};">${s.remainingPercent}%</span>
+                        <span class="num" style="font-size:11.5px;font-weight:800;color:${col};">${rightLabel}</span>
                     </div>
-                    <div class="ai-bar-track"><div class="ai-bar-fill" style="width:${s.remainingPercent}%;background:${col};"></div></div>
+                    <div class="ai-bar-track"><div class="ai-bar-fill" style="width:${barWidth}%;background:${col};${barOpacity}"></div></div>
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;color:var(--text-2);">
                         <span>${escHtml(s.primaryLabel)}</span>
                         <span style="display:inline-flex;gap:4px;" data-provider="${escHtml(s.provider)}">
@@ -6807,16 +6816,68 @@ function scheduleDockAutoHide(delayMs = 440) {
         const shouldHide = (mode === 'AutoHide') ||
             (mode === 'SmartDodge' && ((liveDodgedOverride !== null) ? liveDodgedOverride : Boolean(state?.dockDodged)));
         const pointerOutside = isVerticalEdge() ? (mouseY === null) : (mouseX === null);
-        if (shouldHide && !pointerInRadial && !radialGroupKey && !pointerInFolder && !openFolderPath && !quickControlsOpen && !calNotifOpen && !trayPopOpen && !widgetPickerOpen && !widgetInspectorKind && !quickWheelOpen && !aiPopOpen && !ctxMenuOpen && !omniOpen && !state?.dockEditMode && !isDraggingFileOverDock && pointerOutside) {
+        if (shouldHide && !pointerInRadial && !radialGroupKey && !pointerInFolder && !openFolderPath && !quickControlsOpen && !calNotifOpen && !trayPopOpen && !widgetPickerOpen && !widgetInspectorKind && !quickWheelOpen && !aiPopOpen && !ctxMenuOpen && !overflowPopOpen && !omniOpen && !state?.dockEditMode && !isDraggingFileOverDock && pointerOutside) {
             autoHideRevealed = false;
             renderDock();
         }
     }, delayMs);
 }
 
-/* ========== v4.0/v4.2 BOTTOM-RIGHT QUICK CONTROLS, CALENDAR/NOTIFICATIONS, TRAY, WIDGET PICKER, INSPECTOR & QUICK WHEEL ========== */
+/* ========== v4.0/v4.2 BOTTOM-RIGHT QUICK CONTROLS, OVERFLOW, CALENDAR/NOTIFICATIONS, TRAY, WIDGET PICKER, INSPECTOR & QUICK WHEEL ========== */
+function toggleDockOverflowPop(e) {
+    if (e) e.stopPropagation();
+    const next = !overflowPopOpen;
+    closeRadialHub(false);
+    closeFolderStack(false);
+    closeAllDockPopovers(false);
+    overflowPopOpen = next;
+    if (next) renderDockOverflowPop();
+    renderDock();
+}
+
+function renderDockOverflowPop() {
+    const el = document.getElementById('dockOverflowPop');
+    if (!el || !state || !overflowPopOpen) return;
+    const dockWidgets = Array.isArray(state.dockWidgets) ? state.dockWidgets : [];
+    const dockFolders = state.dockFolders || [];
+    const hiddenZones = ['far-left', 'before-apps', 'after-apps'];
+    const overflowWidgets = hiddenZones.flatMap(z => getWidgetsInZone(dockWidgets, z).map((w, idx) => ({ w, z, idx })));
+    if (overflowWidgets.length === 0 && dockFolders.length === 0) {
+        overflowPopOpen = false;
+        el.classList.remove('open');
+        el.innerHTML = '';
+        return;
+    }
+    positionDockPopover(el, { width: 340, height: 360, right: 14, align: 'bottom' });
+    el.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span style="font-size:12px;font-weight:800;">Gizlenen Araçlar & Klasörler (${overflowWidgets.length + dockFolders.length})</span>
+            <div style="display:flex;gap:4px;">
+                <button class="dwp-mini" onclick="toggleDockWidgetPicker(event)" title="Widget'ları Yönet">Yönet</button>
+                <button class="micro-btn" onclick="closeAllDockPopovers(true)">${SVG.close}</button>
+            </div>
+        </div>
+        ${overflowWidgets.length > 0 ? `
+            <div class="dw-overflow-grid">
+                ${overflowWidgets.map(it => renderDockMicroWidgetHtml(it.w, it.z, it.idx)).join('')}
+            </div>
+        ` : ''}
+        ${dockFolders.length > 0 ? `
+            <div class="dw-overflow-folders">
+                ${dockFolders.map((f, idx) => `
+                    <button class="dw-overflow-folder-btn" onclick="toggleFolderStackByIdx(this, ${idx});closeAllDockPopovers(false);" oncontextmenu="event.preventDefault();openDockFolderNative(${idx});">
+                        ${SVG.folderColor}<span>${escHtml(f.name)}</span>
+                    </button>
+                `).join('')}
+            </div>
+        ` : ''}
+    `;
+    el.classList.add('open');
+    requestAnimationFrame(reportHitRects);
+}
+
 function closeAllDockPopovers(updateRects = true) {
-    const hadAny = quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || Boolean(widgetInspectorKind) || quickWheelOpen || aiPopOpen || ctxMenuOpen || omniOpen;
+    const hadAny = quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || Boolean(widgetInspectorKind) || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen;
     quickControlsOpen = false;
     calNotifOpen = false;
     trayPopOpen = false;
@@ -6825,8 +6886,12 @@ function closeAllDockPopovers(updateRects = true) {
     quickWheelOpen = false;
     aiPopOpen = false;
     ctxMenuOpen = false;
+    overflowPopOpen = false;
     omniOpen = false;
-    for (const id of ['dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockCtxMenu', 'quickWheelPop', 'omnibar']) {
+    if (typeof dockOmni !== 'undefined' && dockOmni.isOpen()) {
+        dockOmni.close();
+    }
+    for (const id of ['dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockCtxMenu', 'dockOverflowPop', 'quickWheelPop']) {
         const el = document.getElementById(id);
         if (el) { el.classList.remove('open'); el.innerHTML = ''; }
     }
@@ -6896,16 +6961,23 @@ function renderQuickControlsPop() {
             });
         });
         const tileStates = {
-            wifi: [state.wifi?.on !== false, state.wifi?.status || 'Bağlı'],
-            bt: [state.bluetooth?.on !== false, state.bluetooth?.status || 'Aktif'],
             dnd: [Boolean(state.quietHours), state.quietHours ? 'Bildirimler Sessiz' : 'Normal'],
             awake: [Boolean(state.awake?.active), state.awake?.shortLabel || 'Kapalı']
         };
         el.querySelectorAll('[data-qc-tile]').forEach(tile => {
-            const info = tileStates[tile.dataset.qcTile];
+            const key = tile.dataset.qcTile;
+            const sub = tile.querySelector('.qc-sub');
+            if (key === 'wifi' && sub) {
+                sub.textContent = `${state.wifi?.status || 'Ağ'}`;
+                return;
+            }
+            if (key === 'bt' && sub) {
+                sub.textContent = `${state.bluetooth?.status || 'Cihazlar'}`;
+                return;
+            }
+            const info = tileStates[key];
             if (info) {
                 tile.classList.toggle('on', Boolean(info[0]));
-                const sub = tile.querySelector('.qc-sub');
                 if (sub) sub.textContent = String(info[1]);
             }
         });
@@ -6916,7 +6988,7 @@ function renderQuickControlsPop() {
     }
 
     positionDockPopover(el, { width: 364, height: 570, right: 12, align: 'bottom' });
-    const artSrc = med?.artwork ? safeBase64ImgSrc(med.artwork, 'image/jpeg') : '';
+    const artSrc = resolveMediaArtSrc(med);
 
     el.innerHTML = `
         ${profiles.length > 0 ? `
@@ -6925,21 +6997,21 @@ function renderQuickControlsPop() {
             </div>
         ` : ''}
         <div class="qc-grid">
-            <button class="qc-tile ${state.wifi?.on !== false ? 'on' : ''}" data-qc-tile="wifi" onclick="send('toggleWifi')">
+            <button class="qc-tile qc-link" data-qc-tile="wifi" onclick="closeAllDockPopovers(true);send('toggleWifi');" title="Windows Wi-Fi ayarlarını aç">
                 <span class="qc-ic">${SVG.wifi}</span>
-                <div><div class="qc-lbl">Wi-Fi</div><div class="qc-sub">${escHtml(state.wifi?.status || 'Bağlı')}</div></div>
+                <div style="flex:1;min-width:0;"><div class="qc-lbl"><span>Wi-Fi</span><span class="qc-link-badge">↗ Ayarlar</span></div><div class="qc-sub">${escHtml(state.wifi?.status || 'Ağ')}</div></div>
             </button>
-            <button class="qc-tile ${state.bluetooth?.on !== false ? 'on' : ''}" data-qc-tile="bt" onclick="send('toggleBluetooth')">
+            <button class="qc-tile qc-link" data-qc-tile="bt" onclick="closeAllDockPopovers(true);send('toggleBluetooth');" title="Windows Bluetooth ayarlarını aç">
                 <span class="qc-ic">${SVG.bluetooth}</span>
-                <div><div class="qc-lbl">Bluetooth</div><div class="qc-sub">${escHtml(state.bluetooth?.status || 'Aktif')}</div></div>
+                <div style="flex:1;min-width:0;"><div class="qc-lbl"><span>Bluetooth</span><span class="qc-link-badge">↗ Ayarlar</span></div><div class="qc-sub">${escHtml(state.bluetooth?.status || 'Cihazlar')}</div></div>
             </button>
             <button class="qc-tile ${state.quietHours ? 'on' : ''}" data-qc-tile="dnd" onclick="send('toggleQuietHours')">
                 <span class="qc-ic">${SVG.moon}</span>
-                <div><div class="qc-lbl">Odak / DND</div><div class="qc-sub">${state.quietHours ? 'Bildirimler Sessiz' : 'Normal'}</div></div>
+                <div><div class="qc-lbl">Odak Modu</div><div class="qc-sub">${state.quietHours ? 'Bildirimler Sessiz' : 'Normal'}</div></div>
             </button>
             <button class="qc-tile ${state.awake?.active ? 'on' : ''}" data-qc-tile="awake" onclick="send('cycleAwake')">
                 <span class="qc-ic">${SVG.coffee}</span>
-                <div><div class="qc-lbl">Uyanık Kal</div><div class="qc-sub">${escHtml(state.awake?.shortLabel || 'Kapalı')}</div></div>
+                <div><div class="qc-lbl">Uyanık Tut</div><div class="qc-sub">${escHtml(state.awake?.shortLabel || 'Kapalı')}</div></div>
             </button>
         </div>
 
@@ -7018,7 +7090,7 @@ function renderQuickControlsPop() {
         <div class="qc-power-row">
             <button class="qc-pwr-btn" onclick="closeAllDockPopovers(true);send('systemPower',{action:'lock'});" title="Oturumu Kilitle">${SVG.lock}<span>Kilitle</span></button>
             <button class="qc-pwr-btn" onclick="closeAllDockPopovers(true);send('systemPower',{action:'display_off'});" title="Ekranı Kapat">${SVG.monitor}<span>Ekran Kapat</span></button>
-            <button class="qc-pwr-btn danger" onclick="closeAllDockPopovers(true);send('systemPower',{action:'sleep'});" title="Uyku Modu">${SVG.sleep}<span>Uyku</span></button>
+            <button class="qc-pwr-btn danger" onclick="handleArmableAction(this,'Onayla?',()=>{closeAllDockPopovers(true);send('systemPower',{action:'sleep'});});" title="Uyku Modu (Çift Onay)">${SVG.sleep}<span>Uyku</span></button>
         </div>
 
         <div class="qc-foot">
@@ -7383,7 +7455,7 @@ function renderTrayPop() {
                         <div style="font-size:11.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(t.name)}</div>
                         <div style="font-size:10px;color:var(--text-2);" class="num">${escHtml(t.subtitle || 'Arka Plan')} · ${t.memoryMb || 0} MB</div>
                     </div>
-                    <button class="micro-btn danger" style="width:22px;height:22px;" onclick="event.stopPropagation();send('quitTrayApp',{index:${idx}});" title="Kapat">${SVG.close}</button>
+                    <button class="micro-btn danger" style="width:22px;height:22px;" onclick="event.stopPropagation();handleArmableAction(this,'',()=>send('quitTrayApp',{index:${idx}}));" title="Kapat (Çift Onay)">${SVG.close}</button>
                 </div>`;
             }).join('')}
         </div>
@@ -7410,8 +7482,8 @@ function renderCtxMenuPop() {
     if (!el || !state || !ctxMenuOpen) return;
     const curHub = state.dockHubStyle || 'dendritic';
     const curArch = getShellArchitecture();
-    const rawInd = state.dockIndicatorStyle || 'dot';
-    const curInd = rawInd === 'frame' ? 'pill' : rawInd;
+    const curInd = state.dockIndicatorStyle || 'dot';
+    const dockWidgetCount = (Array.isArray(state.dockWidgets) && state.dockWidgets.length) || Object.keys(DOCK_WIDGET_META).length;
     const profiles = Array.isArray(state.profiles) ? state.profiles : [];
     const activeProfileId = state.activeProfileId || '';
     const mutedNotifApps = Array.isArray(state.mutedNotificationApps) ? state.mutedNotificationApps : [];
@@ -7419,7 +7491,7 @@ function renderCtxMenuPop() {
 
     el.innerHTML = `
         <button class="ctx-row" onclick="toggleDockWidgetPicker(event);">
-            ${SVG.plus}<span>Alt Dock Widget Ekle (15 Pro Widget)</span>
+            ${SVG.plus}<span>Alt Dock Widget Ekle (${dockWidgetCount} Widget)</span>
         </button>
         <button class="ctx-row" onclick="closeAllDockPopovers(true);send('setDockEditMode',{active:${!state.dockEditMode}});">
             ${SVG.moveWin}<span>${state.dockEditMode ? '✓ Alt Dock Düzenlemeyi Bitir' : 'Alt Dock Widget\'larını Sürükle-Düzenle'}</span>
@@ -7431,7 +7503,7 @@ function renderCtxMenuPop() {
             ${SVG.moveWin}<span>Masaüstü Widget'larını Düzenle</span>
         </button>
         <button class="ctx-row" onclick="closeAllDockPopovers(true);send('openWidgetGallery');">
-            ${SVG.grid}<span>Widget Stüdyosu (30 Widget)</span>
+            ${SVG.grid}<span>Widget Stüdyosu (Masaüstü)</span>
         </button>
         ${profiles.length > 0 ? `
             <div class="ctx-sep"></div>
@@ -7441,7 +7513,7 @@ function renderCtxMenuPop() {
             </div>
         ` : ''}
         <div class="ctx-sep"></div>
-        <div style="font-size:9.5px;font-weight:800;color:var(--text-2);padding:2px 8px;text-transform:uppercase;letter-spacing:0.05em;">Dock Tasarımı (8 Stil)</div>
+        <div style="font-size:9.5px;font-weight:800;color:var(--text-2);padding:2px 8px;text-transform:uppercase;letter-spacing:0.05em;">Dock Tasarımı (${DOCK_DESIGNS.length} Stil)</div>
         <div class="ctx-style-chips">
             ${DOCK_DESIGNS.map(d => `<button class="ctx-chip ${curArch === d.id ? 'active' : ''}" onclick="send('setShellArchitecture',{arch:'${d.id}'});closeAllDockPopovers(true);" title="${escHtml(d.sub)}">${escHtml(d.name)}</button>`).join('')}
         </div>
@@ -8741,20 +8813,66 @@ function startAppDrag(e, key, isPinned, startIdx) {
     };
 }
 
+let _widgetLongPressTimer = null;
+function clearWidgetLongPress() {
+    if (_widgetLongPressTimer !== null) {
+        clearTimeout(_widgetLongPressTimer);
+        _widgetLongPressTimer = null;
+    }
+}
+
 function startWidgetDrag(e, kind, startZone, startIdx) {
     if (e.button !== 0 || e.altKey) return;
-    if (!state?.dockEditMode && e.target.closest('.dw-slider-track, .dw-mini-act, .dw-desk-btn')) return;
-    dragWidgetState = {
-        kind,
-        startZone,
-        startIdx,
-        targetZone: startZone,
-        targetIdx: startIdx,
-        startX: e.clientX,
-        startY: e.clientY,
-        moved: false,
-        el: e.currentTarget
+    if (!state?.dockEditMode && e.target.closest('.dw-slider-track, .dw-mini-act, .dw-desk-btn, .dw-ms-btn, .dw-ms-vol, .dw-seek-track, .dw-qt-btn')) return;
+    const el = e.currentTarget;
+    clearWidgetLongPress();
+    const initDrag = () => {
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        dragWidgetState = {
+            kind,
+            startZone,
+            startIdx,
+            targetZone: startZone,
+            targetIdx: startIdx,
+            startX: e.clientX,
+            startY: e.clientY,
+            pointerId: e.pointerId,
+            moved: false,
+            el
+        };
     };
+    if (state?.dockEditMode) {
+        initDrag();
+        return;
+    }
+    // Outside edit mode, require a 380ms long-press without pointer drift so clicks/scrolls never trigger accidental drags.
+    const downX = e.clientX;
+    const downY = e.clientY;
+    const cancelPending = () => {
+        clearWidgetLongPress();
+        window.removeEventListener('pointermove', onPendingMove);
+        window.removeEventListener('pointerup', cancelPending);
+        window.removeEventListener('pointercancel', cancelPending);
+        window.removeEventListener('blur', cancelPending);
+    };
+    const onPendingMove = (mv) => {
+        if (Math.abs(mv.clientX - downX) > 6 || Math.abs(mv.clientY - downY) > 6) {
+            cancelPending();
+        }
+    };
+    window.addEventListener('pointermove', onPendingMove);
+    window.addEventListener('pointerup', cancelPending);
+    window.addEventListener('pointercancel', cancelPending);
+    window.addEventListener('blur', cancelPending);
+    _widgetLongPressTimer = setTimeout(() => {
+        cancelPending();
+        if (!el || !el.isConnected) return;
+        initDrag();
+        dragWidgetState.moved = true;
+        window.__suppressNextWidgetClick = Date.now() + 450;
+        document.body.classList.add('dock-dragging-widget');
+        el.classList.add('dragging');
+    }, 380);
 }
 
 function formatDockMediaTime(secs) {
@@ -8861,9 +8979,10 @@ function startInlineSlider(e, mode, trackEl) {
 
 function startStatusScrub(e) {
     if (e.button !== 0 || state?.dockScrubGestures === false) return;
-    const isBri = Boolean(e.shiftKey);
+    const mons = state?.monitorBrightness || [];
+    const isBri = Boolean(e.shiftKey) && mons.length > 0;
     const startVal = isBri
-        ? Number((state?.monitorBrightness?.[0]?.percent) ?? 80)
+        ? Number(mons[0].percent ?? 50)
         : Number(state?.audio?.volume ?? 50);
     scrubState = {
         kind: 'status',
@@ -9069,6 +9188,9 @@ document.addEventListener('pointerup', e => {
     if (dragWidgetState) {
         const st = dragWidgetState;
         dragWidgetState = null;
+        if (st.el && st.pointerId !== undefined) {
+            try { st.el.releasePointerCapture(st.pointerId); } catch (_) {}
+        }
         clearDragHighlights();
         if (st.moved && (st.targetZone !== st.startZone || st.targetIdx !== st.startIdx)) {
             window.__suppressNextWidgetClick = Date.now() + 260;
@@ -9083,8 +9205,12 @@ document.addEventListener('pointerup', e => {
 
 function cancelAllDockPointerDrags() {
     window.__qcSliderDragging = false;
+    clearWidgetLongPress();
     if (window.__cancelDockMediaSeek) {
         window.__cancelDockMediaSeek();
+    }
+    if (dragWidgetState?.el && dragWidgetState.pointerId !== undefined) {
+        try { dragWidgetState.el.releasePointerCapture(dragWidgetState.pointerId); } catch (_) {}
     }
     if (dragAppState || dragWidgetState || scrubState) {
         dragAppState = null;
@@ -9095,6 +9221,7 @@ function cancelAllDockPointerDrags() {
     }
 }
 document.addEventListener('pointercancel', cancelAllDockPointerDrags);
+document.addEventListener('lostpointercapture', cancelAllDockPointerDrags);
 window.addEventListener('blur', cancelAllDockPointerDrags);
 
 let _hoverTipOwner = null;
@@ -9106,7 +9233,7 @@ function hideDockHoverTip() {
 function showDockHoverTipFor(ownerEl) {
     const tip = document.getElementById('dockHoverTip');
     if (!tip || !ownerEl) { hideDockHoverTip(); return; }
-    if (dragAppState || dragWidgetState || scrubState || omniOpen || ctxMenuOpen || quickWheelOpen || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || aiPopOpen) {
+    if (dragAppState || dragWidgetState || scrubState || omniOpen || ctxMenuOpen || overflowPopOpen || quickWheelOpen || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || aiPopOpen) {
         hideDockHoverTip();
         return;
     }
@@ -9378,7 +9505,7 @@ if (typeof ResizeObserver !== 'undefined') {
         }
     });
     dockResizeObs.observe(document.documentElement);
-    for (const id of ['dockBar', 'omnibar', 'radialHub', 'folderStackCard', 'dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockCtxMenu', 'quickWheelPop']) {
+    for (const id of ['dockBar', 'omnibar', 'radialHub', 'folderStackCard', 'dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockCtxMenu', 'dockOverflowPop', 'quickWheelPop']) {
         const el = document.getElementById(id);
         if (el) dockResizeObs.observe(el);
     }
@@ -9403,7 +9530,7 @@ function stepParabolicWave() {
     const magStrength = hoverStyle === 'lift' ? 0.24 : ((state?.dockMagnification ?? 48) / 100.0);
     const edge = getDockEdge();
     const isVert = isVerticalEdge();
-    const active = ((isVert ? mouseY !== null : mouseX !== null) && magStrength > 0.02 && !omniOpen && !pointerInRadial && !pointerInFolder && !quickControlsOpen && !calNotifOpen && !trayPopOpen && !widgetPickerOpen && !widgetInspectorKind && !quickWheelOpen && !aiPopOpen && !ctxMenuOpen && !dragAppState && !dragWidgetState);
+    const active = ((isVert ? mouseY !== null : mouseX !== null) && magStrength > 0.02 && !omniOpen && !pointerInRadial && !pointerInFolder && !quickControlsOpen && !calNotifOpen && !trayPopOpen && !widgetPickerOpen && !widgetInspectorKind && !quickWheelOpen && !aiPopOpen && !ctxMenuOpen && !overflowPopOpen && !dragAppState && !dragWidgetState);
 
     let needsNextFrame = false;
     const targets = [];
@@ -9461,18 +9588,7 @@ function stepParabolicWave() {
     }
 }
 
-// ========== BOTTOM OMNISEARCH (#omnibar) ==========
-function normTr(s) {
-    return String(s || '')
-        .replace(/İ/g, 'i').replace(/I/g, 'i').replace(/ı/g, 'i')
-        .replace(/Ğ/g, 'g').replace(/ğ/g, 'g')
-        .replace(/Ü/g, 'u').replace(/ü/g, 'u')
-        .replace(/Ş/g, 's').replace(/ş/g, 's')
-        .replace(/Ö/g, 'o').replace(/ö/g, 'o')
-        .replace(/Ç/g, 'c').replace(/ç/g, 'c')
-        .toLowerCase();
-}
-
+// ========== BOTTOM OMNISEARCH (#omnibar — powered by shared AuroraOmni) ==========
 function positionOmniBar() {
     const el = document.getElementById('omnibar');
     if (!el || !omniOpen) return;
@@ -9490,6 +9606,29 @@ function positionOmniBar() {
     }
 }
 
+const dockOmni = AuroraOmni.createController({
+    containerEl: '#omnibar',
+    getState: () => state,
+    getCatalog: () => dockCatalog,
+    getIconCache: () => ICON_CACHE,
+    postAction: (action, payload) => send(action, payload),
+    onOpenSettings: section => send('openSettings', { section: section || 'appearance' }),
+    onOpenTools: tab => send('openToolsHub', { tab: tab || 'shelf' }),
+    onFocusInput: () => requestDockInputFocus(),
+    onReportHitRects: () => {
+        positionOmniBar();
+        reportHitRects();
+    },
+    close: () => {
+        omniOpen = false;
+        const startBtn = document.querySelector('#dockBar .start-btn');
+        if (startBtn) startBtn.classList.remove('active');
+        releaseDockInputFocus();
+        scheduleDockAutoHide();
+        reportHitRects();
+    }
+});
+
 function toggleDockOmni(ev) {
     if (ev) {
         ev.preventDefault();
@@ -9499,1009 +9638,26 @@ function toggleDockOmni(ev) {
     else openDockOmni();
 }
 
-function openDockOmni() {
+function openDockOmni(initialQuery) {
     closeRadialHub(false);
     closeFolderStack(false);
     closeAllDockPopovers(false);
     omniOpen = true;
-    omniIdx = 0;
     const startBtn = document.querySelector('#dockBar .start-btn');
     if (startBtn) startBtn.classList.add('active');
-    renderOmniBar();
+    dockOmni.open(typeof initialQuery === 'string' ? initialQuery : '');
     positionOmniBar();
     requestDockInputFocus();
-    requestAnimationFrame(() => {
-        const inp = document.getElementById('omniInput');
-        if (inp) {
-            inp.focus({ preventScroll: true });
-            inp.setSelectionRange(inp.value.length, inp.value.length);
-        }
-        positionOmniBar();
-        reportHitRects();
-    });
 }
 
 function closeDockOmni(shouldReport = true) {
     omniOpen = false;
-    if (omniFileSearchTimer) {
-        clearTimeout(omniFileSearchTimer);
-        omniFileSearchTimer = null;
-    }
-    const el = document.getElementById('omnibar');
-    if (el) el.classList.remove('open');
+    if (dockOmni.isOpen()) dockOmni.close();
     const startBtn = document.querySelector('#dockBar .start-btn');
     if (startBtn) startBtn.classList.remove('active');
     releaseDockInputFocus();
     scheduleDockAutoHide();
     if (shouldReport) reportHitRects();
-}
-
-function setOmniFilter(f) {
-    omniFilter = f || 'all';
-    omniIdx = 0;
-    renderOmniBar(true);
-    const inp = document.getElementById('omniInput');
-    if (inp) inp.focus({ preventScroll: true });
-}
-
-function onOmniInput(val) {
-    omniQuery = val || '';
-    omniIdx = 0;
-    const trimmed = omniQuery.trim();
-    if (omniFileSearchTimer) {
-        clearTimeout(omniFileSearchTimer);
-        omniFileSearchTimer = null;
-    }
-    const allowFiles = (omniFilter === 'all' || omniFilter === 'files')
-        && trimmed.length >= 2
-        && !trimmed.startsWith('>')
-        && !/^(g|yt|gh)\s+/i.test(trimmed);
-    if (allowFiles) {
-        const seq = ++omniFileSearchSeq;
-        omniFileSearchTimer = setTimeout(() => {
-            omniLatestFileQuery = trimmed;
-            send('searchLocalFiles', { query: trimmed, seq });
-        }, 120);
-    } else if (!trimmed) {
-        omniLatestFileQuery = '';
-        omniLatestFileHits = [];
-    }
-    renderOmniResults();
-}
-
-function evalSafeMathAst(expr) {
-    let s = String(expr || '').trim()
-        .replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/,/g, '.');
-    if (!s || s.length > 96) return null;
-    s = s.replace(/\bpi\b/gi, String(Math.PI)).replace(/\be\b/gi, String(Math.E));
-    const tokens = [];
-    let i = 0;
-    while (i < s.length) {
-        const ch = s[i];
-        if (/\s/.test(ch)) { i++; continue; }
-        if (/[0-9.]/.test(ch)) {
-            let num = '';
-            let dotSeen = false;
-            while (i < s.length && /[0-9.]/.test(s[i])) {
-                if (s[i] === '.') {
-                    if (dotSeen) return null;
-                    dotSeen = true;
-                }
-                num += s[i++];
-            }
-            const v = Number(num);
-            if (!Number.isFinite(v)) return null;
-            tokens.push({ t: 'num', v });
-            continue;
-        }
-        if (/[a-zA-Z]/.test(ch)) {
-            let id = '';
-            while (i < s.length && /[a-zA-Z0-9_]/.test(s[i])) id += s[i++];
-            tokens.push({ t: 'id', v: id.toLowerCase() });
-            continue;
-        }
-        if ('+-*/%^()'.includes(ch)) {
-            tokens.push({ t: 'op', v: ch });
-            i++;
-            continue;
-        }
-        return null;
-    }
-    if (tokens.length === 0) return null;
-    const hasOp = tokens.some(tk => tk.t === 'op' && '+-*/%^'.includes(tk.v)) || tokens.some(tk => tk.t === 'id');
-    if (!hasOp) return null;
-
-    let pos = 0;
-    const peek = () => tokens[pos] || null;
-    const consume = () => tokens[pos++] || null;
-    const funcs = {
-        sqrt: Math.sqrt, abs: Math.abs, round: Math.round, floor: Math.floor, ceil: Math.ceil,
-        sin: Math.sin, cos: Math.cos, tan: Math.tan, log: Math.log10, ln: Math.log
-    };
-    function parseExpr() {
-        let left = parseTerm();
-        if (left === null) return null;
-        while (peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')) {
-            const op = consume().v;
-            const rhsStart = pos;
-            const right = parseTerm();
-            if (right === null) return null;
-            if (peek() && peek().t === 'op' && peek().v === '%' && pos - rhsStart === 1) {
-                consume();
-                const pct = left * (right / 100);
-                left = op === '+' ? (left + pct) : (left - pct);
-            } else {
-                left = op === '+' ? (left + right) : (left - right);
-            }
-        }
-        return left;
-    }
-    function parseTerm() {
-        let left = parsePow();
-        if (left === null) return null;
-        while (peek() && peek().t === 'op' && (peek().v === '*' || peek().v === '/')) {
-            const op = consume().v;
-            const right = parsePow();
-            if (right === null) return null;
-            if (op === '/' && right === 0) return null;
-            left = op === '*' ? (left * right) : (left / right);
-        }
-        return left;
-    }
-    function parsePow() {
-        let base = parseUnary();
-        if (base === null) return null;
-        if (peek() && peek().t === 'op' && peek().v === '^') {
-            consume();
-            const exp = parsePow();
-            if (exp === null) return null;
-            return Math.pow(base, exp);
-        }
-        return base;
-    }
-    function parseUnary() {
-        if (peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')) {
-            const op = consume().v;
-            const v = parseUnary();
-            if (v === null) return null;
-            return op === '-' ? -v : v;
-        }
-        return parsePrimary();
-    }
-    function parsePrimary() {
-        const tk = consume();
-        if (!tk) return null;
-        if (tk.t === 'num') {
-            if (peek() && peek().t === 'op' && peek().v === '%') {
-                const next = tokens[pos + 1];
-                if (!next || (next.t === 'op' && '*/^)'.includes(next.v))) {
-                    consume();
-                    return tk.v / 100;
-                }
-            }
-            return tk.v;
-        }
-        if (tk.t === 'id' && funcs[tk.v]) {
-            if (!peek() || peek().t !== 'op' || peek().v !== '(') return null;
-            consume();
-            const arg = parseExpr();
-            if (arg === null || !peek() || peek().t !== 'op' || peek().v !== ')') return null;
-            consume();
-            return funcs[tk.v](arg);
-        }
-        if (tk.t === 'op' && tk.v === '(') {
-            const inner = parseExpr();
-            if (inner === null || !peek() || peek().t !== 'op' || peek().v !== ')') return null;
-            consume();
-            return inner;
-        }
-        return null;
-    }
-    const res = parseExpr();
-    if (res === null || pos !== tokens.length || !Number.isFinite(res)) return null;
-    return res;
-}
-
-function tryEvalMath(q) {
-    const val = evalSafeMathAst(q);
-    if (val === null) return null;
-    const fmt = Number.isInteger(val) ? String(val) : Number(val.toFixed(6)).toString();
-    return {
-        kind: 'smart',
-        badge: 'HESAP',
-        title: fmt,
-        subtitle: `${q.trim()} = ${fmt} · Enter: Kopyala`,
-        copyText: fmt
-    };
-}
-
-function tryConvertUnit(q) {
-    const m = q.trim().match(/^(-?\d+(?:[.,]\d+)?)\s*([a-zA-Z°/]+)\s*(?:to|in|->|=|kac|kaç)?\s*([a-zA-Z°/]+)$/i);
-    if (!m) return null;
-    const num = parseFloat(m[1].replace(',', '.'));
-    if (!Number.isFinite(num)) return null;
-    const u1 = m[2].toLowerCase().replace('°', '');
-    const u2 = m[3].toLowerCase().replace('°', '');
-    if (u1 === u2) return null;
-
-    const groups = [
-        { map: { mm: 0.001, cm: 0.01, m: 1, km: 1000, in: 0.0254, ft: 0.3048, yd: 0.9144, mi: 1609.344 } },
-        { map: { mg: 0.001, g: 1, gr: 1, kg: 1000, ton: 1e6, lb: 453.59237, oz: 28.349523 } },
-        { map: { b: 1, kb: 1000, mb: 1e6, gb: 1e9, tb: 1e12, kib: 1024, mib: 1048576, gib: 1073741824 } },
-        { map: { ms: 1, 'm/s': 1, kmh: 1 / 3.6, 'km/h': 1 / 3.6, mph: 0.44704, knot: 0.514444 } },
-        { map: { s: 1, sn: 1, min: 60, dk: 60, h: 3600, sa: 3600, d: 86400, gun: 86400 } }
-    ];
-    for (const g of groups) {
-        if (u1 in g.map && u2 in g.map) {
-            const res = (num * g.map[u1]) / g.map[u2];
-            const fmt = Math.abs(res) >= 100 ? res.toFixed(2) : Number(res.toFixed(4)).toString();
-            return {
-                kind: 'smart',
-                badge: 'BİRİM',
-                title: `${fmt} ${m[3]}`,
-                subtitle: `${num} ${m[2]} = ${fmt} ${m[3]} · Enter: Kopyala`,
-                copyText: fmt
-            };
-        }
-    }
-    const tempAlias = { c: 'c', cel: 'c', f: 'f', fah: 'f', k: 'k' };
-    if (u1 in tempAlias && u2 in tempAlias) {
-        const a = tempAlias[u1], b = tempAlias[u2];
-        const c = a === 'c' ? num : (a === 'f' ? (num - 32) * 5 / 9 : num - 273.15);
-        const res = b === 'c' ? c : (b === 'f' ? (c * 9 / 5 + 32) : c + 273.15);
-        const fmt = Number(res.toFixed(2)).toString();
-        return {
-            kind: 'smart',
-            badge: 'SICAKLIK',
-            title: `${fmt} °${b.toUpperCase()}`,
-            subtitle: `${num} °${a.toUpperCase()} = ${fmt} °${b.toUpperCase()} · Enter: Kopyala`,
-            copyText: fmt
-        };
-    }
-    return null;
-}
-
-function tryConvertCurrency(q) {
-    const mk = state?.market || {};
-    const usdTry = (mk.usdTry > 0) ? mk.usdTry : 34.5;
-    const eurTry = (mk.eurTry > 0) ? mk.eurTry : (usdTry * 1.08);
-    const gbpTry = (mk.gbpTry > 0) ? mk.gbpTry : (usdTry * 1.27);
-    const btcTry = (mk.btcUsd > 0) ? (mk.btcUsd * usdTry) : (90000 * usdTry);
-    const rates = {
-        try: 1, tl: 1, usd: usdTry, '$': usdTry, dolar: usdTry,
-        eur: eurTry, '€': eurTry, euro: eurTry,
-        gbp: gbpTry, '£': gbpTry, sterlin: gbpTry,
-        btc: btcTry, '₿': btcTry
-    };
-    const m = normTr(q).trim().match(/^(\d+(?:[.,]\d+)?)\s*(try|tl|usd|dolar|\$|eur|euro|€|gbp|sterlin|£|btc|₿)(?:\s*(?:to|in|->|=|kac)?\s*(try|tl|usd|dolar|\$|eur|euro|€|gbp|sterlin|£|btc|₿))?$/i);
-    if (!m) return null;
-    const amount = parseFloat(m[1].replace(',', '.'));
-    const fromKey = m[2];
-    const toKey = m[3] || (fromKey === 'try' || fromKey === 'tl' ? 'usd' : 'try');
-    if (!(fromKey in rates) || !(toKey in rates)) return null;
-    const res = (amount * rates[fromKey]) / rates[toKey];
-    const fmt = toKey === 'btc' ? res.toFixed(6) : res.toFixed(2);
-    const toDisp = toKey.toUpperCase().replace('$', 'USD').replace('€', 'EUR').replace('£', 'GBP').replace('₿', 'BTC');
-    const fromDisp = fromKey.toUpperCase().replace('$', 'USD').replace('€', 'EUR').replace('£', 'GBP').replace('₿', 'BTC');
-    return {
-        kind: 'smart',
-        badge: mk.valid ? 'CANLI KUR' : 'TAHMİNİ KUR',
-        title: `${fmt} ${toDisp}`,
-        subtitle: `${amount} ${fromDisp} ≈ ${fmt} ${toDisp} · Enter: Kopyala`,
-        copyText: fmt
-    };
-}
-
-function tryParseColor(q) {
-    const t = q.trim();
-    const hexM = t.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
-    let r, g, b, hex;
-    if (hexM) {
-        let h = hexM[1];
-        if (h.length === 3) h = h.split('').map(c => c + c).join('');
-        r = parseInt(h.slice(0, 2), 16);
-        g = parseInt(h.slice(2, 4), 16);
-        b = parseInt(h.slice(4, 6), 16);
-        hex = `#${h.toUpperCase()}`;
-    } else {
-        const rgbM = t.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i);
-        if (!rgbM) return null;
-        r = Math.min(255, +rgbM[1]); g = Math.min(255, +rgbM[2]); b = Math.min(255, +rgbM[3]);
-        hex = '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
-    }
-    const max = Math.max(r, g, b) / 255, min = Math.min(r, g, b) / 255;
-    const l = (max + min) / 2;
-    let h = 0, s = 0;
-    if (max !== min) {
-        const d = max - min;
-        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-        const rn = r / 255, gn = g / 255, bn = b / 255;
-        h = max === rn ? ((gn - bn) / d + (gn < bn ? 6 : 0)) : (max === gn ? ((bn - rn) / d + 2) : ((rn - gn) / d + 4));
-        h /= 6;
-    }
-    const hslStr = `hsl(${Math.round(h * 360)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`;
-    const rgbStr = `rgb(${r}, ${g}, ${b})`;
-    return {
-        kind: 'smart',
-        badge: 'RENK',
-        swatch: hex,
-        title: `${hex} · ${rgbStr}`,
-        subtitle: `${hslStr} · Enter: HEX Kopyala`,
-        copyText: hex
-    };
-}
-
-function tryEvalTimezone(q) {
-    const m = normTr(q).trim().match(/^(?:time|saat)\s+([a-z\s]+)$/);
-    if (!m) return null;
-    const key = m[1].trim();
-    const zones = {
-        istanbul: 'Europe/Istanbul', ankara: 'Europe/Istanbul', tr: 'Europe/Istanbul',
-        london: 'Europe/London', londra: 'Europe/London', uk: 'Europe/London',
-        ny: 'America/New_York', 'new york': 'America/New_York', est: 'America/New_York',
-        sf: 'America/Los_Angeles', la: 'America/Los_Angeles', pst: 'America/Los_Angeles',
-        tokyo: 'Asia/Tokyo', jp: 'Asia/Tokyo',
-        berlin: 'Europe/Berlin', paris: 'Europe/Paris', dubai: 'Asia/Dubai',
-        utc: 'UTC', gmt: 'UTC'
-    };
-    const tz = zones[key];
-    if (!tz) return null;
-    const now = new Date();
-    const timeStr = new Intl.DateTimeFormat('tr-TR', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(now);
-    const dateStr = new Intl.DateTimeFormat('tr-TR', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short' }).format(now);
-    return {
-        kind: 'smart',
-        badge: tz,
-        title: timeStr,
-        subtitle: `${key.toUpperCase()} · ${dateStr} · Enter: Kopyala`,
-        copyText: timeStr
-    };
-}
-
-function buildOmniSmartCard(q) {
-    const trimmed = (q || '').trim();
-    if (!trimmed || trimmed.startsWith('>')) return null;
-
-    const webM = trimmed.match(/^(g|yt|gh)\s+(.+)$/i);
-    if (webM) {
-        const prefix = webM[1].toLowerCase();
-        const term = webM[2].trim();
-        const engines = {
-            g:  { name: 'Google',  url: `https://www.google.com/search?q=${encodeURIComponent(term)}` },
-            yt: { name: 'YouTube', url: `https://www.youtube.com/results?search_query=${encodeURIComponent(term)}` },
-            gh: { name: 'GitHub',  url: `https://github.com/search?q=${encodeURIComponent(term)}` }
-        };
-        const eng = engines[prefix];
-        return {
-            kind: 'smart-web',
-            badge: eng.name.toUpperCase(),
-            title: `${eng.name}: "${term}"`,
-            subtitle: 'Tarayıcıda ara · Enter',
-            url: eng.url
-        };
-    }
-
-    const hasExplicitScheme = /^https?:\/\/\S+$/i.test(trimmed);
-    const isWwwUrl = /^www\.[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(trimmed);
-    const isKnownBareDomain = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9-]+)*\.(com|org|net|io|dev|app|ai|tr|edu|gov|co|me|tv|gg|info|biz|xyz|tech|cloud|uk|de|fr|nl|jp|ca|au)(?:\/\S*)?$/i.test(trimmed);
-    if ((hasExplicitScheme || isWwwUrl || isKnownBareDomain) && !/\s/.test(trimmed)) {
-        const url = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-        return {
-            kind: 'smart-web',
-            badge: 'WEB URL',
-            title: url,
-            subtitle: 'Bağlantıyı aç · Enter',
-            url
-        };
-    }
-
-    return tryParseColor(trimmed)
-        || tryConvertCurrency(trimmed)
-        || tryConvertUnit(trimmed)
-        || tryEvalTimezone(trimmed)
-        || tryEvalMath(trimmed);
-}
-
-function scoreOmniMatch(nq, hayRaw) {
-    if (!nq) return 10;
-    const hay = normTr(hayRaw);
-    if (hay === nq) return 120;
-    if (hay.startsWith(nq)) return 95;
-    if (hay.includes(' ' + nq)) return 80;
-    if (hay.includes(nq)) return 60;
-    let qi = 0;
-    for (let i = 0; i < hay.length && qi < nq.length; i++) {
-        if (hay[i] === nq[qi]) qi++;
-    }
-    return qi === nq.length ? 30 : 0;
-}
-
-function collectOmniResults() {
-    const raw = omniQuery || '';
-    const trimmed = raw.trim();
-    const nq = normTr(trimmed);
-
-    const smart = (omniFilter === 'all' || omniFilter === 'web') ? buildOmniSmartCard(trimmed) : null;
-
-    const cmdMode = trimmed.startsWith('>');
-    const cmdTerm = cmdMode ? normTr(trimmed.slice(1).trim()) : nq;
-    const themeList = (state?.themes && state.themes.length > 0) ? state.themes : (dockCatalog?.themes || []);
-    const powerCmds = [
-        { id: 'cmd-lock', title: 'Kilit (Kilitle)', sub: 'Bilgisayarı kilitle · > Kilit', icon: SVG.lock, kw: 'kilit lock kilitle', act: { t: 'power', v: 'lock' } },
-        { id: 'cmd-sleep', title: 'Uyku', sub: 'Bilgisayarı uyut · > Uyku', icon: SVG.sleep, kw: 'uyku sleep', act: { t: 'power', v: 'sleep' } },
-        { id: 'cmd-display-off', title: 'Ekran Kapat', sub: 'Monitörleri uyut · > Ekran Kapat', icon: SVG.monitor, kw: 'ekran kapat display off monitor', act: { t: 'power', v: 'display_off' } },
-        { id: 'cmd-focus-25', title: 'Odak 25d (Başlat)', sub: '25 dakikalık Pomodoro sayacı · > Odak 25d', icon: SVG.timer, kw: 'odak 25d pomodoro focus timer', act: { t: 'focus25' } },
-        { id: 'cmd-focus-reset', title: 'Odak Sıfırla', sub: 'Sayacı durdur ve sıfırla', icon: SVG.timer, kw: 'odak sifirla focus reset', act: { t: 'focusReset' } },
-        { id: 'cmd-theme-cycle', title: 'Tema Seç / Değiştir', sub: `${themeList.length} tema kullanılabilir · > Tema <isim>`, icon: SVG.palette, kw: 'tema theme renk palet', act: { t: 'openThemes' } }
-    ];
-
-    const items = [];
-    if (smart) items.push(smart);
-
-    if (cmdMode || omniFilter === 'cmds' || (nq.length >= 2 && omniFilter === 'all')) {
-        for (const c of powerCmds) {
-            const sc = cmdMode ? (cmdTerm ? scoreOmniMatch(cmdTerm, `${c.title} ${c.kw}`) : 80) : scoreOmniMatch(nq, `${c.title} ${c.kw}`);
-            if (sc > 0) {
-                items.push({ kind: 'cmd', score: sc + (cmdMode ? 50 : 0), title: c.title, subtitle: c.sub, svgIcon: c.icon, act: c.act });
-            }
-        }
-        if (cmdMode && (cmdTerm.startsWith('tema') || cmdTerm.startsWith('theme') || cmdTerm === '')) {
-            const tq = cmdTerm.replace(/^(tema|theme)\s*/, '').trim();
-            for (const th of themeList) {
-                const tsc = tq ? scoreOmniMatch(tq, `${th.name || ''} ${th.id || ''}`) : 55;
-                if (tsc > 0) {
-                    items.push({
-                        kind: 'cmd',
-                        score: tsc + 40,
-                        title: `Tema: ${th.name || th.id}`,
-                        subtitle: 'Anında uygula · Enter',
-                        svgIcon: SVG.palette,
-                        act: { t: 'theme', id: th.id }
-                    });
-                }
-            }
-        }
-        if (cmdMode && Array.isArray(state?.profiles) && state.profiles.length > 0 && (cmdTerm.startsWith('profil') || cmdTerm.startsWith('profile') || cmdTerm === '')) {
-            const pq = cmdTerm.replace(/^(profil|profile)\s*/, '').trim();
-            for (const pr of state.profiles) {
-                const psc = pq ? scoreOmniMatch(pq, `${pr.name || ''} ${pr.id || ''}`) : 52;
-                if (psc > 0) {
-                    items.push({
-                        kind: 'cmd',
-                        score: psc + 38,
-                        title: `Profil: ${pr.name}`,
-                        subtitle: pr.id === state.activeProfileId ? 'Aktif profil' : 'Çalışma profiline geç · Enter',
-                        svgIcon: SVG.layers,
-                        act: { t: 'profile', id: pr.id }
-                    });
-                }
-            }
-        }
-        const shellCmd = trimmed.slice(1).trim();
-        if (cmdMode && shellCmd.length >= 2) {
-            items.push({
-                kind: 'cmd',
-                score: 35,
-                title: `Komut Çalıştır: ${shellCmd}`,
-                subtitle: 'Shell üzerinden çalıştır (cmdrun)',
-                svgIcon: SVG.extLink,
-                act: { t: 'shell', cmd: shellCmd }
-            });
-        }
-        if (cmdMode) return items.sort((a, b) => (b.score || 200) - (a.score || 200)).slice(0, 14);
-    }
-
-    if (omniFilter === 'setting' || (omniFilter === 'all' && nq.length >= 2)) {
-        const auroraEntries = [
-            { title: 'Aurora Ayarları', sub: 'Görünüm, Görev Çubuğu, Tema ve Profil ayarları', kw: 'aurora ayarlar tema dock profil settings', svg: SVG.settings, act: { t: 'auroraSettings', section: 'appearance' } },
-            { title: 'Widget Stüdyosu', sub: 'Alt Dock ve Masaüstü widget galerisi', kw: 'widget galeri studio saat muzik ai kota', svg: SVG.grid, act: { t: 'auroraWidgets' } }
-        ];
-        for (const ae of auroraEntries) {
-            const sc = nq ? scoreOmniMatch(nq, `${ae.title} ${ae.kw}`) : (omniFilter === 'setting' ? 88 : 0);
-            if (sc > 0) {
-                items.push({
-                    kind: 'setting',
-                    badge: 'Aurora',
-                    score: sc + (omniFilter === 'setting' ? 45 : 10),
-                    title: ae.title,
-                    subtitle: ae.sub,
-                    svgIcon: ae.svg,
-                    act: ae.act
-                });
-            }
-        }
-        const catalogSettings = (Array.isArray(dockCatalog?.installedApps) ? dockCatalog.installedApps : [])
-            .filter(a => a && (a.kind === 'setting' || a.kind === 'tool'));
-        for (const s of catalogSettings) {
-            const hay = `${s.name || ''} ${s.category || ''} ${s.keywords || ''}`;
-            const sc = nq ? scoreOmniMatch(nq, hay) : (omniFilter === 'setting' ? 68 : 0);
-            if (sc > 0) {
-                const frec = Number(dockCatalog?.frecency?.[s.path] || 0);
-                items.push({
-                    kind: 'setting',
-                    badge: s.kind === 'setting' ? 'Ayar' : 'Araç',
-                    score: sc + (omniFilter === 'setting' ? 30 : 8) + Math.min(60, frec * 8),
-                    path: s.path || '',
-                    title: s.name || s.path,
-                    subtitle: s.kind === 'setting' ? 'Windows 11 Ayar Sayfası' : 'Windows Sistem Aracı',
-                    svgIcon: s.kind === 'setting' ? SVG.settings : SVG.sliders
-                });
-            }
-        }
-    }
-
-    if (omniFilter === 'all' || omniFilter === 'wins') {
-        const winSeen = new Set();
-        const openWins = Array.isArray(state?.openWindows) && state.openWindows.length > 0
-            ? state.openWindows
-            : (state?.groups || []).flatMap(g => (g.windows || []).map(w => ({
-                hwnd: w.hwnd,
-                title: w.title,
-                processName: w.processName || g.displayName,
-                displayName: g.displayName,
-                isActive: w.isActive,
-                iconKey: g.iconKey || w.iconKey,
-                icon: resolveItemIcon(w) || resolveItemIcon(g)
-            })));
-        for (const w of openWins) {
-            if (!w || !w.hwnd || winSeen.has(w.hwnd)) continue;
-            winSeen.add(w.hwnd);
-            const appName = w.displayName || w.processName || 'Pencere';
-            const cleanT = cleanWindowTitle(w.title || appName, appName);
-            const sc = nq ? scoreOmniMatch(nq, `${appName} ${cleanT} ${w.title || ''}`) : (w.isActive ? 92 : 76);
-            if (sc > 0) {
-                items.push({
-                    kind: 'win',
-                    score: sc + 20,
-                    hwnd: w.hwnd,
-                    title: cleanT || appName,
-                    subtitle: `${appName}${w.isActive ? ' · Aktif' : ' · Pencereye geç'}`,
-                    icon: resolveItemIcon(w) || null,
-                    mono: appName.slice(0, 1).toUpperCase()
-                });
-            }
-        }
-    }
-
-    if (omniFilter === 'all' || omniFilter === 'clip') {
-        const clips = Array.isArray(state?.clipboard) ? state.clipboard : [];
-        const clipTerm = nq.startsWith('@clip') ? nq.replace(/^@clip\s*/, '') : nq;
-        for (const cl of clips.slice(0, 15)) {
-            const text = String(cl.preview || cl.text || '').trim();
-            if (!text) continue;
-            const sc = clipTerm ? scoreOmniMatch(clipTerm, text) : (omniFilter === 'clip' ? 75 : 22);
-            if (sc > 0) {
-                items.push({
-                    kind: 'clip',
-                    score: sc + (omniFilter === 'clip' ? 40 : 0),
-                    clipId: cl.id,
-                    title: text.slice(0, 72),
-                    subtitle: 'Pano geçmişi · Enter: Kopyala',
-                    svgIcon: SVG.clip
-                });
-            }
-        }
-    }
-
-    if ((omniFilter === 'all' || omniFilter === 'files') && Array.isArray(omniLatestFileHits) && omniLatestFileHits.length > 0) {
-        for (const fh of omniLatestFileHits.slice(0, 8)) {
-            const path = fh.path || fh.fullPath || '';
-            const name = fh.name || fh.title || path.split(/[\\/]/).pop() || path;
-            if (!path) continue;
-            items.push({
-                kind: 'file',
-                score: 52,
-                path,
-                title: name,
-                subtitle: path,
-                svgIcon: fh.isDir ? SVG.folder : SVG.extLink
-            });
-        }
-    }
-
-    if ((omniFilter === 'web' || (omniFilter === 'all' && trimmed.length >= 2 && !smart)) && !trimmed.startsWith('>')) {
-        items.push({
-            kind: 'web',
-            score: omniFilter === 'web' ? 95 : 14,
-            title: `Google'da ara: "${trimmed}"`,
-            subtitle: 'Kısayol: g <sorgu>',
-            url: `https://www.google.com/search?q=${encodeURIComponent(trimmed)}`,
-            svgIcon: SVG.globe
-        });
-    }
-
-    let apps = [];
-    if (omniFilter === 'all' || omniFilter === 'apps') {
-        const seenApps = new Set();
-        const pinnedPaths = new Set((state?.groups || []).filter(g => g.isPinned).map(g => (g.executablePath || g.key || '').toLowerCase()));
-        const rawApps = [
-            ...(Array.isArray(dockCatalog?.installedApps) ? dockCatalog.installedApps : []).filter(a => a && a.kind !== 'setting' && a.kind !== 'tool'),
-            ...(state?.groups || []).map(g => ({
-                name: g.displayName,
-                displayName: g.displayName,
-                path: g.executablePath || '',
-                aumid: g.aumid || '',
-                key: g.key,
-                iconKey: g.iconKey,
-                icon: resolveItemIcon(g),
-                isPinned: g.isPinned
-            }))
-        ];
-        for (const a of rawApps) {
-            const name = a.name || a.displayName || '';
-            const dedupe = (a.path || a.aumid || a.key || name).toLowerCase();
-            if (!name || !dedupe || seenApps.has(dedupe)) continue;
-            seenApps.add(dedupe);
-            const sc = nq ? scoreOmniMatch(nq, `${name} ${a.path || ''}`) : 64;
-            if (sc > 0) {
-                const frec = Number(dockCatalog?.frecency?.[a.path] || 0);
-                apps.push({
-                    kind: 'app',
-                    score: sc + (a.isPinned || pinnedPaths.has(dedupe) ? 8 : 0) + Math.min(80, frec * 8),
-                    name,
-                    path: a.path || '',
-                    aumid: a.aumid || '',
-                    key: a.key || '',
-                    isPinned: Boolean(a.isPinned || pinnedPaths.has(dedupe)),
-                    icon: resolveItemIcon(a) || null,
-                    mono: name.slice(0, 1).toUpperCase()
-                });
-            }
-        }
-        apps.sort((a, b) => b.score - a.score);
-        if (!nq) apps = apps.slice(0, omniFilter === 'apps' ? 24 : 8);
-        else apps = apps.slice(0, 16);
-    }
-
-    items.sort((a, b) => (b.score || 999) - (a.score || 999));
-    return { smart, listItems: items.filter(x => x !== smart).slice(0, 10), apps };
-}
-
-function renderOmniBar(preserveInput = false) {
-    const el = document.getElementById('omnibar');
-    if (!el) return;
-    if (!omniOpen) {
-        el.classList.remove('open');
-        return;
-    }
-    const existingInput = preserveInput ? document.getElementById('omniInput') : null;
-    const filters = [
-        { id: 'all',     label: 'Tümü' },
-        { id: 'apps',    label: 'Uygulamalar' },
-        { id: 'wins',    label: 'Pencereler' },
-        { id: 'setting', label: 'Ayarlar' },
-        { id: 'cmds',    label: 'Komutlar (>)' },
-        { id: 'clip',    label: 'Pano' },
-        { id: 'files',   label: 'Dosyalar' }
-    ];
-    if (!existingInput || !el.classList.contains('open')) {
-        el.innerHTML = `
-            <div class="omni-input-wrap">
-                <span style="color:var(--accent-1);display:inline-flex;flex-shrink:0;">
-                    <svg class="svg-ic sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                </span>
-                <input id="omniInput" type="text" value="${escHtml(omniQuery)}"
-                       placeholder="Uygulama, pencere, hesap (24*8), kur (100 usd), web (g ...), komut (> Kilit)..."
-                       oninput="onOmniInput(this.value)"
-                       onkeydown="handleOmniKeydown(event)"
-                       onfocus="requestDockInputFocus()"/>
-                ${omniQuery ? `<button class="micro-btn" style="width:22px;height:22px;" title="Temizle" onclick="omniQuery='';omniIdx=0;document.getElementById('omniInput').value='';onOmniInput('');document.getElementById('omniInput').focus();">${SVG.close}</button>` : ''}
-                <span class="omni-kbd">ESC</span>
-            </div>
-            <div class="omni-filters" id="omniFilters">
-                ${filters.map(f => `<button class="omni-chip ${omniFilter === f.id ? 'active' : ''}" onclick="setOmniFilter('${f.id}')">${f.label}</button>`).join('')}
-            </div>
-            <div id="omniResultsWrap" style="display:flex;flex-direction:column;gap:8px;min-height:0;"></div>
-            <div class="omni-foot">
-                <span style="font-size:10px;color:var(--text-2);display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                    <span><span class="omni-kbd">↑↓←→</span> Gezin</span>
-                    <span><span class="omni-kbd">Enter</span> Aç / Kopyala</span>
-                    <span><span class="omni-kbd">Tab</span> Sekme</span>
-                </span>
-                <span style="font-size:10px;color:var(--text-2);">g · yt · gh · &gt; Kilit · &gt; Odak 25d</span>
-            </div>
-        `;
-        el.classList.add('open');
-    } else {
-        const fWrap = document.getElementById('omniFilters');
-        if (fWrap) {
-            fWrap.innerHTML = filters.map(f => `<button class="omni-chip ${omniFilter === f.id ? 'active' : ''}" onclick="setOmniFilter('${f.id}')">${f.label}</button>`).join('');
-        }
-    }
-    renderOmniResults();
-}
-
-function renderOmniResults() {
-    const wrap = document.getElementById('omniResultsWrap');
-    if (!wrap) return;
-    const collected = collectOmniResults();
-    let smart = null, listItems = [], apps = [];
-    if (Array.isArray(collected)) {
-        listItems = collected;
-    } else {
-        smart = collected.smart;
-        listItems = collected.listItems || [];
-        apps = collected.apps || [];
-    }
-
-    currentOmniItems = [];
-    let html = '';
-
-    if (smart) {
-        const idx = currentOmniItems.length;
-        currentOmniItems.push(smart);
-        const selCls = omniIdx === idx ? 'sel' : '';
-        const swatchColor = smart.swatch ? safeCssColor(smart.swatch) : '';
-        html += `
-            <div class="omni-smart-card ${selCls}" data-omni-idx="${idx}" onclick="execOmniItem(${idx})">
-                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                    ${swatchColor ? `<span style="width:26px;height:26px;border-radius:7px;background:${swatchColor};border:1px solid var(--border-rim);flex-shrink:0;"></span>` : `<span style="padding:3px 7px;border-radius:7px;background:var(--accent-soft);color:var(--accent-1);font-size:9.5px;font-weight:800;flex-shrink:0;">${escHtml(smart.badge)}</span>`}
-                    <div style="min-width:0;">
-                        <div style="font-size:13.5px;font-weight:800;color:var(--text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(smart.title)}</div>
-                        <div style="font-size:10.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(smart.subtitle)}</div>
-                    </div>
-                </div>
-                <div class="omni-row-acts">
-                    ${smart.copyText ? `<button class="omni-act-btn" onclick="event.stopPropagation();omniQuickAction('copy',${idx});" title="Sonucu Kopyala">${SVG.copy}<span>Kopyala</span></button>` : ''}
-                    <span class="omni-kbd">Enter</span>
-                </div>
-            </div>
-        `;
-    }
-
-    if (listItems.length > 0) {
-        html += `<div class="omni-list">`;
-        for (const it of listItems) {
-            const idx = currentOmniItems.length;
-            currentOmniItems.push(it);
-            const selCls = omniIdx === idx ? 'sel' : '';
-            const icSrc = safeBase64ImgSrc(it.icon);
-            const icHtml = icSrc
-                ? `<img src="${icSrc}"/>`
-                : (it.svgIcon
-                    ? `<span style="width:22px;height:22px;border-radius:6px;background:var(--bg-inset);color:var(--accent-1);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${it.svgIcon}</span>`
-                    : `<span style="width:22px;height:22px;border-radius:6px;background:var(--accent-soft);color:var(--accent-1);font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${escHtml(it.mono || 'A')}</span>`);
-            const badgeLabel = it.kind === 'win' ? 'Pencere'
-                : (it.kind === 'clip' ? 'Pano'
-                    : (it.kind === 'file' ? 'Dosya'
-                        : (it.kind === 'web' ? 'Web'
-                            : (it.kind === 'setting' ? escHtml(it.badge || 'Ayar') : 'Komut'))));
-            let rowActsHtml = '';
-            if (it.kind === 'file' && it.path) {
-                rowActsHtml = `<button class="omni-act-btn" onclick="event.stopPropagation();omniQuickAction('reveal',${idx});" title="Klasörde Göster">${SVG.folder}<span>Klasörde Göster</span></button>`;
-            } else if (it.kind === 'win' && it.hwnd) {
-                rowActsHtml = `<button class="omni-act-btn danger" onclick="event.stopPropagation();omniQuickAction('closeWin',${idx});" title="Pencereyi Kapat">${SVG.close}<span>Kapat</span></button>`;
-            } else if (it.kind === 'clip') {
-                rowActsHtml = `<button class="omni-act-btn" onclick="event.stopPropagation();omniQuickAction('copy',${idx});" title="Panoya Kopyala">${SVG.copy}<span>Kopyala</span></button>`;
-            }
-            html += `
-                <div class="omni-row ${selCls}" data-omni-idx="${idx}" onclick="execOmniItem(${idx})" onmouseenter="setOmniHoverIdx(${idx})">
-                    ${icHtml}
-                    <div style="flex:1;min-width:0;">
-                        <div style="font-size:12px;font-weight:700;color:var(--text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(it.title)}</div>
-                        <div style="font-size:10px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(it.subtitle || '')}</div>
-                    </div>
-                    <div class="omni-row-acts">
-                        ${rowActsHtml}
-                        <span class="omni-kbd">${badgeLabel}</span>
-                    </div>
-                </div>
-            `;
-        }
-        html += `</div>`;
-    }
-
-    if (apps.length > 0) {
-        const gridStartIdx = currentOmniItems.length;
-        html += `<div class="omni-grid" data-grid-start="${gridStartIdx}">`;
-        for (const ap of apps) {
-            const idx = currentOmniItems.length;
-            currentOmniItems.push(ap);
-            const selCls = omniIdx === idx ? 'sel' : '';
-            const apSrc = safeBase64ImgSrc(ap.icon);
-            const icHtml = apSrc
-                ? `<img src="${apSrc}"/>`
-                : `<span style="width:22px;height:22px;border-radius:6px;background:var(--accent-1);color:var(--accent-ink);font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${escHtml(ap.mono)}</span>`;
-            html += `
-                <div class="omni-app-card ${selCls}" data-omni-idx="${idx}" onclick="execOmniItem(${idx})" onmouseenter="setOmniHoverIdx(${idx})">
-                    ${icHtml}
-                    <span style="flex:1;min-width:0;font-size:11.5px;font-weight:700;color:var(--text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(ap.name)}</span>
-                    <button class="pin-mini" title="${ap.isPinned ? 'Docktan Kaldır' : 'Docka Sabitle'}" onclick="toggleOmniPin(event,${idx})" style="${ap.isPinned ? 'opacity:1;color:var(--accent-1);' : ''}">${SVG.pin}</button>
-                </div>
-            `;
-        }
-        html += `</div>`;
-    }
-
-    if (currentOmniItems.length === 0) {
-        html = `<div style="padding:18px 8px;text-align:center;font-size:11.5px;color:var(--text-2);">Eşleşen sonuç yok · Web araması için <span class="omni-kbd">g ${escHtml(omniQuery.trim() || 'sorgu')}</span></div>`;
-    }
-
-    if (omniIdx >= currentOmniItems.length) omniIdx = Math.max(0, currentOmniItems.length - 1);
-    wrap.innerHTML = html;
-    syncOmniSelectionVisual();
-    requestAnimationFrame(() => { positionOmniBar(); reportHitRects(); });
-}
-
-function setOmniHoverIdx(idx) {
-    if (omniIdx === idx) return;
-    omniIdx = idx;
-    syncOmniSelectionVisual();
-}
-
-function syncOmniSelectionVisual() {
-    const wrap = document.getElementById('omniResultsWrap');
-    if (!wrap) return;
-    wrap.querySelectorAll('[data-omni-idx]').forEach(node => {
-        const i = Number(node.getAttribute('data-omni-idx'));
-        node.classList.toggle('sel', i === omniIdx);
-        if (i === omniIdx) node.scrollIntoView({ block: 'nearest' });
-    });
-}
-
-function toggleOmniPin(ev, idx) {
-    if (ev) { ev.preventDefault(); ev.stopPropagation(); }
-    const it = currentOmniItems[idx];
-    if (!it || it.kind !== 'app') return;
-    send('togglePin', { name: it.name, path: it.path || '', aumid: it.aumid || '' });
-}
-
-function omniQuickAction(act, idx) {
-    const it = currentOmniItems[idx];
-    if (!it) return;
-    if (act === 'reveal' && it.path) {
-        send('revealPath', { path: it.path });
-        closeDockOmni(true);
-    } else if (act === 'closeWin' && it.hwnd) {
-        send('closeWindow', { hwnd: it.hwnd });
-        if (state && Array.isArray(state.openWindows)) {
-            state.openWindows = state.openWindows.filter(w => w.hwnd !== it.hwnd);
-        }
-        renderOmniResults();
-    } else if (act === 'copy') {
-        if (it.copyText) {
-            send('copyText', { text: it.copyText });
-            closeDockOmni(true);
-        } else if (it.clipId !== undefined) {
-            send('copyClipById', { id: it.clipId });
-            closeDockOmni(true);
-        }
-    }
-}
-
-function execOmniItem(idx) {
-    const it = currentOmniItems[idx];
-    if (!it) return;
-    if (it.kind === 'smart' && it.copyText) {
-        send('copyText', { text: it.copyText });
-        closeDockOmni(true);
-        return;
-    }
-    if ((it.kind === 'smart-web' || it.kind === 'web') && it.url) {
-        send('openWebUrl', { url: it.url });
-        closeDockOmni(true);
-        return;
-    }
-    if (it.kind === 'win' && it.hwnd) {
-        send('focusWindow', { hwnd: it.hwnd });
-        closeDockOmni(true);
-        return;
-    }
-    if (it.kind === 'clip' && it.clipId !== undefined) {
-        send('copyClipById', { id: it.clipId });
-        closeDockOmni(true);
-        return;
-    }
-    if (it.kind === 'file' && it.path) {
-        send('launchPath', { path: it.path });
-        closeDockOmni(true);
-        return;
-    }
-    if (it.kind === 'setting') {
-        if (it.act?.t === 'auroraSettings') send('openSettings', { section: it.act.section || 'appearance' });
-        else if (it.act?.t === 'auroraWidgets') send('openWidgetGallery');
-        else if (it.path) {
-            if (!dockCatalog.frecency) dockCatalog.frecency = {};
-            dockCatalog.frecency[it.path] = (dockCatalog.frecency[it.path] || 0) + 1;
-            send('launchPath', { path: it.path });
-        }
-        closeDockOmni(true);
-        return;
-    }
-    if (it.kind === 'app') {
-        if (it.path) {
-            if (!dockCatalog.frecency) dockCatalog.frecency = {};
-            dockCatalog.frecency[it.path] = (dockCatalog.frecency[it.path] || 0) + 1;
-            send('launchPath', { path: it.path });
-        } else if (it.key) {
-            send('launchNewInstance', { key: it.key });
-        }
-        closeDockOmni(true);
-        return;
-    }
-    if (it.kind === 'cmd' && it.act) {
-        const a = it.act;
-        if (a.t === 'power') send('systemPower', { action: a.v });
-        else if (a.t === 'focus25') send('setFocusPreset', { minutes: 25, start: true });
-        else if (a.t === 'focusReset') send('resetFocus', {});
-        else if (a.t === 'theme') { send('applyTheme', { id: a.id }); closeDockOmni(true); return; }
-        else if (a.t === 'profile') { send('switchProfile', { id: a.id }); closeDockOmni(true); return; }
-        else if (a.t === 'openThemes') {
-            omniQuery = '> Tema ';
-            renderOmniBar(false);
-            const inp = document.getElementById('omniInput');
-            if (inp) {
-                inp.focus({ preventScroll: true });
-                inp.setSelectionRange(inp.value.length, inp.value.length);
-            }
-            return;
-        }
-        else if (a.t === 'shell') send('launchPath', { path: 'cmdrun:' + a.cmd });
-        closeDockOmni(true);
-    }
-}
-
-function handleOmniKeydown(e) {
-    if (!omniOpen) return;
-    const total = currentOmniItems.length;
-    if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        closeDockOmni(true);
-        return;
-    }
-    if (e.key === 'Tab') {
-        e.preventDefault();
-        const order = ['all', 'apps', 'wins', 'setting', 'cmds', 'clip', 'files'];
-        const nextIdx = (order.indexOf(omniFilter) + (e.shiftKey ? order.length - 1 : 1)) % order.length;
-        setOmniFilter(order[nextIdx]);
-        return;
-    }
-    if (e.key === 'Enter') {
-        e.preventDefault();
-        if (total > 0) execOmniItem(omniIdx);
-        return;
-    }
-    if (total === 0) return;
-
-    const gridEl = document.querySelector('#omniResultsWrap .omni-grid');
-    const gridStart = gridEl ? Number(gridEl.getAttribute('data-grid-start')) : total;
-    let cols = 1;
-    if (gridEl && gridEl.children.length > 1) {
-        const firstTop = gridEl.children[0].offsetTop;
-        let c = 0;
-        for (const ch of gridEl.children) {
-            if (ch.offsetTop === firstTop) c++; else break;
-        }
-        cols = Math.max(1, c);
-    }
-
-    if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        if (omniIdx >= gridStart && cols > 1) {
-            omniIdx = Math.min(total - 1, omniIdx + cols);
-        } else {
-            omniIdx = (omniIdx + 1) % total;
-        }
-        syncOmniSelectionVisual();
-    } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        if (omniIdx >= gridStart && cols > 1) {
-            const up = omniIdx - cols;
-            omniIdx = up >= gridStart ? up : Math.max(0, gridStart - 1);
-        } else {
-            omniIdx = (omniIdx - 1 + total) % total;
-        }
-        syncOmniSelectionVisual();
-    } else if (e.key === 'ArrowRight' && omniIdx >= gridStart) {
-        e.preventDefault();
-        omniIdx = (omniIdx + 1 < total) ? omniIdx + 1 : gridStart;
-        syncOmniSelectionVisual();
-    } else if (e.key === 'ArrowLeft' && omniIdx >= gridStart) {
-        e.preventDefault();
-        omniIdx = (omniIdx > gridStart) ? omniIdx - 1 : total - 1;
-        syncOmniSelectionVisual();
-    }
 }
 
 window.chrome.webview.addEventListener('message', e => {
@@ -10515,7 +9671,7 @@ window.chrome.webview.addEventListener('message', e => {
         liveDodgedOverride = null;
         liveScaleOverride = null;
         renderDock();
-        if (omniOpen) renderOmniResults();
+        if (omniOpen && dockOmni.isOpen()) dockOmni.refresh();
     } else if (msg.type === 'catalog') {
         ingestIconCache(msg);
         dockCatalog = {
@@ -10523,21 +9679,18 @@ window.chrome.webview.addEventListener('message', e => {
             themes: (Array.isArray(msg.themes) && msg.themes.length > 0) ? msg.themes : (dockCatalog.themes || []),
             frecency: msg.frecency || dockCatalog.frecency || {}
         };
-        if (omniOpen) renderOmniResults();
+        if (omniOpen && dockOmni.isOpen()) dockOmni.refresh();
     } else if (msg.type === 'frecency') {
         if (msg.frecency && typeof msg.frecency === 'object') {
             dockCatalog.frecency = msg.frecency;
-            if (omniOpen) renderOmniResults();
+            if (omniOpen && dockOmni.isOpen()) dockOmni.refresh();
         }
     } else if (msg.type === 'fileSearchResults') {
-        if (!omniOpen) return;
-        if (msg.seq === omniFileSearchSeq || (msg.query && msg.query.trim() === omniQuery.trim())) {
-            omniLatestFileQuery = msg.query || omniQuery;
-            omniLatestFileHits = Array.isArray(msg.files)
-                ? msg.files
-                : (Array.isArray(msg.items) ? msg.items : (Array.isArray(msg.results) ? msg.results : []));
-            renderOmniResults();
-        }
+        if (!omniOpen || !dockOmni.isOpen()) return;
+        const files = Array.isArray(msg.files)
+            ? msg.files
+            : (Array.isArray(msg.items) ? msg.items : (Array.isArray(msg.results) ? msg.results : []));
+        dockOmni.onFileSearchResults({ files, seq: msg.seq, query: msg.query });
     } else if (msg.type === 'toggleOmni' || msg.type === 'toggleDockOmni') {
         toggleDockOmni();
     } else if (msg.type === 'dockLivePreview') {
@@ -10648,7 +9801,7 @@ window.chrome.webview.addEventListener('message', e => {
         if (radialGroupKey || branchCatId) closeRadialHub(true);
         if (openFolderPath) closeFolderStack(true);
         if (omniOpen) closeDockOmni(false);
-        if (quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen) closeAllDockPopovers(true);
+        if (quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen) closeAllDockPopovers(true);
         else releaseDockInputFocus();
         if (expandedAccordionCat) {
             expandedAccordionCat = null;
@@ -10661,20 +9814,20 @@ window.chrome.webview.addEventListener('message', e => {
 document.addEventListener('pointerdown', (e) => {
     const anyOpen = radialGroupKey || branchCatId || openFolderPath || expandedAccordionCat
         || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen
-        || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || omniOpen;
+        || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen;
     if (!anyOpen) return;
     if (e.target.closest(
-        '#omnibar, #radialHub, #folderStackCard, #quickWheelPop, #dockCtxMenu, #dockTrayPop, ' +
+        '#omnibar, #radialHub, #folderStackCard, #quickWheelPop, #dockCtxMenu, #dockOverflowPop, #dockTrayPop, ' +
         '#dockQuickControls, #dockCalNotif, #dockWidgetPicker, #dockWidgetInspector, #dockAiPop, ' +
         '.dock-pop, .hub-shell-card, .fan3d-card, .win-card, .arc-node, .orb-node, ' +
-        '.start-btn, .dock-status-pill, .dock-clock-pill, .dock-tray-chevron, .dw-add-btn, .folder-chip, .acc-head, [data-dw-kind="ai-quota"], [data-dw-kind="clock"]'
+        '.start-btn, .dock-status-pill, .dock-clock-pill, .dock-tray-chevron, .dw-add-btn, .dw-overflow-btn, .folder-chip, .acc-head, [data-dw-kind="ai-quota"], [data-dw-kind="clock"]'
     )) {
         return;
     }
     if (radialGroupKey || branchCatId) closeRadialHub(true);
     if (openFolderPath) closeFolderStack(true);
     if (omniOpen) closeDockOmni(false);
-    if (quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen) closeAllDockPopovers(true);
+    if (quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen) closeAllDockPopovers(true);
     else releaseDockInputFocus();
     if (expandedAccordionCat) {
         expandedAccordionCat = null;
