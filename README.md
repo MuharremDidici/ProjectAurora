@@ -1,6 +1,6 @@
 <div align="center">
   <img src="assets/aurora-icon.png" alt="Project Aurora Logo" width="112" height="112" />
-  <h1>✦ Project Aurora v8.3</h1>
+  <h1>✦ Project Aurora v8.4</h1>
   <p><strong>Windows 11 için Saf Rust Motorlu Aurora OS Studio, Masaüstü Widget Motoru &amp; Kristal Görev Çubuğu</strong></p>
   <p>
     <a href="https://github.com/MuharremDidici/ProjectAurora/releases/latest">
@@ -14,7 +14,7 @@
   </p>
 </div>
 
-**Project Aurora v8.3**, Windows 11 için **.NET 10 gerektirmeyen** **Saf Rust Win32 / Direct2D motoru + tek paylaşımlı WebView2 renderer** üzerinde geliştirilmiş (MSVC x64 derlemelerinde 0 harici DLL; GNU derlemelerinde `WebView2Loader.dll` tek kurulum paketine gömülü); **yönetici izni (UAC) gerektirmeyen**, `explorer.exe`'ye dokunmayan veya DLL enjekte etmeyen, **çoklu monitör + karma DPI** destekli yeni nesil masaüstü kabuğudur.
+**Project Aurora v8.4**, Windows 11 için **.NET 10 gerektirmeyen** **6-crate Saf Rust Win32 / Direct2D motoru + tek paylaşımlı WebView2 renderer** üzerinde geliştirilmiş (MSVC x64 derlemelerinde 0 harici DLL; GNU derlemelerinde `WebView2Loader.dll` tek kurulum paketine gömülü); **yönetici izni (UAC) gerektirmeyen**, `explorer.exe`'ye dokunmayan veya DLL enjekte etmeyen, **çoklu monitör + karma DPI** destekli yeni nesil masaüstü kabuğudur.
 
 ---
 
@@ -22,7 +22,7 @@
 
 *Ölçüm ortamı: Windows 11 x64 (`2560×1440 @ 125%` DPI), saniyeli saat, canlı pil/Bluetooth, bildirim köprüsü ve olay-tabanlı pano aktif.*
 
-| Metrik | `v2.5.1` (C# .NET 10 + Çoklu WebView2) | **`v8.3` (Saf Rust + Tek Paylaşımlı WebView2)** | İyileşme |
+| Metrik | `v2.5.1` (C# .NET 10 + Çoklu WebView2) | **`v8.4` (Saf Rust + Tek Paylaşımlı WebView2)** | İyileşme |
 | --- | ---: | ---: | ---: |
 | **Çalışma Zamanı / Harici DLL** | .NET 10 (~198 MB, 220+ DLL) | **Saf Rust (MSVC: 0 harici DLL · GNU: gömülü `WebView2Loader.dll`)** | **%100 Bağımsız** |
 | **Toplam WorkingSet RAM (Boşta)** | 490.1 MB | **53.0 MB** (`aurora.exe` 8.0 MB) | **9.2× Daha Düşük** |
@@ -33,8 +33,15 @@
 
 ---
 
-## v8.3 Başlıca Yetenekler
+## v8.4 Başlıca Yetenekler
 
+- **6-Crate Saf Rust Mimarisi & Paylaşımlı UI Temeli (`v8.4.0`):**
+  - Motor **6 yalın crate** (`aurora-core`, `aurora-storage`, `aurora-render`, `aurora-win32`, `aurora-app`, `aurora-setup`) üzerine sadeleştirildi ve gereksiz eski yüzey/yerleşim katmanları temizlendi.
+  - Crown, Dock ve Masaüstü Widget yüzeyleri ortak `ui/shared/{tokens.css,common.js,omni.js}` temeline taşındı; birleşik özyinelemeli-iniş (`AuroraOmni`) arama motoru ve katı **Content Security Policy (CSP)** etkinleştirildi.
+- **Güvenlik & Kararlılık Sertleştirmesi (`v8.4.0`):**
+  - **WebView2 Koruması:** `ProcessFailed` otomatik yüzey kurtarma (hız sınırlı yeniden oluşturma), `NavigationStarting` ve `NewWindowRequested` ile `https://aurora.local/` dışı gezinti/açılır pencere kilidi.
+  - **XSS-to-RCE Kapanışı & Gizlilik:** `runOmniCommand` ayrımıyla genel başlatıcıda kabuk komutu yürütülmesi engellendi; `sanitize_backup_bundle` içe aktarma temizliği, API anahtarları için Windows **DPAPI** şifrelemesi ve `ExcludeClipboardContentFromMonitorProcessing` / `CanIncludeInClipboardHistory` pano sır dışlaması uygulandı.
+  - **Donanım & Kabuk Dayanıklılığı:** `BrightnessController` için RAII `Arc` yaşam döngüsü koruması ve `explorer.exe` yeniden başladığında `TaskbarCreated` üzerinden otomatik AppBar/görev çubuğu yeniden bağlanması eklendi.
 - **Evrensel Dock Bildirim & Canlı Durum Rozetleri, Bildirim Geçmişi & Kabuk Dayanıklılığı (`v8.3.0`–`v8.3.5`):**
   - WhatsApp, Microsoft Teams, Discord, Slack, Telegram, Antigravity, tarayıcılar ve tüm masaüstü uygulamaları için 4 katmanlı (`wpndatabase.db` canlı `badge`, pencere başlığı okunmamış sayacı, canlı oturum `toast` takibi, `HSHELL_FLASH`) çift sayımsız Dock bildirim rozeti.
   - **Microsoft Teams Canlı Durum (Presence) Rozeti (`v8.3.5`):** Dock simgesi üzerinde 10 farklı durum için (`Çevrimiçi`, `Dışarıda`, `Meşgul`, `Toplantıda`, `Çağrıda`, `Sunum Yapıyor`, `Rahatsız Etmeyin`, `Hemen Dönecek`, `Ofis Dışında`, `Çevrimdışı`) modern durum mücevheri, toplantı/çağrıda nabız halkası, canlı hover durum hapı, önbellekli PID ile sıfır-boşta-yük takibi ve Ayarlar aç/kapa anahtarı.
@@ -55,17 +62,17 @@
   - Tam çerçevesiz Dock ve Masaüstü Stüdyo Müzik Çubuğu (`0:00 —●—— 2:21` gerçek WinRT GSMTC zaman çizelgesi + canlı sürüklenebilir `mediaSeek` sarıcı, buzlu cam kontroller, ses seviyesi göstergesi).
   - İki satırlı Stüdyo Hava Durumu / Pil / CPU-RAM Dock widget'ları, başparmak topuzlu ince ses/parlaklık kaydırıcıları ve Dinamik Ada Canlı Sahne mini zaman çubuğu.
 
-- **10 Özgün Kabuk Tasarım Mimarisi (Renklerden Bağımsız):** `Tahoe Cam`, `Nothing Donanım`, `Linear Stüdyo` *(ultra-ince `40 px` WorkArea)*, `Vision Küre`, `Arc Bölünmüş`, `Braun Atölye`, `Swiss Editoryal`, `Cockpit HUD`, `Fluent Mica` ve `Zen Hayalet` — her biri özgün yerleşim, kart geometrisi ve etkileşim diliyle gelir.
+- **6 Uyumlu Kabuk Tasarım Mimarisi (Tüm Yüzeylerde Ortak Dil):** `Tahoe Cam`, `Fluent Mica`, `Linear Stüdyo` *(ultra-ince `40 px` WorkArea)*, `Arc Bölünmüş`, `Braun Atölye` ve `Zen Hayalet` — her biri Crown, Dock ve Masaüstü Widget'larında tutarlı yerleşim, kart geometrisi ve etkileşim diliyle çalışır (emekliye ayrılan eski mimari kimlikleri otomatik göç edilir).
 - **Yeni Nesil Dinamik Ada (`Aurora Crown`) & 4 Sekmeli Canlı Sahne:**
   - **8 Ada Stili + 5 Boşta Modu:** `Sıvı Hap`, `Mac Çentik`, `İkili Kapsül`, `Ufuk Çizgisi`, `Nothing Kapsül`, `Yörünge Halka`, `Stüdyo Şerit`, `Gizli Ufuk`; boşta `Medya Ortamı`, `Otomatik Gizli`, `Hava Durumu`, `Sistem Nabzı` veya `Minimal Marka` modları.
   - **Canlı Sahne & Donanım OSD HUD:** Medya/Bluetooth/Gizlilik LED ve `Canlı Sahne · Hızlı Kontrol · Araçlar · Telemetri` sekmeleri; CoreAudio (`<2 ms`) geri çağrımı ve donanım OSD HUD.
-- **Alt Dock'tan Açılan OmniSearch & Gerçek Windows 11 Sistem Tepsisi:**
-  - **Alt Dock Üstü Arama (`#omnibar`):** Başlat/Ara'ya basınca üst Dinamik Ada açılmadan doğrudan alt Dock'un hemen üzerinde açılır; 300+ Win32/MSIX uygulama, yerel dosya, hesap makinesi ve birim çevirici.
-  - **Gerçek Windows 11 Sistem Tepsisi (`NotifyIconSettings`):** `GlobalProtect`, `MuMuPlayer`, `RustWTM`, `WhatsApp`, `Spotify`, `Teams`, `Docker Desktop` dahil 32 arka plan tepsi uygulaması gerçek ikonlarıyla listelenir; tıklandığında önce açık pencereye odaklanır, yoksa AUMID/EXE başlatır.
-- **28 Masaüstü Widget Türü & 15 4-Bölgeli Sürükle-Bırak Dock Widget'ı:**
-  - `HWND_BOTTOM` arka plan widget motoru (28 desteklenen widget türü: `Saat`, `Vinil/Cam/Stüdyo Müzik`, `AI Kota ChatGPT/Gemini/Claude DPAPI şifreli`, `Bluetooth & Laptop Pil`, `Hava Durumu`, `Sistem Telemetri`, `Takvim`, `Yapışkan Not`, `Odak`, `Başlatıcı`, `Günlük Özet`, `Dünya Saati`, `Hava Tahmin Şeridi`, `Alışkanlık Halkası`, `Pomodoro`, `Döviz Kuru` vb. — 6 malzeme yüzeyi, boş masaüstünde `%100` tıklama geçirgen).
-  - Alt Dock üzerinde `En Sol / Uyg. Solu / Uyg. Sağ / En Sağ` bölgelerine sürüklenebilen 15 Dock widget'ı + 4 çoklu pencere dallanma stili (`Dendritic Küre`, `3D Yelpaze`, `Win11 Kartlar`, `Prism Arc`).
-- **26 WCAG AA+ Tema + 2D HSV Canlı Özelleştirici + Duvar Kağıdı Vurgu Rengi:** Her tema için bağımsız kaydedilen renk, opaklık ve otomatik duvar kağıdı kontrast uyarlaması.
+- **Birleşik OmniSearch (`AuroraOmni`) & Gerçek Windows 11 Sistem Tepsisi:**
+  - **Crown & Alt Dock Ortak Arama (`omni.js`):** Özyinelemeli-iniş (`eval`-siz) AST hesap makinesi, birim/döviz çevirici, DST uyumlu dünya saatleri, 300+ Win32/MSIX uygulama, yerel dosya ve `>` sistem komutları.
+  - **Gerçek Windows 11 Sistem Tepsisi (`NotifyIconSettings`):** Arka plan tepsi uygulamaları gerçek ikonlarıyla listelenir; tıklandığında önce açık pencereye odaklanır, yoksa AUMID/EXE başlatır.
+- **19 Masaüstü Widget Türü & 15 4-Bölgeli Sürükle-Bırak Dock Widget'ı:**
+  - `HWND_BOTTOM` arka plan widget motoru (19 küratörlü widget türü: `Saat`, `Medya Stüdyo`, `Hava Durumu (Open-Meteo şehir arama)`, `Pil & BT Çoklu Halka`, `Sistem Kokpiti`, `Uygulama Ses Mikseri`, `Masaüstü Pano & Dosya`, `Günlük Özet`, `Etkileşimli Aylık Takvim`, `Hızlı Not`, `Görev Listesi`, `Odak Zamanlayıcı`, `Hızlı Başlatıcı`, `Piyasa & Döviz`, `Widget Başına Geri Sayım`, `Sanat Fotoğraf Çerçevesi`, `Odak Aktivite Halkaları`, `Yerel AI Monitör`, `Dürüst 3 Katmanlı AI Kota (API / CLI Log / Sayaç, DPAPI şifreli)` — çoklu monitör masaüstü widget monitör seçicisi ve boş masaüstünde `%100` tıklama geçirgenliği).
+  - Yatay ve **dikey (`Sol` / `Sağ`) Dock** üzerinde `En Sol / Uyg. Solu / Uyg. Sağ / En Sağ` bölgelerine sürüklenebilen 15 Dock widget'ı (canlı `GetIfTable2` ağ Mbps hızı dahil) + 4 çoklu pencere dallanma stili (`Dendritic Küre`, `3D Yelpaze`, `Win11 Kartlar`, `Prism Arc`).
+- **14 Küratörlü WCAG AA+/AAA Tema + Kesin Kontrast Mürekkep Seçimi:** Eski tema kimlikleri için geriye dönük uyumlu takma ad desteği, `pick_readable_ink` ile kesin WCAG kontrast seçimi, 2D HSV canlı özelleştirici ve duvar kağıdı vurgu rengi uyarlaması.
 - **Endüstriyel Odak & Tek Tık Dış Kapanma (`v7.2.0`):**
   - `Alt+Tab` sırasında `VK_MENU` koruması ve senkron `ShowWindow` blokajı olmadan anında odak geçişi; tam ekran video algılamasında `XamlExplorerHostIslandWindow` / `MultitaskingViewFrame` istisnası.
   - Alt Tepsi dahil **tüm Dock ve Crown açılır menüleri** dışarıya veya Dock boşluğuna yapılan ilk tıklamada anında kapanır ve klavye odağını aktif pencereye geri bırakır.
@@ -121,10 +128,10 @@
 
 ## Tek Tık Kurulum & Otomatik Yükseltme (Windows 11 x64 — ~3.7 MB)
 
-1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.3.5-x64.exe`** dosyasını indirin.
+1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.4.0-x64.exe`** dosyasını indirin.
 2. Çift tıklayıp **"Kurulumu Başlat"** butonuna basın — **Yönetici izni (UAC) veya .NET kurulumu gerekmez** (~2 saniyede kurulur).
 3. **Eski Sürümlerden (`v2.x` .NET ve `v3.x+` Rust) Yükseltme:**
-   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.3.5`'i SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
+   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.4.0`'ı SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
    - `%LOCALAPPDATA%\ProjectAurora\data\` içindeki tüm ayarlarınız, sabit uygulamalarınız, widget yerleşiminiz, pano kasası ve ajandanız **%100 korunur**.
 
 ---
@@ -132,14 +139,12 @@
 ## Saf Rust Modüler Workspace Mimarisi (`aurora-rs/`)
 
 ```text
-aurora-rs/ (8 Crate — Rust Stable + Win32 Native + Direct2D/DirectComposition + Shared WebView2)
-├── crates/aurora-core/      # 10 kabuk mimarisi, 26 WCAG AA+ tema, WorkArea fiziği, modeller, omni hesap/DST/fuzzy
-├── crates/aurora-storage/   # Atomik JSON, havuzlu WAL SQLite (aurora.db, clipboard_vault.db), katı SHA-256 güncelleyici
-├── crates/aurora-render/    # Direct3D 11 / Direct2D 1.3 / DirectComposition motoru (OCR/GIF/Snap + aurora-setup)
-├── crates/aurora-ui/        # Taffy Flexbox/Grid, HitTree, Türkçe UTF-8 metin girişi yardımcıları
-├── crates/aurora-win32/     # Native AppBar, CoreAudio, DDC/CI EDID, Live Bluetooth, GSMTC, NotifyIconSettings, OCR/GIF/QR
-├── crates/aurora-surfaces/  # Yüzey durum modelleri, veri köprüsü ve çoklu tema demo düzeni
-├── crates/aurora-app/       # Hibrit Rust konağı (`aurora.exe`), tek paylaşımlı WebView2, Watchdog, Crown/Dock/Widgets UI
+aurora-rs/ (6 Crate — Rust Stable + Win32 Native + Direct2D/DirectComposition + Shared WebView2)
+├── crates/aurora-core/      # 6 kabuk mimarisi, 8 ada stili, 14 WCAG AA+/AAA tema + aliaslar, 19 masaüstü / 15 dock widget modeli, WorkArea fiziği, omni calc/DST/fuzzy
+├── crates/aurora-storage/   # Atomik JSON, havuzlu WAL SQLite (aurora.db, clipboard_vault.db), ön-doğrulamalı HTTPS + SHA-256 güncelleyici
+├── crates/aurora-render/    # Direct3D 11 / Direct2D 1.3 / DirectComposition motoru (OCR/GIF/Snap + ikon çıkarımı + aurora-setup)
+├── crates/aurora-win32/     # Native AppBar (TaskbarCreated), CoreAudio, BrightnessController RAII Arc, Live BT, GSMTC, NotifyIconSettings, GetIfTable2 Mbps, DPAPI AI kota, pano gizliliği
+├── crates/aurora-app/       # Hibrit Rust konağı (`aurora.exe`), tek paylaşımlı WebView2, CSP + ProcessFailed kurtarma, ui/shared/{tokens.css,common.js,omni.js}, Crown/Dock/Widgets UI
 └── crates/aurora-setup/     # ~3.7 MB zstd-19 gömülü atomik retry sıfır-UAC kurulum & kaldırma sihirbazı
 ```
 
@@ -153,7 +158,7 @@ cargo clippy --manifest-path .\aurora-rs\Cargo.toml --workspace --all-targets --
 cargo test --manifest-path .\aurora-rs\Cargo.toml --workspace
 
 # Tek dosya zstd-19 kurulum paketi ve SHA-256 manifesti (dist/)
-.\Build-Installer.ps1 -Version "8.3.5"
+.\Build-Installer.ps1 -Version "8.4.0"
 ```
 
 Diğer belgeler: [Sürüm Notları](RELEASE_NOTES.md) · [Mimari Özeti](docs/Architecture/Architecture_Overview.md) · [Kurulum & Dağıtım](docs/Product/Tek_Tik_Kurulum_ve_Dagitim_Kilavuzu.md) · [Kod İmzalama](docs/Kod-Imzalama-ve-Dagitim.md) · [Görev Çubuğu Kurtarma](docs/QA/Native_Taskbar_Recovery_Guide.md) · [ADR-013 Saf Rust](docs/ADR/ADR-013-Pure-Rust-Hybrid-Shell-Evolution.md)

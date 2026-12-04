@@ -24,7 +24,7 @@ if ([string]::IsNullOrWhiteSpace($Version) -and (Test-Path $manifestCargo)) {
         $Version = $Matches[1].Trim()
     }
 }
-if ([string]::IsNullOrWhiteSpace($Version)) { $Version = "8.3.5" }
+if ([string]::IsNullOrWhiteSpace($Version)) { $Version = "8.4.0" }
 
 $semver = $Version.Trim().TrimStart('v', 'V')
 $parts  = $semver.Split('.')
@@ -46,7 +46,7 @@ if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
     }
 }
 if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
-    $ReleaseNotes = "Project Aurora v$semver — Saf Rust Win32 + Tek Paylaşımlı WebView2 masaüstü kabuğu: 10 kabuk mimarisi, 8 Dinamik Ada stili, 26 tema, 28 masaüstü & 15 Dock widget'ı ve v2.x/v3.x+ sorunsuz otomatik yükseltme."
+    $ReleaseNotes = "Project Aurora v$semver — 6-crate Saf Rust Win32 + Tek Paylaşımlı WebView2 masaüstü kabuğu: 6 kabuk mimarisi, 8 Dinamik Ada stili, 14 WCAG AA+/AAA tema, 19 masaüstü & 15 Dock widget'ı ve v2.x/v3.x+ sorunsuz otomatik yükseltme."
 }
 
 $distDir = Join-Path $root "dist"
