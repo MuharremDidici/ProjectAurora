@@ -5694,6 +5694,858 @@ body.arch-aurora-halo #omnibar {
     box-shadow: var(--shadow-shell), 0 0 22px -8px rgba(var(--a1-rgb), 0.34) !important;
 }
 
+/* 21. BENTO BRICKS (Bento Blokları) — Interlocking Modular Bento Mosaic + Elevated Running Tiles */
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 8px !important;
+}
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) #dockBar:not(.tucked):not([data-dock-layout="measure"]) {
+    width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
+    height: auto !important; min-height: 0 !important; padding: 0 !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    pointer-events: none !important; gap: 6px !important; align-items: center !important;
+}
+body.arch-bento-bricks #dockBar:not(.tucked)::after { display: none !important; }
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left {
+    pointer-events: auto;
+    height: calc(46px * var(--ds));
+    padding: 0 calc(10px * var(--ds));
+    border-radius: 18px 8px 8px 18px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center {
+    pointer-events: auto;
+    height: calc(46px * var(--ds));
+    padding: 0 calc(10px * var(--ds));
+    border-radius: 10px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    pointer-events: auto;
+    height: calc(46px * var(--ds));
+    padding: 0 calc(10px * var(--ds));
+    border-radius: 8px 18px 18px 8px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-left,
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-center,
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-right {
+    height: calc(39px * var(--ds));
+}
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-left,
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-center,
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-right {
+    height: calc(54px * var(--ds));
+}
+body.arch-bento-bricks.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
+body.arch-bento-bricks.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 rgba(255, 255, 255, 0.94) !important;
+}
+body.arch-bento-bricks.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center {
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-2)) !important;
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 rgba(255, 255, 255, 0.96) !important;
+}
+body.arch-bento-bricks #dockBar:not(.tucked) .start-btn,
+body.arch-bento-bricks #dockBar:not(.tucked) .tray-btn,
+body.arch-bento-bricks #dockBar:not(.tucked) .dock-tray-chevron,
+body.arch-bento-bricks #dockBar:not(.tucked) .dock-status-pill,
+body.arch-bento-bricks #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-bento-bricks #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean),
+body.arch-bento-bricks #dockBar:not(.tucked) .folder-chip,
+body.arch-bento-bricks #dockBar:not(.tucked) .dw-add-btn,
+body.arch-bento-bricks #dockBar:not(.tucked) .dock-v-btn,
+body.arch-bento-bricks #dockBar:not(.tucked) .dock-pin-btn {
+    border-radius: 9px !important;
+    color: var(--text-1) !important;
+}
+body.arch-bento-bricks #dockBar:not(.tucked) .start-btn:hover,
+body.arch-bento-bricks #dockBar:not(.tucked) .start-btn.active {
+    background: var(--accent-1) !important;
+    color: var(--accent-ink) !important;
+    border-color: var(--accent-1) !important;
+}
+body.arch-bento-bricks #dockBar:not(.tucked) .dock-item {
+    border-radius: 9px !important;
+    color: var(--text-1) !important;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    box-shadow: none !important;
+}
+body.arch-bento-bricks #dockBar:not(.tucked) .dock-item:hover {
+    background: var(--bg-card-hover) !important;
+    border-color: var(--border-subtle) !important;
+}
+body.arch-bento-bricks #dockBar:not(.tucked) .dock-item.running {
+    background: var(--surface-elevated) !important;
+    border: 1px solid var(--border-subtle) !important;
+    box-shadow: 0 4px 10px -3px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+body.arch-bento-bricks.mode-light #dockBar:not(.tucked) .dock-item.running {
+    box-shadow: 0 3px 8px -2px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.94) !important;
+}
+body.arch-bento-bricks #dockBar:not(.tucked) .dock-item.active {
+    background: linear-gradient(180deg, rgba(var(--a1-rgb), 0.16), var(--surface-elevated)) !important;
+    border: 1.5px solid var(--accent-1) !important;
+    box-shadow: 0 4px 12px -3px rgba(var(--a1-rgb), 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+body.arch-bento-bricks:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    top: -1px !important; bottom: auto !important; left: 50% !important;
+    transform: translateX(-50%) !important;
+    width: 14px !important; height: 3px !important;
+    border-radius: 0 0 3px 3px !important;
+    background: var(--accent-1) !important;
+    box-shadow: 0 0 8px var(--accent-glow) !important;
+}
+body.arch-bento-bricks.edge-left #dockBar:not(.tucked),
+body.arch-bento-bricks.edge-right #dockBar:not(.tucked) {
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    padding: 0 !important; min-width: 0 !important; gap: 6px !important;
+}
+body.arch-bento-bricks.edge-left #dockBar:not(.tucked) .bar-zone-left,
+body.arch-bento-bricks.edge-right #dockBar:not(.tucked) .bar-zone-left {
+    width: calc(54px * var(--ds));
+    padding: calc(7px * var(--ds)) calc(5px * var(--ds));
+    border-radius: 18px 18px 8px 8px !important;
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+body.arch-bento-bricks.edge-left #dockBar:not(.tucked) .bar-zone-center,
+body.arch-bento-bricks.edge-right #dockBar:not(.tucked) .bar-zone-center {
+    width: calc(54px * var(--ds));
+    padding: calc(7px * var(--ds)) calc(5px * var(--ds));
+    border-radius: 10px !important;
+    background: linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+body.arch-bento-bricks.edge-left #dockBar:not(.tucked) .bar-zone-right,
+body.arch-bento-bricks.edge-right #dockBar:not(.tucked) .bar-zone-right {
+    width: calc(54px * var(--ds));
+    padding: calc(7px * var(--ds)) calc(5px * var(--ds));
+    border-radius: 8px 8px 18px 18px !important;
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+body.arch-bento-bricks.mode-light.edge-left #dockBar:not(.tucked) .bar-zone-left,
+body.arch-bento-bricks.mode-light.edge-left #dockBar:not(.tucked) .bar-zone-center,
+body.arch-bento-bricks.mode-light.edge-left #dockBar:not(.tucked) .bar-zone-right,
+body.arch-bento-bricks.mode-light.edge-right #dockBar:not(.tucked) .bar-zone-left,
+body.arch-bento-bricks.mode-light.edge-right #dockBar:not(.tucked) .bar-zone-center,
+body.arch-bento-bricks.mode-light.edge-right #dockBar:not(.tucked) .bar-zone-right {
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 rgba(255, 255, 255, 0.94) !important;
+}
+body.arch-bento-bricks.edge-left #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    left: -1px !important; right: auto !important; top: 50% !important; bottom: auto !important;
+    transform: translateY(-50%) !important;
+    width: 3px !important; height: 14px !important;
+    border-radius: 0 3px 3px 0 !important;
+    background: var(--accent-1) !important;
+}
+body.arch-bento-bricks.edge-right #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    right: -1px !important; left: auto !important; top: 50% !important; bottom: auto !important;
+    transform: translateY(-50%) !important;
+    width: 3px !important; height: 14px !important;
+    border-radius: 3px 0 0 3px !important;
+    background: var(--accent-1) !important;
+}
+body.arch-bento-bricks .dock-pop,
+body.arch-bento-bricks #omnibar {
+    border-radius: 16px !important;
+}
+
+/* 22. LEICA DIAL (Leica Optik) — Machined Anodized Capsule + Micro-Knurled Bevels + Optical Reticles */
+body.arch-leica-dial:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 8px !important;
+}
+body.arch-leica-dial:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
+    width: fit-content; max-width: calc(100vw - 24px) !important;
+    height: calc(50px * var(--ds)) !important; min-height: calc(50px * var(--ds)) !important;
+    padding: 0 calc(16px * var(--ds)) !important;
+}
+body.arch-leica-dial:not(.edge-left):not(.edge-right) #dockBar.has-center-scroll:not(.pinned-bar):not(.tucked) {
+    width: calc(100vw - 24px) !important;
+}
+body.arch-leica-dial:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-compact {
+    height: calc(44px * var(--ds)) !important; min-height: calc(44px * var(--ds)) !important;
+}
+body.arch-leica-dial:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-cozy {
+    height: calc(56px * var(--ds)) !important; min-height: calc(56px * var(--ds)) !important;
+}
+body.arch-leica-dial #dockBar:not(.pinned-bar):not(.tucked) {
+    border-radius: 14px !important;
+    background: linear-gradient(180deg, var(--bg-glass-2) 0%, var(--bg-glass-1) 52%, var(--bg-glass-2) 100%) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -1px 0 rgba(0, 0, 0, 0.36) !important;
+}
+body.arch-leica-dial.mode-light #dockBar:not(.pinned-bar):not(.tucked) {
+    background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--bg-glass-1) 55%, var(--bg-glass-2) 100%) !important;
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 #FFFFFF, inset 0 -1px 0 rgba(15, 23, 42, 0.14) !important;
+}
+body.arch-leica-dial:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
+    content: '';
+    position: absolute; top: 1px; left: 16px; right: 16px; height: 2.5px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.28) 0 1.5px, transparent 1.5px 4.5px);
+    pointer-events: none; z-index: 2;
+}
+body.arch-leica-dial:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::after {
+    display: block !important;
+    content: '';
+    position: absolute; inset: auto 16px 1px 16px; height: 2.5px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.42) 0 1.5px, rgba(255, 255, 255, 0.14) 1.5px 3px, transparent 3px 4.5px);
+    pointer-events: none; z-index: 2;
+}
+body.arch-leica-dial.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
+    background: repeating-linear-gradient(90deg, rgba(15, 23, 42, 0.20) 0 1.5px, rgba(255, 255, 255, 0.72) 1.5px 3px, transparent 3px 4.5px);
+}
+body.arch-leica-dial.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::after {
+    background: repeating-linear-gradient(90deg, rgba(15, 23, 42, 0.24) 0 1.5px, transparent 1.5px 4.5px);
+}
+body.arch-leica-dial #dockBar:not(.tucked) .dock-item,
+body.arch-leica-dial #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean),
+body.arch-leica-dial #dockBar:not(.tucked) .tray-btn,
+body.arch-leica-dial #dockBar:not(.tucked) .dock-tray-chevron,
+body.arch-leica-dial #dockBar:not(.tucked) .dock-status-pill,
+body.arch-leica-dial #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-leica-dial #dockBar:not(.tucked) .folder-chip,
+body.arch-leica-dial #dockBar:not(.tucked) .dw-add-btn,
+body.arch-leica-dial #dockBar:not(.tucked) .dock-v-btn,
+body.arch-leica-dial #dockBar:not(.tucked) .dock-pin-btn {
+    border-radius: 9px !important;
+    color: var(--text-1) !important;
+}
+body.arch-leica-dial #dockBar:not(.tucked) .start-btn {
+    border-radius: 50% !important;
+    background: var(--bg-card) !important;
+    border: 1px solid var(--border-rim) !important;
+    color: var(--text-1) !important;
+}
+body.arch-leica-dial #dockBar:not(.tucked) .start-btn.start-capsule {
+    border-radius: 9px !important;
+}
+body.arch-leica-dial #dockBar:not(.tucked) .start-btn:hover,
+body.arch-leica-dial #dockBar:not(.tucked) .start-btn.active {
+    background: var(--accent-1) !important;
+    color: var(--accent-ink) !important;
+    border-color: var(--accent-1) !important;
+}
+body.arch-leica-dial #dockBar:not(.tucked) .dock-item:hover {
+    background: var(--bg-card-hover) !important;
+    border-color: var(--border-rim) !important;
+}
+body.arch-leica-dial #dockBar:not(.tucked) .dock-item.active {
+    border-color: transparent !important;
+    background-color: rgba(var(--a1-rgb), 0.09) !important;
+    background-image:
+        linear-gradient(var(--accent-1), var(--accent-1)),
+        linear-gradient(var(--accent-1), var(--accent-1)),
+        linear-gradient(var(--accent-1), var(--accent-1)),
+        linear-gradient(var(--accent-1), var(--accent-1)),
+        linear-gradient(var(--accent-1), var(--accent-1)),
+        linear-gradient(var(--accent-1), var(--accent-1)),
+        linear-gradient(var(--accent-1), var(--accent-1)),
+        linear-gradient(var(--accent-1), var(--accent-1)) !important;
+    background-size: 6px 1.5px, 1.5px 6px, 6px 1.5px, 1.5px 6px, 6px 1.5px, 1.5px 6px, 6px 1.5px, 1.5px 6px !important;
+    background-position: top left, top left, top right, top right, bottom left, bottom left, bottom right, bottom right !important;
+    background-repeat: no-repeat !important;
+    box-shadow: 0 0 12px -4px rgba(var(--a1-rgb), 0.34) !important;
+}
+body.arch-leica-dial #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    width: 5px !important; height: 5px !important;
+    border-radius: 50% !important;
+    background: var(--accent-1) !important;
+    box-shadow: 0 0 0 1px var(--bg-glass-2), 0 0 7px var(--accent-glow) !important;
+}
+body.arch-leica-dial:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    bottom: -1px !important;
+}
+body.arch-leica-dial .num,
+body.arch-leica-dial .dock-clock-time,
+body.arch-leica-dial .dw-ed-time,
+body.arch-leica-dial .dock-status-pill,
+body.arch-leica-dial .dock-clock-pill {
+    font-family: var(--font-mono) !important;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.03em;
+}
+body.arch-leica-dial.edge-left #dockBar:not(.tucked),
+body.arch-leica-dial.edge-right #dockBar:not(.tucked) {
+    border-radius: 14px !important;
+    padding: calc(14px * var(--ds)) calc(9px * var(--ds)) !important;
+    background: linear-gradient(90deg, var(--bg-glass-2) 0%, var(--bg-glass-1) 52%, var(--bg-glass-2) 100%) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+body.arch-leica-dial.mode-light.edge-left #dockBar:not(.tucked),
+body.arch-leica-dial.mode-light.edge-right #dockBar:not(.tucked) {
+    background: linear-gradient(90deg, var(--surface-elevated) 0%, var(--bg-glass-1) 55%, var(--bg-glass-2) 100%) !important;
+}
+body.arch-leica-dial.edge-left #dockBar:not(.tucked)::before,
+body.arch-leica-dial.edge-right #dockBar:not(.tucked)::before {
+    content: '';
+    position: absolute; top: 14px; bottom: 14px; left: 1px; width: 2.5px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0 1.5px, transparent 1.5px 4.5px);
+    pointer-events: none; z-index: 2;
+}
+body.arch-leica-dial.edge-left #dockBar:not(.tucked)::after,
+body.arch-leica-dial.edge-right #dockBar:not(.tucked)::after {
+    display: block !important;
+    content: '';
+    position: absolute; inset: 14px 1px 14px auto; width: 2.5px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(180deg, rgba(0, 0, 0, 0.40) 0 1.5px, rgba(255, 255, 255, 0.14) 1.5px 3px, transparent 3px 4.5px);
+    pointer-events: none; z-index: 2;
+}
+body.arch-leica-dial.mode-light.edge-left #dockBar:not(.tucked)::before,
+body.arch-leica-dial.mode-light.edge-right #dockBar:not(.tucked)::before {
+    background: repeating-linear-gradient(180deg, rgba(15, 23, 42, 0.20) 0 1.5px, transparent 1.5px 4.5px);
+}
+body.arch-leica-dial.mode-light.edge-left #dockBar:not(.tucked)::after,
+body.arch-leica-dial.mode-light.edge-right #dockBar:not(.tucked)::after {
+    background: repeating-linear-gradient(180deg, rgba(15, 23, 42, 0.24) 0 1.5px, transparent 1.5px 4.5px);
+}
+body.arch-leica-dial.edge-left #dockBar:not(.tucked) .dock-item.active .dock-dot { left: -1px !important; }
+body.arch-leica-dial.edge-right #dockBar:not(.tucked) .dock-item.active .dock-dot { right: -1px !important; }
+body.arch-leica-dial .dock-pop,
+body.arch-leica-dial #omnibar {
+    border-radius: 14px !important;
+    border: 1px solid var(--border-rim) !important;
+}
+
+/* 23. KINETIC WAVE (Kinetik Dalga) — Pillowed Organic Ceramic Capsule + Dimpled Pebble Cradles */
+@keyframes kineticAura {
+    0%, 100% {
+        box-shadow: 0 4px 12px -2px rgba(var(--a1-rgb), 0.34), inset 0 1.5px 2px rgba(255, 255, 255, 0.34);
+    }
+    50% {
+        box-shadow: 0 6px 18px -1px rgba(var(--a1-rgb), 0.52), inset 0 1.5px 3px rgba(255, 255, 255, 0.44);
+    }
+}
+body.arch-kinetic-wave:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 8px !important;
+}
+body.arch-kinetic-wave:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
+    width: fit-content; max-width: calc(100vw - 24px) !important;
+    height: calc(52px * var(--ds)) !important; min-height: calc(52px * var(--ds)) !important;
+    padding: 0 calc(16px * var(--ds)) !important;
+}
+body.arch-kinetic-wave:not(.edge-left):not(.edge-right) #dockBar.has-center-scroll:not(.pinned-bar):not(.tucked) {
+    width: calc(100vw - 24px) !important;
+}
+body.arch-kinetic-wave:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-compact {
+    height: calc(44px * var(--ds)) !important; min-height: calc(44px * var(--ds)) !important;
+}
+body.arch-kinetic-wave:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-cozy {
+    height: calc(58px * var(--ds)) !important; min-height: calc(58px * var(--ds)) !important;
+}
+body.arch-kinetic-wave #dockBar:not(.pinned-bar):not(.tucked) {
+    border-radius: 28px !important;
+    background: linear-gradient(175deg, var(--surface-elevated) 0%, var(--bg-glass-1) 54%, var(--bg-glass-2) 100%) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow:
+        var(--shadow-shell),
+        inset 0 2px 3px rgba(255, 255, 255, 0.22),
+        inset 0 -3px 6px rgba(0, 0, 0, 0.34) !important;
+}
+body.arch-kinetic-wave.mode-light #dockBar:not(.pinned-bar):not(.tucked) {
+    background: linear-gradient(175deg, var(--surface-elevated) 0%, var(--bg-glass-1) 60%, var(--bg-glass-2) 100%) !important;
+    box-shadow:
+        var(--shadow-shell),
+        inset 0 2px 3px #FFFFFF,
+        inset 0 -3px 6px rgba(15, 23, 42, 0.09) !important;
+}
+body.arch-kinetic-wave #dockBar:not(.pinned-bar):not(.tucked)::after { display: none !important; }
+body.arch-kinetic-wave #dockBar:not(.tucked) .start-btn,
+body.arch-kinetic-wave #dockBar:not(.tucked) .tray-btn,
+body.arch-kinetic-wave #dockBar:not(.tucked) .dock-tray-chevron,
+body.arch-kinetic-wave #dockBar:not(.tucked) .dock-status-pill,
+body.arch-kinetic-wave #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-kinetic-wave #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean),
+body.arch-kinetic-wave #dockBar:not(.tucked) .folder-chip,
+body.arch-kinetic-wave #dockBar:not(.tucked) .dw-add-btn,
+body.arch-kinetic-wave #dockBar:not(.tucked) .dock-v-btn,
+body.arch-kinetic-wave #dockBar:not(.tucked) .dock-pin-btn {
+    border-radius: 16px !important;
+    color: var(--text-1) !important;
+}
+body.arch-kinetic-wave #dockBar:not(.tucked) .start-btn:hover,
+body.arch-kinetic-wave #dockBar:not(.tucked) .start-btn.active {
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2)) !important;
+    color: var(--accent-ink) !important;
+    border-color: transparent !important;
+}
+body.arch-kinetic-wave #dockBar:not(.tucked) .dock-item {
+    border-radius: 16px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.18), rgba(255, 255, 255, 0.04)) !important;
+    border: 1px solid rgba(255, 255, 255, 0.07) !important;
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.36), inset 0 -1px 1px rgba(255, 255, 255, 0.10) !important;
+    transition: transform 0.20s var(--spring), background 0.18s var(--ease), box-shadow 0.20s var(--ease), border-color 0.18s !important;
+}
+body.arch-kinetic-wave.mode-light #dockBar:not(.tucked) .dock-item {
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.06), rgba(255, 255, 255, 0.38)) !important;
+    border-color: rgba(15, 23, 42, 0.07) !important;
+    box-shadow: inset 0 2px 4px rgba(15, 23, 42, 0.11), inset 0 -1px 2px #FFFFFF !important;
+}
+body.arch-kinetic-wave #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateY(-3px) scale(1.04) !important;
+    background: linear-gradient(175deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border-color: var(--border-rim) !important;
+    box-shadow:
+        0 7px 14px -4px rgba(0, 0, 0, 0.48),
+        inset 0 1.5px 2px rgba(255, 255, 255, 0.24),
+        inset 0 -2px 3px rgba(0, 0, 0, 0.22) !important;
+}
+body.arch-kinetic-wave.mode-light #dockBar:not(.tucked) .dock-item:hover {
+    box-shadow:
+        0 7px 14px -4px rgba(15, 23, 42, 0.16),
+        inset 0 2px 2px #FFFFFF,
+        inset 0 -2px 3px rgba(15, 23, 42, 0.06) !important;
+}
+body.arch-kinetic-wave #dockBar:not(.tucked) .dock-item.active {
+    background: radial-gradient(circle at 50% 28%, rgba(var(--a1-rgb), 0.26), var(--surface-elevated) 78%) !important;
+    border: 1px solid rgba(var(--a1-rgb), 0.50) !important;
+    animation: kineticAura 3.4s ease-in-out infinite;
+}
+body.arch-kinetic-wave.mode-light #dockBar:not(.tucked) .dock-item.active {
+    background: radial-gradient(circle at 50% 28%, rgba(var(--a1-rgb), 0.16), var(--surface-elevated) 78%) !important;
+    border-color: rgba(var(--a1-rgb), 0.44) !important;
+}
+body.arch-kinetic-wave #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    width: 10px !important; height: 3.5px !important;
+    border-radius: 999px !important;
+    bottom: -1px !important;
+    background: linear-gradient(90deg, var(--accent-1), var(--accent-2)) !important;
+    box-shadow: 0 0 8px var(--accent-glow) !important;
+}
+body.arch-kinetic-wave.edge-left #dockBar:not(.tucked),
+body.arch-kinetic-wave.edge-right #dockBar:not(.tucked) {
+    border-radius: 28px !important;
+    padding: calc(14px * var(--ds)) calc(7px * var(--ds)) !important;
+}
+body.arch-kinetic-wave.edge-left #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateX(3px) scale(1.04) !important;
+}
+body.arch-kinetic-wave.edge-right #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateX(-3px) scale(1.04) !important;
+}
+body.arch-kinetic-wave.edge-left #dockBar:not(.tucked) .dock-item.active .dock-dot,
+body.arch-kinetic-wave.edge-right #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    width: 3.5px !important; height: 10px !important;
+    background: linear-gradient(180deg, var(--accent-1), var(--accent-2)) !important;
+}
+body.arch-kinetic-wave .dock-pop,
+body.arch-kinetic-wave #omnibar {
+    border-radius: 24px !important;
+}
+
+/* 24. FLOATING CARDS (Yüzen Kartlar) — Independent Upright Micro-Cards + Stacked Running Deck */
+body.arch-floating-cards:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 9px !important;
+    overflow: visible !important;
+}
+body.arch-floating-cards:not(.edge-left):not(.edge-right) #dockBar:not(.tucked):not([data-dock-layout="measure"]) {
+    overflow: visible !important;
+    width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
+    height: auto !important; min-height: 0 !important; padding: 0 !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    pointer-events: none !important; gap: 10px !important; align-items: flex-end !important;
+}
+body.arch-floating-cards #dockBar:not(.tucked)::after { display: none !important; }
+body.arch-floating-cards:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
+body.arch-floating-cards:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    pointer-events: auto;
+    height: calc(44px * var(--ds));
+    padding: 0 calc(10px * var(--ds));
+    border-radius: 14px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(175deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+body.arch-floating-cards.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
+body.arch-floating-cards.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 #FFFFFF !important;
+}
+body.arch-floating-cards:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-left,
+body.arch-floating-cards:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-right {
+    height: calc(38px * var(--ds));
+}
+body.arch-floating-cards:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-left,
+body.arch-floating-cards:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-right {
+    height: calc(50px * var(--ds));
+}
+body.arch-floating-cards:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center {
+    pointer-events: auto;
+    height: calc(48px * var(--ds));
+    padding: 0 calc(6px * var(--ds));
+    gap: 7px !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    overflow: visible !important;
+}
+body.arch-floating-cards:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center.center-scroll {
+    padding-top: 14px !important; margin-top: -14px !important;
+    padding-bottom: 10px !important; margin-bottom: -10px !important;
+}
+body.arch-floating-cards #dockBar:not(.tucked) .start-btn,
+body.arch-floating-cards #dockBar:not(.tucked) .tray-btn,
+body.arch-floating-cards #dockBar:not(.tucked) .dock-tray-chevron,
+body.arch-floating-cards #dockBar:not(.tucked) .dock-status-pill,
+body.arch-floating-cards #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-floating-cards #dockBar:not(.tucked) .folder-chip,
+body.arch-floating-cards #dockBar:not(.tucked) .dw-add-btn,
+body.arch-floating-cards #dockBar:not(.tucked) .dock-v-btn,
+body.arch-floating-cards #dockBar:not(.tucked) .dock-pin-btn {
+    border-radius: 10px !important;
+    color: var(--text-1) !important;
+}
+body.arch-floating-cards #dockBar:not(.tucked) .start-btn:hover,
+body.arch-floating-cards #dockBar:not(.tucked) .start-btn.active {
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2)) !important;
+    color: var(--accent-ink) !important;
+    border-color: transparent !important;
+}
+body.arch-floating-cards #dockBar:not(.tucked) .bar-zone-center .dw-pill,
+body.arch-floating-cards #dockBar:not(.tucked) .bar-zone-center .acc-head {
+    border-radius: 12px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(175deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+body.arch-floating-cards #dockBar:not(.tucked) .bar-zone-center .dw-pill.dw-st-tinted {
+    background:
+        linear-gradient(135deg, rgba(var(--a1-rgb), 0.22), rgba(var(--a2-rgb), 0.14)),
+        linear-gradient(175deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border-color: var(--accent-ring) !important;
+}
+body.arch-floating-cards.mode-light #dockBar:not(.tucked) .bar-zone-center .dw-pill,
+body.arch-floating-cards.mode-light #dockBar:not(.tucked) .bar-zone-center .acc-head {
+    box-shadow: 0 5px 12px -4px rgba(15, 23, 42, 0.16), inset 0 1.5px 0 #FFFFFF !important;
+}
+body.arch-floating-cards #dockBar:not(.tucked) .dock-item {
+    border-radius: 12px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(175deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+    transition: transform 0.18s var(--spring), border-color 0.14s, box-shadow 0.18s !important;
+}
+body.arch-floating-cards.mode-light #dockBar:not(.tucked) .dock-item {
+    box-shadow: 0 5px 12px -4px rgba(15, 23, 42, 0.16), inset 0 1.5px 0 #FFFFFF !important;
+}
+body.arch-floating-cards #dockBar:not(.tucked) .dock-item.running {
+    box-shadow:
+        0 3px 0 -1px var(--bg-glass-2),
+        0 3px 0 0 var(--border-rim),
+        0 6px 0 -2px var(--bg-glass-1),
+        0 6px 0 -1px var(--border-subtle),
+        0 10px 18px -4px rgba(0, 0, 0, 0.52),
+        inset 0 1px 0 rgba(255, 255, 255, 0.20) !important;
+}
+body.arch-floating-cards.mode-light #dockBar:not(.tucked) .dock-item.running {
+    box-shadow:
+        0 3px 0 -1px var(--bg-glass-1),
+        0 3px 0 0 var(--border-rim),
+        0 6px 0 -2px var(--bg-glass-2),
+        0 6px 0 -1px var(--border-subtle),
+        0 10px 16px -4px rgba(15, 23, 42, 0.18),
+        inset 0 1.5px 0 #FFFFFF !important;
+}
+body.arch-floating-cards #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateY(-5px) scale(1.05) !important;
+    border-color: var(--accent-ring) !important;
+}
+body.arch-floating-cards #dockBar:not(.tucked) .dock-item.active {
+    border: 1.5px solid var(--accent-1) !important;
+    background: linear-gradient(175deg, rgba(var(--a1-rgb), 0.18), var(--surface-elevated)) !important;
+    box-shadow:
+        0 0 0 2px rgba(var(--a1-rgb), 0.24),
+        0 10px 20px -4px var(--accent-glow),
+        inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+}
+body.arch-floating-cards #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    width: 12px !important; height: 3px !important;
+    border-radius: 99px !important;
+    bottom: -1px !important;
+    background: var(--accent-1) !important;
+    box-shadow: 0 0 8px var(--accent-glow) !important;
+}
+body.arch-floating-cards.edge-left #dockBar:not(.tucked),
+body.arch-floating-cards.edge-right #dockBar:not(.tucked) {
+    overflow: visible !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    padding: 0 !important; min-width: 0 !important; gap: 8px !important;
+}
+body.arch-floating-cards.edge-left #dockBar:not(.tucked) .bar-zone-left,
+body.arch-floating-cards.edge-left #dockBar:not(.tucked) .bar-zone-right,
+body.arch-floating-cards.edge-right #dockBar:not(.tucked) .bar-zone-left,
+body.arch-floating-cards.edge-right #dockBar:not(.tucked) .bar-zone-right {
+    width: calc(50px * var(--ds));
+    padding: calc(7px * var(--ds)) calc(4px * var(--ds));
+    border-radius: 14px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(175deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell) !important;
+}
+body.arch-floating-cards.edge-left #dockBar:not(.tucked) .bar-zone-center,
+body.arch-floating-cards.edge-right #dockBar:not(.tucked) .bar-zone-center {
+    padding: calc(4px * var(--ds)) 0;
+    gap: 7px !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    overflow: visible !important;
+}
+body.arch-floating-cards.edge-left #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateX(5px) scale(1.05) !important;
+}
+body.arch-floating-cards.edge-right #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateX(-5px) scale(1.05) !important;
+}
+body.arch-floating-cards.edge-left #dockBar:not(.tucked) .dock-item.active .dock-dot,
+body.arch-floating-cards.edge-right #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    width: 3px !important; height: 12px !important;
+}
+body.arch-floating-cards .dock-pop,
+body.arch-floating-cards #omnibar {
+    border-radius: 16px !important;
+}
+
+/* 25. NEON MONORAIL (Siber Monoray) — Suspended 4px Maglev Track + Levitating Shuttles */
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 8px !important;
+    overflow: visible !important;
+}
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar:not(.tucked):not([data-dock-layout="measure"]) {
+    overflow: visible !important;
+    width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
+    height: calc(54px * var(--ds)) !important; min-height: calc(54px * var(--ds)) !important;
+    padding: 0 0 calc(9px * var(--ds)) 0 !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    pointer-events: none !important; gap: 10px !important; align-items: flex-start !important;
+}
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked):not([data-dock-layout="measure"]) {
+    height: calc(47px * var(--ds)) !important; min-height: calc(47px * var(--ds)) !important;
+}
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked):not([data-dock-layout="measure"]) {
+    height: calc(60px * var(--ds)) !important; min-height: calc(60px * var(--ds)) !important;
+}
+body.arch-neon-monorail #dockBar:not(.tucked)::after { display: none !important; }
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar:not(.tucked)::before {
+    content: '';
+    position: absolute;
+    left: 14px; right: 14px; bottom: 0;
+    height: 4px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--border-rim) 0%, var(--accent-1) 25%, var(--accent-2) 50%, var(--accent-1) 75%, var(--border-rim) 100%);
+    box-shadow: 0 0 12px var(--accent-glow), 0 1px 4px rgba(0, 0, 0, 0.36);
+    z-index: -1;
+    pointer-events: none;
+}
+body.arch-neon-monorail.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked)::before {
+    box-shadow: 0 0 8px rgba(var(--a1-rgb), 0.34), 0 1px 3px rgba(15, 23, 42, 0.16);
+}
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    pointer-events: auto;
+    height: calc(42px * var(--ds));
+    padding: 0 calc(10px * var(--ds));
+    border-radius: 12px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+}
+body.arch-neon-monorail.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
+body.arch-neon-monorail.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 #FFFFFF !important;
+}
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-left,
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-right,
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-center {
+    height: calc(35px * var(--ds));
+}
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-left,
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-right,
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-center {
+    height: calc(48px * var(--ds));
+}
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center {
+    pointer-events: auto;
+    height: calc(42px * var(--ds));
+    padding: 0 calc(4px * var(--ds));
+    gap: 6px !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    overflow: visible !important;
+}
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center.center-scroll {
+    padding-top: 12px !important; margin-top: -12px !important;
+    padding-bottom: 12px !important; margin-bottom: -12px !important;
+}
+body.arch-neon-monorail #dockBar:not(.tucked) .start-btn,
+body.arch-neon-monorail #dockBar:not(.tucked) .tray-btn,
+body.arch-neon-monorail #dockBar:not(.tucked) .dock-tray-chevron,
+body.arch-neon-monorail #dockBar:not(.tucked) .dock-status-pill,
+body.arch-neon-monorail #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-neon-monorail #dockBar:not(.tucked) .folder-chip,
+body.arch-neon-monorail #dockBar:not(.tucked) .dw-add-btn,
+body.arch-neon-monorail #dockBar:not(.tucked) .dock-v-btn,
+body.arch-neon-monorail #dockBar:not(.tucked) .dock-pin-btn {
+    border-radius: 9px !important;
+    color: var(--text-1) !important;
+}
+body.arch-neon-monorail #dockBar:not(.tucked) .start-btn:hover,
+body.arch-neon-monorail #dockBar:not(.tucked) .start-btn.active {
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2)) !important;
+    color: var(--accent-ink) !important;
+    border-color: transparent !important;
+}
+body.arch-neon-monorail #dockBar:not(.tucked) .bar-zone-center .dw-pill,
+body.arch-neon-monorail #dockBar:not(.tucked) .bar-zone-center .acc-head {
+    border-radius: 11px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+body.arch-neon-monorail #dockBar:not(.tucked) .bar-zone-center .dw-pill.dw-st-tinted {
+    background:
+        linear-gradient(135deg, rgba(var(--a1-rgb), 0.22), rgba(var(--a2-rgb), 0.14)),
+        linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border-color: var(--accent-ring) !important;
+}
+body.arch-neon-monorail.mode-light #dockBar:not(.tucked) .bar-zone-center .dw-pill,
+body.arch-neon-monorail.mode-light #dockBar:not(.tucked) .bar-zone-center .acc-head {
+    box-shadow: 0 5px 12px -4px rgba(15, 23, 42, 0.16), inset 0 1.5px 0 #FFFFFF !important;
+}
+body.arch-neon-monorail #dockBar:not(.tucked) .dock-item {
+    height: calc(42px * var(--ds)) !important;
+    width: calc(42px * var(--ds)) !important;
+    border-radius: 11px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+    transition: transform 0.18s var(--spring), border-color 0.14s, box-shadow 0.18s !important;
+}
+body.arch-neon-monorail #dockBar.density-compact:not(.tucked) .dock-item {
+    height: calc(35px * var(--ds)) !important;
+    width: calc(35px * var(--ds)) !important;
+}
+body.arch-neon-monorail #dockBar.density-cozy:not(.tucked) .dock-item {
+    height: calc(48px * var(--ds)) !important;
+    width: calc(48px * var(--ds)) !important;
+}
+body.arch-neon-monorail.mode-light #dockBar:not(.tucked) .dock-item {
+    box-shadow: 0 5px 12px -4px rgba(15, 23, 42, 0.16), inset 0 1.5px 0 #FFFFFF !important;
+}
+body.arch-neon-monorail #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateY(-3px) !important;
+    border-color: var(--accent-1) !important;
+    box-shadow: 0 8px 18px -4px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+body.arch-neon-monorail #dockBar:not(.tucked) .dock-item.active {
+    border: 1.5px solid var(--accent-1) !important;
+    background: linear-gradient(180deg, rgba(var(--a1-rgb), 0.20), var(--surface-elevated)) !important;
+    box-shadow:
+        0 10px 16px -3px var(--accent-glow),
+        0 0 14px -2px rgba(var(--a1-rgb), 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.26) !important;
+}
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    bottom: -9px !important;
+    width: 24px !important; height: 6px !important;
+    border-radius: 99px !important;
+    background: radial-gradient(ellipse at 50% 50%, var(--accent-1) 0%, rgba(var(--a1-rgb), 0.48) 58%, transparent 100%) !important;
+    box-shadow: 0 0 10px var(--accent-1), 0 0 16px var(--accent-glow) !important;
+}
+body.arch-neon-monorail:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.running:not(.active) .dock-dot {
+    bottom: -3px !important;
+    width: 6px !important; height: 2.5px !important;
+    background: var(--accent-2) !important;
+    opacity: 0.85;
+}
+body.arch-neon-monorail.edge-left #dockBar:not(.tucked),
+body.arch-neon-monorail.edge-right #dockBar:not(.tucked) {
+    overflow: visible !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    min-width: 0 !important; gap: 8px !important;
+}
+body.arch-neon-monorail.edge-left #dockBar:not(.tucked) {
+    padding: 0 0 0 calc(10px * var(--ds)) !important;
+}
+body.arch-neon-monorail.edge-right #dockBar:not(.tucked) {
+    padding: 0 calc(10px * var(--ds)) 0 0 !important;
+}
+body.arch-neon-monorail.edge-left #dockBar:not(.tucked)::before,
+body.arch-neon-monorail.edge-right #dockBar:not(.tucked)::before {
+    content: '';
+    position: absolute; top: 14px; bottom: 14px; width: 4px;
+    border-radius: 99px;
+    background: linear-gradient(180deg, var(--border-rim) 0%, var(--accent-1) 25%, var(--accent-2) 50%, var(--accent-1) 75%, var(--border-rim) 100%);
+    box-shadow: 0 0 12px var(--accent-glow);
+    z-index: -1; pointer-events: none;
+}
+body.arch-neon-monorail.edge-left #dockBar:not(.tucked)::before { left: 1px; right: auto; }
+body.arch-neon-monorail.edge-right #dockBar:not(.tucked)::before { right: 1px; left: auto; }
+body.arch-neon-monorail.edge-left #dockBar:not(.tucked) .bar-zone-left,
+body.arch-neon-monorail.edge-left #dockBar:not(.tucked) .bar-zone-right,
+body.arch-neon-monorail.edge-right #dockBar:not(.tucked) .bar-zone-left,
+body.arch-neon-monorail.edge-right #dockBar:not(.tucked) .bar-zone-right {
+    width: calc(48px * var(--ds));
+    padding: calc(7px * var(--ds)) calc(4px * var(--ds));
+    border-radius: 12px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell) !important;
+}
+body.arch-neon-monorail.edge-left #dockBar:not(.tucked) .bar-zone-center,
+body.arch-neon-monorail.edge-right #dockBar:not(.tucked) .bar-zone-center {
+    padding: calc(4px * var(--ds)) 0;
+    gap: 6px !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    overflow: visible !important;
+}
+body.arch-neon-monorail.edge-left #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateX(3px) !important;
+}
+body.arch-neon-monorail.edge-right #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateX(-3px) !important;
+}
+body.arch-neon-monorail.edge-left #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    left: -9px !important; right: auto !important;
+    width: 6px !important; height: 22px !important;
+    border-radius: 99px !important;
+    background: radial-gradient(ellipse at 50% 50%, var(--accent-1) 0%, rgba(var(--a1-rgb), 0.48) 58%, transparent 100%) !important;
+    box-shadow: 0 0 10px var(--accent-1), 0 0 16px var(--accent-glow) !important;
+}
+body.arch-neon-monorail.edge-right #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    right: -9px !important; left: auto !important;
+    width: 6px !important; height: 22px !important;
+    border-radius: 99px !important;
+    background: radial-gradient(ellipse at 50% 50%, var(--accent-1) 0%, rgba(var(--a1-rgb), 0.48) 58%, transparent 100%) !important;
+    box-shadow: 0 0 10px var(--accent-1), 0 0 16px var(--accent-glow) !important;
+}
+body.arch-neon-monorail .dock-pop,
+body.arch-neon-monorail #omnibar {
+    border-radius: 14px !important;
+    border: 1px solid rgba(var(--a1-rgb), 0.42) !important;
+}
+
 /* 1-Click Dock Design Switcher Chips inside Picker & Context Menu */
 .dwp-design-grid {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
@@ -6056,20 +6908,30 @@ const DOCK_DESIGNS = [
     { id: 'origami-prism', name: 'Origami Prizma', sub: '45° Pahlı Monolit' },
     { id: 'vinyl-deck', name: 'Stüdyo Mikser', sub: 'Çift Ton & VU LED' },
     { id: 'horizon-ribbon', name: 'Ufuk Şeridi', sub: 'Kenar Editoryal' },
-    { id: 'aurora-halo', name: 'Aurora Halesi', sub: 'Çift Vurgu Hale' }
+    { id: 'aurora-halo', name: 'Aurora Halesi', sub: 'Çift Vurgu Hale' },
+    { id: 'bento-bricks', name: 'Bento Blokları', sub: 'Modüler Mozaik' },
+    { id: 'leica-dial', name: 'Leica Optik', sub: 'Tırtıklı Lens' },
+    { id: 'kinetic-wave', name: 'Kinetik Dalga', sub: 'Organik Çakıl' },
+    { id: 'floating-cards', name: 'Yüzen Kartlar', sub: 'Katmanlı Deste' },
+    { id: 'neon-monorail', name: 'Siber Monoray', sub: 'Maglev Rayı' }
 ];
 const ALL_SHELL_ARCHS = [
     'tahoe-glass', 'fluent-mica', 'linear-studio', 'arc-split', 'braun-atelier', 'zen-ghost',
     'tri-island', 'shelf-pedestal', 'peninsula-tab', 'keycap-deck', 'command-rail',
     'magnetic-beads', 'origami-prism', 'vinyl-deck', 'horizon-ribbon', 'aurora-halo',
+    'bento-bricks', 'leica-dial', 'kinetic-wave', 'floating-cards', 'neon-monorail',
     'nothing-hardware', 'vision-orb', 'swiss-editorial', 'cockpit-hud'
 ];
 const FLOATING_ARCHS = [
     'tahoe-glass', 'vision-orb', 'braun-atelier', 'cockpit-hud',
     'shelf-pedestal', 'peninsula-tab', 'keycap-deck', 'command-rail',
-    'origami-prism', 'vinyl-deck', 'aurora-halo'
+    'origami-prism', 'vinyl-deck', 'aurora-halo',
+    'leica-dial', 'kinetic-wave'
 ];
-const SPLIT_ARCHS = ['nothing-hardware', 'arc-split', 'zen-ghost', 'tri-island', 'magnetic-beads'];
+const SPLIT_ARCHS = [
+    'nothing-hardware', 'arc-split', 'zen-ghost', 'tri-island', 'magnetic-beads',
+    'bento-bricks', 'floating-cards', 'neon-monorail'
+];
 function getShellArchitecture() {
     const raw = state?.shellArchitecture || 'tahoe-glass';
     return raw === 'fluent-aurora' ? 'fluent-mica' : raw;
@@ -6174,7 +7036,7 @@ function fitDockZones() {
         const sil = getDockSilhouette();
         const isIslands = (sil === 'islands' || SPLIT_ARCHS.includes(arch));
         const isArc = (arch === 'arc-split');
-        const isFitCapsule = !isPinnedBarMode() && !isIslands && (arch === 'tahoe-glass' || arch === 'vision-orb' || arch === 'shelf-pedestal' || arch === 'peninsula-tab' || arch === 'keycap-deck' || arch === 'origami-prism' || arch === 'vinyl-deck' || arch === 'aurora-halo');
+        const isFitCapsule = !isPinnedBarMode() && !isIslands && (arch === 'tahoe-glass' || arch === 'vision-orb' || arch === 'shelf-pedestal' || arch === 'peninsula-tab' || arch === 'keycap-deck' || arch === 'origami-prism' || arch === 'vinyl-deck' || arch === 'aurora-halo' || arch === 'leica-dial' || arch === 'kinetic-wave');
         const pinnedNow = isPinnedBarMode();
         const vw = window.innerWidth;
 
@@ -6384,7 +7246,8 @@ function reportHitRectsNow() {
             const tuckedNow = isDockTuckedNow();
             if (isIslands && !tuckedNow) {
                 // Split Islands: report 3 independent clickable island rects so wallpaper gaps stay 100% click-through!
-                const extraTop = pointerOverDock ? 56 : 14;
+                const restTop = (arch === 'floating-cards' || arch === 'neon-monorail') ? 18 : 14;
+                const extraTop = pointerOverDock ? 56 : restTop;
                 const zones = dock.querySelectorAll('.bar-zone-left, .bar-zone-center, .bar-zone-right');
                 zones.forEach(z => {
                     const zr = z.getBoundingClientRect();
@@ -6409,7 +7272,7 @@ function reportHitRectsNow() {
                     const rw = edge === 'Left' ? (r.right + hoverPad) : (vw - rx);
                     rects.push({ x: rx, y: 0, w: rw, h: vh });
                 } else {
-                    const shelfPad = arch === 'shelf-pedestal' ? 24 : 16;
+                    const shelfPad = arch === 'shelf-pedestal' ? 24 : ((arch === 'floating-cards' || arch === 'neon-monorail') ? 20 : 16);
                     const padLeft = edge === 'Right' ? (pointerOverDock ? 56 : shelfPad) : 12;
                     const padRight = edge === 'Left' ? (pointerOverDock ? 56 : shelfPad) : 12;
                     const padY = 16;
@@ -6611,9 +7474,10 @@ function renderDock() {
     };
     dock.onclick = null;
 
+    const curArch = getShellArchitecture();
     const pinnedBar = isPinnedBarMode();
-    const isIslands = !isVert && (getDockSilhouette() === 'islands' || SPLIT_ARCHS.includes(getShellArchitecture()));
-    const splitLayout = isIslands || (pinnedBar && state.dockBarLayout === 'Split3Zone');
+    const isIslands = !isVert && (getDockSilhouette() === 'islands' || SPLIT_ARCHS.includes(curArch));
+    const splitLayout = isIslands || (isVert && (curArch === 'bento-bricks' || curArch === 'floating-cards' || curArch === 'neon-monorail')) || (pinnedBar && state.dockBarLayout === 'Split3Zone');
     if (stage) {
         stage.classList.toggle('pinned-bar-stage', pinnedBar && !isIslands);
         stage.classList.remove('tucked-stage');
