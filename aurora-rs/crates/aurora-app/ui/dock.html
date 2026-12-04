@@ -4457,7 +4457,7 @@ body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) .dock-stage:not(.tucke
 body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
     overflow: visible !important;
     width: fit-content; max-width: calc(100vw - 24px) !important;
-    height: calc(52px * var(--ds)) !important; min-height: calc(52px * var(--ds)) !important;
+    height: calc(54px * var(--ds)) !important; min-height: calc(54px * var(--ds)) !important;
     padding: 0 calc(16px * var(--ds)) !important;
     background: transparent !important; border: none !important; box-shadow: none !important;
 }
@@ -4465,16 +4465,16 @@ body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar.has-center-sc
     width: calc(100vw - 24px) !important;
 }
 body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-compact {
-    height: calc(46px * var(--ds)) !important; min-height: calc(46px * var(--ds)) !important;
+    height: calc(48px * var(--ds)) !important; min-height: calc(48px * var(--ds)) !important;
 }
 body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-cozy {
-    height: calc(58px * var(--ds)) !important; min-height: calc(58px * var(--ds)) !important;
+    height: calc(60px * var(--ds)) !important; min-height: calc(60px * var(--ds)) !important;
 }
 body.arch-shelf-pedestal #dockBar:not(.pinned-bar):not(.tucked)::after { display: none !important; }
 body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
     content: '';
     position: absolute; left: 0; right: 0; bottom: 0;
-    height: calc(28px * var(--ds));
+    height: calc(36px * var(--ds));
     border-radius: 14px;
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 40%, transparent 100%),
@@ -4484,6 +4484,12 @@ body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-b
     box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.24);
     z-index: -1;
     pointer-events: none;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-compact:not(.tucked)::before {
+    height: calc(31px * var(--ds));
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-cozy:not(.tucked)::before {
+    height: calc(42px * var(--ds));
 }
 body.arch-shelf-pedestal.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
     background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--bg-glass-1) 55%, var(--bg-glass-2) 100%);
@@ -4504,30 +4510,106 @@ body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) 
 body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
 body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
     align-self: flex-end;
-    margin-bottom: calc(2px * var(--ds));
+    height: calc(36px * var(--ds));
+    align-items: center;
+    margin-bottom: 0;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-left,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-right {
+    height: calc(31px * var(--ds));
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-left,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-right {
+    height: calc(42px * var(--ds));
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .start-btn,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .tray-btn,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-tray-chevron,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-status-pill,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dw-pill,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .folder-chip,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .folder-add-chip,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .folder-btn,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dw-add-btn,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .add-widget-btn,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dw-overflow-btn {
+    height: calc(28px * var(--ds)) !important;
+    max-height: calc(28px * var(--ds)) !important;
+    margin: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    box-sizing: border-box !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .start-btn:not(.start-capsule) {
+    width: calc(28px * var(--ds)) !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .start-btn.start-capsule {
+    padding: 0 10px !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .folder-chip,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .folder-btn {
+    width: calc(28px * var(--ds)) !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .folder-chip svg {
+    width: calc(17px * var(--ds));
+    height: calc(17px * var(--ds));
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dw-media-studio {
+    gap: 6px !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dw-ms-art {
+    width: calc(22px * var(--ds)) !important;
+    height: calc(22px * var(--ds)) !important;
+    border-radius: 5px !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dw-ms-meta {
+    line-height: 1.06 !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dw-ms-title {
+    font-size: 10.5px !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dw-ms-artist {
+    font-size: 9px !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-clock-stack {
+    line-height: 1.04 !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-clock-time {
+    font-size: 11px !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-clock-date {
+    font-size: 9px !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item:hover,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.active {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
 }
 body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item {
     border-radius: 13px !important;
-    transform: translateY(-7px);
-    transition: transform 0.18s var(--spring), background 0.15s var(--ease), border-color 0.15s var(--ease), box-shadow 0.16s var(--ease);
+    transform: translateY(-6px);
+    transition: transform 0.18s var(--spring);
 }
 body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item:hover {
-    transform: translateY(-12px) scale(1.06);
+    transform: translateY(-11px) scale(1.07);
 }
 body.arch-shelf-pedestal #dockBar:not(.tucked) .dock-item img {
-    filter: drop-shadow(0 8px 6px rgba(0, 0, 0, 0.44)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.28));
+    filter: drop-shadow(0 8px 6px rgba(0, 0, 0, 0.46)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.28));
 }
 body.arch-shelf-pedestal.mode-light #dockBar:not(.tucked) .dock-item img {
     filter: drop-shadow(0 7px 6px rgba(15, 23, 42, 0.24)) drop-shadow(0 2px 3px rgba(15, 23, 42, 0.14));
 }
 body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.active .dock-dot {
-    bottom: -5px !important;
-    width: 16px !important; height: 3px !important; border-radius: 99px !important;
+    bottom: 1px !important;
+    width: 18px !important; height: 3px !important; border-radius: 99px !important;
     background: var(--accent-1) !important;
     box-shadow: 0 0 8px var(--accent-glow) !important;
 }
 body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.running:not(.active) .dock-dot {
-    bottom: -5px !important;
+    bottom: 1px !important;
 }
 body.arch-shelf-pedestal.edge-left #dockBar:not(.tucked),
 body.arch-shelf-pedestal.edge-right #dockBar:not(.tucked) {
@@ -4675,89 +4757,122 @@ body.arch-keycap-deck:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar)
 }
 body.arch-keycap-deck #dockBar:not(.pinned-bar):not(.tucked) {
     border-radius: 14px !important;
-    background: linear-gradient(180deg, var(--bg-inset), var(--bg-glass-2)) !important;
+    background: linear-gradient(180deg, var(--bg-glass-2) 0%, var(--bg-glass-1) 100%) !important;
     border: 1px solid var(--border-rim) !important;
     box-shadow:
         var(--shadow-shell),
-        inset 0 2px 6px rgba(0, 0, 0, 0.42),
+        inset 0 2px 5px rgba(0, 0, 0, 0.45),
         inset 0 -1px 0 rgba(255, 255, 255, 0.08) !important;
 }
 body.arch-keycap-deck.mode-light #dockBar:not(.pinned-bar):not(.tucked) {
-    background: linear-gradient(180deg, var(--bg-inset), var(--bg-glass-2)) !important;
+    background: linear-gradient(180deg, var(--bg-glass-2) 0%, var(--bg-glass-1) 100%) !important;
     box-shadow:
         var(--shadow-shell),
-        inset 0 2px 5px rgba(15, 23, 42, 0.14),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.72) !important;
+        inset 0 2px 4px rgba(15, 23, 42, 0.10),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.85) !important;
 }
 body.arch-keycap-deck #dockBar:not(.pinned-bar):not(.tucked)::after { display: none !important; }
+body.arch-keycap-deck #dockBar:not(.tucked) .dw-pill.dw-st-clean {
+    color: var(--text-1) !important;
+}
+body.arch-keycap-deck #dockBar:not(.tucked) .start-btn {
+    border-radius: 9px !important;
+    background: linear-gradient(180deg, var(--accent-1) 0%, var(--accent-2) 100%) !important;
+    color: var(--accent-ink) !important;
+    border: 1px solid rgba(var(--a1-rgb), 0.72) !important;
+    box-shadow: 0 3px 0 rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.30) !important;
+    transition: transform 0.10s var(--ease), box-shadow 0.10s var(--ease), filter 0.14s var(--ease);
+}
+body.arch-keycap-deck #dockBar:not(.tucked) .start-btn:hover {
+    filter: brightness(1.06);
+    border-color: var(--accent-1) !important;
+}
+body.arch-keycap-deck #dockBar:not(.tucked) .start-btn:active {
+    transform: translateY(2px) !important;
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.38) !important;
+}
 body.arch-keycap-deck #dockBar:not(.tucked) .dock-item,
-body.arch-keycap-deck #dockBar:not(.tucked) .start-btn,
 body.arch-keycap-deck #dockBar:not(.tucked) .tray-btn,
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-tray-chevron,
 body.arch-keycap-deck #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean),
 body.arch-keycap-deck #dockBar:not(.tucked) .dock-clock-pill,
-body.arch-keycap-deck #dockBar:not(.tucked) .dock-status-pill {
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-status-pill,
+body.arch-keycap-deck #dockBar:not(.tucked) .folder-chip,
+body.arch-keycap-deck #dockBar:not(.tucked) .folder-btn,
+body.arch-keycap-deck #dockBar:not(.tucked) .dw-add-btn {
     border-radius: 9px !important;
-    background: linear-gradient(180deg, var(--bg-glass-1) 0%, var(--bg-glass-2) 100%) !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--bg-glass-2) 100%) !important;
     border: 1px solid var(--border-rim) !important;
     box-shadow:
-        0 3px 0 rgba(0, 0, 0, 0.56),
+        0 3px 0 rgba(0, 0, 0, 0.58),
         inset 0 1px 0 rgba(255, 255, 255, 0.18),
         0 4px 8px rgba(0, 0, 0, 0.28) !important;
     transition: transform 0.10s var(--ease), box-shadow 0.10s var(--ease), border-color 0.14s var(--ease), background 0.14s var(--ease);
 }
 body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-item,
-body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .start-btn,
 body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .tray-btn,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-tray-chevron,
 body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean),
 body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-clock-pill,
-body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-status-pill {
-    background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--bg-glass-2) 100%) !important;
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-status-pill,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .folder-chip,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .folder-btn,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dw-add-btn {
+    color: var(--text-1) !important;
+    background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--bg-glass-1) 100%) !important;
     border-color: var(--border-rim) !important;
     box-shadow:
-        0 3px 0 rgba(15, 23, 42, 0.22),
+        0 3px 0 rgba(15, 23, 42, 0.16),
         inset 0 1px 0 rgba(255, 255, 255, 0.94),
         0 4px 8px rgba(15, 23, 42, 0.10) !important;
 }
 body.arch-keycap-deck #dockBar:not(.tucked) .dock-item:hover,
-body.arch-keycap-deck #dockBar:not(.tucked) .start-btn:hover,
 body.arch-keycap-deck #dockBar:not(.tucked) .tray-btn:hover,
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-tray-chevron:hover,
 body.arch-keycap-deck #dockBar:not(.tucked) .dock-clock-pill:hover,
-body.arch-keycap-deck #dockBar:not(.tucked) .dock-status-pill:hover {
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-status-pill:hover,
+body.arch-keycap-deck #dockBar:not(.tucked) .folder-chip:hover,
+body.arch-keycap-deck #dockBar:not(.tucked) .folder-btn:hover {
     border-color: var(--accent-ring) !important;
 }
 body.arch-keycap-deck #dockBar:not(.tucked) .dock-item:active,
-body.arch-keycap-deck #dockBar:not(.tucked) .start-btn:active,
 body.arch-keycap-deck #dockBar:not(.tucked) .tray-btn:active,
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-tray-chevron:active,
 body.arch-keycap-deck #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean):active,
 body.arch-keycap-deck #dockBar:not(.tucked) .dock-clock-pill:active,
-body.arch-keycap-deck #dockBar:not(.tucked) .dock-status-pill:active {
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-status-pill:active,
+body.arch-keycap-deck #dockBar:not(.tucked) .folder-chip:active,
+body.arch-keycap-deck #dockBar:not(.tucked) .folder-btn:active {
     transform: translateY(2px) !important;
     box-shadow:
-        0 1px 0 rgba(0, 0, 0, 0.56),
+        0 1px 0 rgba(0, 0, 0, 0.58),
         inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
 }
 body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-item:active,
-body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .start-btn:active,
 body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .tray-btn:active,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-tray-chevron:active,
 body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean):active,
 body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-clock-pill:active,
-body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-status-pill:active {
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-status-pill:active,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .folder-chip:active,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .folder-btn:active {
     box-shadow:
-        0 1px 0 rgba(15, 23, 42, 0.22),
+        0 1px 0 rgba(15, 23, 42, 0.16),
         inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
 }
 body.arch-keycap-deck #dockBar:not(.tucked) .dock-item.active {
-    border-top: 2px solid var(--accent-1) !important;
+    border-top: 2.5px solid var(--accent-1) !important;
     background: linear-gradient(180deg, rgba(var(--a1-rgb), 0.18), var(--bg-glass-2)) !important;
     box-shadow:
-        0 3px 0 rgba(0, 0, 0, 0.56),
+        0 3px 0 rgba(0, 0, 0, 0.58),
         0 0 12px -3px var(--accent-glow),
         inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
 }
 body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-item.active {
-    background: linear-gradient(180deg, rgba(var(--a1-rgb), 0.14), var(--surface-elevated)) !important;
+    background: linear-gradient(180deg, rgba(var(--a1-rgb), 0.12), var(--surface-elevated)) !important;
     box-shadow:
-        0 3px 0 rgba(15, 23, 42, 0.22),
+        0 3px 0 rgba(15, 23, 42, 0.16),
         0 0 10px -3px var(--accent-glow),
         inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
 }
@@ -4893,6 +5008,690 @@ body.arch-command-rail .dock-pop,
 body.arch-command-rail #omnibar {
     border-radius: 14px !important;
     border-top: 1.5px solid rgba(var(--a1-rgb), 0.45) !important;
+}
+
+/* 16. MAGNETIC BEADS (Manyetik Boncuklar) — Glowing Tension Thread + Opaque End-Caps + Circular Beads */
+body.arch-magnetic-beads:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 8px !important;
+}
+body.arch-magnetic-beads:not(.edge-left):not(.edge-right) #dockBar:not(.tucked):not([data-dock-layout="measure"]) {
+    width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
+    height: auto !important; min-height: 0 !important; padding: 0 !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    pointer-events: none !important; gap: 12px !important;
+}
+body.arch-magnetic-beads #dockBar:not(.tucked)::after { display: none !important; }
+body.arch-magnetic-beads:not(.edge-left):not(.edge-right) #dockBar:not(.tucked)::before {
+    content: '';
+    position: absolute;
+    left: 24px; right: 24px; top: 50%;
+    transform: translateY(-50%);
+    height: 2px;
+    border-radius: 999px;
+    background: linear-gradient(90deg,
+        rgba(var(--a1-rgb), 0.28) 0%,
+        rgba(var(--a1-rgb), 0.78) 28%,
+        var(--accent-1) 50%,
+        rgba(var(--a2-rgb), 0.78) 72%,
+        rgba(var(--a2-rgb), 0.28) 100%);
+    box-shadow: 0 0 10px rgba(var(--a1-rgb), 0.48), 0 0 2px var(--accent-1);
+    z-index: -1;
+    pointer-events: none;
+}
+body.arch-magnetic-beads.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked)::before {
+    box-shadow: 0 0 8px rgba(var(--a1-rgb), 0.30), 0 1px 2px rgba(15, 23, 42, 0.14);
+}
+body.arch-magnetic-beads:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
+body.arch-magnetic-beads:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    pointer-events: auto;
+    height: calc(38px * var(--ds));
+    padding: 0 calc(8px * var(--ds));
+    border-radius: 999px !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+body.arch-magnetic-beads.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
+body.arch-magnetic-beads.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 #FFFFFF !important;
+}
+body.arch-magnetic-beads:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-left,
+body.arch-magnetic-beads:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-right {
+    height: calc(34px * var(--ds));
+}
+body.arch-magnetic-beads:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-left,
+body.arch-magnetic-beads:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-right {
+    height: calc(44px * var(--ds));
+}
+body.arch-magnetic-beads:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center {
+    pointer-events: auto;
+    height: calc(46px * var(--ds));
+    padding: 0 calc(6px * var(--ds));
+    gap: calc(8px * var(--ds)) !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+body.arch-magnetic-beads:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center.center-scroll {
+    padding-top: 8px !important;
+    margin-top: -8px !important;
+    padding-bottom: 8px !important;
+    margin-bottom: -8px !important;
+}
+body.arch-magnetic-beads #dockBar:not(.tucked) .start-btn,
+body.arch-magnetic-beads #dockBar:not(.tucked) .tray-btn,
+body.arch-magnetic-beads #dockBar:not(.tucked) .dock-tray-chevron,
+body.arch-magnetic-beads #dockBar:not(.tucked) .dock-status-pill,
+body.arch-magnetic-beads #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-magnetic-beads #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean),
+body.arch-magnetic-beads #dockBar:not(.tucked) .folder-chip,
+body.arch-magnetic-beads #dockBar:not(.tucked) .dw-add-btn {
+    border-radius: 999px !important;
+    max-height: calc(30px * var(--ds));
+    color: var(--text-1) !important;
+}
+body.arch-magnetic-beads #dockBar:not(.tucked) .start-btn {
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2)) !important;
+    color: var(--accent-ink) !important;
+    border-color: rgba(var(--a1-rgb), 0.72) !important;
+}
+body.arch-magnetic-beads #dockBar:not(.tucked) .bar-zone-center .dw-pill:not(.dw-st-clean) {
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: 0 5px 14px -4px rgba(0, 0, 0, 0.45) !important;
+}
+body.arch-magnetic-beads.mode-light #dockBar:not(.tucked) .bar-zone-center .dw-pill:not(.dw-st-clean) {
+    box-shadow: 0 5px 12px -4px rgba(15, 23, 42, 0.16) !important;
+}
+body.arch-magnetic-beads #dockBar:not(.tucked) .dock-item {
+    border-radius: 50% !important;
+    color: var(--text-1) !important;
+    background: linear-gradient(160deg, var(--surface-elevated) 0%, var(--bg-glass-1) 100%) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.50), inset 0 1.5px 0 rgba(255, 255, 255, 0.22) !important;
+}
+body.arch-magnetic-beads.mode-light #dockBar:not(.tucked) .dock-item {
+    box-shadow: 0 5px 12px -4px rgba(15, 23, 42, 0.18), inset 0 1.5px 0 #FFFFFF !important;
+}
+body.arch-magnetic-beads #dockBar:not(.tucked) .dock-item:hover {
+    border-color: var(--accent-ring) !important;
+    box-shadow: 0 8px 18px -4px rgba(var(--a1-rgb), 0.36), inset 0 1.5px 0 rgba(255, 255, 255, 0.32) !important;
+}
+body.arch-magnetic-beads #dockBar:not(.tucked) .dock-item.active {
+    border: 2px solid var(--accent-1) !important;
+    background: radial-gradient(circle at 35% 25%, rgba(var(--a1-rgb), 0.22), var(--surface-elevated) 72%) !important;
+    box-shadow:
+        0 0 0 2px rgba(var(--a1-rgb), 0.25),
+        0 0 16px -2px var(--accent-glow),
+        inset 0 1px 0 rgba(255, 255, 255, 0.30) !important;
+}
+body.arch-magnetic-beads #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    display: none !important;
+}
+body.arch-magnetic-beads #dockBar:not(.tucked) .dock-sep {
+    width: 6px !important; height: 6px !important;
+    border-radius: 50% !important;
+    background: var(--accent-1) !important;
+    box-shadow: 0 0 8px var(--accent-glow);
+    opacity: 0.78;
+    margin: 0 2px !important;
+}
+body.arch-magnetic-beads.edge-left #dockBar:not(.tucked),
+body.arch-magnetic-beads.edge-right #dockBar:not(.tucked) {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: calc(8px * var(--ds)) calc(6px * var(--ds)) !important;
+    gap: calc(7px * var(--ds)) !important;
+}
+body.arch-magnetic-beads.edge-left #dockBar:not(.tucked)::before,
+body.arch-magnetic-beads.edge-right #dockBar:not(.tucked)::before {
+    content: '';
+    position: absolute;
+    top: 18px; bottom: 18px; left: 50%;
+    transform: translateX(-50%);
+    width: 2px;
+    border-radius: 999px;
+    background: linear-gradient(180deg,
+        rgba(var(--a1-rgb), 0.28) 0%,
+        var(--accent-1) 50%,
+        rgba(var(--a2-rgb), 0.28) 100%);
+    box-shadow: 0 0 10px rgba(var(--a1-rgb), 0.48);
+    z-index: -1;
+    pointer-events: none;
+}
+body.arch-magnetic-beads.edge-left #dockBar:not(.tucked) .dock-v-btn,
+body.arch-magnetic-beads.edge-right #dockBar:not(.tucked) .dock-v-btn,
+body.arch-magnetic-beads.edge-left #dockBar:not(.tucked) .dock-pin-btn,
+body.arch-magnetic-beads.edge-right #dockBar:not(.tucked) .dock-pin-btn {
+    border-radius: 50% !important;
+    background: linear-gradient(160deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    color: var(--text-1) !important;
+    box-shadow: 0 4px 10px -3px rgba(0, 0, 0, 0.40) !important;
+}
+body.arch-magnetic-beads .dock-pop,
+body.arch-magnetic-beads #omnibar {
+    border-radius: 22px !important;
+}
+
+/* 17. ORIGAMI PRISM (Origami Prizma) — 45° Chamfered Octagonal Monolith + Two-Plane Fold Crease */
+body.arch-origami-prism:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 9px !important;
+    overflow: visible !important;
+}
+body.arch-origami-prism:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
+    overflow: visible !important;
+    width: fit-content; max-width: calc(100vw - 24px) !important;
+    height: calc(48px * var(--ds)) !important; min-height: calc(48px * var(--ds)) !important;
+    padding: 0 calc(22px * var(--ds)) !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.44)) drop-shadow(0 1px 0 rgba(var(--a1-rgb), 0.24));
+}
+body.arch-origami-prism.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
+    filter: drop-shadow(0 8px 16px rgba(15, 23, 42, 0.16)) drop-shadow(0 1px 0 rgba(15, 23, 42, 0.10));
+}
+body.arch-origami-prism:not(.edge-left):not(.edge-right) #dockBar.has-center-scroll:not(.pinned-bar):not(.tucked) {
+    width: calc(100vw - 24px) !important;
+}
+body.arch-origami-prism:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-compact {
+    height: calc(42px * var(--ds)) !important; min-height: calc(42px * var(--ds)) !important;
+}
+body.arch-origami-prism:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-cozy {
+    height: calc(56px * var(--ds)) !important; min-height: calc(56px * var(--ds)) !important;
+}
+body.arch-origami-prism #dockBar:not(.pinned-bar):not(.tucked)::after { display: none !important; }
+body.arch-origami-prism:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
+    content: '';
+    position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px);
+    background:
+        linear-gradient(180deg,
+            rgba(255, 255, 255, 0.12) 0%,
+            rgba(255, 255, 255, 0.04) 49.5%,
+            rgba(0, 0, 0, 0.18) 50.5%,
+            rgba(0, 0, 0, 0.04) 100%),
+        linear-gradient(180deg, var(--surface-elevated) 0%, var(--bg-glass-1) 50%, var(--bg-glass-2) 100%);
+    border-top: 1px solid rgba(255, 255, 255, 0.28);
+    border-bottom: 1.5px solid rgba(var(--a1-rgb), 0.45);
+}
+body.arch-origami-prism.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
+    background:
+        linear-gradient(180deg,
+            rgba(255, 255, 255, 0.90) 0%,
+            rgba(255, 255, 255, 0.36) 49.5%,
+            rgba(15, 23, 42, 0.06) 50.5%,
+            rgba(15, 23, 42, 0.02) 100%),
+        linear-gradient(180deg, var(--surface-elevated) 0%, var(--bg-glass-1) 50%, var(--bg-glass-2) 100%);
+    border-top: 1px solid #FFFFFF;
+    border-bottom: 1.5px solid rgba(var(--a1-rgb), 0.42);
+}
+body.arch-origami-prism #dockBar:not(.tucked) .dock-item,
+body.arch-origami-prism #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean),
+body.arch-origami-prism #dockBar:not(.tucked) .start-btn,
+body.arch-origami-prism #dockBar:not(.tucked) .tray-btn,
+body.arch-origami-prism #dockBar:not(.tucked) .dock-tray-chevron,
+body.arch-origami-prism #dockBar:not(.tucked) .dock-status-pill,
+body.arch-origami-prism #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-origami-prism #dockBar:not(.tucked) .folder-chip,
+body.arch-origami-prism #dockBar:not(.tucked) .dw-add-btn {
+    border-radius: 4px !important;
+    color: var(--text-1) !important;
+}
+body.arch-origami-prism #dockBar:not(.tucked) .start-btn:hover {
+    color: var(--accent-ink) !important;
+}
+body.arch-origami-prism #dockBar:not(.tucked) .dock-item.active {
+    background: linear-gradient(180deg, rgba(var(--a1-rgb), 0.16), rgba(var(--a2-rgb), 0.07)) !important;
+    border: 1px solid rgba(var(--a1-rgb), 0.48) !important;
+}
+body.arch-origami-prism:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    bottom: -2px !important;
+    width: 6px !important; height: 6px !important;
+    border-radius: 1px !important;
+    transform: translateX(-50%) rotate(45deg) !important;
+    background: var(--accent-1) !important;
+    box-shadow: 0 0 8px var(--accent-glow) !important;
+}
+body.arch-origami-prism.edge-left #dockBar:not(.tucked),
+body.arch-origami-prism.edge-right #dockBar:not(.tucked) {
+    overflow: visible !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    padding: calc(18px * var(--ds)) calc(7px * var(--ds)) !important;
+    filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.42));
+}
+body.arch-origami-prism.mode-light.edge-left #dockBar:not(.tucked),
+body.arch-origami-prism.mode-light.edge-right #dockBar:not(.tucked) {
+    filter: drop-shadow(0 8px 16px rgba(15, 23, 42, 0.16));
+}
+body.arch-origami-prism.edge-left #dockBar:not(.tucked)::before,
+body.arch-origami-prism.edge-right #dockBar:not(.tucked)::before {
+    content: '';
+    position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px);
+    background:
+        linear-gradient(90deg,
+            rgba(255, 255, 255, 0.10) 0%,
+            rgba(255, 255, 255, 0.03) 49.5%,
+            rgba(0, 0, 0, 0.18) 50.5%,
+            rgba(0, 0, 0, 0.04) 100%),
+        linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1));
+}
+body.arch-origami-prism.mode-light.edge-left #dockBar:not(.tucked)::before,
+body.arch-origami-prism.mode-light.edge-right #dockBar:not(.tucked)::before {
+    background:
+        linear-gradient(90deg,
+            rgba(255, 255, 255, 0.88) 0%,
+            rgba(255, 255, 255, 0.34) 49.5%,
+            rgba(15, 23, 42, 0.06) 50.5%,
+            rgba(15, 23, 42, 0.02) 100%),
+        linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1));
+}
+body.arch-origami-prism.edge-left #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    left: -2px !important; width: 6px !important; height: 6px !important;
+    border-radius: 1px !important; transform: translateY(-50%) rotate(45deg) !important;
+}
+body.arch-origami-prism.edge-right #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    right: -2px !important; width: 6px !important; height: 6px !important;
+    border-radius: 1px !important; transform: translateY(-50%) rotate(45deg) !important;
+}
+body.arch-origami-prism .dock-pop,
+body.arch-origami-prism #omnibar {
+    border-radius: 6px !important;
+    border: 1px solid rgba(var(--a1-rgb), 0.36) !important;
+}
+
+/* 18. VINYL DECK (Stüdyo Mikser) — Two-Tone Hardware Console + Rotary Knobs + 3-Segment VU LED */
+body.arch-vinyl-deck:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 8px !important;
+}
+body.arch-vinyl-deck:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
+    width: fit-content; max-width: calc(100vw - 24px) !important;
+    height: calc(50px * var(--ds)) !important; min-height: calc(50px * var(--ds)) !important;
+    padding: 0 calc(14px * var(--ds)) !important;
+}
+body.arch-vinyl-deck:not(.edge-left):not(.edge-right) #dockBar.has-center-scroll:not(.pinned-bar):not(.tucked) {
+    width: calc(100vw - 24px) !important;
+}
+body.arch-vinyl-deck:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-compact {
+    height: calc(44px * var(--ds)) !important; min-height: calc(44px * var(--ds)) !important;
+}
+body.arch-vinyl-deck:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-cozy {
+    height: calc(56px * var(--ds)) !important; min-height: calc(56px * var(--ds)) !important;
+}
+body.arch-vinyl-deck #dockBar:not(.pinned-bar):not(.tucked) {
+    border-radius: 12px !important;
+    background:
+        linear-gradient(180deg,
+            var(--surface-elevated) 0%,
+            var(--bg-glass-1) 67%,
+            rgba(0, 0, 0, 0.45) 68%,
+            rgba(255, 255, 255, 0.08) 69.5%,
+            var(--bg-glass-2) 71%,
+            var(--bg-glass-2) 100%) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow:
+        var(--shadow-shell),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 -2px 0 rgba(0, 0, 0, 0.32) !important;
+}
+body.arch-vinyl-deck.mode-light #dockBar:not(.pinned-bar):not(.tucked) {
+    background:
+        linear-gradient(180deg,
+            var(--surface-elevated) 0%,
+            var(--bg-glass-1) 67%,
+            rgba(15, 23, 42, 0.14) 68%,
+            rgba(255, 255, 255, 0.85) 69.5%,
+            var(--bg-glass-2) 71%,
+            var(--bg-glass-2) 100%) !important;
+    box-shadow:
+        var(--shadow-shell),
+        inset 0 1.5px 0 #FFFFFF,
+        inset 0 -2px 0 rgba(15, 23, 42, 0.08) !important;
+}
+body.arch-vinyl-deck #dockBar:not(.pinned-bar):not(.tucked)::after { display: none !important; }
+body.arch-vinyl-deck:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left {
+    padding-right: calc(10px * var(--ds));
+    margin-right: calc(2px * var(--ds));
+    border-right: 1px solid rgba(0, 0, 0, 0.36);
+    box-shadow: 1px 0 0 rgba(255, 255, 255, 0.12);
+}
+body.arch-vinyl-deck:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    padding-left: calc(10px * var(--ds));
+    margin-left: calc(2px * var(--ds));
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: -1px 0 0 rgba(0, 0, 0, 0.36);
+}
+body.arch-vinyl-deck.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left {
+    border-right-color: rgba(15, 23, 42, 0.16);
+    box-shadow: 1px 0 0 rgba(255, 255, 255, 0.85);
+}
+body.arch-vinyl-deck.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    border-left-color: rgba(255, 255, 255, 0.85);
+    box-shadow: -1px 0 0 rgba(15, 23, 42, 0.16);
+}
+body.arch-vinyl-deck #dockBar:not(.tucked) .dock-sep {
+    width: 1px !important;
+    background: rgba(0, 0, 0, 0.38) !important;
+    box-shadow: 1px 0 0 rgba(255, 255, 255, 0.14);
+}
+body.arch-vinyl-deck.mode-light #dockBar:not(.tucked) .dock-sep {
+    background: rgba(15, 23, 42, 0.16) !important;
+    box-shadow: 1px 0 0 rgba(255, 255, 255, 0.85);
+}
+body.arch-vinyl-deck #dockBar:not(.tucked) .start-btn:not(.start-capsule) {
+    border-radius: 50% !important;
+    color: var(--text-1) !important;
+    background: radial-gradient(circle at 35% 30%, var(--surface-elevated), var(--bg-glass-2)) !important;
+    border: 1.5px solid var(--border-rim) !important;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+body.arch-vinyl-deck #dockBar:not(.tucked) .start-btn.start-capsule,
+body.arch-vinyl-deck #dockBar:not(.tucked) .tray-btn,
+body.arch-vinyl-deck #dockBar:not(.tucked) .dock-tray-chevron {
+    border-radius: 999px !important;
+    color: var(--text-1) !important;
+    background: radial-gradient(circle at 35% 30%, var(--surface-elevated), var(--bg-glass-2)) !important;
+    border: 1.5px solid var(--border-rim) !important;
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+body.arch-vinyl-deck.mode-light #dockBar:not(.tucked) .start-btn,
+body.arch-vinyl-deck.mode-light #dockBar:not(.tucked) .tray-btn,
+body.arch-vinyl-deck.mode-light #dockBar:not(.tucked) .dock-tray-chevron {
+    box-shadow: 0 2px 5px rgba(15, 23, 42, 0.14), inset 0 1px 0 #FFFFFF !important;
+}
+body.arch-vinyl-deck #dockBar:not(.tucked) .start-btn:hover {
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2)) !important;
+    color: var(--accent-ink) !important;
+    border-color: rgba(var(--a1-rgb), 0.72) !important;
+}
+body.arch-vinyl-deck #dockBar:not(.tucked) .dock-item,
+body.arch-vinyl-deck #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean),
+body.arch-vinyl-deck #dockBar:not(.tucked) .dock-status-pill,
+body.arch-vinyl-deck #dockBar:not(.tucked) .dock-clock-pill {
+    border-radius: 8px !important;
+    color: var(--text-1) !important;
+}
+body.arch-vinyl-deck #dockBar:not(.tucked) .dock-item.active {
+    background: rgba(var(--a1-rgb), 0.14) !important;
+    border-color: rgba(var(--a1-rgb), 0.42) !important;
+}
+body.arch-vinyl-deck:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    bottom: 0 !important;
+    width: 17px !important; height: 3.5px !important;
+    border-radius: 1px !important;
+    background: repeating-linear-gradient(90deg, var(--accent-1) 0 4.5px, transparent 4.5px 6px) !important;
+    box-shadow: 0 0 7px var(--accent-glow) !important;
+}
+body.arch-vinyl-deck.edge-left #dockBar:not(.tucked),
+body.arch-vinyl-deck.edge-right #dockBar:not(.tucked) {
+    border-radius: 12px !important;
+    padding: calc(10px * var(--ds)) calc(7px * var(--ds)) !important;
+    background:
+        linear-gradient(90deg,
+            var(--surface-elevated) 0%,
+            var(--bg-glass-1) 67%,
+            rgba(0, 0, 0, 0.40) 68%,
+            rgba(255, 255, 255, 0.08) 69.5%,
+            var(--bg-glass-2) 71%,
+            var(--bg-glass-2) 100%) !important;
+}
+body.arch-vinyl-deck.mode-light.edge-left #dockBar:not(.tucked),
+body.arch-vinyl-deck.mode-light.edge-right #dockBar:not(.tucked) {
+    background:
+        linear-gradient(90deg,
+            var(--surface-elevated) 0%,
+            var(--bg-glass-1) 67%,
+            rgba(15, 23, 42, 0.12) 68%,
+            rgba(255, 255, 255, 0.85) 69.5%,
+            var(--bg-glass-2) 71%,
+            var(--bg-glass-2) 100%) !important;
+}
+body.arch-vinyl-deck.edge-left #dockBar:not(.tucked) .dock-item.active .dock-dot,
+body.arch-vinyl-deck.edge-right #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    width: 3.5px !important; height: 17px !important;
+    border-radius: 1px !important;
+    background: repeating-linear-gradient(180deg, var(--accent-1) 0 4.5px, transparent 4.5px 6px) !important;
+}
+body.arch-vinyl-deck .dock-pop,
+body.arch-vinyl-deck #omnibar { border-radius: 12px !important; }
+
+/* 19. HORIZON RIBBON (Ufuk Şeridi) — Edge-to-Edge Editorial Ribbon + 2.5px Top Accent Rail */
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) .dock-stage.pinned-bar-stage {
+    padding-bottom: 0 !important;
+}
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) #dockBar.pinned-bar {
+    height: calc(46px * var(--ds)) !important; min-height: calc(46px * var(--ds)) !important;
+    padding: 0 calc(14px * var(--ds)) !important;
+    border-radius: 0 !important;
+    border: none !important;
+    border-top: 2.5px solid var(--accent-1) !important;
+    box-shadow: none !important;
+}
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) #dockBar.pinned-bar.density-compact {
+    height: calc(40px * var(--ds)) !important; min-height: calc(40px * var(--ds)) !important;
+}
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) #dockBar.pinned-bar.density-cozy {
+    height: calc(54px * var(--ds)) !important; min-height: calc(54px * var(--ds)) !important;
+}
+body.arch-horizon-ribbon #dockBar:not(.tucked) {
+    background: var(--bg-glass-1) !important;
+    border-color: var(--border-rim) !important;
+}
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked) {
+    border-radius: 0 !important;
+    border-top: 2.5px solid var(--accent-1) !important;
+}
+body.arch-horizon-ribbon #dockBar:not(.tucked)::after { display: none !important; }
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left {
+    height: 100%;
+    padding-right: calc(10px * var(--ds));
+    border-right: 1px solid var(--border-rim);
+}
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center {
+    height: 100%;
+    align-items: center;
+}
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    height: 100%;
+    padding-left: calc(10px * var(--ds));
+    border-left: 1px solid var(--border-rim);
+}
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-sep {
+    width: 1px !important;
+    height: 100% !important;
+    background: var(--border-subtle) !important;
+    margin: 0 calc(4px * var(--ds)) !important;
+}
+body.arch-horizon-ribbon #dockBar:not(.tucked) .dw-pill,
+body.arch-horizon-ribbon #dockBar:not(.tucked) .start-btn,
+body.arch-horizon-ribbon #dockBar:not(.tucked) .tray-btn,
+body.arch-horizon-ribbon #dockBar:not(.tucked) .dock-tray-chevron,
+body.arch-horizon-ribbon #dockBar:not(.tucked) .dock-status-pill,
+body.arch-horizon-ribbon #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-horizon-ribbon #dockBar:not(.tucked) .folder-chip,
+body.arch-horizon-ribbon #dockBar:not(.tucked) .dw-add-btn {
+    border-radius: 2px !important;
+    color: var(--text-1) !important;
+}
+body.arch-horizon-ribbon #dockBar:not(.tucked) .start-btn {
+    background: var(--bg-card) !important;
+    border-color: var(--border-rim) !important;
+}
+body.arch-horizon-ribbon #dockBar:not(.tucked) .start-btn:hover,
+body.arch-horizon-ribbon #dockBar:not(.tucked) .start-btn.active {
+    background: var(--accent-1) !important;
+    color: var(--accent-ink) !important;
+    border-color: var(--accent-1) !important;
+}
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item {
+    height: 100% !important;
+    border-radius: 0 !important;
+    border: none !important;
+    border-bottom: 2px solid transparent !important;
+    color: var(--text-1) !important;
+}
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item:hover {
+    background: var(--bg-card-hover) !important;
+}
+body.arch-horizon-ribbon:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.active {
+    background: linear-gradient(180deg, rgba(var(--a1-rgb), 0.16) 0%, rgba(var(--a1-rgb), 0.04) 100%) !important;
+    border-bottom: 2px solid var(--accent-1) !important;
+    box-shadow: inset 1px 0 0 var(--border-subtle), inset -1px 0 0 var(--border-subtle) !important;
+}
+body.arch-horizon-ribbon #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    display: none !important;
+}
+body.arch-horizon-ribbon.edge-left #dockBar:not(.tucked),
+body.arch-horizon-ribbon.edge-right #dockBar:not(.tucked) {
+    border-radius: 0 !important;
+    padding: calc(10px * var(--ds)) 0 !important;
+    box-shadow: none !important;
+}
+body.arch-horizon-ribbon.edge-left #dockBar:not(.tucked) {
+    border: none !important;
+    border-right: 2.5px solid var(--accent-1) !important;
+}
+body.arch-horizon-ribbon.edge-right #dockBar:not(.tucked) {
+    border: none !important;
+    border-left: 2.5px solid var(--accent-1) !important;
+}
+body.arch-horizon-ribbon.edge-left #dockBar:not(.tucked) .dock-item,
+body.arch-horizon-ribbon.edge-right #dockBar:not(.tucked) .dock-item {
+    width: 100% !important;
+    border-radius: 0 !important;
+    border: none !important;
+}
+body.arch-horizon-ribbon.edge-left #dockBar:not(.tucked) .dock-item.active {
+    background: rgba(var(--a1-rgb), 0.15) !important;
+    border-right: 2.5px solid var(--accent-1) !important;
+}
+body.arch-horizon-ribbon.edge-right #dockBar:not(.tucked) .dock-item.active {
+    background: rgba(var(--a1-rgb), 0.15) !important;
+    border-left: 2.5px solid var(--accent-1) !important;
+}
+body.arch-horizon-ribbon .dock-pop,
+body.arch-horizon-ribbon #omnibar {
+    border-radius: 4px !important;
+    border-top: 2px solid var(--accent-1) !important;
+}
+
+/* 20. AURORA HALO (Aurora Halesi) — Dual-Accent Optical Border + Diffuse Aurora Underglow */
+body.arch-aurora-halo:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 10px !important;
+    overflow: visible !important;
+}
+body.arch-aurora-halo:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
+    overflow: visible !important;
+    width: fit-content; max-width: calc(100vw - 24px) !important;
+    height: calc(48px * var(--ds)) !important; min-height: calc(48px * var(--ds)) !important;
+    padding: 0 calc(16px * var(--ds)) !important;
+}
+body.arch-aurora-halo:not(.edge-left):not(.edge-right) #dockBar.has-center-scroll:not(.pinned-bar):not(.tucked) {
+    width: calc(100vw - 24px) !important;
+}
+body.arch-aurora-halo:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-compact {
+    height: calc(42px * var(--ds)) !important; min-height: calc(42px * var(--ds)) !important;
+}
+body.arch-aurora-halo:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-cozy {
+    height: calc(56px * var(--ds)) !important; min-height: calc(56px * var(--ds)) !important;
+}
+body.arch-aurora-halo #dockBar:not(.pinned-bar):not(.tucked) {
+    border-radius: 999px !important;
+    border: 1.5px solid transparent !important;
+    background:
+        linear-gradient(165deg, var(--bg-glass-1), var(--bg-glass-2)) padding-box,
+        linear-gradient(90deg, var(--accent-1) 0%, var(--accent-2) 50%, var(--accent-1) 100%) border-box !important;
+    box-shadow:
+        var(--shadow-shell),
+        0 0 24px -8px rgba(var(--a1-rgb), 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
+}
+body.arch-aurora-halo.mode-light #dockBar:not(.pinned-bar):not(.tucked) {
+    background:
+        linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) padding-box,
+        linear-gradient(90deg, rgba(var(--a1-rgb), 0.72) 0%, rgba(var(--a2-rgb), 0.72) 50%, rgba(var(--a1-rgb), 0.72) 100%) border-box !important;
+    box-shadow:
+        var(--shadow-shell),
+        0 10px 24px -10px rgba(var(--a1-rgb), 0.22),
+        inset 0 1.5px 0 #FFFFFF !important;
+}
+body.arch-aurora-halo #dockBar:not(.pinned-bar):not(.tucked)::after { display: none !important; }
+body.arch-aurora-halo:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
+    content: '';
+    position: absolute;
+    left: 12%; right: 12%; bottom: -7px; height: 14px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, rgba(var(--a1-rgb), 0.44), rgba(var(--a2-rgb), 0.44));
+    filter: blur(11px);
+    opacity: 0.76;
+    z-index: -1;
+    pointer-events: none;
+}
+body.arch-aurora-halo.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
+    background: linear-gradient(90deg, rgba(var(--a1-rgb), 0.22), rgba(var(--a2-rgb), 0.22));
+    opacity: 0.62;
+}
+body.arch-aurora-halo #dockBar:not(.tucked) .dock-item {
+    border-radius: 14px !important;
+    color: var(--text-1) !important;
+}
+body.arch-aurora-halo #dockBar:not(.tucked) .dock-item.active {
+    background:
+        radial-gradient(ellipse 88% 74% at 50% 100%, rgba(var(--a1-rgb), 0.28), rgba(var(--a2-rgb), 0.10) 60%, transparent 90%) !important;
+    border-color: rgba(var(--a1-rgb), 0.36) !important;
+    box-shadow: 0 0 16px -4px rgba(var(--a1-rgb), 0.36) !important;
+}
+body.arch-aurora-halo.mode-light #dockBar:not(.tucked) .dock-item.active {
+    background:
+        radial-gradient(ellipse 88% 74% at 50% 100%, rgba(var(--a1-rgb), 0.16), rgba(var(--a2-rgb), 0.08) 60%, transparent 90%) !important;
+}
+body.arch-aurora-halo #dockBar:not(.tucked) .dw-pill,
+body.arch-aurora-halo #dockBar:not(.tucked) .tray-btn,
+body.arch-aurora-halo #dockBar:not(.tucked) .dock-tray-chevron,
+body.arch-aurora-halo #dockBar:not(.tucked) .dock-status-pill,
+body.arch-aurora-halo #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-aurora-halo #dockBar:not(.tucked) .start-btn {
+    border-radius: 999px !important;
+    color: var(--text-1) !important;
+}
+body.arch-aurora-halo #dockBar:not(.tucked) .start-btn:hover {
+    color: var(--accent-ink) !important;
+}
+body.arch-aurora-halo.edge-left #dockBar:not(.tucked),
+body.arch-aurora-halo.edge-right #dockBar:not(.tucked) {
+    overflow: visible !important;
+    border-radius: 999px !important;
+    border: 1.5px solid transparent !important;
+    padding: calc(12px * var(--ds)) calc(6px * var(--ds)) !important;
+    background:
+        linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2)) padding-box,
+        linear-gradient(180deg, var(--accent-1) 0%, var(--accent-2) 50%, var(--accent-1) 100%) border-box !important;
+}
+body.arch-aurora-halo.mode-light.edge-left #dockBar:not(.tucked),
+body.arch-aurora-halo.mode-light.edge-right #dockBar:not(.tucked) {
+    background:
+        linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) padding-box,
+        linear-gradient(180deg, rgba(var(--a1-rgb), 0.72) 0%, rgba(var(--a2-rgb), 0.72) 50%, rgba(var(--a1-rgb), 0.72) 100%) border-box !important;
+}
+body.arch-aurora-halo.edge-left #dockBar:not(.tucked)::before,
+body.arch-aurora-halo.edge-right #dockBar:not(.tucked)::before {
+    content: '';
+    position: absolute; top: 10%; bottom: 10%; width: 12px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(var(--a1-rgb), 0.40), rgba(var(--a2-rgb), 0.40));
+    filter: blur(10px);
+    z-index: -1; pointer-events: none;
+}
+body.arch-aurora-halo.edge-left #dockBar:not(.tucked)::before { right: -6px; }
+body.arch-aurora-halo.edge-right #dockBar:not(.tucked)::before { left: -6px; }
+body.arch-aurora-halo .dock-pop,
+body.arch-aurora-halo #omnibar {
+    border-radius: 24px !important;
+    border: 1.5px solid rgba(var(--a1-rgb), 0.42) !important;
+    box-shadow: var(--shadow-shell), 0 0 22px -8px rgba(var(--a1-rgb), 0.34) !important;
 }
 
 /* 1-Click Dock Design Switcher Chips inside Picker & Context Menu */
@@ -5252,18 +6051,25 @@ const DOCK_DESIGNS = [
     { id: 'shelf-pedestal', name: 'Kürsü Raf', sub: '3D Yüzen İkon' },
     { id: 'peninsula-tab', name: 'Yarımada', sub: 'Fitts Kenar' },
     { id: 'keycap-deck', name: 'Mekanik Tuş', sub: '3D Keycap' },
-    { id: 'command-rail', name: 'Komut Şeridi', sub: 'HMI Kanalı' }
+    { id: 'command-rail', name: 'Komut Şeridi', sub: 'HMI Kanalı' },
+    { id: 'magnetic-beads', name: 'Manyetik Boncuklar', sub: 'Optik İp & Küre' },
+    { id: 'origami-prism', name: 'Origami Prizma', sub: '45° Pahlı Monolit' },
+    { id: 'vinyl-deck', name: 'Stüdyo Mikser', sub: 'Çift Ton & VU LED' },
+    { id: 'horizon-ribbon', name: 'Ufuk Şeridi', sub: 'Kenar Editoryal' },
+    { id: 'aurora-halo', name: 'Aurora Halesi', sub: 'Çift Vurgu Hale' }
 ];
 const ALL_SHELL_ARCHS = [
     'tahoe-glass', 'fluent-mica', 'linear-studio', 'arc-split', 'braun-atelier', 'zen-ghost',
     'tri-island', 'shelf-pedestal', 'peninsula-tab', 'keycap-deck', 'command-rail',
+    'magnetic-beads', 'origami-prism', 'vinyl-deck', 'horizon-ribbon', 'aurora-halo',
     'nothing-hardware', 'vision-orb', 'swiss-editorial', 'cockpit-hud'
 ];
 const FLOATING_ARCHS = [
     'tahoe-glass', 'vision-orb', 'braun-atelier', 'cockpit-hud',
-    'shelf-pedestal', 'peninsula-tab', 'keycap-deck', 'command-rail'
+    'shelf-pedestal', 'peninsula-tab', 'keycap-deck', 'command-rail',
+    'origami-prism', 'vinyl-deck', 'aurora-halo'
 ];
-const SPLIT_ARCHS = ['nothing-hardware', 'arc-split', 'zen-ghost', 'tri-island'];
+const SPLIT_ARCHS = ['nothing-hardware', 'arc-split', 'zen-ghost', 'tri-island', 'magnetic-beads'];
 function getShellArchitecture() {
     const raw = state?.shellArchitecture || 'tahoe-glass';
     return raw === 'fluent-aurora' ? 'fluent-mica' : raw;
@@ -5368,7 +6174,7 @@ function fitDockZones() {
         const sil = getDockSilhouette();
         const isIslands = (sil === 'islands' || SPLIT_ARCHS.includes(arch));
         const isArc = (arch === 'arc-split');
-        const isFitCapsule = !isPinnedBarMode() && !isIslands && (arch === 'tahoe-glass' || arch === 'vision-orb' || arch === 'shelf-pedestal' || arch === 'peninsula-tab' || arch === 'keycap-deck');
+        const isFitCapsule = !isPinnedBarMode() && !isIslands && (arch === 'tahoe-glass' || arch === 'vision-orb' || arch === 'shelf-pedestal' || arch === 'peninsula-tab' || arch === 'keycap-deck' || arch === 'origami-prism' || arch === 'vinyl-deck' || arch === 'aurora-halo');
         const pinnedNow = isPinnedBarMode();
         const vw = window.innerWidth;
 
@@ -10349,7 +11155,7 @@ function stepParabolicWave() {
                 const baseCantilever = isShelfItem ? (dir * 5) : 0;
                 it.el.style.transform = `translateX(${(baseCantilever + dir * lift).toFixed(1)}px) scale(${next.toFixed(3)})`;
             } else {
-                const baseLift = isShelfItem ? 7 : 0;
+                const baseLift = isShelfItem ? 6 : 0;
                 it.el.style.transform = `translateY(-${(baseLift + lift).toFixed(1)}px) scale(${next.toFixed(3)})`;
             }
             it.el.style.zIndex = String(Math.round(next * 100));
