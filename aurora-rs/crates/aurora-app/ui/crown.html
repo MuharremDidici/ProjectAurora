@@ -2886,16 +2886,16 @@ body.arch-keycap-deck #crown.live-stage,
 body.arch-keycap-deck .flyout-panel,
 body.arch-keycap-deck #omnibar {
     border-radius: 14px;
-    background: linear-gradient(180deg, var(--bg-inset), var(--bg-glass-2));
+    background: linear-gradient(180deg, var(--bg-glass-2), var(--bg-glass-1));
     border: 1px solid var(--border-rim);
-    box-shadow: var(--shadow-shell), inset 0 2px 6px rgba(0, 0, 0, 0.34);
+    box-shadow: var(--shadow-shell), inset 0 2px 5px rgba(0, 0, 0, 0.34);
 }
 body.mode-light.arch-keycap-deck #crown.expanded,
 body.mode-light.arch-keycap-deck #crown.live-stage,
 body.mode-light.arch-keycap-deck .flyout-panel,
 body.mode-light.arch-keycap-deck #omnibar {
-    background: linear-gradient(180deg, var(--bg-inset), var(--bg-glass-2));
-    box-shadow: var(--shadow-shell), inset 0 2px 5px rgba(15, 23, 42, 0.12);
+    background: linear-gradient(180deg, var(--bg-glass-2), var(--bg-glass-1));
+    box-shadow: var(--shadow-shell), inset 0 2px 4px rgba(15, 23, 42, 0.10), inset 0 -1px 0 rgba(255, 255, 255, 0.85);
 }
 body.arch-keycap-deck .card,
 body.arch-keycap-deck .sp-group {
@@ -2911,7 +2911,7 @@ body.arch-keycap-deck .seg-btn {
 body.mode-light.arch-keycap-deck .pill-btn,
 body.mode-light.arch-keycap-deck .micro-btn,
 body.mode-light.arch-keycap-deck .seg-btn {
-    box-shadow: 0 2px 0 rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    box-shadow: 0 2px 0 rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 body.arch-keycap-deck .pill-btn:active,
 body.arch-keycap-deck .micro-btn:active,
@@ -2944,6 +2944,136 @@ body.mode-light.arch-command-rail .sp-group {
 body.arch-command-rail .pill-btn,
 body.arch-command-rail .micro-btn { border-radius: 7px; }
 body.arch-command-rail .num { font-family: var(--font-mono); letter-spacing: 0.03em; }
+
+body.arch-magnetic-beads #crown.expanded,
+body.arch-magnetic-beads #crown.live-stage,
+body.arch-magnetic-beads .flyout-panel,
+body.arch-magnetic-beads #omnibar {
+    border-radius: 22px;
+    border-color: var(--border-rim);
+    box-shadow: var(--shadow-shell), 0 0 22px -10px rgba(var(--a1-rgb), 0.30);
+}
+body.arch-magnetic-beads .card,
+body.arch-magnetic-beads .sp-group {
+    border-radius: 16px;
+    border-top: 1px solid rgba(var(--a1-rgb), 0.28);
+}
+body.arch-magnetic-beads .pill-btn,
+body.arch-magnetic-beads .micro-btn {
+    border-radius: 999px;
+}
+body.mode-light.arch-magnetic-beads #crown.expanded,
+body.mode-light.arch-magnetic-beads #crown.live-stage,
+body.mode-light.arch-magnetic-beads .flyout-panel,
+body.mode-light.arch-magnetic-beads #omnibar {
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1));
+    box-shadow: var(--shadow-shell), 0 10px 24px -10px rgba(var(--a1-rgb), 0.16);
+}
+
+body.arch-origami-prism #crown.expanded,
+body.arch-origami-prism #crown.live-stage,
+body.arch-origami-prism .flyout-panel,
+body.arch-origami-prism #omnibar {
+    border-radius: 6px;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, transparent 48%, rgba(0, 0, 0, 0.12) 52%, transparent 100%),
+        linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1));
+    border: 1px solid rgba(var(--a1-rgb), 0.36);
+    border-bottom: 1.5px solid rgba(var(--a1-rgb), 0.52);
+    box-shadow: var(--shadow-shell);
+}
+body.mode-light.arch-origami-prism #crown.expanded,
+body.mode-light.arch-origami-prism #crown.live-stage,
+body.mode-light.arch-origami-prism .flyout-panel,
+body.mode-light.arch-origami-prism #omnibar {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0.25) 48%, rgba(15, 23, 42, 0.04) 52%, transparent 100%),
+        linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1));
+}
+body.arch-origami-prism .card,
+body.arch-origami-prism .sp-group,
+body.arch-origami-prism .pill-btn,
+body.arch-origami-prism .micro-btn {
+    border-radius: 4px;
+}
+
+body.arch-vinyl-deck #crown.expanded,
+body.arch-vinyl-deck #crown.live-stage,
+body.arch-vinyl-deck .flyout-panel,
+body.arch-vinyl-deck #omnibar {
+    border-radius: 12px;
+    background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--bg-glass-1) 66%, var(--bg-glass-2) 100%);
+    border: 1px solid var(--border-rim);
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+body.mode-light.arch-vinyl-deck #crown.expanded,
+body.mode-light.arch-vinyl-deck #crown.live-stage,
+body.mode-light.arch-vinyl-deck .flyout-panel,
+body.mode-light.arch-vinyl-deck #omnibar {
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 #FFFFFF;
+}
+body.arch-vinyl-deck .card,
+body.arch-vinyl-deck .sp-group {
+    border-radius: 9px;
+}
+body.arch-vinyl-deck .micro-btn {
+    border-radius: 50%;
+}
+body.arch-vinyl-deck .pill-btn {
+    border-radius: 8px;
+}
+
+body.arch-horizon-ribbon #crown.droplet:not(.isl-twin-host):not(.isl-orbital-ring) {
+    border-radius: 0 0 4px 4px;
+    border-top: none;
+    border-bottom: 2px solid var(--accent-1);
+}
+body.arch-horizon-ribbon #crown.expanded,
+body.arch-horizon-ribbon #crown.live-stage,
+body.arch-horizon-ribbon .flyout-panel,
+body.arch-horizon-ribbon #omnibar {
+    border-radius: 4px;
+    background: var(--bg-glass-1);
+    border: 1px solid var(--border-rim);
+    border-top: 2.5px solid var(--accent-1);
+    box-shadow: var(--shadow-shell);
+}
+body.mode-light.arch-horizon-ribbon #crown.expanded,
+body.mode-light.arch-horizon-ribbon #crown.live-stage,
+body.mode-light.arch-horizon-ribbon .flyout-panel,
+body.mode-light.arch-horizon-ribbon #omnibar {
+    background: var(--surface-elevated);
+}
+body.arch-horizon-ribbon .card,
+body.arch-horizon-ribbon .sp-group,
+body.arch-horizon-ribbon .pill-btn,
+body.arch-horizon-ribbon .micro-btn {
+    border-radius: 2px;
+}
+
+body.arch-aurora-halo #crown.expanded,
+body.arch-aurora-halo #crown.live-stage,
+body.arch-aurora-halo .flyout-panel,
+body.arch-aurora-halo #omnibar {
+    border-radius: 24px;
+    border: 1.5px solid rgba(var(--a1-rgb), 0.44);
+    box-shadow: var(--shadow-shell), 0 0 26px -10px rgba(var(--a1-rgb), 0.36);
+}
+body.mode-light.arch-aurora-halo #crown.expanded,
+body.mode-light.arch-aurora-halo #crown.live-stage,
+body.mode-light.arch-aurora-halo .flyout-panel,
+body.mode-light.arch-aurora-halo #omnibar {
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1));
+    border-color: rgba(var(--a1-rgb), 0.38);
+    box-shadow: var(--shadow-shell), 0 10px 26px -10px rgba(var(--a1-rgb), 0.18);
+}
+body.arch-aurora-halo .card,
+body.arch-aurora-halo .sp-group {
+    border-radius: 16px;
+}
+body.arch-aurora-halo .pill-btn {
+    border-radius: 999px;
+}
 
 /* Weather City Picker & AI Quota Config Grid */
 .city-search-row {
@@ -3165,7 +3295,7 @@ let hoverLeaveTimer = null;
 let activeTab = 'control';
 let deckMode = 'settings'; // 'settings' | 'tools' | 'control'
 let settingsSection = 'appearance'; // 'appearance' | 'taskbar' | 'widgets' | 'island' | 'windows' | 'system'
-let archCategoryFilter = 'all'; // 'all' | 'spatial' | 'modular' | 'edge' | 'tactile'
+let archCategoryFilter = 'all'; // 'all' | 'spatial' | 'modular' | 'edge' | 'tactile' | 'experimental'
 let themeCategoryFilter = 'all'; // 'all' | 'glass' | 'minimal' | 'mood' | 'tech'
 let themeModeFilter = 'all'; // 'all' | 'dark' | 'light'
 let widgetStudioTab = 'dock'; // 'dock' | 'desktop'
@@ -3435,7 +3565,8 @@ const ALL_VISUAL_STYLES = ['liquid-glass', 'bento-silk', 'linear-precision', 'mo
 const ALL_SHELL_ARCHS = [
     'tahoe-glass', 'nothing-hardware', 'linear-studio', 'vision-orb', 'arc-split', 'braun-atelier',
     'swiss-editorial', 'cockpit-hud', 'fluent-mica', 'zen-ghost',
-    'tri-island', 'shelf-pedestal', 'peninsula-tab', 'keycap-deck', 'command-rail'
+    'tri-island', 'shelf-pedestal', 'peninsula-tab', 'keycap-deck', 'command-rail',
+    'magnetic-beads', 'origami-prism', 'vinyl-deck', 'horizon-ribbon', 'aurora-halo'
 ];
 const ALL_ISLAND_STYLES = ['liquid-pill', 'mac-notch', 'twin-split', 'horizon-bar', 'nothing-glyph', 'orbital-ring', 'studio-strip', 'stealth-horizon'];
 function normalizeIslandStyle(raw) {
@@ -4905,7 +5036,7 @@ function buildExpandedDeckHtml() {
                 <div class="orb" onclick="openOmni()" title="Başlat & Ara">✦</div>
                 <div>
                     <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.015em;">Aurora Ayarlar <span style="font-size:10.5px;font-weight:700;color:var(--accent-1);">v${escHtml(state.version || '8.4.0')}</span></div>
-                    <div style="font-size:10.5px;color:var(--text-2);">11 Kabuk Mimarisi · 8 Dinamik Ada · ${getThemesList().length} Tema · Her değişiklik anında canlı uygulanır</div>
+                    <div style="font-size:10.5px;color:var(--text-2);">16 Kabuk Mimarisi · 8 Dinamik Ada · ${getThemesList().length} Tema · Her değişiklik anında canlı uygulanır</div>
                 </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;">
@@ -5038,6 +5169,46 @@ function buildSettingsSectionHtml() {
                 tag: 'HMI Pro',
                 desc: 'Geniş çift kanallı otomotiv HMI rayı, gömülü merkez enstrüman kanalı ve üst çentikler.',
                 svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="52" y="4" width="76" height="7" rx="3" fill="currentColor" opacity="0.20" stroke="var(--accent-1)" stroke-opacity="0.65" stroke-width="0.9"/><rect x="6" y="23" width="168" height="15" rx="4" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.9"/><line x1="16" y1="23" x2="164" y2="23" stroke="var(--accent-1)" stroke-width="1.3"/><rect x="44" y="26" width="92" height="9.5" rx="2.5" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-opacity="0.30" stroke-width="0.8"/><rect x="76" y="26.5" width="10" height="1.8" rx="0.8" fill="var(--accent-1)"/><circle cx="81" cy="31" r="2.2" fill="var(--accent-1)"/><circle cx="96" cy="31" r="2.2" fill="currentColor" opacity="0.52"/><circle cx="111" cy="31" r="2.2" fill="currentColor" opacity="0.52"/></svg>`
+            },
+            {
+                id: 'magnetic-beads',
+                cat: 'experimental',
+                name: 'Manyetik Boncuklar',
+                tag: 'Deneysel',
+                desc: 'Parlayan optik gergi ipi üzerinde bağımsız dairesel boncuk ikonlar ve kompakt uç kapsüller.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><circle cx="90" cy="7" r="4" fill="var(--accent-1)" opacity="0.85"/><line x1="14" y1="30" x2="166" y2="30" stroke="var(--accent-1)" stroke-width="1.5" opacity="0.8"/><rect x="10" y="24" width="28" height="12" rx="6" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-opacity="0.48" stroke-width="0.9"/><circle cx="64" cy="30" r="5" fill="currentColor" opacity="0.32" stroke="currentColor" stroke-opacity="0.6" stroke-width="0.9"/><circle cx="82" cy="30" r="5.5" fill="var(--accent-1)" opacity="0.45" stroke="var(--accent-1)" stroke-width="1.3"/><circle cx="100" cy="30" r="5" fill="currentColor" opacity="0.32" stroke="currentColor" stroke-opacity="0.6" stroke-width="0.9"/><circle cx="118" cy="30" r="5" fill="currentColor" opacity="0.32" stroke="currentColor" stroke-opacity="0.6" stroke-width="0.9"/><rect x="142" y="24" width="28" height="12" rx="6" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-opacity="0.48" stroke-width="0.9"/></svg>`
+            },
+            {
+                id: 'origami-prism',
+                cat: 'experimental',
+                name: 'Origami Prizma',
+                tag: 'Origami 3D',
+                desc: '45° pahlı sekizgen monolit, iki düzlemli orta ışık kırılımı ve baklava aktif işaretçisi.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><polygon points="62,4 118,4 122,8 118,12 62,12 58,8" fill="var(--accent-1)" opacity="0.72"/><polygon points="24,22 156,22 164,30 156,38 24,38 16,30" fill="currentColor" opacity="0.18" stroke="var(--accent-1)" stroke-opacity="0.62" stroke-width="1"/><line x1="17" y1="30" x2="163" y2="30" stroke="currentColor" stroke-opacity="0.28" stroke-width="0.8"/><rect x="64" y="26" width="8" height="8" rx="1.5" fill="currentColor" opacity="0.52"/><rect x="86" y="26" width="8" height="8" rx="1.5" fill="var(--accent-1)"/><rect x="108" y="26" width="8" height="8" rx="1.5" fill="currentColor" opacity="0.52"/><rect x="88.5" y="36.5" width="3" height="3" transform="rotate(45 90 38)" fill="var(--accent-1)"/></svg>`
+            },
+            {
+                id: 'vinyl-deck',
+                cat: 'experimental',
+                name: 'Stüdyo Mikser',
+                tag: 'Stüdyo Deck',
+                desc: 'Çift tonlu mikser konsolu, döner potansiyometre düğmeler ve 3 segmentli VU LED göstergesi.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="58" y="4" width="64" height="7" rx="2.5" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.9"/><rect x="16" y="22" width="148" height="16" rx="4" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-opacity="0.44" stroke-width="0.9"/><line x1="16" y1="33" x2="164" y2="33" stroke="currentColor" stroke-opacity="0.32" stroke-width="0.9"/><circle cx="28" cy="28" r="3.5" fill="var(--accent-1)" opacity="0.85"/><line x1="42" y1="24" x2="42" y2="36" stroke="currentColor" stroke-opacity="0.32" stroke-width="1"/><rect x="74" y="25" width="8" height="6" rx="1.5" fill="var(--accent-1)" opacity="0.8"/><rect x="74" y="34" width="2.2" height="2" fill="var(--accent-1)"/><rect x="77" y="34" width="2.2" height="2" fill="var(--accent-1)"/><rect x="80" y="34" width="2.2" height="2" fill="var(--accent-1)"/><rect x="94" y="25" width="8" height="6" rx="1.5" fill="currentColor" opacity="0.5"/><line x1="132" y1="24" x2="132" y2="36" stroke="currentColor" stroke-opacity="0.32" stroke-width="1"/><circle cx="150" cy="28" r="3.5" fill="currentColor" opacity="0.48"/></svg>`
+            },
+            {
+                id: 'horizon-ribbon',
+                cat: 'experimental',
+                name: 'Ufuk Şeridi',
+                tag: 'Editoryal',
+                desc: 'Kenardan kenara editoryal şerit, 2.5px üst vurgu rayı ve tam boy sekme vurgusu.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="56" y="0" width="68" height="6" fill="var(--accent-1)" opacity="0.85"/><rect x="0" y="25" width="180" height="17" fill="currentColor" opacity="0.14"/><line x1="0" y1="25" x2="180" y2="25" stroke="var(--accent-1)" stroke-width="2"/><line x1="42" y1="25" x2="42" y2="42" stroke="currentColor" stroke-opacity="0.28" stroke-width="0.9"/><line x1="138" y1="25" x2="138" y2="42" stroke="currentColor" stroke-opacity="0.28" stroke-width="0.9"/><rect x="78" y="25" width="24" height="17" fill="var(--accent-1)" opacity="0.22"/><line x1="78" y1="41" x2="102" y2="41" stroke="var(--accent-1)" stroke-width="2"/><rect x="86" y="30" width="8" height="6" fill="var(--accent-1)"/></svg>`
+            },
+            {
+                id: 'aurora-halo',
+                cat: 'experimental',
+                name: 'Aurora Halesi',
+                tag: 'İmza Işık',
+                desc: 'Çift vurgu gradyanlı optik kenarlık, yumuşak alt aurora halesi ve yükselen iç parıltı.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="62" y="4" width="56" height="8" rx="4" fill="var(--accent-1)" opacity="0.82"/><ellipse cx="90" cy="38" rx="54" ry="3.5" fill="var(--accent-1)" opacity="0.28"/><rect x="18" y="23" width="144" height="14" rx="7" fill="currentColor" opacity="0.15" stroke="var(--accent-1)" stroke-width="1.3"/><circle cx="72" cy="30" r="3" fill="currentColor" opacity="0.52"/><circle cx="90" cy="30" r="3.6" fill="var(--accent-1)"/><circle cx="108" cy="30" r="3" fill="currentColor" opacity="0.52"/></svg>`
             }
         ];
         const filteredArchCards = archCategoryFilter === 'all'
@@ -5050,23 +5221,24 @@ function buildSettingsSectionHtml() {
         const curNightThemeId = state.nightThemeId || (nightThemes[0]?.id || 'aurora-glass-dark');
         return `
             <div>
-                <div class="sp-title">Görünüm · 11 Kabuk Mimarisi & ${themes.length} Küratörlü Tema</div>
+                <div class="sp-title">Görünüm · 16 Kabuk Mimarisi & ${themes.length} Küratörlü Tema</div>
                 <div class="sp-sub">Üst Ada, Alt Dock ve masaüstü yüzeylerinin ortak görsel dilini seçin; ${themes.length} tema ve Gündüz/Gece otomasyonunu yapılandırın.</div>
             </div>
             <div class="sp-group">
                 <div class="sp-group-title">
-                    <span>11 Uyumlu Kabuk Mimarisi (${filteredArchCards.length} gösteriliyor)</span>
+                    <span>16 Uyumlu Kabuk Mimarisi (${filteredArchCards.length} gösteriliyor)</span>
                     <div style="display:flex;align-items:center;gap:6px;">
                         <span style="color:var(--accent-1);font-weight:700;">${escHtml(activeArchName)}</span>
                         <button class="pill-btn subtle" style="height:22px;font-size:10px;padding:0 8px;" onclick="send('setShellArchitecture',{arch:'${escJsAttr(curArch)}',applyPresetDefaults:true})" title="Seçili mimarinin önerdiği Dinamik Ada stili ve Dock silüetini birlikte uygular">Ada & Silüeti de Uygula</button>
                     </div>
                 </div>
                 <div class="theme-filter-bar">
-                    <button class="tf-chip ${archCategoryFilter==='all'?'active':''}" onclick="archCategoryFilter='all';lastExpandedSig='';renderAll();">Tümü (11)</button>
+                    <button class="tf-chip ${archCategoryFilter==='all'?'active':''}" onclick="archCategoryFilter='all';lastExpandedSig='';renderAll();">Tümü (16)</button>
                     <button class="tf-chip ${archCategoryFilter==='spatial'?'active':''}" onclick="archCategoryFilter='spatial';lastExpandedSig='';renderAll();">Cam & 3D</button>
                     <button class="tf-chip ${archCategoryFilter==='modular'?'active':''}" onclick="archCategoryFilter='modular';lastExpandedSig='';renderAll();">Modüler & Geniş</button>
                     <button class="tf-chip ${archCategoryFilter==='edge'?'active':''}" onclick="archCategoryFilter='edge';lastExpandedSig='';renderAll();">Kenar & Hız</button>
                     <button class="tf-chip ${archCategoryFilter==='tactile'?'active':''}" onclick="archCategoryFilter='tactile';lastExpandedSig='';renderAll();">Dokunsal & Pro</button>
+                    <button class="tf-chip ${archCategoryFilter==='experimental'?'active':''}" onclick="archCategoryFilter='experimental';lastExpandedSig='';renderAll();">Deneysel (5)</button>
                 </div>
                 <div class="arch-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
                     ${filteredArchCards.map(a => `
@@ -6852,7 +7024,7 @@ function renderOnboardingCard() {
 
     if (tourStep === 0) {
         heroTitle = '1. Hızlı Kurulum & Canlı Görünüm Seçici';
-        heroSub = '14 küratörlü tema ve 11 uyumlu kabuk mimarisi anında uygulanır; dilediğin zaman Ayarlar → Görünüm altından değiştirebilirsin.';
+        heroSub = '14 küratörlü tema ve 16 uyumlu kabuk mimarisi anında uygulanır; dilediğin zaman Ayarlar → Görünüm altından değiştirebilirsin.';
         bodyHtml = `
             <div class="tour-setup-box">
                 <div class="tour-setup-row">
