@@ -4569,6 +4569,11 @@ pub fn handle_bridge_action(
             }
             *env.needs_state_push = true;
         }
+        "refreshWeather" => {
+            env.state.weather_net_enabled = true;
+            let _ = env.bg_tx.try_send(env.state.refresh_weather_cmd());
+            *env.needs_state_push = true;
+        }
         "searchWeatherCity" => {
             let query = str_prop(msg, "query").trim().to_string();
             let _ = env.bg_tx.try_send(BgCommand::SearchWeatherCity { query });
