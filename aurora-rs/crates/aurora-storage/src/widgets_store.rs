@@ -2,11 +2,12 @@ use std::path::PathBuf;
 
 use aurora_core::{
     default_ai_quota_configs, default_countdown, default_dock_widgets, default_starter_widgets,
-    AiProviderQuotaConfig, CountdownConfig, DesktopWidgetInstance, DockWidgetConfig, TodoItem,
+    migrate_legacy_widget_kind, sanitize_widget_id, AiProviderQuotaConfig, CountdownConfig,
+    DesktopWidgetInstance, DockWidgetConfig, TodoItem,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{atomic_write_bytes, aurora_data_dir};
+use crate::{atomic_write_bytes, aurora_data_dir, read_json_or_rotate, storage_logger};
 
 /// Current schema version for bottom Dock micro-widgets polish & migration.
 pub const CURRENT_DOCK_WIDGETS_SCHEMA_VER: u8 = 2;
@@ -62,10 +63,7 @@ impl WidgetsLayoutStore {
             self.save(&doc);
             return doc;
         }
-        let mut doc: WidgetsPersistenceDoc = std::fs::read_to_string(&self.path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let mut doc: WidgetsPersistenceDoc = read_json_or_rotate(&self.path, "widgets_store");
         // Ensure all 3 core AI providers exist in config list
         for def in default_ai_quota_configs() {
             if !doc.ai_configs.iter().any(|c| c.provider == def.provider) {
@@ -135,7 +133,61 @@ impl WidgetsLayoutStore {
                 upgraded = true;
             }
         }
-        for widget in &mut doc.widgets {
+        let mut migrated_widgets = Vec::with_capacity(doc.widgets.len());
+        for (idx, mut widget) in doc.widgets.into_iter().enumerate() {
+            let clean_id = sanitize_widget_id(&widget.id, idx);
+            if clean_id != widget.id {
+                widget.id = clean_id;
+                upgraded = true;
+            }
+            let old_kind = widget.kind.clone();
+            let old_variant = widget.variant.clone();
+            let Some((new_kind, new_variant)) =
+                migrate_legacy_widget_kind(&widget.kind, &widget.variant)
+            else {
+                upgraded = true;
+                continue;
+            };
+            if widget.kind != new_kind {
+                widget.kind = new_kind.into();
+                upgraded = true;
+            }
+            if let Some(v) = new_variant {
+                if widget.variant != v {
+                    widget.variant = v.into();
+                    upgraded = true;
+                }
+            } else if old_kind.trim().to_ascii_lowercase() != new_kind
+                && (old_variant.trim().is_empty()
+                    || old_variant.trim().eq_ignore_ascii_case(old_kind.trim()))
+            {
+                widget.variant = "default".into();
+                upgraded = true;
+            }
+            if widget.kind == "countdown" {
+                if widget
+                    .countdown_title
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .is_empty()
+                    && !doc.countdown.title.trim().is_empty()
+                {
+                    widget.countdown_title = Some(doc.countdown.title.clone());
+                    upgraded = true;
+                }
+                if widget
+                    .countdown_date
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .is_empty()
+                    && !doc.countdown.target_date.trim().is_empty()
+                {
+                    widget.countdown_date = Some(doc.countdown.target_date.clone());
+                    upgraded = true;
+                }
+            }
             if let Some(note) = &mut widget.note_text {
                 let healed_n = heal_turkish_mojibake(note);
                 if healed_n != *note {
@@ -143,7 +195,21 @@ impl WidgetsLayoutStore {
                     upgraded = true;
                 }
             }
+            if let Some(ct) = &mut widget.countdown_title {
+                let healed_ct = heal_turkish_mojibake(ct);
+                if healed_ct != *ct {
+                    *ct = healed_ct;
+                    upgraded = true;
+                }
+            }
+            let before_norm = widget.clone();
+            widget.normalize();
+            if widget != before_norm {
+                upgraded = true;
+            }
+            migrated_widgets.push(widget);
         }
+        doc.widgets = migrated_widgets;
         if upgraded {
             self.save(&doc);
         }
@@ -151,8 +217,23 @@ impl WidgetsLayoutStore {
     }
 
     pub fn save(&self, doc: &WidgetsPersistenceDoc) {
-        if let Ok(bytes) = serde_json::to_vec_pretty(doc) {
-            let _ = atomic_write_bytes(&self.path, &bytes);
+        match serde_json::to_vec_pretty(doc) {
+            Ok(bytes) => {
+                if let Err(err) = atomic_write_bytes(&self.path, &bytes) {
+                    storage_logger().error(
+                        "widgets_store",
+                        "WIDGETS_SAVE_FAILED",
+                        &format!("Failed to save widgets_layout.json: {err}"),
+                    );
+                }
+            }
+            Err(err) => {
+                storage_logger().error(
+                    "widgets_store",
+                    "WIDGETS_SERIALIZE_FAILED",
+                    &format!("Failed to serialize widgets_layout.json: {err}"),
+                );
+            }
         }
     }
 }
@@ -213,6 +294,8 @@ mod tests {
             pinned_top: false,
             note_text: None,
             photo_path: None,
+            countdown_title: None,
+            countdown_date: None,
         });
         store.save(&modified);
 
@@ -432,10 +515,80 @@ mod tests {
         }"#;
         assert!(std::fs::write(tmp.join("widgets_layout.json"), json).is_ok());
         let doc = WidgetsLayoutStore::new(Some(tmp.clone())).load();
+        assert_eq!(doc.widgets[0].kind, "notes");
         assert_eq!(
             doc.widgets[0].note_text.as_deref(),
             Some("Bugün İstanbul toplantısı var")
         );
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn corrupt_non_empty_json_is_rotated_to_bak_across_stores() {
+        use crate::{AuxiliaryStateStore, ShellPreferencesStore};
+
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("aurora_corrupt_rot_{pid}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let prefs_path = dir.join("shell_settings.json");
+        std::fs::write(&prefs_path, "{broken json").unwrap();
+        let _ = ShellPreferencesStore::new(Some(prefs_path.clone())).load();
+        assert!(!prefs_path.exists());
+
+        let widgets_path = dir.join("widgets_layout.json");
+        std::fs::write(&widgets_path, "{broken widgets").unwrap();
+        let _ = WidgetsLayoutStore::new(Some(dir.clone())).load();
+
+        std::fs::write(dir.join("agenda_notes.json"), "{broken agenda").unwrap();
+        let _ = AuxiliaryStateStore::new(Some(dir.clone())).load();
+
+        let baks: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.contains(".corrupt.") && n.ends_with(".bak"))
+            .collect();
+        assert!(baks.iter().any(|n| n.starts_with("shell_settings.json.corrupt.")));
+        assert!(baks.iter().any(|n| n.starts_with("widgets_layout.json.corrupt.")));
+        assert!(baks.iter().any(|n| n.starts_with("agenda_notes.json.corrupt.")));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_migrates_legacy_widgets_drops_quote_sanitizes_ids_and_copies_countdown() {
+        let pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("aurora_widget_mig_{pid}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let json = r#"{
+            "dockWidgetsSchemaVer": 2,
+            "countdown": {"title": "Lansman Günü", "targetDate": "2027-06-01"},
+            "widgets": [
+                {"id":"w<script>","kind":"studio-strip","variant":"default","skin":"glass","size":"M","x":0,"y":20},
+                {"id":"w-quote","kind":"quote","variant":"editorial","skin":"glass","size":"M","x":0,"y":20},
+                {"id":"w-cd","kind":"countdown","variant":"card","skin":"glass","size":"M","x":0,"y":20},
+                {"id":"w-habit","kind":"habit-ring","variant":"habit-ring","skin":"glass","size":"M","x":0,"y":20},
+                {"id":"w-sn","kind":"storage-net","variant":"bars","skin":"glass","size":"M","x":0,"y":20}
+            ]
+        }"#;
+        std::fs::write(dir.join("widgets_layout.json"), json).unwrap();
+        let doc = WidgetsLayoutStore::new(Some(dir.clone())).load();
+        assert_eq!(doc.widgets.len(), 4, "quote must be dropped");
+        assert_eq!(doc.widgets[0].id, "wscript");
+        assert_eq!(doc.widgets[0].kind, "media");
+        assert_eq!(doc.widgets[0].variant, "studio-strip");
+        assert_eq!(doc.widgets[1].kind, "countdown");
+        assert_eq!(doc.widgets[1].countdown_title.as_deref(), Some("Lansman Günü"));
+        assert_eq!(doc.widgets[1].countdown_date.as_deref(), Some("2027-06-01"));
+        assert_eq!(doc.widgets[2].kind, "focus-rings");
+        assert_eq!(doc.widgets[2].variant, "compact");
+        assert_eq!(doc.widgets[3].kind, "system");
+        assert_eq!(doc.widgets[3].variant, "cockpit");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

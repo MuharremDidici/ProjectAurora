@@ -3,6 +3,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::tokens::{is_valid_hex_color, ThemeColorCustomization};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SnipMode {
+    Ocr,
+    Eyedropper,
+    GifRegion,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct PhysicalRect {
     pub x: i32,
@@ -424,6 +431,9 @@ fn default_widget_skin() -> String { "glass".into() }
 fn default_ai_budget() -> f64 { 20.0 }
 fn default_ai_window_limit() -> u32 { 80 }
 fn default_ai_window_mins() -> u32 { 180 }
+fn default_weather_city() -> String { "İstanbul".into() }
+fn default_weather_lat() -> f64 { 41.01 }
+fn default_weather_lon() -> f64 { 28.97 }
 
 /// A single user-configurable Desktop Widget instance rendered on the zero-overhead
 /// `HWND_BOTTOM` desktop widget canvas (`widgets.html`).
@@ -461,52 +471,101 @@ pub struct DesktopWidgetInstance {
     /// Optional local photo path for `photo-frame` desktop widget
     #[serde(default)]
     pub photo_path: Option<String>,
+    /// Optional per-widget countdown title (`countdown` widget)
+    #[serde(default)]
+    pub countdown_title: Option<String>,
+    /// Optional per-widget countdown target ISO date `"YYYY-MM-DD"` (`countdown` widget)
+    #[serde(default)]
+    pub countdown_date: Option<String>,
 }
 
 /// Alias matching callers referring to `DesktopWidget`.
 pub type DesktopWidget = DesktopWidgetInstance;
 
-/// Curated list of supported desktop widget kinds/archetypes.
+/// Curated list of 19 genuinely distinct supported desktop widget kinds.
 pub const SUPPORTED_DESKTOP_WIDGET_KINDS: &[&str] = &[
     "clock",
     "media",
-    "battery",
-    "ai-quota",
     "weather",
+    "battery",
     "system",
+    "audio-mixer",
+    "quick-drop",
+    "daily-brief",
     "calendar",
     "notes",
+    "todo",
     "pomodoro",
     "launcher",
-    "audio-mixer",
-    "focus-rings",
-    "photo-frame",
-    "quick-drop",
-    "todo",
     "market",
     "countdown",
-    "storage-net",
-    "quote",
+    "photo-frame",
+    "focus-rings",
     "local-ai",
-    "studio-strip",
-    "world-clock",
-    "forecast-strip",
-    "habit-ring",
-    "pomodoro-studio",
-    "currency-ticker",
-    "quick-note",
-    "daily-brief",
+    "ai-quota",
 ];
 
+/// Validates that a desktop widget ID is 1..=64 characters of ASCII alphanumeric, `-`, or `_`.
+pub fn validate_widget_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Sanitizes an untrusted widget ID into a valid `1..=64` ASCII `[A-Za-z0-9_-]` identifier.
+pub fn sanitize_widget_id(id: &str, fallback_idx: usize) -> String {
+    if validate_widget_id(id) {
+        return id.to_string();
+    }
+    let cleaned: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(64)
+        .collect();
+    if cleaned.is_empty() {
+        format!("w-{fallback_idx}")
+    } else {
+        cleaned
+    }
+}
+
+/// Migrates legacy/alias desktop widget kinds to the 19 curated canonical kinds.
+/// Returns `None` for retired filler widgets (e.g. `quote`) or unrecognized kinds.
+pub fn migrate_legacy_widget_kind(
+    kind: &str,
+    _variant: &str,
+) -> Option<(&'static str, Option<&'static str>)> {
+    let k = kind.trim().to_ascii_lowercase();
+    match k.as_str() {
+        "studio-strip" => Some(("media", Some("studio-strip"))),
+        "world-clock" => Some(("clock", Some("world-clock"))),
+        "forecast-strip" => Some(("weather", Some("forecast-strip"))),
+        "habit-ring" => Some(("focus-rings", Some("compact"))),
+        "pomodoro-studio" => Some(("pomodoro", None)),
+        "currency-ticker" => Some(("market", None)),
+        "quick-note" => Some(("notes", None)),
+        "focus" => Some(("focus-rings", None)),
+        "storage-net" => Some(("system", Some("cockpit"))),
+        "quote" => None,
+        _ => SUPPORTED_DESKTOP_WIDGET_KINDS
+            .iter()
+            .copied()
+            .find(|&supported| supported == k)
+            .map(|canonical| (canonical, None)),
+    }
+}
+
 impl DesktopWidgetInstance {
-    /// Returns `true` if `self.kind` is one of the recognized Aurora desktop widget kinds.
+    /// Returns `true` if `self.kind` is one of the 19 recognized Aurora desktop widget kinds.
     pub fn is_supported_kind(&self) -> bool {
         let k = self.kind.trim().to_ascii_lowercase();
         SUPPORTED_DESKTOP_WIDGET_KINDS.contains(&k.as_str())
     }
 
-    /// Normalizes widget fields (`kind`, `variant`, `skin`, `size`, coordinates, opacity, accent, note)
-    /// cleanly without panicking and with full support for all v8.1+ studio/atelier widget kinds/variants.
+    /// Normalizes widget fields (`kind`, `variant`, `skin`, `size`, coordinates, opacity, accent, note, countdown)
+    /// cleanly without panicking.
     pub fn normalize(&mut self) {
         let kind_norm = self.kind.trim().to_ascii_lowercase();
         self.kind = if kind_norm.is_empty() {
@@ -520,30 +579,22 @@ impl DesktopWidgetInstance {
             match self.kind.as_str() {
                 "clock" => "editorial-hero".into(),
                 "daily-brief" => "brief".into(),
-                "media" | "studio-strip" => "studio-strip".into(),
-                "world-clock" => "world-clock".into(),
+                "media" => "studio-strip".into(),
                 "weather" => "atmospheric".into(),
-                "forecast-strip" => "forecast-strip".into(),
                 "battery" => "multi-ring".into(),
                 "system" => "cockpit".into(),
                 "focus-rings" => "rings".into(),
-                "habit-ring" => "habit-ring".into(),
                 "ai-quota" => "cards".into(),
                 "calendar" => "today".into(),
                 "notes" => "glass".into(),
-                "quick-note" => "quick-note".into(),
                 "pomodoro" => "ring".into(),
-                "pomodoro-studio" => "pomodoro-studio".into(),
                 "launcher" => "grid".into(),
                 "audio-mixer" => "mixer".into(),
                 "photo-frame" => "polaroid".into(),
                 "quick-drop" => "drop".into(),
                 "todo" => "list".into(),
                 "market" => "cards".into(),
-                "currency-ticker" => "currency-ticker".into(),
                 "countdown" => "card".into(),
-                "storage-net" => "bars".into(),
-                "quote" => "editorial".into(),
                 "local-ai" => "status".into(),
                 _ => "default".into(),
             }
@@ -557,7 +608,7 @@ impl DesktopWidgetInstance {
             "frameless" | "glass" | "neoglass" | "acrylic" | "braun" | "matrix" | "editorial"
         ) {
             skin_norm
-        } else if matches!(self.kind.as_str(), "clock" | "world-clock") {
+        } else if self.kind == "clock" {
             "frameless".into()
         } else {
             "glass".into()
@@ -586,6 +637,18 @@ impl DesktopWidgetInstance {
                 *note = note.chars().take(1200).collect();
             }
         }
+        self.countdown_title = self
+            .countdown_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(64).collect());
+        self.countdown_date = self
+            .countdown_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(32).collect());
     }
 }
 
@@ -605,6 +668,8 @@ pub fn default_starter_widgets() -> Vec<DesktopWidgetInstance> {
             pinned_top: false,
             note_text: None,
             photo_path: None,
+            countdown_title: None,
+            countdown_date: None,
         },
         DesktopWidgetInstance {
             id: "w-battery-1".into(),
@@ -619,6 +684,8 @@ pub fn default_starter_widgets() -> Vec<DesktopWidgetInstance> {
             pinned_top: false,
             note_text: None,
             photo_path: None,
+            countdown_title: None,
+            countdown_date: None,
         },
     ]
 }
@@ -753,10 +820,15 @@ pub const SUPPORTED_DOCK_WIDGET_KINDS: &[&str] = &[
     "quick-tools",
 ];
 
+/// Returns `true` if `kind` is one of the 15 supported Dock micro-widget kinds.
+pub fn is_supported_dock_widget_kind(kind: &str) -> bool {
+    let k = kind.trim().to_ascii_lowercase();
+    SUPPORTED_DOCK_WIDGET_KINDS.contains(&k.as_str())
+}
+
 impl DockWidgetConfig {
     pub fn is_supported_kind(&self) -> bool {
-        let k = self.kind.trim().to_ascii_lowercase();
-        SUPPORTED_DOCK_WIDGET_KINDS.contains(&k.as_str())
+        is_supported_dock_widget_kind(&self.kind)
     }
 
     pub fn effective_zone(&self) -> &'static str {
@@ -1046,6 +1118,13 @@ pub struct ShellRuntimePreferences {
     pub muted_notification_apps: Vec<String>,
     #[serde(default = "default_true")]
     pub widgets_snap_grid: bool,
+    // ── Weather Location Settings ──
+    #[serde(default = "default_weather_city")]
+    pub weather_city: String,
+    #[serde(default = "default_weather_lat")]
+    pub weather_lat: f64,
+    #[serde(default = "default_weather_lon")]
+    pub weather_lon: f64,
 }
 
 impl Default for ShellRuntimePreferences {
@@ -1107,6 +1186,9 @@ impl Default for ShellRuntimePreferences {
             notification_mode: "windows-native".into(),
             muted_notification_apps: Vec::new(),
             widgets_snap_grid: true,
+            weather_city: default_weather_city(),
+            weather_lat: default_weather_lat(),
+            weather_lon: default_weather_lon(),
         }
     }
 }
@@ -1119,6 +1201,20 @@ impl ShellRuntimePreferences {
         }
         self.dock_scale_percent = self.dock_scale_percent.clamp(75, 135);
         self.dock_offset_percent = self.dock_offset_percent.clamp(-100, 100);
+        self.dock_indicator_style = self.effective_dock_indicator_style().into();
+        if self.weather_city.trim().is_empty() {
+            self.weather_city = default_weather_city();
+        }
+        if !self.weather_lat.is_finite() {
+            self.weather_lat = default_weather_lat();
+        } else {
+            self.weather_lat = self.weather_lat.clamp(-90.0, 90.0);
+        }
+        if !self.weather_lon.is_finite() {
+            self.weather_lon = default_weather_lon();
+        } else {
+            self.weather_lon = self.weather_lon.clamp(-180.0, 180.0);
+        }
     }
 
     pub fn effective_notification_mode(&self) -> &'static str {
@@ -1222,11 +1318,11 @@ impl ShellRuntimePreferences {
     }
 
     pub fn effective_dock_indicator_style(&self) -> &'static str {
-        match self.dock_indicator_style.as_str() {
+        match self.dock_indicator_style.trim().to_ascii_lowercase().as_str() {
             "dot" => "dot",
             "bar" => "bar",
-            "frame" => "frame",
             "glow" => "glow",
+            "pill" | "frame" => "pill",
             _ => "pill",
         }
     }
@@ -1544,41 +1640,48 @@ mod tests {
     }
 
     #[test]
-    fn shell_user_preferences_backward_compatibility_and_dock_indicator_styles() {
-        let legacy: ShellUserPreferences = serde_json::from_str("{}").unwrap();
-        assert_eq!(legacy.dock_indicator_style, None);
-        assert_eq!(legacy.effective_dock_indicator_style(), "dot");
-        assert_eq!(legacy.active_theme_id, "aurora-glass-dark");
+    fn widget_id_validation_sanitization_and_curated_migration() {
+        assert_eq!(SUPPORTED_DESKTOP_WIDGET_KINDS.len(), 19);
+        assert_eq!(SUPPORTED_DOCK_WIDGET_KINDS.len(), 15);
 
-        for style in ["dot", "bar", "glow", "pill"] {
-            let json = format!(r#"{{"dockIndicatorStyle":"{style}"}}"#);
-            let mut parsed: ShellUserPreferences = serde_json::from_str(&json).unwrap();
-            assert_eq!(parsed.effective_dock_indicator_style(), style);
-            parsed.normalize();
-            assert_eq!(parsed.dock_indicator_style.as_deref(), Some(style));
+        assert!(validate_widget_id("w-clock-1"));
+        assert!(validate_widget_id("A_Z_09-abc"));
+        assert!(!validate_widget_id(""));
+        assert!(!validate_widget_id(&"a".repeat(65)));
+        assert!(!validate_widget_id("bad<script>"));
+        assert!(!validate_widget_id("../evil"));
+
+        assert_eq!(sanitize_widget_id("w-clock-1", 0), "w-clock-1");
+        let s1 = sanitize_widget_id("<script>alert(1)</script>", 3);
+        assert!(validate_widget_id(&s1));
+        assert_eq!(sanitize_widget_id("!!@@##", 7), "w-7");
+        let s_long = sanitize_widget_id(&"x".repeat(100), 1);
+        assert_eq!(s_long.len(), 64);
+        assert!(validate_widget_id(&s_long));
+
+        for dock_kind in [
+            "clock", "media", "volume-slider", "brightness-slider", "mic-privacy",
+            "desktops", "weather", "ai-quota", "battery", "system", "network",
+            "pomodoro", "market", "clipboard", "quick-tools",
+        ] {
+            assert!(is_supported_dock_widget_kind(dock_kind));
         }
+        assert!(!is_supported_dock_widget_kind("evil-widget"));
 
-        let mut unknown = ShellUserPreferences {
-            dock_indicator_style: Some("invalid-style".into()),
-            ..Default::default()
-        };
-        assert_eq!(unknown.effective_dock_indicator_style(), "dot");
-        unknown.normalize();
-        assert_eq!(unknown.dock_indicator_style.as_deref(), Some("dot"));
-    }
+        assert_eq!(migrate_legacy_widget_kind("studio-strip", ""), Some(("media", Some("studio-strip"))));
+        assert_eq!(migrate_legacy_widget_kind("world-clock", ""), Some(("clock", Some("world-clock"))));
+        assert_eq!(migrate_legacy_widget_kind("forecast-strip", ""), Some(("weather", Some("forecast-strip"))));
+        assert_eq!(migrate_legacy_widget_kind("habit-ring", ""), Some(("focus-rings", Some("compact"))));
+        assert_eq!(migrate_legacy_widget_kind("pomodoro-studio", ""), Some(("pomodoro", None)));
+        assert_eq!(migrate_legacy_widget_kind("currency-ticker", ""), Some(("market", None)));
+        assert_eq!(migrate_legacy_widget_kind("quick-note", ""), Some(("notes", None)));
+        assert_eq!(migrate_legacy_widget_kind("focus", ""), Some(("focus-rings", None)));
+        assert_eq!(migrate_legacy_widget_kind("storage-net", ""), Some(("system", Some("cockpit"))));
+        assert_eq!(migrate_legacy_widget_kind("quote", ""), None);
+        assert_eq!(migrate_legacy_widget_kind("unknown-kind", ""), None);
 
-    #[test]
-    fn desktop_widget_normalize_supports_all_new_studio_widgets() {
-        let new_kinds = [
-            "studio-strip",
-            "world-clock",
-            "forecast-strip",
-            "habit-ring",
-            "pomodoro-studio",
-            "currency-ticker",
-            "quick-note",
-        ];
-        for kind in new_kinds {
+        for kind in SUPPORTED_DESKTOP_WIDGET_KINDS {
+            assert_eq!(migrate_legacy_widget_kind(kind, ""), Some((*kind, None)));
             let mut w = DesktopWidget {
                 id: format!("w-{kind}"),
                 kind: format!("  {}  ", kind.to_uppercase()),
@@ -1592,17 +1695,42 @@ mod tests {
                 pinned_top: false,
                 note_text: None,
                 photo_path: None,
+                countdown_title: Some("  Lansman  ".into()),
+                countdown_date: Some("  2027-01-01  ".into()),
             };
             w.normalize();
             assert!(w.is_supported_kind(), "{kind} should be supported");
-            assert_eq!(w.kind, kind);
-            assert_eq!(w.variant, kind);
+            assert_eq!(w.kind, *kind);
             assert_eq!(w.size, "M");
             assert_eq!(w.x, -3800);
             assert_eq!(w.y, 8);
             assert_eq!(w.opacity, Some(0.45));
             assert_eq!(w.accent_hex, None);
+            assert_eq!(w.countdown_title.as_deref(), Some("Lansman"));
+            assert_eq!(w.countdown_date.as_deref(), Some("2027-01-01"));
         }
+    }
+
+    #[test]
+    fn runtime_preferences_map_legacy_frame_indicator_and_weather_defaults() {
+        let mut prefs: ShellRuntimePreferences = serde_json::from_str(r#"{"dockIndicatorStyle":"frame"}"#).unwrap();
+        assert_eq!(prefs.effective_dock_indicator_style(), "pill");
+        prefs.normalize();
+        assert_eq!(prefs.dock_indicator_style, "pill");
+        assert_eq!(prefs.weather_city, "İstanbul");
+        assert!((prefs.weather_lat - 41.01).abs() < 1e-6);
+        assert!((prefs.weather_lon - 28.97).abs() < 1e-6);
+
+        let custom: ShellRuntimePreferences = serde_json::from_str(
+            r#"{"weatherCity":"Ankara","weatherLat":39.93,"weatherLon":32.86}"#,
+        )
+        .unwrap();
+        assert_eq!(custom.weather_city, "Ankara");
+        assert!((custom.weather_lat - 39.93).abs() < 1e-6);
+        assert!((custom.weather_lon - 32.86).abs() < 1e-6);
+
+        let mode_roundtrip: SnipMode = serde_json::from_str(&serde_json::to_string(&SnipMode::GifRegion).unwrap()).unwrap();
+        assert_eq!(mode_roundtrip, SnipMode::GifRegion);
     }
 
     #[test]
@@ -1620,6 +1748,8 @@ mod tests {
             pinned_top: false,
             note_text: None,
             photo_path: None,
+            countdown_title: None,
+            countdown_date: None,
         };
         brief.normalize();
         assert!(brief.is_supported_kind());
@@ -1647,6 +1777,8 @@ mod tests {
                 pinned_top: false,
                 note_text: None,
                 photo_path: None,
+                countdown_title: None,
+                countdown_date: None,
             };
             w.normalize();
             assert!(w.is_supported_kind());
@@ -1729,68 +1861,5 @@ mod tests {
         let prefs: ShellRuntimePreferences = serde_json::from_str("{}").unwrap();
         assert!(prefs.muted_notification_apps.is_empty());
         assert!(prefs.widgets_snap_grid);
-    }
-}
-
-fn default_user_theme_id() -> String {
-    "aurora-glass-dark".into()
-}
-
-fn default_user_profile_id() -> String {
-    "profile-personal".into()
-}
-
-/// Portable user-level shell preferences with full backward compatibility for older JSON configs.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ShellUserPreferences {
-    #[serde(default = "default_user_theme_id")]
-    pub active_theme_id: String,
-    #[serde(default = "default_user_profile_id")]
-    pub active_profile_id: String,
-    #[serde(default)]
-    pub focus_mode_enabled: bool,
-    #[serde(default)]
-    pub reduced_motion: bool,
-    #[serde(default)]
-    pub dock_indicator_style: Option<String>,
-}
-
-impl Default for ShellUserPreferences {
-    fn default() -> Self {
-        Self {
-            active_theme_id: default_user_theme_id(),
-            active_profile_id: default_user_profile_id(),
-            focus_mode_enabled: false,
-            reduced_motion: false,
-            dock_indicator_style: Some("dot".into()),
-        }
-    }
-}
-
-impl ShellUserPreferences {
-    /// Resolves `dock_indicator_style` to one of `"dot" | "bar" | "glow" | "pill"` (default `"dot"`).
-    pub fn effective_dock_indicator_style(&self) -> &'static str {
-        match self
-            .dock_indicator_style
-            .as_deref()
-            .map(|s| s.trim().to_ascii_lowercase())
-            .as_deref()
-        {
-            Some("bar") => "bar",
-            Some("glow") => "glow",
-            Some("pill") => "pill",
-            _ => "dot",
-        }
-    }
-
-    pub fn normalize(&mut self) {
-        if self.active_theme_id.trim().is_empty() {
-            self.active_theme_id = default_user_theme_id();
-        }
-        if self.active_profile_id.trim().is_empty() {
-            self.active_profile_id = default_user_profile_id();
-        }
-        self.dock_indicator_style = Some(self.effective_dock_indicator_style().into());
     }
 }

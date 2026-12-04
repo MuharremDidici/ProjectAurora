@@ -5,6 +5,208 @@ use aurora_core::{
 };
 use sha2::{Digest, Sha256};
 
+use crate::storage_logger;
+
+pub const OFFICIAL_GITHUB_RELEASE_PREFIX: &str =
+    "https://github.com/MuharremDidici/ProjectAurora/";
+pub const OFFICIAL_GITHUB_OBJECTS_PREFIX: &str =
+    "https://objects.githubusercontent.com/";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthenticodeStatus {
+    Valid,
+    Unsigned,
+    InvalidSignature(i32),
+}
+
+pub fn is_allowed_release_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+    {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let allowed_prefix = lower.starts_with("https://github.com/muharremdidici/projectaurora/")
+        || lower.starts_with("https://objects.githubusercontent.com/");
+    if !allowed_prefix {
+        return false;
+    }
+    let after_scheme = &trimmed["https://".len()..];
+    let authority = after_scheme.split('/').next().unwrap_or("");
+    !authority.is_empty() && !authority.contains('@')
+}
+
+#[cfg(windows)]
+mod wintrust_ffi {
+    use core::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+
+    pub const WTD_UI_NONE: u32 = 2;
+    pub const WTD_REVOKE_NONE: u32 = 0;
+    pub const WTD_CHOICE_FILE: u32 = 1;
+    pub const WTD_STATEACTION_VERIFY: u32 = 1;
+    pub const WTD_STATEACTION_CLOSE: u32 = 2;
+    pub const TRUST_E_NOSIGNATURE: i32 = 0x800B_0100u32 as i32;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct Guid {
+        pub data1: u32,
+        pub data2: u16,
+        pub data3: u16,
+        pub data4: [u8; 8],
+    }
+
+    pub const WINTRUST_ACTION_GENERIC_VERIFY_V2: Guid = Guid {
+        data1: 0x00AA_C56B,
+        data2: 0xCD44,
+        data3: 0x11D0,
+        data4: [0x8C, 0xC2, 0x00, 0xC0, 0x4F, 0xC2, 0x95, 0xEE],
+    };
+
+    #[repr(C)]
+    pub struct WinTrustFileInfo {
+        pub cb_struct: u32,
+        pub pcwsz_file_path: *const u16,
+        pub h_file: *mut c_void,
+        pub pg_known_subject: *const Guid,
+    }
+
+    #[repr(C)]
+    pub struct WinTrustData {
+        pub cb_struct: u32,
+        pub p_policy_callback_data: *mut c_void,
+        pub p_sip_client_data: *mut c_void,
+        pub dw_ui_choice: u32,
+        pub fdw_revocation_checks: u32,
+        pub dw_union_choice: u32,
+        pub p_file: *mut WinTrustFileInfo,
+        pub dw_state_action: u32,
+        pub h_wvt_state_data: *mut c_void,
+        pub pwsz_url_reference: *const u16,
+        pub dw_prov_flags: u32,
+        pub dw_ui_context: u32,
+        pub p_signature_settings: *mut c_void,
+    }
+
+    #[link(name = "wintrust")]
+    extern "system" {
+        fn WinVerifyTrust(
+            hwnd: *mut c_void,
+            pg_action_id: *mut Guid,
+            p_wvt_data: *mut c_void,
+        ) -> i32;
+    }
+
+    pub fn win_verify_trust_file(path: &Path) -> i32 {
+        let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+        wide.push(0);
+
+        let mut file_info = WinTrustFileInfo {
+            cb_struct: std::mem::size_of::<WinTrustFileInfo>() as u32,
+            pcwsz_file_path: wide.as_ptr(),
+            h_file: core::ptr::null_mut(),
+            pg_known_subject: core::ptr::null(),
+        };
+        let mut action_guid = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+        let mut trust_data = WinTrustData {
+            cb_struct: std::mem::size_of::<WinTrustData>() as u32,
+            p_policy_callback_data: core::ptr::null_mut(),
+            p_sip_client_data: core::ptr::null_mut(),
+            dw_ui_choice: WTD_UI_NONE,
+            fdw_revocation_checks: WTD_REVOKE_NONE,
+            dw_union_choice: WTD_CHOICE_FILE,
+            p_file: &mut file_info,
+            dw_state_action: WTD_STATEACTION_VERIFY,
+            h_wvt_state_data: core::ptr::null_mut(),
+            pwsz_url_reference: core::ptr::null(),
+            dw_prov_flags: 0,
+            dw_ui_context: 0,
+            p_signature_settings: core::ptr::null_mut(),
+        };
+
+        let invalid_handle = (-1isize) as *mut c_void;
+        let status = unsafe {
+            WinVerifyTrust(
+                invalid_handle,
+                &mut action_guid,
+                (&mut trust_data as *mut WinTrustData).cast::<c_void>(),
+            )
+        };
+        trust_data.dw_state_action = WTD_STATEACTION_CLOSE;
+        unsafe {
+            let _ = WinVerifyTrust(
+                invalid_handle,
+                &mut action_guid,
+                (&mut trust_data as *mut WinTrustData).cast::<c_void>(),
+            );
+        }
+        status
+    }
+}
+
+/// Checks a downloaded installer binary using Windows `WinVerifyTrust` Authenticode verification.
+pub fn verify_authenticode_signature(path: &Path) -> anyhow::Result<AuthenticodeStatus> {
+    if !path.is_file() {
+        anyhow::bail!("Doğrulanacak dosya bulunamadı: {}", path.display());
+    }
+    #[cfg(windows)]
+    {
+        let status = wintrust_ffi::win_verify_trust_file(path);
+        if status == 0 {
+            storage_logger().info(
+                "updater",
+                "AUTHENTICODE_VALID",
+                &format!("Installer Authenticode signature verified: {:?}", path.file_name()),
+            );
+            Ok(AuthenticodeStatus::Valid)
+        } else if status == wintrust_ffi::TRUST_E_NOSIGNATURE {
+            storage_logger().warn(
+                "updater",
+                "AUTHENTICODE_UNSIGNED",
+                &format!(
+                    "Installer binary is unsigned (TRUST_E_NOSIGNATURE); relying on SHA-256 verification: {:?}",
+                    path.file_name()
+                ),
+            );
+            Ok(AuthenticodeStatus::Unsigned)
+        } else {
+            storage_logger().error(
+                "updater",
+                "AUTHENTICODE_INVALID",
+                &format!(
+                    "Installer Authenticode signature is invalid or tampered (0x{:08X}): {:?}",
+                    status as u32,
+                    path.file_name()
+                ),
+            );
+            Ok(AuthenticodeStatus::InvalidSignature(status))
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Ok(AuthenticodeStatus::Unsigned)
+    }
+}
+
+/// Verifies Authenticode signature, rejecting any invalid/tampered signature while permitting valid or unsigned builds.
+pub fn verify_installer_authenticode(path: &Path) -> anyhow::Result<AuthenticodeStatus> {
+    match verify_authenticode_signature(path)? {
+        AuthenticodeStatus::InvalidSignature(code) => {
+            anyhow::bail!(
+                "Authenticode imzası geçersiz veya kurcalanmış (0x{:08X})! Güncelleme reddedildi.",
+                code as u32
+            );
+        }
+        status => Ok(status),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct UpdateCheckOutcome {
     pub success: bool,
@@ -72,7 +274,7 @@ pub fn extract_github_release_manifest_asset_url(body: &str) -> Option<String> {
             .and_then(|x| x.as_str())
             .unwrap_or_default()
             .trim();
-        if name.eq_ignore_ascii_case("release-manifest.json") && url.starts_with("https://") {
+        if name.eq_ignore_ascii_case("release-manifest.json") && is_allowed_release_url(url) {
             return Some(url.to_string());
         }
     }
@@ -84,7 +286,7 @@ pub fn parse_manifest_or_github_api(body: &str) -> Option<ReleaseManifest> {
         man.version = man.version.trim().to_string();
         man.download_url = man.download_url.trim().to_string();
         man.sha256 = man.sha256.trim().to_string();
-        if is_valid_semver_version(&man.version) && man.download_url.starts_with("https://") {
+        if is_valid_semver_version(&man.version) && is_allowed_release_url(&man.download_url) {
             return Some(man);
         }
     }
@@ -110,7 +312,7 @@ pub fn parse_manifest_or_github_api(body: &str) -> Option<ReleaseManifest> {
             .and_then(|x| x.as_str())
             .unwrap_or_default()
             .trim();
-        if !url.starts_with("https://") || !name.ends_with(".exe") {
+        if !is_allowed_release_url(url) || !name.ends_with(".exe") {
             continue;
         }
         if name.contains("aurora-kurulum") {
@@ -145,13 +347,14 @@ pub fn parse_manifest_or_github_api(body: &str) -> Option<ReleaseManifest> {
 
 pub fn check_for_updates(custom_manifest_url: &str) -> UpdateCheckOutcome {
     let trimmed_custom = custom_manifest_url.trim();
-    if !trimmed_custom.is_empty() && !trimmed_custom.starts_with("https://") {
+    if !trimmed_custom.is_empty() && !is_allowed_release_url(trimmed_custom) {
         return UpdateCheckOutcome {
             success: false,
             update_available: false,
             current_version: AURORA_VERSION.into(),
             latest_version: AURORA_VERSION.into(),
-            message: "Yalnızca HTTPS güncelleme manifesti kaynakları kabul edilir.".into(),
+            message: "Yalnızca resmi ProjectAurora GitHub güncelleme kaynakları kabul edilir."
+                .into(),
             manifest: None,
         };
     }
@@ -235,8 +438,8 @@ pub fn download_and_verify_installer<F>(
 where
     F: FnMut(u8),
 {
-    if !manifest.download_url.trim().starts_with("https://") {
-        anyhow::bail!("Yalnızca HTTPS güncelleme kaynakları kabul edilir.");
+    if !is_allowed_release_url(manifest.download_url.trim()) {
+        anyhow::bail!("Yalnızca resmi ProjectAurora güncelleme kaynakları kabul edilir.");
     }
     let clean_ver = manifest.version.trim();
     if !is_valid_semver_version(clean_ver) {
@@ -292,6 +495,10 @@ where
 
     let actual_hex = hex::encode_upper(hasher.finalize());
     verify_and_finalize_downloaded_file(&tmp_path, &out_path, &actual_hex, &expected)?;
+    if let Err(err) = verify_installer_authenticode(&out_path) {
+        let _ = std::fs::remove_file(&out_path);
+        return Err(err);
+    }
     on_progress(100);
     Ok(out_path)
 }
@@ -411,21 +618,47 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aurora_upd_sec_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
 
-        // 1. Custom manifest URL over http:// is rejected
-        let http_res = check_for_updates("http://example.com/release-manifest.json");
-        assert!(!http_res.success);
-        assert!(!http_res.update_available);
+        // 1. Untrusted / HTTP manifest URLs are rejected
+        for bad_manifest_url in [
+            "http://example.com/release-manifest.json",
+            "https://evil.example.com/release-manifest.json",
+            "https://github.com/other/repo/releases/download/v9.0.0/release-manifest.json",
+            "https://github.com/MuharremDidici/ProjectAurora.evil.com/release-manifest.json",
+            "https://github.com/MuharremDidici/ProjectAurora@evil.com/release-manifest.json",
+        ] {
+            let res = check_for_updates(bad_manifest_url);
+            assert!(!res.success, "expected rejection for {bad_manifest_url}");
+            assert!(!res.update_available);
+        }
 
-        // 2. HTTP download URL is rejected
+        // Official prefixes are accepted
+        assert!(is_allowed_release_url(
+            "https://github.com/MuharremDidici/ProjectAurora/releases/download/v8.4.0/Aurora-Kurulum-v8.4.0-x64.exe"
+        ));
+        assert!(is_allowed_release_url(
+            "https://objects.githubusercontent.com/github-production-release-asset-2e65be/asset.exe"
+        ));
+        assert!(!is_allowed_release_url("https://github.com/other/ProjectAurora/releases/latest"));
+
+        // 2. HTTP and untrusted HTTPS download URLs are rejected
         let valid_sha = "A".repeat(64);
-        let m_http = ReleaseManifest {
-            version: "9.0.0".into(),
-            published_at_utc: String::new(),
-            download_url: "http://example.com/setup.exe".into(),
-            sha256: valid_sha.clone(),
-            release_notes: String::new(),
-        };
-        assert!(download_and_verify_installer(&m_http, &dir, |_| {}).is_err());
+        for bad_dl in [
+            "http://example.com/setup.exe",
+            "https://example.com/setup.exe",
+            "https://github.com/attacker/ProjectAurora/releases/download/v9.0.0/setup.exe",
+        ] {
+            let m_bad = ReleaseManifest {
+                version: "9.0.0".into(),
+                published_at_utc: String::new(),
+                download_url: bad_dl.into(),
+                sha256: valid_sha.clone(),
+                release_notes: String::new(),
+            };
+            assert!(
+                download_and_verify_installer(&m_bad, &dir, |_| {}).is_err(),
+                "expected download rejection for {bad_dl}"
+            );
+        }
 
         // 3. Path traversal / non-SemVer version strings are rejected
         for bad_ver in ["../../evil", "9.0.0/evil", "9.0.0\\evil", "v9.0", "9.0.0..1", ""] {
@@ -433,7 +666,7 @@ mod tests {
             let m_bad_ver = ReleaseManifest {
                 version: bad_ver.into(),
                 published_at_utc: String::new(),
-                download_url: "https://example.com/setup.exe".into(),
+                download_url: "https://github.com/MuharremDidici/ProjectAurora/releases/download/v9.0.0/setup.exe".into(),
                 sha256: valid_sha.clone(),
                 release_notes: String::new(),
             };
@@ -445,25 +678,94 @@ mod tests {
             let m_bad_sha = ReleaseManifest {
                 version: "9.0.0".into(),
                 published_at_utc: String::new(),
-                download_url: "https://example.com/setup.exe".into(),
+                download_url: "https://github.com/MuharremDidici/ProjectAurora/releases/download/v9.0.0/setup.exe".into(),
                 sha256: bad_sha.into(),
                 release_notes: String::new(),
             };
             assert!(download_and_verify_installer(&m_bad_sha, &dir, |_| {}).is_err());
         }
 
-        // 5. GitHub release API sibling release-manifest.json extraction
+        // 5. GitHub release API sibling release-manifest.json extraction enforces allowlist
         let api_json = r#"{
             "tag_name": "v8.4.0",
             "assets": [
-                {"name": "Aurora-Kurulum-v8.4.0-x64.exe", "browser_download_url": "https://github.com/a/b/releases/download/v8.4.0/Aurora-Kurulum-v8.4.0-x64.exe"},
-                {"name": "release-manifest.json", "browser_download_url": "https://github.com/a/b/releases/download/v8.4.0/release-manifest.json"}
+                {"name": "Aurora-Kurulum-v8.4.0-x64.exe", "browser_download_url": "https://github.com/MuharremDidici/ProjectAurora/releases/download/v8.4.0/Aurora-Kurulum-v8.4.0-x64.exe"},
+                {"name": "release-manifest.json", "browser_download_url": "https://github.com/MuharremDidici/ProjectAurora/releases/download/v8.4.0/release-manifest.json"}
             ]
         }"#;
         assert_eq!(
             extract_github_release_manifest_asset_url(api_json).as_deref(),
-            Some("https://github.com/a/b/releases/download/v8.4.0/release-manifest.json")
+            Some("https://github.com/MuharremDidici/ProjectAurora/releases/download/v8.4.0/release-manifest.json")
         );
+
+        let evil_api_json = r#"{
+            "tag_name": "v8.4.0",
+            "assets": [
+                {"name": "Aurora-Kurulum-v8.4.0-x64.exe", "browser_download_url": "https://evil.example.com/setup.exe"},
+                {"name": "release-manifest.json", "browser_download_url": "https://evil.example.com/release-manifest.json"}
+            ]
+        }"#;
+        assert!(extract_github_release_manifest_asset_url(evil_api_json).is_none());
+        assert!(parse_manifest_or_github_api(evil_api_json).is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn authenticode_check_distinguishes_valid_unsigned_and_tampered_binaries() {
+        // 1. Struct layout sanity check for Win64 WinVerifyTrust
+        assert_eq!(std::mem::size_of::<wintrust_ffi::WinTrustFileInfo>(), 32);
+        assert_eq!(std::mem::size_of::<wintrust_ffi::WinTrustData>(), 88);
+
+        // 2. Current test executable is an unsigned PE -> Unsigned (allowed)
+        let current = std::env::current_exe().unwrap();
+        assert_eq!(
+            verify_authenticode_signature(&current).unwrap(),
+            AuthenticodeStatus::Unsigned
+        );
+        assert_eq!(
+            verify_installer_authenticode(&current).unwrap(),
+            AuthenticodeStatus::Unsigned
+        );
+
+        // 3. Non-PE / malformed binary is rejected as InvalidSignature
+        let dir = std::env::temp_dir().join(format!("aurora_auth_tamper_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let non_pe = dir.join("not_an_exe.exe");
+        std::fs::write(&non_pe, b"not a valid PE executable").unwrap();
+        assert!(matches!(
+            verify_authenticode_signature(&non_pe).unwrap(),
+            AuthenticodeStatus::InvalidSignature(_)
+        ));
+        assert!(verify_installer_authenticode(&non_pe).is_err());
+
+        // 4. Embedded-Authenticode signed binary (if present on host) -> Valid, and tampered copy -> InvalidSignature
+        let signed_candidates = [
+            Path::new(r"C:\Program Files\Git\cmd\git.exe"),
+            Path::new(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+            Path::new(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+        ];
+        if let Some(signed_bin) = signed_candidates
+            .iter()
+            .copied()
+            .find(|p| p.exists() && verify_authenticode_signature(p).ok() == Some(AuthenticodeStatus::Valid))
+        {
+            assert_eq!(
+                verify_installer_authenticode(signed_bin).unwrap(),
+                AuthenticodeStatus::Valid
+            );
+            let tampered = dir.join("tampered.exe");
+            let mut bytes = std::fs::read(signed_bin).unwrap();
+            let mid = bytes.len() / 2;
+            bytes[mid] ^= 0xFF;
+            std::fs::write(&tampered, &bytes).unwrap();
+            assert!(matches!(
+                verify_authenticode_signature(&tampered).unwrap(),
+                AuthenticodeStatus::InvalidSignature(_)
+            ));
+            assert!(verify_installer_authenticode(&tampered).is_err());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

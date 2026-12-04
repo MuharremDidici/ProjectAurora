@@ -7,7 +7,7 @@ use aurora_core::{
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
-use crate::{atomic_write_bytes, aurora_data_dir};
+use crate::{atomic_write_bytes, aurora_data_dir, read_json_or_rotate};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,22 +31,17 @@ impl AuxiliaryStateStore {
 
     pub fn load(&self) -> AuxiliaryState {
         let scratchpad_text = std::fs::read_to_string(self.data_dir.join("scratchpad.txt")).unwrap_or_default();
-        let agenda_notes = std::fs::read_to_string(self.data_dir.join("agenda_notes.json"))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        let drop_shelf_paths = std::fs::read_to_string(self.data_dir.join("drop_shelf.json"))
-            .ok()
-            .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
-            .unwrap_or_default()
+        let agenda_notes: HashMap<String, String> =
+            read_json_or_rotate(&self.data_dir.join("agenda_notes.json"), "aux_state");
+        let drop_shelf_raw: Vec<String> =
+            read_json_or_rotate(&self.data_dir.join("drop_shelf.json"), "aux_state");
+        let drop_shelf_paths = drop_shelf_raw
             .into_iter()
             .filter(|p| Path::new(p).exists())
             .take(16)
             .collect();
-        let search_frecency = std::fs::read_to_string(self.data_dir.join("search_frecency.json"))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let search_frecency: HashMap<String, u32> =
+            read_json_or_rotate(&self.data_dir.join("search_frecency.json"), "aux_state");
 
         AuxiliaryState {
             scratchpad_text,
@@ -144,10 +139,7 @@ impl StartupCrashSentinel {
     }
 
     pub fn record_boot_and_check_safe_mode(&self) -> bool {
-        let mut st: BootSentinelState = std::fs::read_to_string(&self.path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let mut st: BootSentinelState = read_json_or_rotate(&self.path, "boot_sentinel");
         st.consecutive_unclean_boots = st.consecutive_unclean_boots.saturating_add(1);
         st.last_boot_utc = Utc::now().to_rfc3339();
         if let Ok(b) = serde_json::to_vec_pretty(&st) {

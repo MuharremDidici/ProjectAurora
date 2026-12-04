@@ -9,7 +9,7 @@ use aurora_render::{CompositionSurface, FontFamily, GpuContext, IconKind, Painte
 use aurora_win32::{enable_per_monitor_dpi_v2, restore_taskbar_standalone};
 use parking_lot::Mutex;
 use windows::core::{w, Interface, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
@@ -24,16 +24,19 @@ use windows::Win32::System::Registry::{
     REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+    PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    PROCESS_TERMINATE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
 use windows::Win32::UI::Shell::{IShellLinkW, SHChangeNotify, ShellLink, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetSystemMetrics, LoadCursorW,
-    PeekMessageW, PostQuitMessage, RegisterClassW, SetWindowLongPtrW, SetWindowPos,
-    TranslateMessage, GWLP_USERDATA, HTCAPTION, HWND_TOP, IDC_ARROW, MSG, PM_REMOVE, SM_CXSCREEN,
-    SM_CYSCREEN, SWP_SHOWWINDOW, WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE,
-    WM_NCHITTEST, WNDCLASSW, WS_EX_NOREDIRECTIONBITMAP, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GetSystemMetrics,
+    GetWindowThreadProcessId, LoadCursorW, PeekMessageW, PostMessageW, PostQuitMessage,
+    RegisterClassW, SetWindowLongPtrW, SetWindowPos, TranslateMessage, GWLP_USERDATA, HTCAPTION,
+    HWND_TOP, IDC_ARROW, MSG, PM_REMOVE, SM_CXSCREEN, SM_CYSCREEN, SWP_SHOWWINDOW, WM_CLOSE,
+    WM_DESTROY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_NCHITTEST, WNDCLASSW,
+    WS_EX_NOREDIRECTIONBITMAP, WS_POPUP,
 };
 
 static EMBEDDED_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/aurora.exe.zst"));
@@ -204,8 +207,70 @@ fn start_menu_shortcut_path() -> PathBuf {
         .join("Project Aurora.lnk")
 }
 
+fn normalize_win_path(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('/', "\\");
+    s.strip_prefix(r"\\?\")
+        .unwrap_or(&s)
+        .trim_end_matches('\\')
+        .to_ascii_lowercase()
+}
+
+fn is_matching_aurora_image_path(image_path: &Path, expected_install_dir: &Path) -> bool {
+    let Some(file_name) = image_path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let fname_lower = file_name.to_ascii_lowercase();
+    if fname_lower != "aurora.exe" && fname_lower != "aurora.app.exe" {
+        return false;
+    }
+    let Some(parent) = image_path.parent() else {
+        return false;
+    };
+    let norm_parent = normalize_win_path(parent);
+    let norm_install = normalize_win_path(expected_install_dir);
+    norm_parent == norm_install
+        || parent
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|d| d.eq_ignore_ascii_case("ProjectAurora"))
+}
+
+fn query_process_image_path(pid: u32) -> Option<PathBuf> {
+    unsafe {
+        let hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = vec![0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            hp,
+            PROCESS_NAME_FORMAT(0),
+            windows::core::PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+        .is_ok();
+        let _ = CloseHandle(hp);
+        if !ok || len == 0 {
+            return None;
+        }
+        let path_str = String::from_utf16_lossy(&buf[..len as usize]);
+        Some(PathBuf::from(path_str))
+    }
+}
+
+unsafe extern "system" fn enum_close_matching_pid_windows(hwnd: HWND, lparam: LPARAM) -> windows::Win32::Foundation::BOOL {
+    let target_pids = &*(lparam.0 as *const Vec<u32>);
+    let mut wnd_pid = 0u32;
+    let _ = GetWindowThreadProcessId(hwnd, Some(&mut wnd_pid));
+    if target_pids.contains(&wnd_pid) {
+        let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+    }
+    windows::Win32::Foundation::BOOL(1)
+}
+
 fn stop_running_aurora_processes() {
     let own_pid = std::process::id();
+    let expected_dir = install_dir();
+    let mut target_pids = Vec::new();
+
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return };
         let mut pe = PROCESSENTRY32W {
@@ -219,9 +284,10 @@ fn stop_running_aurora_processes() {
                 if pe.th32ProcessID != own_pid
                     && (name == "aurora.exe" || name == "aurora.app.exe")
                 {
-                    if let Ok(hp) = OpenProcess(PROCESS_TERMINATE, false, pe.th32ProcessID) {
-                        let _ = TerminateProcess(hp, 0);
-                        let _ = windows::Win32::Foundation::CloseHandle(hp);
+                    if let Some(img) = query_process_image_path(pe.th32ProcessID) {
+                        if is_matching_aurora_image_path(&img, &expected_dir) {
+                            target_pids.push(pe.th32ProcessID);
+                        }
                     }
                 }
                 if Process32NextW(snap, &mut pe).is_err() {
@@ -229,9 +295,50 @@ fn stop_running_aurora_processes() {
                 }
             }
         }
-        let _ = windows::Win32::Foundation::CloseHandle(snap);
+        let _ = CloseHandle(snap);
     }
-    std::thread::sleep(std::time::Duration::from_millis(350));
+
+    if target_pids.is_empty() {
+        return;
+    }
+
+    // Ask Aurora top-level windows to close gracefully first so SQLite WAL & taskbar state clean up.
+    unsafe {
+        let _ = EnumWindows(
+            Some(enum_close_matching_pid_windows),
+            LPARAM((&target_pids as *const Vec<u32>) as isize),
+        );
+    }
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+    let mut terminated_any = false;
+    for pid in target_pids {
+        let remaining_ms = deadline
+            .saturating_duration_since(std::time::Instant::now())
+            .as_millis()
+            .min(1500) as u32;
+        let exited_gracefully = unsafe {
+            if let Ok(hp) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+                let wait_res = WaitForSingleObject(hp, remaining_ms);
+                let _ = CloseHandle(hp);
+                wait_res == WAIT_OBJECT_0
+            } else {
+                true
+            }
+        };
+        if !exited_gracefully {
+            unsafe {
+                if let Ok(hp) = OpenProcess(PROCESS_TERMINATE, false, pid) {
+                    let _ = TerminateProcess(hp, 0);
+                    let _ = CloseHandle(hp);
+                    terminated_any = true;
+                }
+            }
+        }
+    }
+    if terminated_any {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
 }
 
 fn write_binary_with_retry(target_exe: &Path, bytes: &[u8]) -> anyhow::Result<()> {
@@ -857,5 +964,26 @@ mod tests {
         let gui_args = vec!["Aurora-Kurulum.exe".to_string()];
         assert!(!is_silent_or_update_mode(&gui_args));
         assert_eq!(parse_wait_pid(&gui_args), None);
+    }
+
+    #[test]
+    fn process_image_path_verification_matches_only_aurora_installs() {
+        let expected = Path::new(r"C:\Users\Test\AppData\Local\Programs\ProjectAurora");
+        assert!(is_matching_aurora_image_path(
+            Path::new(r"\\?\C:\users\test\appdata\local\programs\projectaurora\aurora.exe"),
+            expected
+        ));
+        assert!(is_matching_aurora_image_path(
+            Path::new(r"D:\Portable\ProjectAurora\Aurora.App.exe"),
+            expected
+        ));
+        assert!(!is_matching_aurora_image_path(
+            Path::new(r"C:\Games\OtherApp\aurora.exe"),
+            expected
+        ));
+        assert!(!is_matching_aurora_image_path(
+            Path::new(r"C:\Users\Test\AppData\Local\Programs\ProjectAurora\notepad.exe"),
+            expected
+        ));
     }
 }
