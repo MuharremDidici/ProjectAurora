@@ -2,6 +2,8 @@
         <html lang="tr">
         <head>
         <meta charset="UTF-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'self' https://aurora.local data: blob:; style-src 'self' 'unsafe-inline' https://aurora.local; script-src 'self' 'unsafe-inline' https://aurora.local; img-src 'self' https://aurora.local data: blob:; connect-src 'self' https://aurora.local;">
+        <link rel="stylesheet" href="https://aurora.local/shared/tokens.css">
         <style>
         :root {
     --bg-glass-1: rgba(15, 23, 42, 0.90);
@@ -88,11 +90,16 @@ body.style-liquid-glass .glass-shell {
         radial-gradient(ellipse 50% 45% at 85% 100%, rgba(var(--a2-rgb), 0.09), transparent 64%),
         linear-gradient(165deg, var(--bg-glass-1), var(--bg-glass-2));
     border: 1px solid rgba(255, 255, 255, 0.22);
-    box-shadow:
-        0 26px 58px -14px rgba(0, 0, 0, 0.72),
-        0 6px 20px -6px rgba(0, 0, 0, 0.42),
-        inset 0 1.5px 0 rgba(255, 255, 255, 0.34),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.07);
+    box-shadow: var(--shadow-shell);
+}
+body.mode-light.style-liquid-glass .glass-shell {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.20) 38%, transparent 70%),
+        radial-gradient(ellipse 68% 54% at 20% 0%, rgba(var(--a1-rgb), 0.10), transparent 65%),
+        radial-gradient(ellipse 52% 45% at 86% 100%, rgba(var(--a2-rgb), 0.08), transparent 64%),
+        linear-gradient(165deg, var(--bg-glass-1), var(--bg-glass-2));
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-shell);
 }
 
 /* 2. BENTO SILK — Scandinavian Tactile Porcelain & Layered Ceramic (Zero Neon Glow, Real Elevation!) */
@@ -247,13 +254,16 @@ body.style-spatial-vision .glass-shell {
         radial-gradient(ellipse 60% 55% at 88% 100%, rgba(var(--a2-rgb), 0.14), transparent 62%),
         linear-gradient(160deg, var(--bg-glass-1), var(--bg-glass-2));
     border: 1.5px solid rgba(255, 255, 255, 0.28);
-    box-shadow:
-        0 30px 66px -14px rgba(0, 0, 0, 0.72),
-        0 0 0 0.5px rgba(255, 255, 255, 0.14),
-        inset 0 2px 0 rgba(255, 255, 255, 0.44),
-        inset 0 -1.5px 0 rgba(255, 255, 255, 0.12),
-        inset 1px 0 0 rgba(255, 255, 255, 0.16),
-        inset -1px 0 0 rgba(255, 255, 255, 0.16);
+    box-shadow: var(--shadow-shell);
+}
+body.mode-light.style-spatial-vision .glass-shell {
+    background:
+        radial-gradient(ellipse 84% 58% at 50% 0%, rgba(255, 255, 255, 0.76), transparent 64%),
+        radial-gradient(ellipse 64% 55% at 15% 100%, rgba(var(--a1-rgb), 0.10), transparent 62%),
+        radial-gradient(ellipse 60% 55% at 88% 100%, rgba(var(--a2-rgb), 0.09), transparent 62%),
+        linear-gradient(160deg, var(--bg-glass-1), var(--bg-glass-2));
+    border: 1.5px solid var(--border-strong);
+    box-shadow: var(--shadow-shell);
 }
 body.style-spatial-vision .pill-btn {
     border-radius: 999px;
@@ -272,6 +282,21 @@ body.style-spatial-vision .pill-btn.accent {
     border: 1px solid rgba(255, 255, 255, 0.48);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 8px 22px -6px var(--accent-glow);
 }
+body.mode-light.style-spatial-vision .pill-btn:not(.accent):not(.subtle) {
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid var(--border-subtle);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+body.mode-light.style-spatial-vision .pill-btn:not(.accent):not(.subtle):hover {
+    background: #FFFFFF;
+    border-color: var(--border-strong);
+}
+body.mode-light.style-spatial-vision .pill-btn.accent {
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+    color: var(--accent-ink);
+    border-color: transparent;
+    box-shadow: 0 6px 16px -4px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
 body.style-spatial-vision .micro-btn {
     border-radius: 50%;
     background: rgba(255, 255, 255, 0.09);
@@ -281,6 +306,14 @@ body.style-spatial-vision .micro-btn:hover {
     background: rgba(255, 255, 255, 0.22);
     border-color: rgba(255, 255, 255, 0.48);
     box-shadow: 0 0 14px rgba(255, 255, 255, 0.22);
+}
+body.mode-light.style-spatial-vision .micro-btn:not(.active) {
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid var(--border-subtle);
+}
+body.mode-light.style-spatial-vision .micro-btn:hover {
+    background: #FFFFFF;
+    border-color: var(--border-strong);
 }
 
 /* 6. CYBER HUD — Precision Sci-Fi Chamfered Tactical HUD, Blueprint Grid & Laser Rail */
@@ -496,11 +529,11 @@ body.style-spatial-vision #crown.droplet::after { display: none; }
 
 body.style-cyber-prism #crown.droplet {
     height: 26px;
-    border-radius: 0;
-    padding: 0 23px;
+    border-radius: 0 0 8px 8px;
+    padding: 0 18px;
     border-top: none;
     border-bottom: 2px solid var(--accent-1);
-    clip-path: polygon(0 0, 100% 0, calc(100% - 11px) 100%, 11px 100%);
+    clip-path: none;
     box-shadow:
         0 12px 28px -6px rgba(0, 0, 0, 0.88),
         0 0 18px -4px rgba(var(--a1-rgb), 0.42);
@@ -512,7 +545,7 @@ body.style-cyber-prism #crown.droplet::after {
 body.style-cyber-prism .drop-dot { width: 6px; height: 6px; border-radius: 0; transform: rotate(45deg); }
 body.style-cyber-prism #crown.pill {
     border-radius: 3px;
-    clip-path: polygon(9px 0, calc(100% - 9px) 0, 100% 9px, 100% calc(100% - 9px), calc(100% - 9px) 100%, 9px 100%, 0 calc(100% - 9px), 0 9px);
+    clip-path: none;
     padding: 0 14px;
 }
 
@@ -625,6 +658,10 @@ body.style-mono-matrix #crown.droplet.osd-active {
     border-radius: var(--radius-shell);
     padding: 14px 16px;
     display: flex; flex-direction: column; gap: 10px;
+}
+#crown.expanded.control-compact {
+    height: auto;
+    max-height: min(528px, calc(100vh - 34px));
 }
 #crown.drag-over {
     margin-top: 7px;
@@ -1026,7 +1063,7 @@ body.mode-light .cp-swatch { border-color: rgba(15,23,42,0.22); }
     margin-top: 0; width: min(740px, calc(100vw - 24px));
     max-height: min(560px, calc(100vh - 110px)); overflow: hidden;
     border-radius: var(--radius-shell); padding: 15px;
-    display: none; flex-direction: column; gap: 11px;
+    display: none; flex-direction: column; gap: 9px;
     z-index: 60;
     animation: flyUpOmni 0.18s var(--spring);
 }
@@ -1036,64 +1073,6 @@ body.arch-linear-studio #omnibar { bottom: 50px; }
     to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
 }
 #omnibar.open { display: flex; }
-
-.omni-input-wrap {
-    display: flex; align-items: center; gap: 10px;
-    background: var(--bg-inset); border: 1.5px solid var(--accent-1);
-    border-radius: 12px; padding: 9px 13px;
-    box-shadow: 0 0 20px var(--accent-soft);
-}
-.omni-input-wrap input {
-    flex: 1; background: transparent; border: none; outline: none;
-    color: var(--text-1); font-size: 14.5px; font-family: var(--font);
-    user-select: text;
-}
-.calc-banner {
-    padding: 10px 14px; border-radius: 12px;
-    background: linear-gradient(135deg, rgba(52,211,153,0.16), var(--accent-soft));
-    border: 1px solid var(--success);
-    display: flex; align-items: center; justify-content: space-between;
-    cursor: pointer;
-}
-.app-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
-    gap: 7px; max-height: 256px; overflow-y: auto; padding-right: 4px;
-}
-.app-card {
-    position: relative;
-    display: flex; align-items: center; gap: 9px;
-    padding: 8px 10px; border-radius: 11px;
-    background: var(--bg-card); border: 1px solid var(--border-subtle);
-    cursor: pointer; transition: all 0.14s var(--ease);
-}
-.app-card:hover {
-    background: var(--accent-soft);
-    border-color: var(--accent-1);
-    transform: translateY(-1px);
-}
-.app-card img { width: 24px; height: 24px; border-radius: 6px; flex-shrink: 0; }
-.app-card .app-name {
-    font-size: 12px; font-weight: 600;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;
-}
-.app-card .pin-mini {
-    opacity: 0; width: 22px; height: 22px; border-radius: 6px;
-    display: inline-flex; align-items: center; justify-content: center;
-    background: var(--bg-card-hover); color: var(--text-1);
-    transition: opacity 0.12s;
-}
-.app-card:hover .pin-mini { opacity: 1; }
-
-.omni-list { max-height: 256px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
-.omni-row {
-    display: flex; align-items: center; gap: 10px;
-    padding: 8px 11px; border-radius: 11px; cursor: pointer;
-    background: var(--bg-card); border: 1px solid transparent;
-}
-.omni-row.sel, .omni-row:hover {
-    background: var(--accent-soft); border-color: var(--accent-1);
-}
-.omni-row img { width: 22px; height: 22px; border-radius: 6px; }
 
 .tray-grid {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px;
@@ -1353,14 +1332,44 @@ body.arch-linear-studio #omnibar { bottom: 50px; }
     border-color: rgba(245,158,11,0.65) !important;
     color: #F59E0B !important;
 }
-.app-route-sel {
-    height: 22px; max-width: 96px; padding: 0 5px;
-    border-radius: 7px; border: 1px solid var(--border-subtle);
-    background: var(--bg-inset); color: var(--text-1);
-    font-family: var(--font); font-size: 10px; font-weight: 600;
+.app-route-sel,
+.aurora-select {
+    appearance: none; -webkit-appearance: none;
+    height: 25px; padding: 0 24px 0 10px;
+    border-radius: 999px; border: 1px solid var(--border-subtle);
+    background-color: var(--bg-card);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    color: var(--text-1);
+    font-family: var(--font); font-size: 10.5px; font-weight: 600;
     outline: none; cursor: pointer; flex-shrink: 0;
+    transition: border-color 0.14s, background-color 0.14s;
 }
-.app-route-sel option { background: var(--bg-glass-2); color: var(--text-1); }
+.app-route-sel {
+    height: 22px; max-width: 110px; padding: 0 22px 0 8px; font-size: 10px;
+    background-position: right 6px center;
+}
+.app-route-sel:hover, .aurora-select:hover { border-color: var(--border-strong); background-color: var(--bg-card-hover); }
+.app-route-sel:focus, .aurora-select:focus { border-color: var(--accent-1); box-shadow: 0 0 0 2px var(--accent-soft); }
+.app-route-sel option, .aurora-select option { background: var(--surface-elevated); color: var(--text-1); }
+body.mode-light .app-route-sel,
+body.mode-light .aurora-select {
+    background-color: var(--surface-elevated);
+    border-color: var(--border-subtle);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+.tile-ext-pill {
+    font-size: 9.5px; font-weight: 700; color: var(--text-2);
+    padding: 2px 7px; border-radius: 999px;
+    background: var(--bg-inset); border: 1px solid var(--border-subtle);
+    white-space: nowrap; flex-shrink: 0;
+}
+.tile.on .tile-ext-pill {
+    color: var(--accent-1);
+    border-color: var(--accent-ring);
+    background: var(--accent-soft);
+}
 .clip-search {
     width: 100%; height: 31px; padding: 0 11px; margin-bottom: 8px;
     border-radius: 10px; border: 1px solid var(--border-subtle);
@@ -1372,7 +1381,7 @@ body.arch-linear-studio #omnibar { bottom: 50px; }
 .clip-vault-list {
     display: flex; flex-direction: column; gap: 6px;
     flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
-    padding-right: 5px;
+    padding-right: 4px;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
 }
@@ -1392,12 +1401,26 @@ body.arch-linear-studio #omnibar { bottom: 50px; }
     padding: 8px 10px; border-radius: 11px;
     background: var(--bg-inset); border: 1px solid var(--border-subtle);
     cursor: pointer; flex-shrink: 0;
-    transition: border-color 0.14s, background 0.14s, transform 0.12s;
+    transition: border-color 0.14s, background 0.14s, transform 0.12s, box-shadow 0.14s;
 }
 .clip-card:hover { border-color: var(--accent-1); background: var(--bg-card-hover); }
 .clip-card.pinned {
     border-color: var(--accent-ring);
     background: linear-gradient(135deg, rgba(var(--a1-rgb),0.09), var(--bg-inset));
+}
+body.mode-light .clip-card {
+    background: var(--surface-elevated);
+    border-color: var(--border-subtle);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+body.mode-light .clip-card:hover {
+    background: #FFFFFF;
+    border-color: var(--accent-1);
+    box-shadow: 0 3px 10px -2px rgba(15, 23, 42, 0.10);
+}
+body.mode-light .clip-card.pinned {
+    background: linear-gradient(135deg, rgba(var(--a1-rgb), 0.08), var(--surface-elevated));
+    border-color: var(--accent-ring);
 }
 .clip-thumb {
     width: 58px; height: 38px; object-fit: cover; border-radius: 7px;
@@ -1753,10 +1776,65 @@ body.style-spatial-vision .media-hero {
     border-radius: 22px;
     border-color: rgba(255, 255, 255, 0.26);
 }
-body.style-spatial-vision .omni-input-wrap {
-    border-radius: 999px;
-    padding: 10px 18px;
-    border-color: rgba(255, 255, 255, 0.40);
+body.mode-light.style-spatial-vision .card {
+    background: rgba(255, 255, 255, 0.84);
+    border-color: var(--border-subtle);
+    box-shadow: 0 3px 10px -3px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}
+body.mode-light.style-spatial-vision .tile {
+    background: rgba(255, 255, 255, 0.80);
+    border-color: var(--border-subtle);
+}
+body.mode-light.style-spatial-vision .tile:hover {
+    background: #FFFFFF;
+    border-color: var(--border-strong);
+}
+body.mode-light.style-spatial-vision .tile .t-icon {
+    background: var(--bg-inset);
+}
+body.mode-light.style-spatial-vision .tile.on {
+    background: linear-gradient(135deg, rgba(var(--a1-rgb), 0.12), rgba(255, 255, 255, 0.94));
+    border-color: var(--accent-1);
+    box-shadow: 0 4px 14px -6px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+body.mode-light.style-spatial-vision .media-hero {
+    background: rgba(255, 255, 255, 0.88);
+    border-color: var(--border-subtle);
+}
+body.mode-light.style-liquid-glass .card,
+body.mode-light.style-liquid-glass .sp-group,
+body.mode-light .sp-group {
+    background: rgba(255, 255, 255, 0.78);
+    border-color: var(--border-subtle);
+    box-shadow: 0 2px 8px -3px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+body.mode-light:not(.style-bento-silk) .tile,
+body.mode-light .dw-studio-item,
+body.mode-light .ai-cfg-card,
+body.mode-light .prof-card,
+body.mode-light .muted-app-row,
+body.mode-light .diag-pill,
+body.mode-light .kbd-item,
+body.mode-light .notif-card,
+body.mode-light .tray-item,
+body.mode-light .shelf-file-row {
+    background: rgba(255, 255, 255, 0.84);
+    border-color: var(--border-subtle);
+}
+body.mode-light:not(.style-bento-silk) .tile:hover,
+body.mode-light .notif-card:hover,
+body.mode-light .tray-item:hover {
+    background: #FFFFFF;
+    border-color: var(--border-strong);
+}
+body.mode-light #crown.droplet {
+    border: 1px solid var(--border-strong);
+    border-top: none;
+    box-shadow: var(--shadow-shell);
+}
+body.mode-light.style-spatial-vision #crown.droplet,
+body.mode-light.style-bento-silk #crown.droplet {
+    border-top: 1px solid var(--border-strong);
 }
 
 /* 6. CYBER HUD — Tactical Corner-Bracketed Panels, Top-Laser HUD Tabs & Monospace // Headers! */
@@ -1985,17 +2063,21 @@ body.theme-oled-carbon .glass-shell {
     border-color: rgba(255, 255, 255, 0.14) !important;
     box-shadow: 0 22px 54px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
 }
-body.theme-kyoto-paper .glass-shell {
-    background: radial-gradient(ellipse 68% 52% at 18% 0%, rgba(190, 24, 93, 0.06), transparent 62%), linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2));
+body.theme-nordic-frost-light .glass-shell {
+    background: radial-gradient(ellipse 66% 54% at 24% 0%, rgba(3, 105, 161, 0.10), transparent 64%), linear-gradient(166deg, var(--bg-glass-1), var(--bg-glass-2));
+    border-color: var(--border-strong);
 }
-body.theme-nordic-frost .glass-shell {
-    background: radial-gradient(ellipse 66% 54% at 24% 0%, rgba(56, 189, 248, 0.15), transparent 64%), linear-gradient(166deg, var(--bg-glass-1), var(--bg-glass-2));
+body.theme-frosted-quartz-light .glass-shell {
+    background: radial-gradient(ellipse 68% 54% at 24% 0%, rgba(109, 40, 217, 0.08), transparent 64%), linear-gradient(166deg, var(--bg-glass-1), var(--bg-glass-2));
+    border-color: var(--border-strong);
 }
-body.theme-emerald-studio .glass-shell {
-    background: radial-gradient(ellipse 64% 54% at 20% 0%, rgba(16, 185, 129, 0.16), transparent 64%), linear-gradient(166deg, var(--bg-glass-1), var(--bg-glass-2));
+body.theme-warm-latte-light .glass-shell {
+    background: radial-gradient(ellipse 68% 52% at 18% 0%, rgba(180, 83, 9, 0.07), transparent 62%), linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2));
+    border-color: var(--border-strong);
 }
 body.theme-alabaster-mist .glass-shell {
-    background: radial-gradient(ellipse 70% 52% at 50% 0%, rgba(37, 99, 235, 0.06), transparent 64%), linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2));
+    background: radial-gradient(ellipse 70% 52% at 50% 0%, rgba(15, 118, 110, 0.07), transparent 64%), linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2));
+    border-color: var(--border-strong);
 }
 .theme-swatch-strip {
     display: inline-flex; align-items: center; gap: 3px;
@@ -2718,6 +2800,150 @@ body.mode-light .wg-thumb.sk-neoglass {
     border-color: rgba(20,22,26,0.14);
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 6px 14px -6px rgba(20,22,26,0.12);
 }
+
+/* ========== CROSS-SURFACE SHELL ARCHITECTURE COHESION (Crown + Dock Harmony) ========== */
+body[class*="isl-"] #crown,
+body[class*="isl-"] #crown.droplet,
+body[class*="isl-"] #crown.pill,
+body[class*="isl-"] #crown.live-stage,
+body[class*="isl-"] #crown.expanded {
+    clip-path: none !important;
+}
+
+body.arch-tahoe-glass #crown.expanded,
+body.arch-tahoe-glass #crown.live-stage,
+body.arch-tahoe-glass .flyout-panel,
+body.arch-tahoe-glass #omnibar {
+    border-radius: 24px;
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 rgba(255, 255, 255, 0.26);
+}
+body.mode-light.arch-tahoe-glass #crown.expanded,
+body.mode-light.arch-tahoe-glass #crown.live-stage,
+body.mode-light.arch-tahoe-glass .flyout-panel,
+body.mode-light.arch-tahoe-glass #omnibar {
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 rgba(255, 255, 255, 0.94);
+}
+
+body.arch-fluent-mica #crown.expanded,
+body.arch-fluent-mica #crown.live-stage,
+body.arch-fluent-mica .flyout-panel,
+body.arch-fluent-mica #omnibar {
+    border-radius: 14px;
+    background: linear-gradient(180deg, var(--bg-glass-2), var(--bg-glass-1));
+    border: 1px solid var(--border-strong);
+}
+body.arch-fluent-mica .card,
+body.arch-fluent-mica .sp-group { border-radius: 10px; }
+body.arch-fluent-mica .pill-btn { border-radius: 7px; }
+
+body.arch-linear-studio #crown.expanded,
+body.arch-linear-studio #crown.live-stage,
+body.arch-linear-studio .flyout-panel,
+body.arch-linear-studio #omnibar {
+    border-radius: 10px;
+    background: var(--bg-glass-1);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-shell);
+}
+body.arch-linear-studio .card,
+body.arch-linear-studio .sp-group { border-radius: 7px; }
+body.arch-linear-studio .pill-btn,
+body.arch-linear-studio .micro-btn { border-radius: 6px; }
+body.arch-linear-studio #crown.droplet:not(.isl-twin-host):not(.isl-orbital-ring) {
+    border-bottom: 1.5px solid var(--accent-1);
+}
+
+body.arch-arc-split #crown.expanded,
+body.arch-arc-split #crown.live-stage,
+body.arch-arc-split .flyout-panel,
+body.arch-arc-split #omnibar {
+    border-radius: 18px;
+    border-color: rgba(var(--a1-rgb), 0.30);
+}
+body.arch-arc-split .settings-nav {
+    background: linear-gradient(160deg, rgba(var(--a1-rgb), 0.10), rgba(var(--a2-rgb), 0.04));
+    border-radius: 12px;
+    padding: 8px;
+    border: 1px solid rgba(var(--a1-rgb), 0.22);
+}
+body.arch-arc-split .stage-head,
+body.arch-arc-split .deck-top {
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(var(--a1-rgb), 0.22);
+}
+
+body.arch-braun-atelier #crown.expanded,
+body.arch-braun-atelier #crown.live-stage,
+body.arch-braun-atelier .flyout-panel,
+body.arch-braun-atelier #omnibar {
+    border-radius: 11px;
+    background: var(--bg-glass-1);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-shell);
+}
+body.arch-braun-atelier .card,
+body.arch-braun-atelier .sp-group {
+    border-radius: 8px;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+body.mode-light.arch-braun-atelier .card,
+body.mode-light.arch-braun-atelier .sp-group {
+    box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+body.arch-braun-atelier .pill-btn,
+body.arch-braun-atelier .micro-btn { border-radius: 7px; }
+body.arch-braun-atelier .drop-dot {
+    background: #EA580C;
+    box-shadow: 0 0 6px rgba(234, 88, 12, 0.65);
+}
+
+body.arch-zen-ghost #crown.expanded,
+body.arch-zen-ghost #crown.live-stage,
+body.arch-zen-ghost .flyout-panel,
+body.arch-zen-ghost #omnibar {
+    border-radius: 22px;
+    border-color: var(--border-subtle);
+    box-shadow: 0 14px 36px -12px rgba(0, 0, 0, 0.36);
+}
+body.mode-light.arch-zen-ghost #crown.expanded,
+body.mode-light.arch-zen-ghost #crown.live-stage,
+body.mode-light.arch-zen-ghost .flyout-panel,
+body.mode-light.arch-zen-ghost #omnibar {
+    box-shadow: 0 14px 36px -12px rgba(15, 23, 42, 0.14);
+}
+
+/* Weather City Picker & AI Quota Config Grid */
+.city-picker-row {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.city-results-list {
+    display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px;
+}
+.city-result-chip {
+    height: 26px; padding: 0 10px; border-radius: 999px;
+    border: 1px solid var(--border-subtle); background: var(--bg-card);
+    color: var(--text-1); font-family: var(--font); font-size: 10.5px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    transition: border-color 0.13s, background 0.13s;
+}
+.city-result-chip:hover { border-color: var(--accent-1); background: var(--accent-soft); color: var(--accent-1); }
+.ai-limit-grid {
+    display: grid; grid-template-columns: 1.1fr 0.9fr 0.9fr auto; gap: 6px; align-items: end;
+}
+.ai-cfg-lbl {
+    font-size: 9.5px; font-weight: 700; color: var(--text-2); margin-bottom: 2px; display: block;
+}
+.ai-cfg-inp {
+    width: 100%; height: 26px; padding: 0 8px; border-radius: 7px;
+    border: 1px solid var(--border-subtle); background: var(--bg-card); color: var(--text-1);
+    font-family: var(--font); font-size: 11px; outline: none; user-select: text;
+}
+.ai-cfg-inp:focus { border-color: var(--accent-1); }
+.drawer-toggle-btn {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 2px; background: transparent; border: none; color: var(--text-1);
+    font-family: var(--font); font-size: 11.5px; font-weight: 700; cursor: pointer;
+}
         </style>
         </head>
         <body>
@@ -2732,50 +2958,12 @@ body.mode-light .wg-thumb.sk-neoglass {
             <div id="dropPopup" class="glass-shell flyout-panel"></div>
             <div id="notifPopup" class="glass-shell flyout-panel"></div>
             <div id="onboardingCard" class="glass-shell"></div>
-            <div id="omnibar" class="glass-shell">
-                <div class="omni-input-wrap">
-                    <span style="color:var(--accent-1);display:inline-flex;">
-                        <svg class="svg-ic lg" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                    </span>
-                    <input id="omniInput" type="text" placeholder="Uygulama, dosya, ayar, hesap (18% of 4500), birim (100 km to mi), > komut..." autocomplete="off" />
-                    <span class="pill-btn" onclick="closeOmni()">ESC</span>
-                </div>
-                <div id="omniFilters" class="omni-filters">
-                    <button class="omni-chip active" data-filter="all" onclick="setOmniFilter('all')">Tümü</button>
-                    <button class="omni-chip" data-filter="app" onclick="setOmniFilter('app')">Uygulamalar</button>
-                    <button class="omni-chip" data-filter="file" onclick="setOmniFilter('file')">Dosyalar</button>
-                    <button class="omni-chip" data-filter="setting" onclick="setOmniFilter('setting')">Ayarlar & Sistem</button>
-                    <button class="omni-chip" data-filter="window" onclick="setOmniFilter('window')">Açık Pencereler</button>
-                    <span style="margin-left:auto;font-size:10.5px;color:var(--text-2);">Tab: Filtre • &gt; Komut</span>
-                </div>
-                <div id="calcBox" style="display:none;"></div>
-                <div id="omniGridWrap"></div>
-                <div id="omniResults" class="omni-list" style="display:none;"></div>
-                <div class="power-strip">
-                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                        <button class="pill-btn accent" onclick="openSettingsModal('appearance');" id="pwAuroraSettings" title="Aurora Görünüm, Görev Çubuğu ve Widget Ayarları"></button>
-                        <button class="pill-btn" onclick="openSettingsModal('widgets');" id="pwWidgets" title="24 Özelleştirilebilir Masaüstü Widget'ı ve AI Kota"></button>
-                        <button class="pill-btn" onclick="openToolsModal('shelf');" id="pwTools" title="Pano Kasası, Dosya Rafı, OCR ve Sistem Araçları"></button>
-                        <button class="pill-btn" onclick="send('showDesktop');closeOmni();" id="pwDesktop"></button>
-                        <button class="pill-btn" onclick="closeOmni();send('startScreenOcr');" id="pwOcr" title="Ekrandaki herhangi bir görsel veya videodan metin kopyala (Çevrimdışı OCR)"></button>
-                        <button class="pill-btn" onclick="closeOmni();send('startColorPicker');" id="pwColor" title="Ekrandan piksel rengi al (HEX / RGB / HSL)"></button>
-                        <button class="pill-btn" onclick="closeOmni();send('startGifRecording');" id="pwGif" title="Seçili ekran bölgesini animasyonlu GIF olarak kaydet (10 FPS)"></button>
-                        <button class="pill-btn" onclick="send('launchPath',{path:'ms-screenclip:'});closeOmni();" id="pwSnip"></button>
-                        <button class="pill-btn" onclick="send('launchPath',{path:'taskmgr.exe'});closeOmni();" id="pwTask"></button>
-                        <button class="pill-btn" onclick="send('openRecycleBin');closeOmni();" id="pwTrash"></button>
-                        <button class="pill-btn" onclick="send('openUri',{uri:'ms-settings:'});closeOmni();" id="pwSettings"></button>
-                    </div>
-                    <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                        <button class="pill-btn" onclick="send('sleepPc');closeOmni();" id="pwSleep"></button>
-                        <button class="pill-btn" onclick="send('lockPc');closeOmni();" id="pwLock"></button>
-                        <button class="pill-btn" onclick="confirmPowerAction('restart')" id="pwRestart"></button>
-                        <button class="pill-btn" onclick="confirmPowerAction('shutdown')" id="pwShutdown"></button>
-                    </div>
-                </div>
-            </div>
+            <div id="omnibar" class="glass-shell"></div>
             <div id="toast" class="glass-shell"></div>
         </div>
 
+        <script src="https://aurora.local/shared/common.js"></script>
+        <script src="https://aurora.local/shared/omni.js"></script>
         <script>
         const SVG = {
     search: '<svg class="svg-ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
@@ -2858,64 +3046,61 @@ body.mode-light .wg-thumb.sk-neoglass {
 
         let state = null;
 const ICON_CACHE = new Map();
+const {
+    escHtml,
+    escJsAttr,
+    safeCssColor,
+    parseHexRgb,
+    hexToRgba,
+    relativeLuminance: relativeLum,
+    ingestIconCache,
+    resolveItemIcon: resolveSharedItemIcon,
+    toImageDataUri,
+    createHitRectReporter,
+    normTr,
+    buildSparklineSvg: buildSharedSparklineSvg
+} = window.AuroraCommon;
+const hitRectReporter = createHitRectReporter(msg => {
+    try { window.chrome.webview.postMessage(msg); } catch (_) {}
+});
 function ingestIconCacheDelta(delta) {
-    if (!delta || typeof delta !== 'object') return;
-    for (const [k, v] of Object.entries(delta)) {
-        if (k && typeof v === 'string' && v.length > 0) {
-            ICON_CACHE.set(k, v);
-        }
-    }
+    if (delta) ingestIconCache(ICON_CACHE, delta);
 }
 function resolveItemIcon(item) {
-    if (!item || typeof item !== 'object') return null;
-    if (typeof item.icon === 'string' && item.icon.length > 0) {
-        if (item.iconKey) ICON_CACHE.set(item.iconKey, item.icon);
-        return item.icon;
-    }
-    if (item.iconKey && ICON_CACHE.has(item.iconKey)) {
-        return ICON_CACHE.get(item.iconKey);
-    }
-    return null;
+    return resolveSharedItemIcon(ICON_CACHE, item);
 }
-const BUILTIN_THEMES_26 = [
+function resolveItemIconUri(item, mime = 'image/png') {
+    const raw = resolveItemIcon(item);
+    return raw ? toImageDataUri(raw, mime) : '';
+}
+function resolveMediaArtUri(m) {
+    if (!m) return '';
+    const raw = resolveSharedItemIcon(ICON_CACHE, { iconKey: m.artworkKey || '', icon: m.artwork || '' });
+    return raw ? toImageDataUri(raw, 'image/jpeg') : '';
+}
+const BUILTIN_THEMES_14 = [
     { id: 'aurora-glass-dark', name: 'Liquid Glass 26', desc: 'Gerçek DWM optik cam bulanıklığı ve kırılma yansıması.', visualStyle: 'liquid-glass', mode: 'Koyu', isLight: false, accent: '#38BDF8', accent2: '#818CF8', surface1: '#0F172A', surface2: '#162038' },
-    { id: 'aurora-glass-light', name: 'Bento Silk', desc: 'Katmanlı beyaz porselen kartlar ve doğal gün ışığı.', visualStyle: 'bento-silk', mode: 'Açık', isLight: true, accent: '#2563EB', accent2: '#0EA5E9', surface1: '#F7F5F0', surface2: '#ECE8E0' },
+    { id: 'aurora-glass-light', name: 'Bento Silk', desc: 'Katmanlı beyaz porselen kartlar ve doğal gün ışığı.', visualStyle: 'bento-silk', mode: 'Açık', isLight: true, accent: '#2563EB', accent2: '#0369A1', surface1: '#F7F5F0', surface2: '#ECE8E0' },
     { id: 'obsidian-pro-dark', name: 'Linear Swiss', desc: 'Mat karbon yüzey, 1px İsviçre çizgileri ve sıfır parlama.', visualStyle: 'linear-precision', mode: 'Koyu', isLight: false, accent: '#10B981', accent2: '#34D399', surface1: '#101217', surface2: '#161920' },
     { id: 'mono-matrix-dark', name: 'Mono Matrix', desc: 'Nokta matris doku, dairesel soketler ve mono tipografi.', visualStyle: 'mono-matrix', mode: 'Koyu', isLight: false, accent: '#FF453A', accent2: '#FF9F0A', surface1: '#0E0E11', surface2: '#16161A' },
     { id: 'aurora-flow-dark', name: 'Spatial Vision', desc: 'Tam kapsül uzamsal cam ve dairesel odak haleleri.', visualStyle: 'spatial-vision', mode: 'Koyu', isLight: false, accent: '#A78BFA', accent2: '#2DD4BF', surface1: '#14162A', surface2: '#1D203C' },
-    { id: 'nebula-dark', name: 'Cyber HUD', desc: 'Açılı trapez üst çentik ve taktik lazer parlaması.', visualStyle: 'cyber-prism', mode: 'Koyu', isLight: false, accent: '#06B6D4', accent2: '#F43F5E', surface1: '#090E1C', surface2: '#10182E' },
-    { id: 'nordic-frost-light', name: 'Nordic Frost', desc: 'Buzlu İskandinav camı ve serin kutup mavisi.', visualStyle: 'liquid-glass', mode: 'Açık', isLight: true, accent: '#0369A1', accent2: '#0284C7', surface1: '#F2F7FD', surface2: '#E4EEF9' },
+    { id: 'nebula-dark', name: 'Cyber HUD', desc: 'Açılı üst çentik ve taktik lazer parlaması.', visualStyle: 'cyber-prism', mode: 'Koyu', isLight: false, accent: '#06B6D4', accent2: '#F43F5E', surface1: '#090E1C', surface2: '#10182E' },
+    { id: 'nordic-frost-light', name: 'Nordic Frost', desc: 'Buzlu İskandinav camı ve serin kutup mavisi.', visualStyle: 'liquid-glass', mode: 'Açık', isLight: true, accent: '#0369A1', accent2: '#0369A1', surface1: '#F2F7FD', surface2: '#E4EEF9' },
     { id: 'warm-latte-light', name: 'Warm Latte', desc: 'Sıcak krem kağıt dokusu ve düşük mavi ışıklı açık tema.', visualStyle: 'bento-silk', mode: 'Açık', isLight: true, accent: '#B45309', accent2: '#C2410C', surface1: '#FAF6F0', surface2: '#F2EBE1' },
     { id: 'midnight-emerald-dark', name: 'Midnight Emerald', desc: 'Derin zümrüt cam yüzey ve altın-yeşil lüks vurgular.', visualStyle: 'liquid-glass', mode: 'Koyu', isLight: false, accent: '#34D399', accent2: '#FBBF24', surface1: '#081A16', surface2: '#0E2620' },
     { id: 'sunset-kyoto-dark', name: 'Sunset Kyoto', desc: 'Gece mürdüm camı ve mercan-amber geçişli vurgular.', visualStyle: 'spatial-vision', mode: 'Koyu', isLight: false, accent: '#FB7185', accent2: '#F59E0B', surface1: '#180E1B', surface2: '#241529' },
     { id: 'oled-obsidian-dark', name: 'True OLED', desc: 'Saf #000000 OLED siyahı ve sıfır arka plan parıltısı.', visualStyle: 'linear-precision', mode: 'Koyu', isLight: false, accent: '#38BDF8', accent2: '#A78BFA', surface1: '#000000', surface2: '#0A0A0D' },
     { id: 'aurora-high-contrast', name: 'Yüksek Kontrast', desc: 'Sıfır bulanıklık, maksimum WCAG AAA metin kontrastı.', visualStyle: 'high-contrast', mode: 'Koyu', isLight: false, accent: '#00E5FF', accent2: '#FFFF00', surface1: '#0A0A0A', surface2: '#141414' },
-    { id: 'aurora-borealis-dark', name: 'Aurora Borealis', desc: 'Kuzey ışıkları zümrüt ve mor kırılmalı gece camı.', visualStyle: 'liquid-glass', mode: 'Koyu', isLight: false, accent: '#2DD4BF', accent2: '#C084FC', surface1: '#0B1322', surface2: '#121E34' },
-    { id: 'crystal-sapphire-dark', name: 'Crystal Sapphire', desc: 'Derin safir kırılma camı ve berrak kobalt vurgular.', visualStyle: 'liquid-glass', mode: 'Koyu', isLight: false, accent: '#60A5FA', accent2: '#38BDF8', surface1: '#0A1428', surface2: '#11203D' },
     { id: 'frosted-quartz-light', name: 'Frosted Quartz', desc: 'Buzlu kuvars aydınlık camı ve lavanta ametist vurgular.', visualStyle: 'spatial-vision', mode: 'Açık', isLight: true, accent: '#6D28D9', accent2: '#9333EA', surface1: '#F6F4FA', surface2: '#ECE8F4' },
-    { id: 'matcha-paper-light', name: 'Matcha Paper', desc: 'Dingin Japon matcha yeşili ve pirinç kağıdı dokusu.', visualStyle: 'bento-silk', mode: 'Açık', isLight: true, accent: '#166534', accent2: '#4D7C0F', surface1: '#F4F6F0', surface2: '#E8EDE1' },
-    { id: 'graphite-studio-dark', name: 'Graphite Studio', desc: 'Nötr Apple Pro grafit yüzeyi ve titanyum gümüş.', visualStyle: 'linear-precision', mode: 'Koyu', isLight: false, accent: '#CBD5E1', accent2: '#60A5FA', surface1: '#16171A', surface2: '#1F2126' },
-    { id: 'tokyo-rain-dark', name: 'Tokyo Rain', desc: 'Gece yağmuru çivit yüzeyi, neon gül ve elektrik mavi.', visualStyle: 'cyber-prism', mode: 'Koyu', isLight: false, accent: '#FB7185', accent2: '#38BDF8', surface1: '#0D0F1E', surface2: '#151830' },
-    { id: 'rose-velvet-dark', name: 'Rose Velvet', desc: 'Şarap kadife yüzey ve sıcak rose gold vurgular.', visualStyle: 'spatial-vision', mode: 'Koyu', isLight: false, accent: '#F9A8D4', accent2: '#FDBA74', surface1: '#1A0E15', surface2: '#261520' },
-    { id: 'desert-dune-dark', name: 'Desert Dune', desc: 'Sıcak kumtaşı koyu yüzey ve kehribar altın parıltısı.', visualStyle: 'bento-silk', mode: 'Koyu', isLight: false, accent: '#FBBF24', accent2: '#FB923C', surface1: '#19140E', surface2: '#241D15' },
-    { id: 'oled-carbon', name: 'OLED Karbon', desc: 'Karbon siyahı OLED tuval, keskin kontrast ve düşük güç.', visualStyle: 'linear-precision', mode: 'Koyu', isLight: false, accent: '#38BDF8', accent2: '#22D3EE', surface1: '#050608', surface2: '#0D1016' },
-    { id: 'kyoto-paper', name: 'Kyoto Kağıt', desc: 'Washi kağıdı dokusu, kiraz mürekkebi ve sakin gündüz odağı.', visualStyle: 'bento-silk', mode: 'Açık', isLight: true, accent: '#BE185D', accent2: '#D97706', surface1: '#FAF7F2', surface2: '#F1ECE3' },
-    { id: 'nordic-frost', name: 'Arktik Gece', desc: 'Gece kutup buzu camı, arktik camgöbeği ve derin kontrast.', visualStyle: 'liquid-glass', mode: 'Koyu', isLight: false, accent: '#7DD3FC', accent2: '#38BDF8', surface1: '#0C1624', surface2: '#132236' },
-    { id: 'rose-velvet', name: 'Bordo Kadife', desc: 'Derin bordo kadifesi, şampanya vurgular ve yumuşak uzamsal cam.', visualStyle: 'spatial-vision', mode: 'Koyu', isLight: false, accent: '#FDA4AF', accent2: '#F472B6', surface1: '#180B12', surface2: '#25121D' },
-    { id: 'emerald-studio', name: 'Zümrüt Stüdyo', desc: 'Stüdyo zümrüt camı, nane vurgular ve odaklanmış gece yüzeyi.', visualStyle: 'liquid-glass', mode: 'Koyu', isLight: false, accent: '#34D399', accent2: '#2DD4BF', surface1: '#071713', surface2: '#0E241E' },
-    { id: 'alabaster-mist', name: 'Alabaster Sis', desc: 'Mat kaymaktaşı porseleni, safir vurgu ve net gündüz çizgisi.', visualStyle: 'bento-silk', mode: 'Açık', isLight: true, accent: '#1D4ED8', accent2: '#0284C7', surface1: '#F8FAFC', surface2: '#EEF2F6' }
+    { id: 'alabaster-mist', name: 'Alabaster Sis', desc: 'Serin alabaster taşı yüzeyi ve sisli petrol vurgular.', visualStyle: 'liquid-glass', mode: 'Açık', isLight: true, accent: '#0F766E', accent2: '#2563EB', surface1: '#F4F6F9', surface2: '#E9EDF2' }
 ];
 let appCatalog = [];
 let themesCatalog = [];
 let searchFrecency = {};
-let omniFilter = 'all';
-let fileSearchSeq = 0;
-let fileSearchTimer = null;
-let latestFileHits = [];
-let latestFileQuery = '';
 let expanded = false;
 let crownHovered = false;
 let crownPinned = false;
+let hoverEnterTimer = null;
 let hoverLeaveTimer = null;
 let activeTab = 'control';
 let deckMode = 'settings'; // 'settings' | 'tools' | 'control'
@@ -2924,6 +3109,11 @@ let themeCategoryFilter = 'all'; // 'all' | 'glass' | 'minimal' | 'mood' | 'tech
 let themeModeFilter = 'all'; // 'all' | 'dark' | 'light'
 let widgetStudioTab = 'dock'; // 'dock' | 'desktop'
 let expandedDockWidgetKind = null;
+let advancedGesturesOpen = false;
+let weatherCityQuery = '';
+let weatherCitySearchResults = [];
+let weatherCitySearching = false;
+let weatherCitySearched = false;
 let gallerySkinPreset = 'acrylic'; // 'frameless' | 'glass' | 'acrylic' | 'braun' | 'matrix' | 'editorial'
 let lastThemeIdApplied = '';
 let microDeckOpen = false;
@@ -2932,14 +3122,17 @@ let liveBtPopin = null;
 let btPopinTimer = null;
 let liveNotifMorph = null;
 let notifMorphTimer = null;
+let dockScaleSendTimer = null;
+let dockMagSendTimer = null;
 
 function getInstalledApps() { return appCatalog.length ? appCatalog : (state?.installedApps || []); }
 function getThemesList() {
-    const fbMap = new Map(BUILTIN_THEMES_26.map(t => [t.id, t]));
+    const fbMap = new Map(BUILTIN_THEMES_14.map(t => [t.id, t]));
     const raw = themesCatalog.length ? themesCatalog : (state?.themes || []);
-    if (!raw.length) return BUILTIN_THEMES_26;
+    if (!raw.length) return BUILTIN_THEMES_14;
     const byId = new Map();
     for (const item of raw) {
+        if (!fbMap.has(item.id) && raw.length >= 14) continue;
         const fb = fbMap.get(item.id) || {};
         const isLight = typeof item.isLight === 'boolean'
             ? item.isLight
@@ -2955,7 +3148,7 @@ function getThemesList() {
             surface2: item.surface2 || fb.surface2 || (isLight ? '#EEF2F6' : '#162038')
         });
     }
-    for (const fb of BUILTIN_THEMES_26) {
+    for (const fb of BUILTIN_THEMES_14) {
         if (!byId.has(fb.id)) byId.set(fb.id, fb);
     }
     return Array.from(byId.values());
@@ -3015,8 +3208,6 @@ let manualOnboardingOpen = false;
 let onboardingDismissedLocal = false;
 let tourStep = 0;
 let lastTourSig = '';
-let armedPowerAction = null;
-let armedPowerTimer = null;
 let calMonthOffset = 0;
 let selectedDateKey = '';
 let isDraggingFile = false;
@@ -3026,8 +3217,6 @@ let armedKillProcKey = null;
 let armedKillProcTimer = null;
 let armedConfirmKey = null;
 let armedConfirmTimer = null;
-let omniIdx = 0;
-let currentOmniItems = [];
 let scratchText = null;
 let scratchSaveTimer = null;
 let clipQuery = '';
@@ -3143,7 +3332,7 @@ function reportHitRects() {
         if (r.width > 0 && r.height > 0) {
             if (id === 'crown' && expanded) {
                 const targetW = Math.min(900, Math.max(320, vw - 24));
-                const targetH = Math.min(528, Math.max(240, vh - 34));
+                const targetH = (deckMode === 'control') ? r.height : Math.min(528, Math.max(240, vh - 34));
                 const w = Math.max(r.width, targetW);
                 const h = Math.max(r.height, targetH);
                 const x = Math.min(r.left, (vw - w) * 0.5);
@@ -3178,12 +3367,7 @@ function reportHitRects() {
         window._lastCrownStageOpen = stageOpen;
         send('setCrownStageState', { open: stageOpen });
     }
-    window.chrome.webview.postMessage({
-        type: 'hitRects',
-        vw,
-        vh,
-        rects
-    });
+    hitRectReporter.report(rects, { vw, vh });
 }
 
 const ALL_VISUAL_STYLES = ['liquid-glass', 'bento-silk', 'linear-precision', 'mono-matrix', 'spatial-vision', 'cyber-prism', 'high-contrast'];
@@ -3221,86 +3405,24 @@ const CURATED_ACCENT_PRESETS = [
 let themeColorSendTimer = null;
 let pendingThemeColorPatch = {};
 
-function parseHexRgb(hex, fallback = [56, 189, 248]) {
-    const h = String(hex || '').replace('#', '').trim();
-    const clean = h.length === 8 ? h.slice(2) : h;
-    if (clean.length !== 6) return fallback;
-    const n = parseInt(clean, 16);
-    if (Number.isNaN(n)) return fallback;
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-function hexToRgba(hex, alpha) {
-    const [r, g, b] = parseHexRgb(hex, [15, 23, 42]);
-    return `rgba(${r},${g},${b},${alpha})`;
-}
-
-function relativeLum(hex) {
-    const [r, g, b] = parseHexRgb(hex, [56, 189, 248]).map(v => {
-        const c = v / 255;
-        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
 function applyThemeVars(t) {
     if (!t) return;
-    const root = document.documentElement.style;
-    const isLight = t.colorMode === 'Light';
-    const styleId = t.visualStyle || (isLight ? 'bento-silk' : 'liquid-glass');
-    for (const s of ALL_VISUAL_STYLES) {
-        document.body.classList.toggle('style-' + s, s === styleId);
-    }
+    window.AuroraCommon.applyThemeVars(t, {
+        visualStyles: ALL_VISUAL_STYLES,
+        cornerRadiusPreset: state?.cornerRadiusPreset || 'modern',
+        ecoModeActive: Boolean(state?.ecoModeActive),
+        minOpacity: 0.55
+    });
     const rawArch = state?.shellArchitecture || 'tahoe-glass';
     const archId = rawArch === 'fluent-aurora' ? 'fluent-mica' : rawArch;
     for (const a of ALL_SHELL_ARCHS) {
         document.body.classList.toggle('arch-' + a, a === archId);
     }
-    const rawIsl = state?.islandStyle || 'liquid-pill';
-    const islStyle = normalizeIslandStyle(rawIsl);
+    const islStyle = normalizeIslandStyle(state?.islandStyle || 'liquid-pill');
     for (const is of ALL_ISLAND_STYLES) {
         document.body.classList.toggle('isl-' + is, is === islStyle);
     }
-    document.body.classList.toggle('mode-light', isLight);
-    if (lastThemeIdApplied && lastThemeIdApplied !== t.id) {
-        document.body.classList.remove('theme-' + lastThemeIdApplied);
-    }
-    if (t.id) {
-        document.body.classList.add('theme-' + t.id);
-        lastThemeIdApplied = t.id;
-    }
-    const rad = state?.cornerRadiusPreset || 'modern';
-    document.body.classList.toggle('radius-sharp', rad === 'sharp');
-    document.body.classList.toggle('radius-modern', rad === 'modern');
-    document.body.classList.toggle('radius-capsule', rad === 'capsule');
-
-    const op1 = typeof t.surfaceOpacity === 'number' ? Math.max(0.55, Math.min(1.0, t.surfaceOpacity)) : (isLight ? 0.94 : 0.92);
-    const op2 = Math.min(1.0, op1 + 0.04);
-    const [a1r, a1g, a1b] = parseHexRgb(t.colors.accentPrimary, [56, 189, 248]);
-    const [a2r, a2g, a2b] = parseHexRgb(t.colors.accentSecondary, [129, 140, 248]);
-    const accentInk = relativeLum(t.colors.accentPrimary) > 0.36 ? '#050B16' : '#FFFFFF';
-
-    root.setProperty('--bg-glass-1', hexToRgba(t.colors.surface1, op1));
-    root.setProperty('--bg-glass-2', hexToRgba(t.colors.surface2, op2));
-    root.setProperty('--bg-card', isLight ? 'rgba(20,22,26,0.045)' : 'rgba(255,255,255,0.048)');
-    root.setProperty('--bg-card-hover', isLight ? 'rgba(20,22,26,0.095)' : 'rgba(255,255,255,0.10)');
-    root.setProperty('--bg-inset', isLight ? 'rgba(20,22,26,0.055)' : 'rgba(0,0,0,0.30)');
-    root.setProperty('--border-rim', isLight ? 'rgba(20,22,26,0.14)' : 'rgba(255,255,255,0.15)');
-    root.setProperty('--border-subtle', isLight ? 'rgba(20,22,26,0.08)' : 'rgba(255,255,255,0.08)');
-    root.setProperty('--text-1', t.colors.textPrimary);
-    root.setProperty('--text-2', t.colors.textSecondary);
-    root.setProperty('--accent-1', t.colors.accentPrimary);
-    root.setProperty('--accent-2', t.colors.accentSecondary);
-    root.setProperty('--a1-rgb', `${a1r},${a1g},${a1b}`);
-    root.setProperty('--a2-rgb', `${a2r},${a2g},${a2b}`);
-    root.setProperty('--accent-soft', `rgba(${a1r},${a1g},${a1b},${isLight ? 0.12 : 0.14})`);
-    root.setProperty('--accent-tint', `rgba(${a1r},${a1g},${a1b},${isLight ? 0.20 : 0.23})`);
-    root.setProperty('--accent-ring', `rgba(${a1r},${a1g},${a1b},${isLight ? 0.44 : 0.48})`);
-    root.setProperty('--accent-glow', `rgba(${a1r},${a1g},${a1b},${isLight ? 0.24 : 0.32})`);
-    root.setProperty('--accent-ink', accentInk);
-    root.setProperty('--success', isLight ? '#059669' : '#34D399');
-    root.setProperty('--warning', isLight ? '#D97706' : '#FBBF24');
-    root.setProperty('--danger', isLight ? '#E11D48' : '#FB7185');
+    lastThemeIdApplied = t.id || '';
     syncStudioCustomizerReadouts(t);
 }
 
@@ -3590,6 +3712,7 @@ function toggleNotifPopup() {
     notifOpen = next;
     if (next) {
         crownHovered = true;
+        lastNotifSig = '';
         send('markNotificationsRead');
         send('searchNotificationHistory', { query: notifQuery || '', appFilter: notifAppFilter || '' });
     }
@@ -3597,39 +3720,47 @@ function toggleNotifPopup() {
     syncFocusDemand();
 }
 
+const omniCtrl = window.AuroraOmni.createController({
+    containerEl: '#omnibar',
+    getState: () => state,
+    getCatalog: () => ({ installedApps: getInstalledApps(), themes: getThemesList(), frecency: searchFrecency }),
+    getIconCache: () => ICON_CACHE,
+    postAction: (action, payload) => send(action, payload),
+    close: () => {
+        omniOpen = false;
+        renderAll();
+        syncFocusDemand();
+    },
+    onOpenSettings: (section) => {
+        omniOpen = false;
+        openSettingsModal(section || 'appearance');
+    },
+    onOpenTools: (tab) => {
+        omniOpen = false;
+        openToolsModal(tab || 'shelf');
+    },
+    onFocusInput: () => {
+        send('requestInteractiveFocus');
+    },
+    onReportHitRects: () => {
+        scheduleHitRects();
+    }
+});
+
 function openOmni() {
     expanded = false;
     closeAllSubPopups();
     omniOpen = true;
     crownHovered = false;
     microDeckOpen = false;
-    omniIdx = 0;
-    omniFilter = 'all';
-    latestFileHits = [];
-    latestFileQuery = '';
-    document.querySelectorAll('.omni-chip').forEach(c => {
-        c.classList.toggle('active', c.getAttribute('data-filter') === 'all');
-    });
     renderAll();
     syncFocusDemand();
-    setTimeout(() => {
-        const inp = document.getElementById('omniInput');
-        if (inp) { inp.value = ''; inp.focus(); renderOmniList(''); }
-    }, 30);
+    omniCtrl.open('');
 }
 
 function closeOmni() {
     omniOpen = false;
-    renderAll();
-    syncFocusDemand();
-}
-
-function escHtml(s) {
-    return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-
-function escJsAttr(s) {
-    return escHtml(String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
+    omniCtrl.close();
 }
 
 function computeExpandedDeckSignature() {
@@ -3648,6 +3779,11 @@ function computeExpandedDeckSignature() {
         core.themeModeFilter = themeModeFilter;
         core.widgetStudioTab = widgetStudioTab;
         core.expandedDockWidgetKind = expandedDockWidgetKind;
+        core.advancedGesturesOpen = advancedGesturesOpen;
+        core.weatherCitySearchQuery = weatherCitySearchQuery;
+        core.weatherCitySearchPending = weatherCitySearchPending;
+        core.weatherCityResultsLen = (weatherCitySearchResults || []).length;
+        core.weatherCityFirst = weatherCitySearchResults?.[0]?.name || '';
         core.gallerySkinPreset = gallerySkinPreset;
         core.activeColorSlot = activeColorSlot;
         core.editingProfileId = editingProfileId;
@@ -3661,7 +3797,7 @@ function computeExpandedDeckSignature() {
             state.crownVisibilityMode, state.showDockStatusCluster, state.dockHubStyle,
             state.dockHoverStyle, state.cornerRadiusPreset, state.autoDayNightTheme,
             state.dockStartStyle, state.dockSilhouette, state.dockIndicatorStyle,
-            state.notificationMode, state.ecoModeAuto, state.ecoModeActive,
+            state.notificationMode, state.notificationHistoryCount, state.ecoModeAuto, state.ecoModeActive,
             state.dayThemeId, state.nightThemeId, state.widgetsEnabled, state.widgetsLocked,
             state.widgetsSnapGrid, state.canUndoWidgets,
             state.widgetEditMode, state.crownPinned,
@@ -3673,6 +3809,7 @@ function computeExpandedDeckSignature() {
             state.dockEditMode, state.dockEmptyWheelAction, state.dockEmptyDblClickAction,
             state.dockEmptyMidClickAction, state.dockScrubGestures, state.dockPerAppAudio,
             state.dockPresenceBadges,
+            state.weatherLocation?.city, state.weatherLocation?.lat, state.weatherLocation?.lon,
             state.updateStatus, state.updateAvailable, state.updateLatestVersion,
             state.updateDownloading, state.updateDownloadPercent, state.autoCheckUpdatesEnabled,
             state.mutedNotificationApps,
@@ -3680,20 +3817,12 @@ function computeExpandedDeckSignature() {
             (state.profiles || []).map(p => `${p.id}:${p.name}:${p.active?1:0}:${p.themeId||''}:${p.focusModeEnabled?1:0}:${p.dockMode||''}:${p.widgetsEnabled!==false?1:0}:${p.description||''}`),
             (state.dockWidgets || []).map(w => `${w.kind}:${w.enabled?1:0}:${w.zone||w.slot}:${w.order||0}:${w.variant}:${w.size||'normal'}:${w.styleMode||'pill'}:${w.wheelAction||'default'}`),
             (state.widgets || []).map(w => `${w.id}:${w.kind}:${w.variant}:${w.skin||''}:${w.size}:${w.pinnedTop?1:0}`),
-            (state.aiConfigs || []).map(c => `${c.provider}:${c.planName}:${c.windowLimit}:${c.windowMinutes}:${c.hasApiKey?1:0}:${c.manualUsed}`),
+            (state.aiConfigs || []).map(c => `${c.provider}:${c.planName}:${c.windowLimit}:${c.windowMinutes}:${c.monthlyBudgetUsd}:${c.hasApiKey?1:0}:${c.manualUsed}`),
             (state.aiSnapshots || []).map(s => `${s.provider}:${s.sourceBadge}:${s.remainingPercent}:${s.primaryLabel}`)
         ];
         return JSON.stringify(core);
     }
-    if (activeTab === 'shelf') {
-        core.clipFilter = clipFilter;
-        core.clipCount = state.clipboardCount;
-        core.clipAuto = Boolean(state.clipboardAutoPaste);
-        core.clips = (state.clipboard || []).map(c => `${c.id}:${c.pinned ? 1 : 0}:${c.time}`);
-        core.shelf = (state.dropShelf || []).map(f => f.path);
-        core.vd = state.virtualDesktop?.list?.map(d => `${d.index}:${d.current ? 1 : 0}:${d.name}`);
-        core.focus = state.focus;
-    } else if (activeTab === 'control') {
+    if (deckMode === 'control') {
         core.wifi = state.wifi;
         core.bt = state.bluetooth;
         core.btDevs = (state.btDevices || []).map(d => `${d.id}:${d.percent}:${d.hasBattery?1:0}:${d.connected?1:0}`);
@@ -3708,13 +3837,24 @@ function computeExpandedDeckSignature() {
         core.perAppRoutingSupported = state.perAppRoutingSupported;
         core.bright = state.brightness;
         core.bat = state.battery;
-        core.media = state.media ? `${state.media.title}|${state.media.isPlaying}` : null;
+        core.media = state.media ? `${state.media.title}|${state.media.isPlaying}|${state.media.artworkKey||''}` : null;
+        return JSON.stringify(core);
+    }
+    if (activeTab === 'shelf') {
+        core.clipFilter = clipFilter;
+        core.clipCount = state.clipboardCount;
+        core.clipAuto = Boolean(state.clipboardAutoPaste);
+        core.clips = (state.clipboard || []).map(c => `${c.id}:${c.pinned ? 1 : 0}:${c.time}`);
+        core.shelf = (state.dropShelf || []).map(f => f.path);
+        core.vd = state.virtualDesktop?.list?.map(d => `${d.index}:${d.current ? 1 : 0}:${d.name}`);
+        core.focus = state.focus;
     } else {
         core.metrics = state.metrics;
         core.armedKillProcKey = armedKillProcKey;
         core.topProcs = (state.topProcesses || []).map(p => `${p.name}:${p.memoryMb}`);
         core.weather = state.weather;
         core.notifs = (state.notifications || []).map(n => n.id);
+        core.notifHistCnt = state.notificationHistoryCount;
     }
     return JSON.stringify(core);
 }
@@ -3900,13 +4040,14 @@ function buildNothingGlyphArcSvg(pct) {
 
 function buildMicroDeckHtml() {
     const m = state.media;
+    const mArtUri = resolveMediaArtUri(m);
     const outs = (state.audioOutputs || []).slice(0, 3);
     const clips = (state.clipboard || []).slice(0, 4);
     const activeWin = state.activeWindow;
     const shelf = (state.dropShelf || []).slice(0, 4);
     const curTab = ['live', 'vault', 'focus', 'tools'].includes(microDeckTab) ? microDeckTab : 'live';
     const curIsl = normalizeIslandStyle(state.islandStyle);
-    const curIslMeta = ISLAND_DESIGN_CATALOG.find(x => x.id === curIsl) || ISLAND_DESIGN_CATALOG[0];
+    const unread = state.notificationMode === 'aurora-mirror' ? Number(state.unreadNotifCount || 0) : 0;
     const tabs = [
         ['live', 'Canlı Sahne'],
         ['vault', 'Pano & Raf'],
@@ -3971,7 +4112,7 @@ function buildMicroDeckHtml() {
             <div class="stage-bento">
                 <div class="stage-card">
                     <div style="display:flex;align-items:center;gap:8px;min-width:0;">
-                        ${m && m.artwork ? `<img src="data:image/jpeg;base64,${m.artwork}" style="width:40px;height:40px;border-radius:10px;object-fit:cover;flex-shrink:0;"/>` : `<div style="width:40px;height:40px;border-radius:10px;background:var(--accent-soft);color:var(--accent-1);display:flex;align-items:center;justify-content:center;flex-shrink:0;">${SVG.music}</div>`}
+                        ${mArtUri ? `<img src="${escHtml(mArtUri)}" style="width:40px;height:40px;border-radius:10px;object-fit:cover;flex-shrink:0;"/>` : `<div style="width:40px;height:40px;border-radius:10px;background:var(--accent-soft);color:var(--accent-1);display:flex;align-items:center;justify-content:center;flex-shrink:0;">${SVG.music}</div>`}
                         <div style="flex:1;min-width:0;">
                             <div style="font-size:11.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m ? escHtml(m.title) : 'Çalan Medya Yok'}</div>
                             <div style="font-size:10px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m ? escHtml(m.artist || m.app) : 'Spotify veya tarayıcı hazır'}</div>
@@ -4031,22 +4172,10 @@ function buildMicroDeckHtml() {
             <div class="stage-tabs">${tabs.map(([id, lbl]) => `<button class="stage-tab ${curTab===id?'active':''}" onclick="event.stopPropagation();microDeckTab='${id}';renderAll();">${lbl}</button>`).join('')}</div>
             <div class="stage-actions">
                 <button class="micro-btn" style="width:25px;height:25px;" onclick="event.stopPropagation();openOmni();" title="Başlat & Ara (Win)">${SVG.search}</button>
+                <button class="micro-btn ${unread>0?'active':''}" style="width:25px;height:25px;" onclick="event.stopPropagation();toggleNotifPopup();" title="Bildirim Geçmişi${unread>0?' ('+unread+' yeni)':''}">${SVG.bell}</button>
                 <button class="micro-btn" style="width:25px;height:25px;" onclick="event.stopPropagation();openSettingsModal('widgets');" title="Widget Stüdyosu">${SVG.grid}</button>
                 <button class="micro-btn" style="width:25px;height:25px;" onclick="event.stopPropagation();openSettingsModal('appearance');" title="Tasarım Galerisi & Ayarlar">${SVG.settings}</button>
                 <button class="micro-btn ${crownPinned?'active':''}" style="width:25px;height:25px;" onclick="event.stopPropagation();send('toggleCrownPinned');" title="${crownPinned?'Sabitlemeyi Kaldır':'Adayı Sabitle'}">${SVG.pin}</button>
-            </div>
-        </div>
-        <div class="island-qs-wrap">
-            <div class="island-qs-head">
-                <span>Ada Tasarımı (8 Stil)</span>
-                <span style="color:var(--accent-1);text-transform:none;letter-spacing:0;">${escHtml(curIslMeta.name)}</span>
-            </div>
-            <div class="island-qs-grid">
-                ${ISLAND_DESIGN_CATALOG.map(ic => `
-                    <button class="island-qs-chip ${curIsl===ic.id?'active':''}" data-island-style="${ic.id}" onclick="event.stopPropagation();setIslandStyleLive('${ic.id}');" title="${escHtml(ic.name)}">
-                        ${ic.miniSvg}<span>${escHtml(ic.short)}</span>
-                    </button>
-                `).join('')}
             </div>
         </div>
         <div class="md-body">${body}</div>
@@ -4099,7 +4228,7 @@ function renderAll() {
     if (!state) return;
     applyThemeVars(state.theme);
 
-    document.getElementById('omnibar').className = omniOpen ? 'glass-shell open' : 'glass-shell';
+    document.getElementById('omnibar')?.classList.toggle('open', omniOpen);
     renderTrayPopup();
     renderCalendarPopup();
     renderDropPopup();
@@ -4130,7 +4259,7 @@ function renderAll() {
             const prevDeckScroll = crown.querySelector('.deck-body')?.scrollTop || 0;
             const prevPaneScroll = crown.querySelector('.settings-pane')?.scrollTop || 0;
             lastExpandedSig = sig;
-            crown.className = 'glass-shell expanded';
+            crown.className = deckMode === 'control' ? 'glass-shell expanded control-compact' : 'glass-shell expanded';
             crown.innerHTML = buildExpandedDeckHtml();
             const sp = document.getElementById('scratchArea');
             if (sp) {
@@ -4200,7 +4329,7 @@ function renderAll() {
                 isl: curIsl,
                 pin: crownPinned,
                 eco: Boolean(state.ecoModeActive),
-                m: state.media ? `${state.media.title}|${state.media.artist}|${state.media.isPlaying}|${state.media.durationSecs}|${state.media.artwork ? state.media.artwork.length : 0}` : '',
+                m: state.media ? `${state.media.title}|${state.media.artist}|${state.media.isPlaying}|${state.media.durationSecs}|${state.media.artworkKey || (state.media.artwork ? state.media.artwork.length : 0)}` : '',
                 f: state.focus ? `${state.focus.running}|${state.focus.label}` : '',
                 aw: state.awake ? `${state.awake.active}|${state.awake.shortLabel}` : '',
                 win: state.activeWindow ? `${state.activeWindow.hwnd}|${state.activeWindow.title}|${state.activeWindow.isTopMost}` : '',
@@ -4292,7 +4421,10 @@ function renderAll() {
                 const focusDur = Number(state.focus?.durationSecs || state.focus?.totalSeconds || 1500);
                 const focusSec = Number(state.focus?.seconds || 0);
                 const focusPct = state.focus?.running && focusDur > 0 ? Math.max(5, Math.min(100, Math.round(((focusDur - focusSec) / focusDur) * 100))) : 0;
-                const dSig = `${islandMode}|${idleMode}|${islStyle}|${Boolean(media && media.isPlaying)}|${media?.title || ''}|${mediaPct}|${state.activeWindow?.processName || ''}|${privGuard}|${cpuNow}|${ramNow}|${wtTemp}|${unread}|${shelfCount}|${state.focus.running ? state.focus.label : ''}|${awakeOn ? state.awake?.shortLabel : ''}`;
+                const mediaArtUri = resolveMediaArtUri(media);
+                const needsCpuRamInDroplet = (idleMode === 'system-pulse') || (islStyle === 'twin-split') || (islStyle === 'horizon-bar') || (islStyle === 'nothing-glyph');
+                const cpuSig = needsCpuRamInDroplet ? `${cpuNow}|${ramNow}` : '';
+                const dSig = `${islandMode}|${idleMode}|${islStyle}|${Boolean(media && media.isPlaying)}|${media?.title || ''}|${media?.artworkKey || ''}|${mediaPct}|${state.activeWindow?.processName || ''}|${privGuard}|${cpuSig}|${wtTemp}|${unread}|${shelfCount}|${state.focus.running ? state.focus.label : ''}|${awakeOn ? state.awake?.shortLabel : ''}`;
                 if (crown.classList.contains('droplet') && !crown.classList.contains('osd-active') && !crown.classList.contains('rec-live') && !crown.classList.contains('bt-popin') && !crown.classList.contains('notif-morph') && !crown.classList.contains('island-hidden') && dSig === lastDropletSig) {
                     const tEl = crown.querySelector('.drop-time');
                     if (tEl && tEl.textContent !== state.clock) tEl.textContent = state.clock;
@@ -4305,7 +4437,7 @@ function renderAll() {
 
                 if (islStyle === 'twin-split') {
                     const leftHtml = (media && media.isPlaying)
-                        ? `${privGuard ? '<span class="priv-pulse"></span>' : ''}${media.artwork ? `<img src="data:image/jpeg;base64,${media.artwork}" style="width:16px;height:16px;border-radius:50%;object-fit:cover;flex-shrink:0;"/>` : '<div class="eq"><span></span><span></span><span></span></div>'}<span style="max-width:128px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(media.title)}</span>`
+                        ? `${privGuard ? '<span class="priv-pulse"></span>' : ''}${mediaArtUri ? `<img src="${escHtml(mediaArtUri)}" style="width:16px;height:16px;border-radius:50%;object-fit:cover;flex-shrink:0;"/>` : '<div class="eq"><span></span><span></span><span></span></div>'}<span style="max-width:128px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(media.title)}</span>`
                         : (privGuard
                             ? `<span class="priv-pulse"></span><span>${micLive ? 'Mik' : 'Kam'} · ${escHtml(state.privacy.micApps?.[0] || state.privacy.cameraApps?.[0] || 'Aktif')}</span>`
                             : (state.focus.running
@@ -4330,10 +4462,10 @@ function renderAll() {
                                 <circle cx="18" cy="18" r="15.5" fill="none" stroke="currentColor" stroke-opacity="0.16" stroke-width="2.4"/>
                                 <circle cx="18" cy="18" r="15.5" fill="none" stroke="${ringStroke}" stroke-width="2.4" stroke-dasharray="97.4" stroke-dashoffset="${ringOff}" stroke-linecap="round"/>
                             </svg>
-                            ${(media && media.isPlaying && media.artwork)
-                                ? `<img class="orb-art-disc" src="data:image/jpeg;base64,${media.artwork}"/>`
+                            ${(media && media.isPlaying && mediaArtUri)
+                                ? `<img class="orb-art-disc" src="${escHtml(mediaArtUri)}"/>`
                                 : (privGuard ? `<span class="priv-pulse" style="width:9px;height:9px;"></span>` : `<div class="orb-core-dot"></div>`)}
-                            ${privGuard && media && media.isPlaying && media.artwork ? `<span class="priv-pulse" style="position:absolute;top:2px;right:2px;width:6px;height:6px;"></span>` : ''}
+                            ${privGuard && media && media.isPlaying && mediaArtUri ? `<span class="priv-pulse" style="position:absolute;top:2px;right:2px;width:6px;height:6px;"></span>` : ''}
                         </div>
                     `;
                 } else if (islStyle === 'horizon-bar') {
@@ -4373,8 +4505,8 @@ function renderAll() {
                         : ((media && media.isPlaying) ? (media.artist || media.app || 'Çalıyor') : `${state.shortDate || 'Hazır'}${wtTemp ? ' · ' + wtTemp : ''}`);
                     const stripProg = (media && media.isPlaying && mediaPct > 0) ? mediaPct : (focusPct > 0 ? focusPct : 0);
                     crown.innerHTML = `
-                        ${(media && media.isPlaying && media.artwork)
-                            ? `<img class="strip-art" src="data:image/jpeg;base64,${media.artwork}"/>`
+                        ${(media && media.isPlaying && mediaArtUri)
+                            ? `<img class="strip-art" src="${escHtml(mediaArtUri)}"/>`
                             : `<div class="strip-art">${privGuard ? '<span class="priv-pulse"></span>' : ((media && media.isPlaying) ? SVG.musicSm : SVG.sparkles)}</div>`}
                         <div class="strip-meta">
                             <div class="strip-title" style="display:flex;align-items:center;gap:5px;">${privGuard ? '<span class="priv-pulse"></span>' : ''}<span style="overflow:hidden;text-overflow:ellipsis;">${escHtml(stripTitle)}</span></div>
@@ -4398,7 +4530,7 @@ function renderAll() {
                 } else {
                     let mainContent = '';
                     if (media && media.isPlaying) {
-                        mainContent = `${privGuard ? '<span class="priv-pulse" title="Mikrofon/Kamera Aktif"></span>' : ''}${media.artwork ? `<img src="data:image/jpeg;base64,${media.artwork}" style="width:16px;height:16px;border-radius:50%;object-fit:cover;"/>` : '<div class="eq"><span></span><span></span><span></span></div>'}<span style="font-size:11px;font-weight:700;max-width:136px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(media.title)}</span>`;
+                        mainContent = `${privGuard ? '<span class="priv-pulse" title="Mikrofon/Kamera Aktif"></span>' : ''}${mediaArtUri ? `<img src="${escHtml(mediaArtUri)}" style="width:16px;height:16px;border-radius:50%;object-fit:cover;"/>` : '<div class="eq"><span></span><span></span><span></span></div>'}<span style="font-size:11px;font-weight:700;max-width:136px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(media.title)}</span>`;
                     } else if (privGuard) {
                         const pApp = (state.privacy.micApps?.[0] || state.privacy.cameraApps?.[0] || 'Aktif');
                         mainContent = `<span class="priv-pulse"></span><span style="font-size:11px;font-weight:700;">${micLive ? 'Mik' : 'Kamera'} · ${escHtml(pApp)}</span>${micLive ? `<button class="pill-btn" style="height:20px;padding:0 7px;font-size:9.5px;border-color:var(--danger);color:var(--danger);" onclick="event.stopPropagation();send('toggleMicMute')">Sustur</button>` : ''}`;
@@ -4437,16 +4569,13 @@ const WIDGET_SKINS = [
 
 const WIDGET_GALLERY_ITEMS = [
     { kind: 'daily-brief', name: 'Günlük Özet (Daily Brief)', desc: 'Editoryal selamlama, tarih, hava durumu, bekleyen görevler ve 1-tık günlük araçlar', variant: 'brief', size: 'M' },
-    { kind: 'clock', name: 'Saat Stüdyosu (Editoryal & Krono)', desc: 'Editorial Hero, Swiss Chrono, Split-Flap, Dot-Matrix, Solar Orbit, Dev Hex', variant: 'editorial-hero', size: 'M' },
-    { kind: 'world-clock', name: 'Dünya Saatleri (4 Şehir)', desc: 'İstanbul, Londra, New York ve Tokyo canlı saatleri & gündüz/gece göstergesi', variant: 'cities', size: 'M' },
-    { kind: 'media', name: 'Medya Stüdyo (Stüdyo Şerit & Pikap)', desc: 'Sınırsız Studio Strip, Pikap Plak, Poster, Kaset Teyp, TP-7 Makara ve Ambient', variant: 'studio-strip', size: 'M' },
-    { kind: 'studio-strip', name: 'Medya Stüdyo Şeridi', desc: 'Yatay şeffaf medya barı, canlı sarıcı, oynat/duraklat ve ses seviyesi', variant: 'strip', size: 'L' },
+    { kind: 'clock', name: 'Saat Stüdyosu (Editoryal & Dünya)', desc: 'Editorial Hero, Swiss Chrono, Split-Flap, Dot-Matrix, Solar Orbit, Dev Hex ve Dünya Saatleri', variant: 'editorial-hero', size: 'M' },
+    { kind: 'media', name: 'Medya Stüdyo (Şerit & Pikap)', desc: 'Stüdyo Şeridi, Pikap Plak, Poster, Kaset Teyp, TP-7 Makara ve Ambient', variant: 'studio-strip', size: 'M' },
     { kind: 'battery', name: 'Pil & BT Çoklu Halka (Multi-Ring)', desc: 'Laptop ve bağlı BT kulaklık/fare için dairesel pil halkaları', variant: 'multi-ring', size: 'M' },
     { kind: 'ai-quota', name: 'AI Kota Stüdyosu', desc: 'ChatGPT, Gemini ve Claude marka amblemli canlı API / CLI / sayaç kotası', variant: 'cards', size: 'L' },
-    { kind: 'weather', name: 'Atmosferik Hava Durumu', desc: 'Gökyüzü gradyanı, vektör güneş/bulut, hissedilen/rüzgar/nem ve tahmin', variant: 'atmospheric', size: 'S' },
-    { kind: 'forecast-strip', name: 'Hava Tahmin Şeridi', desc: 'Güncel hava durumu ve saatlik vektör tahmin şeridi', variant: 'strip', size: 'M' },
+    { kind: 'weather', name: 'Atmosferik Hava Durumu & Tahmin', desc: 'Gökyüzü gradyanı, saatlik tahmin şeridi, hissedilen/rüzgar/nem ve barometre', variant: 'atmospheric', size: 'S' },
     { kind: 'system', name: 'Sistem Kokpiti (Cockpit)', desc: 'Çift SVG radyal CPU/RAM kadranı, sparkline, ağ akışı ve disk çubukları', variant: 'cockpit', size: 'M' },
-    { kind: 'calendar', name: 'Takvim & Ajanda (2)', desc: 'Tam Aylık İnteraktif Takvim Izgarası veya Mimari Gün & Ajanda Kartı', variant: 'month', size: 'M' },
+    { kind: 'calendar', name: 'Takvim & Ajanda', desc: 'Tam Aylık İnteraktif Takvim Izgarası veya Mimari Gün & Ajanda Kartı', variant: 'month', size: 'M' },
     { kind: 'audio-mixer', name: 'Uygulama Ses Mikseri', desc: 'Masaüstünden her uygulamanın sesini ayrı kaydırıcıyla anında ayarla ve sustur', variant: 'mixer', size: 'M' },
     { kind: 'focus-rings', name: 'Odak Aktivite Halkaları', desc: 'Günlük odak dakikası, görev tamamlama ve üretkenlik hedefleri (3 halka)', variant: 'rings', size: 'S' },
     { kind: 'photo-frame', name: 'Sanat Fotoğraf Çerçevesi', desc: 'Seçtiğiniz fotoğrafı ince cam paspartu çerçevede sergiler', variant: 'gallery-mat', size: 'M' },
@@ -4457,10 +4586,17 @@ const WIDGET_GALLERY_ITEMS = [
     { kind: 'todo', name: 'Görev Listesi', desc: 'Etkileşimli günlük görev ekleme, tamamlama ve takip kartı', variant: 'list', size: 'M' },
     { kind: 'market', name: 'Piyasa & Döviz', desc: 'USD/TRY, EUR/TRY, BTC canlı takip ve satır içi kur çevirici', variant: 'cards', size: 'M' },
     { kind: 'countdown', name: 'Geri Sayım', desc: 'Seçilen hedef tarihe kalan gün sayacı', variant: 'card', size: 'S' },
-    { kind: 'storage-net', name: 'Disk & Depolama', desc: 'Sürücü doluluk çubukları ve boş alan göstergesi', variant: 'bars', size: 'M' },
-    { kind: 'quote', name: 'Günün İlhamı', desc: 'Dieter Rams ve tasarım ustalarından editoryal sözler', variant: 'editorial', size: 'M' },
     { kind: 'local-ai', name: 'Yerel AI Monitör', desc: 'Ollama ve LM Studio çalışma durumu ile aktif model bilgisi', variant: 'status', size: 'M' }
 ];
+const WIDGET_KIND_ALIASES = {
+    'world-clock': 'Dünya Saatleri',
+    'studio-strip': 'Medya Stüdyo Şeridi',
+    'forecast-strip': 'Hava Tahmin Şeridi',
+    'habit-ring': 'Alışkanlık Halkaları',
+    'quick-note': 'Hızlı Not',
+    'pomodoro-studio': 'Odak Stüdyo',
+    'currency-ticker': 'Piyasa & Döviz'
+};
 
 function buildWidgetMiniPreview(kind) {
     const clk = (state?.clock || '14:45').slice(0, 5);
@@ -4585,9 +4721,9 @@ const DOCK_WIDGET_CATALOG = [
 
 function classifyThemeGroup(th) {
     const id = (th.id || '').toLowerCase();
-    if (th.isLight || ['kyoto-paper', 'alabaster-mist'].includes(id)) return 'minimal';
-    if (['aurora-glass-dark', 'aurora-flow-dark', 'aurora-borealis-dark', 'crystal-sapphire-dark', 'nordic-frost', 'emerald-studio'].includes(id)) return 'glass';
-    if (['midnight-emerald-dark', 'sunset-kyoto-dark', 'rose-velvet-dark', 'rose-velvet', 'desert-dune-dark', 'tokyo-rain-dark'].includes(id)) return 'mood';
+    if (th.isLight || ['alabaster-mist', 'nordic-frost-light', 'frosted-quartz-light', 'warm-latte-light', 'aurora-glass-light'].includes(id)) return 'minimal';
+    if (['aurora-glass-dark', 'aurora-flow-dark', 'obsidian-pro-dark', 'nebula-dark'].includes(id)) return 'glass';
+    if (['midnight-emerald-dark', 'sunset-kyoto-dark'].includes(id)) return 'mood';
     return 'tech';
 }
 
@@ -4687,10 +4823,10 @@ function buildExpandedDeckHtml() {
 
     // DEFAULT: Apple / Linear 6-Section Sidebar Settings ("Aurora Ayarlar")
     const navItems = [
-        ['appearance', SVG.palette, `Tasarım Galerisi & ${getThemesList().length} Tema`],
-        ['taskbar', SVG.layers, 'Görev Çubuğu & Akış'],
-        ['widgets', SVG.grid, 'Widget Stüdyosu'],
-        ['island', SVG.sparkles, 'Dinamik Ada Stüdyosu'],
+        ['appearance', SVG.palette, 'Görünüm & Tema'],
+        ['taskbar', SVG.layers, 'Görev Çubuğu & Hareketler'],
+        ['widgets', SVG.grid, 'Widget\'lar'],
+        ['island', SVG.sparkles, 'Bildirimler & Dinamik Ada'],
         ['windows', SVG.moveWin, 'Pencere & Kısayollar'],
         ['system', SVG.settings, 'Sistem & Eco Guard']
     ];
@@ -4699,8 +4835,8 @@ function buildExpandedDeckHtml() {
             <div style="display:flex;align-items:center;gap:9px;">
                 <div class="orb" onclick="openOmni()" title="Başlat & Ara">✦</div>
                 <div>
-                    <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.015em;">Aurora Ayarlar <span style="font-size:10.5px;font-weight:700;color:var(--accent-1);">v${escHtml(state.version || '8.3.1')}</span></div>
-                    <div style="font-size:10.5px;color:var(--text-2);">8 Dock · 8 Dinamik Ada · ${getThemesList().length} Tema · Her değişiklik anında canlı uygulanır</div>
+                    <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.015em;">Aurora Ayarlar <span style="font-size:10.5px;font-weight:700;color:var(--accent-1);">v${escHtml(state.version || '8.4.0')}</span></div>
+                    <div style="font-size:10.5px;color:var(--text-2);">6 Kabuk Mimarisi · 8 Dinamik Ada · ${getThemesList().length} Tema · Her değişiklik anında canlı uygulanır</div>
                 </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;">
@@ -4733,7 +4869,6 @@ function buildSettingsSectionHtml() {
     if (settingsSection === 'appearance') {
         const rawCurArch = state.shellArchitecture || 'tahoe-glass';
         const curArch = rawCurArch === 'fluent-aurora' ? 'fluent-mica' : rawCurArch;
-        const curIsl = normalizeIslandStyle(state.islandStyle);
         const curRad = state.cornerRadiusPreset || 'modern';
         const opPct = Math.round((t.surfaceOpacity ?? 0.92) * 100);
         const wcagRatio = typeof t.contrastRatio === 'number' ? t.contrastRatio.toFixed(1) : '7.0';
@@ -4746,111 +4881,81 @@ function buildSettingsSectionHtml() {
             if (themeCategoryFilter !== 'all' && classifyThemeGroup(th) !== themeCategoryFilter) return false;
             return true;
         });
-        const dockDesignCards = [
+        const shellArchCards = [
             {
                 id: 'tahoe-glass',
-                name: 'macOS Tahoe Spatial',
+                name: 'Tahoe Cam',
                 tag: 'Optik Cam',
-                desc: 'Yüzen cam kapsül, ikiz kanatlı Ada ve optik çift kenar ışığı.',
+                desc: 'Yüzen optik cam kapsül, dengeli kenar ışıltısı ve modern derinlik.',
                 svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="64" y="4" width="52" height="8" rx="4" fill="var(--accent-1)" opacity="0.88"/><rect x="120" y="4" width="16" height="8" rx="4" fill="currentColor" opacity="0.22"/><rect x="16" y="24" width="148" height="13" rx="6.5" fill="currentColor" opacity="0.18" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.9"/><circle cx="30" cy="30.5" r="3" fill="var(--accent-1)"/><rect x="66" y="28.5" width="48" height="4" rx="2" fill="currentColor" opacity="0.5"/></svg>`
             },
             {
+                id: 'fluent-mica',
+                name: 'Fluent Mica',
+                tag: 'Win11 Pro',
+                desc: 'Windows 11 Fluent Mica malzeme katmanları, net kenarlık ve dengeli yükseklik.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="62" y="4" width="56" height="8" rx="3" fill="var(--accent-1)" opacity="0.72"/><rect x="4" y="25" width="172" height="14" rx="4" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-opacity="0.34" stroke-width="0.9"/><rect x="14" y="29" width="14" height="6" rx="1.5" fill="var(--accent-1)" opacity="0.8"/><rect x="62" y="29.5" width="56" height="5" rx="1.5" fill="currentColor" opacity="0.45"/></svg>`
+            },
+            {
+                id: 'linear-studio',
+                name: 'Linear Stüdyo',
+                tag: '1px Çizgi',
+                desc: '40px ince kenardan kenara bar, 1px hairline kenarlık ve keskin ufuk çizgisi.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="54" y="2" width="72" height="3" rx="1.5" fill="var(--accent-1)"/><line x1="0" y1="30" x2="180" y2="30" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.9"/><rect x="0" y="30" width="180" height="12" fill="currentColor" opacity="0.12"/><rect x="68" y="34" width="44" height="3.5" rx="1" fill="currentColor" opacity="0.48"/></svg>`
+            },
+            {
                 id: 'arc-split',
-                name: 'Arc Çift Bölümlü',
+                name: 'Arc Bölünmüş',
                 tag: 'Ayrık Pod',
                 desc: 'Solda birleşik Ara+Uygulamalar kartı, sağda ayrı yüzen araç podu.',
                 svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="64" y="4" width="52" height="8" rx="4" fill="var(--accent-1)" opacity="0.78"/><rect x="8" y="24" width="24" height="13" rx="4.5" fill="var(--accent-1)" opacity="0.28" stroke="var(--accent-1)" stroke-opacity="0.55" stroke-width="0.8"/><rect x="35" y="24" width="76" height="13" rx="4.5" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-opacity="0.35" stroke-width="0.8"/><rect x="132" y="24" width="40" height="13" rx="4.5" fill="currentColor" opacity="0.18" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.8"/></svg>`
             },
             {
-                id: 'linear-studio',
-                name: 'Linear Studio (40px)',
-                tag: '1px Çizgi',
-                desc: '40px ince kenardan kenara bar, 1px hairline kenarlık ve ufuk çizgisi.',
-                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="54" y="2" width="72" height="3" rx="1.5" fill="var(--accent-1)"/><line x1="0" y1="30" x2="180" y2="30" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.9"/><rect x="0" y="30" width="180" height="12" fill="currentColor" opacity="0.12"/><rect x="68" y="34" width="44" height="3.5" rx="1" fill="currentColor" opacity="0.48"/></svg>`
-            },
-            {
-                id: 'nothing-hardware',
-                name: 'Nothing Hardware',
-                tag: '3-Ada',
-                desc: '3 ayrı dot-matrix ada, monospaced tipografi ve kırmızı LED.',
-                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="66" y="4" width="48" height="8" rx="3" fill="none" stroke="currentColor" stroke-opacity="0.48" stroke-width="1"/><circle cx="73" cy="8" r="2" fill="#EF4444"/><rect x="8" y="25" width="34" height="12" rx="4" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-opacity="0.35" stroke-width="0.8"/><rect x="52" y="25" width="76" height="12" rx="4" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-opacity="0.35" stroke-width="0.8"/><rect x="138" y="25" width="34" height="12" rx="4" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-opacity="0.35" stroke-width="0.8"/></svg>`
-            },
-            {
-                id: 'vision-orb',
-                name: 'visionOS Spatial',
-                tag: 'Küre Cam',
-                desc: 'Tam oval stadyum kapsül, yuvarlak cam küre ikonlar ve parlak hale.',
-                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><circle cx="90" cy="8" r="5" fill="var(--accent-1)" opacity="0.85"/><rect x="20" y="23" width="140" height="15" rx="7.5" fill="currentColor" opacity="0.18" stroke="#FFF" stroke-opacity="0.45" stroke-width="0.9"/><circle cx="64" cy="30.5" r="3.8" fill="currentColor" opacity="0.45"/><circle cx="80" cy="30.5" r="3.8" fill="var(--accent-1)"/><circle cx="96" cy="30.5" r="3.8" fill="currentColor" opacity="0.45"/><circle cx="112" cy="30.5" r="3.8" fill="currentColor" opacity="0.45"/></svg>`
-            },
-            {
                 id: 'braun-atelier',
-                name: 'Braun Atelier',
+                name: 'Braun Atölye',
                 tag: 'Rams Konsol',
-                desc: 'Mat anodize seramik/metal gövde, içe gömülü yuvalar ve #EA580C turuncu.',
+                desc: 'Mat anodize seramik/metal gövde, içe gömülü yuvalar ve hassas mekanik çizgiler.',
                 svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="62" y="4" width="56" height="8" rx="2" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-opacity="0.45" stroke-width="1"/><circle cx="70" cy="8" r="2" fill="#EA580C"/><rect x="10" y="24" width="160" height="13" rx="3" fill="currentColor" opacity="0.18" stroke="currentColor" stroke-opacity="0.48" stroke-width="1"/><rect x="18" y="28.5" width="18" height="4" fill="#EA580C"/><rect x="66" y="28.5" width="48" height="4" fill="currentColor" opacity="0.45"/></svg>`
             },
             {
                 id: 'zen-ghost',
-                name: 'Zen Hayalet Şerit',
+                name: 'Zen Hayalet',
                 tag: 'Çerçevesiz',
                 desc: 'Tamamen çerçevesiz yüzen ikonlar — duvar kağıdı üzerinde saf sadelik.',
                 svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="66" y="2" width="48" height="2.5" rx="1" fill="var(--accent-1)" opacity="0.7"/><circle cx="66" cy="31" r="3.8" fill="currentColor" opacity="0.55"/><circle cx="82" cy="31" r="3.8" fill="var(--accent-1)"/><circle cx="98" cy="31" r="3.8" fill="currentColor" opacity="0.55"/><circle cx="114" cy="31" r="3.8" fill="currentColor" opacity="0.55"/></svg>`
-            },
-            {
-                id: 'cockpit-hud',
-                name: 'Aero Kokpit HUD',
-                tag: 'Pahlı HUD',
-                desc: '45° pahlı köşeler, teknik ızgara dokusu ve üst lazer aktif çizgisi.',
-                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><path d="M58 5 L64 5 L64 11 M122 5 L116 5 L116 11" fill="none" stroke="var(--accent-1)" stroke-width="1.2"/><rect x="66" y="5" width="48" height="6" fill="var(--accent-1)" opacity="0.22"/><polygon points="14,24 166,24 174,31 166,38 14,38 6,31" fill="currentColor" opacity="0.14" stroke="var(--accent-1)" stroke-opacity="0.7" stroke-width="1"/><line x1="18" y1="25" x2="48" y2="25" stroke="var(--accent-1)" stroke-width="2"/></svg>`
             }
         ];
-        const activeDockName = dockDesignCards.find(a => a.id === curArch)?.name
-            || (curArch === 'swiss-editorial' ? 'İsviçre Editoryal Izgara' : (curArch === 'fluent-mica' ? 'Windows 11 Fluent Pro' : 'macOS Tahoe Spatial'));
+        const activeArchName = shellArchCards.find(a => a.id === curArch)?.name || 'Tahoe Cam';
+        const dayThemes = themes.filter(th => th.isLight);
+        const nightThemes = themes.filter(th => !th.isLight);
+        const curDayThemeId = state.dayThemeId || (dayThemes[0]?.id || 'nordic-frost-light');
+        const curNightThemeId = state.nightThemeId || (nightThemes[0]?.id || 'aurora-glass-dark');
         return `
             <div>
-                <div class="sp-title">Görsel Tasarım Galerisi · 8 Dock, 8 Ada & ${themes.length} Tema</div>
-                <div class="sp-sub">8 amiral Dock tasarımı, 8 yapısal Dinamik Ada formu ve ${themes.length} WCAG AA+ renk temasını canlı tel kafes önizlemeleriyle birleştirin.</div>
+                <div class="sp-title">Görünüm · 6 Kabuk Mimarisi & ${themes.length} Küratörlü Tema</div>
+                <div class="sp-sub">Üst Ada, Alt Dock ve masaüstü yüzeylerinin ortak görsel dilini seçin; ${themes.length} tema ve Gündüz/Gece otomasyonunu yapılandırın.</div>
             </div>
             <div class="sp-group">
                 <div class="sp-group-title">
-                    <span>8 Dock Tasarımı (Canlı Tel Kafes Önizleme)</span>
-                    <span style="color:var(--accent-1);">${escHtml(activeDockName)}</span>
+                    <span>6 Uyumlu Kabuk Mimarisi</span>
+                    <div style="display:flex;align-items:center;gap:6px;">
+                        <span style="color:var(--accent-1);font-weight:700;">${escHtml(activeArchName)}</span>
+                        <button class="pill-btn subtle" style="height:22px;font-size:10px;padding:0 8px;" onclick="send('setShellArchitecture',{arch:'${escJsAttr(curArch)}',applyPresetDefaults:true})" title="Seçili mimarinin önerdiği Dinamik Ada stili ve Dock silüetini birlikte uygular">Ada & Silüeti de Uygula</button>
+                    </div>
                 </div>
-                <div class="arch-grid">
-                    ${dockDesignCards.map(a => `
-                        <button class="arch-card ${curArch===a.id?'active':''}" onclick="send('setShellArchitecture',{arch:'${a.id}'})">
+                <div class="arch-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+                    ${shellArchCards.map(a => `
+                        <button class="arch-card ${curArch===a.id?'active':''}" onclick="send('setShellArchitecture',{arch:'${a.id}',applyPresetDefaults:false})">
                             <div class="arch-diag">${a.svg}</div>
                             <div class="arch-card-head"><strong>${a.name}</strong><span class="arch-badge">${a.tag}</span></div>
                             <span>${a.desc}</span>
                         </button>
                     `).join('')}
                 </div>
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:4px;border-top:1px solid var(--border-subtle);">
-                    <span style="font-size:10px;color:var(--text-2);font-weight:600;">Klasik Ek Mimariler</span>
-                    <div style="display:flex;gap:5px;">
-                        <button class="pill-btn ${curArch==='swiss-editorial'?'accent':''}" style="height:23px;font-size:10px;" onclick="send('setShellArchitecture',{arch:'swiss-editorial'})">İsviçre Izgara</button>
-                        <button class="pill-btn ${curArch==='fluent-mica'?'accent':''}" style="height:23px;font-size:10px;" onclick="send('setShellArchitecture',{arch:'fluent-mica'})">Windows 11 Fluent Mica</button>
-                    </div>
-                </div>
             </div>
             <div class="sp-group">
                 <div class="sp-group-title">
-                    <span>8 Dinamik Ada Tasarımı (Canlı Form Faktörleri)</span>
-                    <span style="color:var(--accent-1);">${escHtml(ISLAND_DESIGN_CATALOG.find(x => x.id === curIsl)?.name || 'Sıvı Kapsül')}</span>
-                </div>
-                <div class="isl-grid">
-                    ${ISLAND_DESIGN_CATALOG.map(ic => `
-                        <button class="arch-card ${curIsl===ic.id?'active':''}" onclick="setIslandStyleLive('${ic.id}')">
-                            <div class="arch-diag">${ic.svg}</div>
-                            <strong>${ic.short}</strong>
-                            <span>${ic.desc}</span>
-                        </button>
-                    `).join('')}
-                </div>
-            </div>
-            <div class="sp-group">
-                <div class="sp-group-title">
-                    <span>${themes.length} Tasarım Teması (${filteredThemes.length} gösteriliyor)</span>
+                    <span>${themes.length} Küratörlü Tasarım Teması (${filteredThemes.length} gösteriliyor)</span>
                     <span style="color:var(--accent-1);">${escHtml(t.displayName || '')}</span>
                 </div>
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
@@ -4905,10 +5010,25 @@ function buildSettingsSectionHtml() {
                 <div class="sp-row">
                     <div>
                         <div class="sp-row-lbl">Otomatik Gündüz / Gece Teması</div>
-                        <div class="sp-row-desc">07:00–19:00 arası açık tema, akşam otomatik koyu temaya geçer.</div>
+                        <div class="sp-row-desc">07:00–19:00 arası seçtiğiniz gündüz teması, akşam gece teması uygulanır.</div>
                     </div>
                     ${buildToggleSwitch(Boolean(state.autoDayNightTheme), "send('toggleAutoDayNight')")}
                 </div>
+                ${state.autoDayNightTheme ? `
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:4px;">
+                    <label style="display:flex;flex-direction:column;gap:4px;">
+                        <span style="font-size:10px;font-weight:700;color:var(--text-2);">☀ Gündüz Teması (07:00–19:00)</span>
+                        <select id="dayThemePicker" class="aurora-select" onchange="send('setDayNightThemes',{dayThemeId:this.value,nightThemeId:document.getElementById('nightThemePicker')?.value||'${escJsAttr(curNightThemeId)}'})">
+                            ${(dayThemes.length ? dayThemes : themes).map(th => `<option value="${escHtml(th.id)}" ${th.id===curDayThemeId?'selected':''}>${escHtml(th.name)}</option>`).join('')}
+                        </select>
+                    </label>
+                    <label style="display:flex;flex-direction:column;gap:4px;">
+                        <span style="font-size:10px;font-weight:700;color:var(--text-2);">☾ Gece Teması (19:00–07:00)</span>
+                        <select id="nightThemePicker" class="aurora-select" onchange="send('setDayNightThemes',{dayThemeId:document.getElementById('dayThemePicker')?.value||'${escJsAttr(curDayThemeId)}',nightThemeId:this.value})">
+                            ${(nightThemes.length ? nightThemes : themes).map(th => `<option value="${escHtml(th.id)}" ${th.id===curNightThemeId?'selected':''}>${escHtml(th.name)}</option>`).join('')}
+                        </select>
+                    </label>
+                </div>` : ''}
             </div>
             <div class="sp-group">
                 <div class="sp-group-title">
@@ -4973,10 +5093,12 @@ function buildSettingsSectionHtml() {
         const edge = state.dockEdge || 'Bottom';
         const dens = state.dockDensity || 'Standard';
         const layout = state.dockBarLayout || 'Split3Zone';
+        const scalePct = Math.max(75, Math.min(135, Number(state.dockScalePercent) || 100));
+        const magPct = Math.max(0, Math.min(80, Number(state.dockMagnification ?? 48)));
         return `
             <div>
-                <div class="sp-title">Görev Çubuğu, 5 Silüet & Pencere Dallanma</div>
-                <div class="sp-sub">Ayrık Adalar dahil 5 çubuk silüeti, 4 aktif gösterge ve 4 çoklu pencere dallanma stilini canlı seçin.</div>
+                <div class="sp-title">Görev Çubuğu & Hareketler</div>
+                <div class="sp-sub">5 çubuk silüeti, ölçek ve dalga büyütme ayarları, çoklu pencere dallanma ve boş alan hareketleri.</div>
             </div>
             <div class="sp-group">
                 <div class="sp-row">
@@ -5059,11 +5181,28 @@ function buildSettingsSectionHtml() {
                         </div>
                     </div>
                 </div>
+                <div class="slider-row" style="margin:2px 0;">
+                    <span style="font-size:11px;font-weight:700;color:var(--text-2);min-width:128px;">Dock Ölçeği</span>
+                    <input type="range" min="75" max="135" step="1" value="${scalePct}" oninput="document.getElementById('dockScaleLbl').textContent='%'+this.value" onchange="send('setDockScale',{value:Number(this.value)})"/>
+                    <span id="dockScaleLbl" class="num" style="width:42px;text-align:right;font-size:11px;font-weight:700;">%${scalePct}</span>
+                </div>
+                <div class="slider-row" style="margin:2px 0;">
+                    <span style="font-size:11px;font-weight:700;color:var(--text-2);min-width:128px;">Dalga Büyütme</span>
+                    <input type="range" min="0" max="80" step="2" value="${magPct}" oninput="document.getElementById('dockMagLbl').textContent='%'+this.value" onchange="send('setMagnification',{value:Number(this.value)})"/>
+                    <span id="dockMagLbl" class="num" style="width:42px;text-align:right;font-size:11px;font-weight:700;">%${magPct}</span>
+                </div>
+                <div style="display:flex;justify-content:flex-end;padding-top:2px;">
+                    <button class="pill-btn subtle" style="height:24px;font-size:10px;padding:0 10px;" onclick="send('resetDockLayout')">${SVG.refresh}<span>Konumu ve Ölçeği Sıfırla</span></button>
+                </div>
             </div>
             <div class="sp-group">
                 <div class="sp-row">
                     <div><div class="sp-row-lbl">Sağ Alt Saat, Ses, Wi-Fi & Pil Kontrolleri</div><div class="sp-row-desc">Windows 11 alışkanlığıyla hızlı kontroller ve takvim sağ alt köşede açılır.</div></div>
                     ${buildToggleSwitch(state.showDockStatusCluster !== false, "send('toggleShowDockStatus')")}
+                </div>
+                <div class="sp-row">
+                    <div><div class="sp-row-lbl">Saatte Saniyeyi Göster</div><div class="sp-row-desc">Görev çubuğu saatinde ve saat widget'ında HH:MM:SS formatını gösterir.</div></div>
+                    ${buildToggleSwitch(Boolean(state.showClockSeconds), "send('toggleClockSeconds')")}
                 </div>
                 <div class="sp-row">
                     <div><div class="sp-row-lbl">3 Bölgeli Geniş Çubuk Düzeni</div><div class="sp-row-desc">Solda Başlat & Ara, ortada uygulamalar, sağda saat ve durum simgeleri.</div></div>
@@ -5106,24 +5245,31 @@ function buildSettingsSectionHtml() {
                     <div><div class="sp-row-lbl">Uygulama İkonunda Canlı Durum Rozeti (Teams)</div><div class="sp-row-desc">Microsoft Teams ve desteklenen uygulamalarda Çevrimiçi, Dışarıda, Meşgul ve Toplantıda durumunu ikon üzerinde canlı gösterir.</div></div>
                     ${buildToggleSwitch(state.dockPresenceBadges !== false, `send('setDockGesturePrefs',{presenceBadges:${state.dockPresenceBadges === false}})`)}
                 </div>
-                <div class="sp-row">
-                    <div><div class="sp-row-lbl">Boş Çubuk Alanında Fare Tekerleği</div><div class="sp-row-desc">Dock'taki boş alan üzerinde tekerleği çevirince yapılacak işlem.</div></div>
-                    <div class="seg-group">
-                        ${[['volume','Ses'],['brightness','Parlaklık'],['desktop','Masaüstü'],['media','Medya'],['none','Yok']].map(([k,l]) => `<button class="seg-btn ${(state.dockEmptyWheelAction||'volume')===k?'active':''}" onclick="send('setDockGesturePrefs',{emptyWheel:'${k}'})">${l}</button>`).join('')}
+                <button type="button" class="drawer-toggle-btn" onclick="advancedGesturesOpen=!advancedGesturesOpen;lastExpandedSig='';renderAll();">
+                    <span>Gelişmiş Hareketler (Boş Alan Tekerlek, Çift Tık & Orta Tık)</span>
+                    <span style="font-size:10px;color:var(--accent-1);font-weight:700;">${advancedGesturesOpen ? '▲ Daralt' : '▼ Aç'}</span>
+                </button>
+                ${advancedGesturesOpen ? `
+                <div style="display:flex;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--border-subtle);">
+                    <div class="sp-row">
+                        <div><div class="sp-row-lbl">Boş Çubuk Alanında Fare Tekerleği</div><div class="sp-row-desc">Dock'taki boş alan üzerinde tekerleği çevirince yapılacak işlem.</div></div>
+                        <div class="seg-group">
+                            ${[['volume','Ses'],['brightness','Parlaklık'],['desktop','Masaüstü'],['media','Medya'],['none','Yok']].map(([k,l]) => `<button class="seg-btn ${(state.dockEmptyWheelAction||'volume')===k?'active':''}" onclick="send('setDockGesturePrefs',{emptyWheel:'${k}'})">${l}</button>`).join('')}
+                        </div>
                     </div>
-                </div>
-                <div class="sp-row">
-                    <div><div class="sp-row-lbl">Boş Çubuk Alanına Çift Tık</div><div class="sp-row-desc">Görev çubuğundaki boş bir yere çift tıklayınca çalışacak kısayol.</div></div>
-                    <div class="seg-group">
-                        ${[['show-desktop','Masaüstü'],['quick-wheel','Hızlı Çember'],['omni','Arama'],['task-view','Görevler'],['none','Yok']].map(([k,l]) => `<button class="seg-btn ${(state.dockEmptyDblClickAction||'show-desktop')===k?'active':''}" onclick="send('setDockGesturePrefs',{emptyDblClick:'${k}'})">${l}</button>`).join('')}
+                    <div class="sp-row">
+                        <div><div class="sp-row-lbl">Boş Çubuk Alanına Çift Tık</div><div class="sp-row-desc">Görev çubuğundaki boş bir yere çift tıklayınca çalışacak kısayol.</div></div>
+                        <div class="seg-group" style="flex-wrap:wrap;justify-content:flex-end;">
+                            ${[['show-desktop','Masaüstü'],['quick-wheel','Hızlı Çember'],['omni','Arama'],['task-view','Görevler'],['awake','Uyanık'],['mic-mute','Mik Sustur'],['ocr','OCR'],['none','Yok']].map(([k,l]) => `<button class="seg-btn ${(state.dockEmptyDblClickAction||'show-desktop')===k?'active':''}" onclick="send('setDockGesturePrefs',{emptyDblClick:'${k}'})">${l}</button>`).join('')}
+                        </div>
                     </div>
-                </div>
-                <div class="sp-row">
-                    <div><div class="sp-row-lbl">Boş Çubuk Alanına Orta Tık</div><div class="sp-row-desc">Tekerlek (orta) tuşla anında tetiklenen aksiyon.</div></div>
-                    <div class="seg-group">
-                        ${[['media-play','Medya'],['mute','Sessiz'],['quick-wheel','Hızlı Çember'],['show-desktop','Masaüstü'],['none','Yok']].map(([k,l]) => `<button class="seg-btn ${(state.dockEmptyMidClickAction||'media-play')===k?'active':''}" onclick="send('setDockGesturePrefs',{emptyMidClick:'${k}'})">${l}</button>`).join('')}
+                    <div class="sp-row">
+                        <div><div class="sp-row-lbl">Boş Çubuk Alanına Orta Tık</div><div class="sp-row-desc">Tekerlek (orta) tuşla anında tetiklenen aksiyon.</div></div>
+                        <div class="seg-group" style="flex-wrap:wrap;justify-content:flex-end;">
+                            ${[['media-play','Medya'],['mute','Sessiz'],['quick-wheel','Hızlı Çember'],['show-desktop','Masaüstü'],['task-view','Görevler'],['awake','Uyanık'],['mic-mute','Mik Sustur'],['ocr','OCR'],['none','Yok']].map(([k,l]) => `<button class="seg-btn ${(state.dockEmptyMidClickAction||'media-play')===k?'active':''}" onclick="send('setDockGesturePrefs',{emptyMidClick:'${k}'})">${l}</button>`).join('')}
+                        </div>
                     </div>
-                </div>
+                </div>` : ''}
             </div>
         `;
     }
@@ -5276,7 +5422,7 @@ function buildSettingsSectionHtml() {
                         return `
                         <div class="wg-active-row">
                             <div style="min-width:120px;">
-                                <strong>${escHtml(meta?.name || w.kind)}</strong>
+                                <strong>${escHtml(meta?.name || WIDGET_KIND_ALIASES[w.kind] || w.kind)}</strong>
                                 <span style="color:var(--text-2);font-size:10px;"> · ${escHtml(w.variant)}</span>
                             </div>
                             <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
@@ -5318,6 +5464,27 @@ function buildSettingsSectionHtml() {
             `}
             <div class="sp-group">
                 <div class="sp-group-title">
+                    <span>Hava Durumu Şehir Seçici</span>
+                    <span style="color:var(--accent-1);font-weight:700;">${escHtml(state.weatherLocation?.city || state.weather?.city || 'İstanbul')}</span>
+                </div>
+                <div style="font-size:10.5px;color:var(--text-2);line-height:1.35;">
+                    Dinamik Ada, Günlük Özet ve Hava Durumu widget'larının kullanacağı şehri arayıp seçin.
+                </div>
+                <div class="city-search-row">
+                    <input id="weatherCitySearchInp" class="city-search-inp" type="text" value="${escHtml(weatherCityQuery)}" placeholder="Şehir adı yazın (örn. Ankara, İzmir, Londra)..." />
+                    <button class="pill-btn accent" style="height:28px;font-size:10.5px;" data-act="search-weather-city">${weatherCitySearching ? 'Aranıyor...' : 'Ara'}</button>
+                </div>
+                ${weatherCitySearchResults.length > 0 ? `
+                <div class="city-results-list">
+                    ${weatherCitySearchResults.map(r => {
+                        const label = [r.name, r.admin1, r.country].filter(Boolean).join(', ');
+                        const cityVal = [r.name, r.country].filter(Boolean).join(', ');
+                        return `<button class="city-result-chip" data-act="select-weather-city" data-city="${escHtml(cityVal || r.name)}" data-lat="${escHtml(String(r.lat))}" data-lon="${escHtml(String(r.lon))}">${escHtml(label)}</button>`;
+                    }).join('')}
+                </div>` : (weatherCitySearched && !weatherCitySearching ? `<div style="font-size:10.5px;color:var(--text-2);">Eşleşen şehir bulunamadı.</div>` : '')}
+            </div>
+            <div class="sp-group">
+                <div class="sp-group-title">
                     <span>AI Kota Motoru (ChatGPT · Gemini · Claude)</span>
                     <button class="pill-btn" style="height:22px;font-size:10px;" onclick="send('refreshAiQuota')">${SVG.refresh}<span>Şimdi Tara</span></button>
                 </div>
@@ -5330,7 +5497,7 @@ function buildSettingsSectionHtml() {
                     const provAttr = escHtml(cfg.provider);
                     return `
                     <div class="ai-cfg-card">
-                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                             <div style="display:flex;align-items:center;gap:7px;">
                                 <span class="ai-brand-mark">${aiBrandMap[cfg.provider] || SVG.sparkles}</span>
                                 <strong style="font-size:12px;">${escHtml(nameMap[cfg.provider] || cfg.provider)}</strong>
@@ -5342,8 +5509,27 @@ function buildSettingsSectionHtml() {
                                 <button class="pill-btn subtle" style="height:22px;font-size:10px;padding:0 7px;" data-act="reset-ai-usage" data-provider="${provAttr}">Sıfırla</button>
                             </div>
                         </div>
+                        <div class="ai-limits-row">
+                            <label style="display:flex;flex-direction:column;gap:2px;">
+                                <span style="font-size:9px;color:var(--text-2);font-weight:700;">Plan Adı</span>
+                                <input id="aiPlan_${provAttr}" class="ai-limit-inp ai-cfg-inp" type="text" value="${escHtml(cfg.planName || 'Pro')}" />
+                            </label>
+                            <label style="display:flex;flex-direction:column;gap:2px;">
+                                <span style="font-size:9px;color:var(--text-2);font-weight:700;">Pencere Limiti</span>
+                                <input id="aiLimit_${provAttr}" class="ai-limit-inp ai-cfg-inp num" type="number" min="1" max="100000" value="${Number(cfg.windowLimit) || 50}" />
+                            </label>
+                            <label style="display:flex;flex-direction:column;gap:2px;">
+                                <span style="font-size:9px;color:var(--text-2);font-weight:700;">Süre (dk)</span>
+                                <input id="aiMins_${provAttr}" class="ai-limit-inp ai-cfg-inp num" type="number" min="1" max="43200" value="${Number(cfg.windowMinutes) || 300}" />
+                            </label>
+                            <label style="display:flex;flex-direction:column;gap:2px;">
+                                <span style="font-size:9px;color:var(--text-2);font-weight:700;">Bütçe ($)</span>
+                                <input id="aiBudget_${provAttr}" class="ai-limit-inp ai-cfg-inp num" type="number" min="0" step="1" value="${Number(cfg.monthlyBudgetUsd) || 0}" />
+                            </label>
+                            <button class="pill-btn subtle" style="height:26px;font-size:10px;padding:0 9px;" data-act="save-ai-config" data-provider="${provAttr}">Limiti Kaydet</button>
+                        </div>
                         <div style="display:flex;gap:6px;align-items:center;">
-                            <input id="aiKey_${provAttr}" data-provider="${provAttr}" class="ai-key-inp" type="password" placeholder="${cfg.hasApiKey ? 'DPAPI Şifreli Anahtar Kayıtlı (Güncellemek için yazın)' : 'İsteğe bağlı API anahtarı (sk-... / AIza...)'}"/>
+                            <input id="aiKey_${provAttr}" data-provider="${provAttr}" class="ai-key-inp ai-cfg-inp" type="password" placeholder="${cfg.hasApiKey ? 'DPAPI Şifreli Anahtar Kayıtlı (Güncellemek için yazın)' : 'İsteğe bağlı API anahtarı (sk-... / AIza...)'}"/>
                             <button class="pill-btn accent" style="height:28px;font-size:10.5px;" data-act="save-ai-key" data-provider="${provAttr}">Kaydet</button>
                             ${cfg.hasApiKey ? `<button class="pill-btn" style="height:28px;font-size:10.5px;color:var(--danger);border-color:var(--danger);" data-act="delete-ai-key" data-provider="${provAttr}">Sil</button>` : ''}
                         </div>
@@ -5358,14 +5544,42 @@ function buildSettingsSectionHtml() {
         const islSty = normalizeIslandStyle(state.islandStyle);
         const idleM = state.islandIdleMode || 'media-ambient';
         const notifMode = state.notificationMode || 'windows-native';
+        const notifTotal = state.notificationHistoryCount ?? (state.notificationHistory || []).length;
         return `
             <div>
-                <div class="sp-title">Dinamik Ada Stüdyosu (8 Amiral Tasarım)</div>
-                <div class="sp-sub">Üzerine gelince 4 sekmeli Canlı Komuta Sahnesi ve 1-tık Ada Tasarımı değiştirici açılır. Çakışmasız Windows bildirimleri varsayılandır.</div>
+                <div class="sp-title">Bildirimler & Dinamik Ada Stüdyosu</div>
+                <div class="sp-sub">Bildirim yönlendirmesini, SQLite bildirim geçmişini ve 8 yapısal Dinamik Ada form faktörünü ayrı katmanlarda yönetin.</div>
             </div>
             <div class="sp-group">
                 <div class="sp-group-title">
-                    <span>8 Dinamik Ada Form Faktörü</span>
+                    <span>Bildirim Merkezi & Geçmişi</span>
+                    <button class="pill-btn accent" style="height:23px;font-size:10px;padding:0 9px;" onclick="toggleNotifPopup()">${SVG.bell}<span>Bildirim Geçmişi (${notifTotal})</span></button>
+                </div>
+                <div class="sp-row">
+                    <div><div class="sp-row-lbl">Bildirim Yönetimi (Çift Bildirimsiz)</div><div class="sp-row-desc">Windows Yerel modunda tüm uygulama bildirimleri doğrudan Windows’ta görünür; Aurora Yansıtma modunda ada üzerine de düşer.</div></div>
+                    <div class="seg-group">
+                        <button class="seg-btn ${notifMode==='windows-native'?'active':''}" onclick="send('setIslandConfig',{notifMirror:false})">Windows Yerel (Önerilen)</button>
+                        <button class="seg-btn ${notifMode==='aurora-mirror'?'active':''}" onclick="send('setIslandConfig',{notifMirror:true})">Aurora Yansıtma</button>
+                    </div>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px solid var(--border-subtle);">
+                    <span style="font-size:10.5px;font-weight:700;color:var(--text-2);">Susturulan Bildirim Uygulamaları (${(state.mutedNotificationApps || []).length})</span>
+                    <span style="font-size:10px;color:var(--text-2);">Windows İşlem Merkezi korunur</span>
+                </div>
+                ${(state.mutedNotificationApps || []).length === 0
+                    ? `<div style="font-size:11px;color:var(--text-2);padding:2px 0;">Henüz susturulan uygulama yok — Bildirim Geçmişi'nden herhangi bir uygulamayı tek tıkla susturabilirsiniz.</div>`
+                    : `<div style="display:flex;flex-direction:column;gap:5px;">
+                        ${(state.mutedNotificationApps || []).map(appKey => `
+                            <div class="muted-app-row">
+                                <span style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(appKey)}</span>
+                                <button class="pill-btn" style="height:23px;padding:0 9px;font-size:10px;" data-act="toggle-mute-notif-app" data-app-key="${escHtml(appKey)}">Sesi Aç</button>
+                            </div>
+                        `).join('')}
+                    </div>`}
+            </div>
+            <div class="sp-group">
+                <div class="sp-group-title">
+                    <span>Dinamik Ada Stüdyosu (8 Form Faktörü)</span>
                     <span style="color:var(--accent-1);">${escHtml(ISLAND_DESIGN_CATALOG.find(x => x.id === islSty)?.name || 'Sıvı Kapsül')}</span>
                 </div>
                 <div class="isl-grid">
@@ -5379,17 +5593,11 @@ function buildSettingsSectionHtml() {
                 </div>
             </div>
             <div class="sp-group">
+                <div class="sp-group-title"><span>Ada Davranışı & Donanım</span></div>
                 <div class="sp-row">
                     <div><div class="sp-row-lbl">Boşta Davranış (5 Mod)</div><div class="sp-row-desc">İsterseniz neredeyse görünmez Oto-Gizli, isterseniz canlı saat, hava veya CPU nabzı kapsülü seçin.</div></div>
                     <div class="seg-group" style="flex-wrap:wrap;">
                         ${[['auto-stealth','Oto-Gizli'],['media-ambient','Sıvı Kapsül'],['glance-weather','Saat + Hava'],['system-pulse','CPU / RAM'],['minimal-brand','Minimal']].map(([k,l]) => `<button class="seg-btn ${idleM===k?'active':''}" onclick="send('setIslandConfig',{idleMode:'${k}'})">${l}</button>`).join('')}
-                    </div>
-                </div>
-                <div class="sp-row">
-                    <div><div class="sp-row-lbl">Bildirim Yönetimi (Çift Bildirimsiz)</div><div class="sp-row-desc">Windows Yerel modunda tüm uygulama bildirimleri doğrudan Windows’ta sorunsuz görünür (sağ alt takvimden Win+N 1 tık).</div></div>
-                    <div class="seg-group">
-                        <button class="seg-btn ${notifMode==='windows-native'?'active':''}" onclick="send('setIslandConfig',{notifMirror:false})">Windows Yerel (Önerilen)</button>
-                        <button class="seg-btn ${notifMode==='aurora-mirror'?'active':''}" onclick="send('setIslandConfig',{notifMirror:true})">Aurora Yansıtma</button>
                     </div>
                 </div>
                 <div class="sp-row">
@@ -5413,31 +5621,9 @@ function buildSettingsSectionHtml() {
                     ${buildToggleSwitch(state.hardwareOsdEnabled !== false, "send('toggleHardwareOsd')")}
                 </div>
                 <div class="sp-row">
-                    <div><div class="sp-row-lbl">Saatte Saniyeyi Göster</div><div class="sp-row-desc">Görev çubuğu ve saat widget'ında HH:MM:SS formatı.</div></div>
-                    ${buildToggleSwitch(Boolean(state.showClockSeconds), "send('toggleClockSeconds')")}
-                </div>
-                <div class="sp-row">
                     <div><div class="sp-row-lbl">Üst Sahneyi Açık Sabitle</div><div class="sp-row-desc">Fare çekilince Canlı Komuta Sahnesi'nin daralmamasını sağlar.</div></div>
                     ${buildToggleSwitch(Boolean(state.crownPinned), "send('toggleCrownPinned')")}
                 </div>
-            </div>
-            <div class="sp-group">
-                <div class="sp-group-title">
-                    <span>Susturulan Bildirim Uygulamaları (${(state.mutedNotificationApps || []).length})</span>
-                </div>
-                <div style="font-size:10.5px;color:var(--text-2);line-height:1.35;">
-                    Susturulan uygulamalar Dock rozetlerini ve Aurora bildirim açılırlarını tetiklemez (Windows İşlem Merkezi korunur).
-                </div>
-                ${(state.mutedNotificationApps || []).length === 0
-                    ? `<div style="font-size:11px;color:var(--text-2);padding:4px 0;">Henüz susturulan uygulama yok — Bildirim Merkezi'nden herhangi bir uygulamayı tek tıkla susturabilirsiniz.</div>`
-                    : `<div style="display:flex;flex-direction:column;gap:5px;">
-                        ${(state.mutedNotificationApps || []).map(appKey => `
-                            <div class="muted-app-row">
-                                <span style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(appKey)}</span>
-                                <button class="pill-btn" style="height:23px;padding:0 9px;font-size:10px;" data-act="toggle-mute-notif-app" data-app-key="${escHtml(appKey)}">Sesi Aç</button>
-                            </div>
-                        `).join('')}
-                    </div>`}
             </div>
         `;
     }
@@ -5577,7 +5763,7 @@ function buildSettingsSectionHtml() {
     return `
         <div>
             <div class="sp-title">Sistem, Eco Guard & Güncelleme</div>
-            <div class="sp-sub">Project Aurora v${escHtml(state.version || '8.3.1')} — Saf Rust + Tek Paylaşımlı WebView2 Motoru.</div>
+            <div class="sp-sub">Project Aurora v${escHtml(state.version || '8.4.0')} — Saf Rust + Tek Paylaşımlı WebView2 Motoru.</div>
         </div>
         <div class="sp-group">
             <div class="sp-row">
@@ -5660,27 +5846,28 @@ function buildSettingsSectionHtml() {
 
 function buildControlTab() {
     const m = state.media;
+    const mArtUri = resolveMediaArtUri(m);
     const sessions = state.audioSessions || [];
     const monBrights = state.monitorBrightness || [];
     const btDevs = state.btDevices || [];
-    const recState = liveGifRec || state.gifRec || { recording: false, elapsed: 0 };
+    const audioOuts = state.audioOutputs || [];
     return `
-        <div class="bento-grid">
-            <div style="display:flex;flex-direction:column;gap:9px;">
+        <div class="bento-grid" style="align-items:start;">
+            <div style="display:flex;flex-direction:column;gap:8px;">
                 <div class="toggle-grid">
-                    <div class="tile ${state.wifi.on?'on':''}" onclick="send('toggleWifi')">
+                    <div class="tile" onclick="send('toggleWifi')" title="Windows Wi-Fi Ayarlarını Aç">
                         <div class="t-row">
                             <div class="t-icon">${SVG.wifi}</div>
                             <div style="min-width:0;"><div class="t-name">Wi-Fi</div><div class="t-sub">${escHtml(state.wifi.status)}</div></div>
                         </div>
-                        <span class="micro-btn" onclick="event.stopPropagation();send('openUri',{uri:'ms-settings:network-wifi'})">${SVG.settings}</span>
+                        <span class="tile-ext-pill">↗ Ayarlar</span>
                     </div>
-                    <div class="tile ${state.bluetooth.on?'on':''}" onclick="send('toggleBluetooth')">
+                    <div class="tile" onclick="send('toggleBluetooth')" title="Windows Bluetooth Ayarlarını Aç">
                         <div class="t-row">
                             <div class="t-icon">${SVG.bluetooth}</div>
                             <div style="min-width:0;"><div class="t-name">Bluetooth</div><div class="t-sub">${btDevs.length ? `${btDevs.length} Pil Bağlı` : escHtml(state.bluetooth.status)}</div></div>
                         </div>
-                        <span class="micro-btn" onclick="event.stopPropagation();send('refreshBluetoothBatteries')" title="Bluetooth cihaz pillerini tara">${SVG.refresh}</span>
+                        <span class="tile-ext-pill">↗ Ayarlar</span>
                     </div>
                     <div class="tile ${state.quietHours?'on':''}" onclick="send('toggleQuietHours')">
                         <div class="t-row">
@@ -5697,9 +5884,9 @@ function buildControlTab() {
                     </div>
                 </div>
 
-                <div class="card" style="padding:11px 12px;flex:1;overflow-y:auto;">
-                    <div class="card-title" style="margin-bottom:7px;">
-                        <span class="card-title-l">${SVG.vol}<span>Ses, DDC/CI Parlaklık & Pil</span></span>
+                <div class="card" style="padding:10px 12px;">
+                    <div class="card-title" style="margin-bottom:6px;">
+                        <span class="card-title-l">${SVG.vol}<span>Ses & DDC/CI Parlaklık</span></span>
                         <div style="display:flex;align-items:center;gap:5px;">
                             ${state.mic?.supported ? `
                                 <button class="pill-btn ${state.mic.muted ? 'danger-arm' : ''}" style="height:21px;padding:0 7px;font-size:10px;" onclick="send('toggleMicMute')" title="${escHtml(state.mic.name)}">
@@ -5708,30 +5895,29 @@ function buildControlTab() {
                             <button class="micro-btn" style="width:21px;height:21px;" onclick="send('refreshMonitorsBrightness')" title="DDC/CI harici monitör parlaklığını yeniden tara">${SVG.refresh}</button>
                         </div>
                     </div>
-                    <div class="slider-row" style="margin-bottom:6px;">
+                    <div class="slider-row" style="margin-bottom:5px;">
                         <button class="micro-btn" onclick="send('toggleMute')">${state.audio.muted ? SVG.mute : SVG.vol}</button>
                         <input type="range" min="0" max="100" value="${state.audio.volume}" oninput="send('setVolume',{value:+this.value})" />
                         <span class="num" style="width:36px;text-align:right;font-size:11.5px;font-weight:700;">%${state.audio.volume}</span>
                     </div>
                     ${monBrights.length > 0 ? monBrights.slice(0, 3).map((mb, idx) => `
-                    <div class="slider-row" style="margin-bottom:5px;gap:7px;">
+                    <div class="slider-row" style="margin-bottom:4px;gap:7px;">
                         <span class="micro-btn" title="${escHtml(mb.name)} (${mb.isInternal ? 'Dahili WMI' : 'Harici DDC/CI'})">${SVG.sun}</span>
                         <span style="width:82px;font-size:10.5px;font-weight:600;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(mb.name)}">${escHtml(mb.name)}</span>
                         <input type="range" min="${mb.isInternal ? 5 : 0}" max="100" value="${mb.percent}" oninput="setMonitorBrightnessByIdx(${idx}, +this.value, this)" />
                         <span class="num" style="width:34px;text-align:right;font-size:11px;font-weight:700;">%${mb.percent}</span>
                     </div>`).join('') : (state.brightness.supported ? `
-                    <div class="slider-row" style="margin-bottom:5px;">
+                    <div class="slider-row" style="margin-bottom:4px;">
                         <span class="micro-btn">${SVG.sun}</span>
                         <input type="range" min="5" max="100" value="${state.brightness.value}" oninput="send('setBrightness',{value:+this.value})" />
                         <span class="num" style="width:36px;text-align:right;font-size:11.5px;font-weight:700;">%${state.brightness.value}</span>
                     </div>` : '')}
-                    ${(state.audioOutputs || []).length > 1 ? `
-                    <div class="audio-out-strip">
-                        ${(state.audioOutputs || []).slice(0, 4).map((ep, idx) => `
-                            <button class="pill-btn ${ep.isDefault ? 'accent' : ''}" style="height:23px;padding:0 8px;font-size:10px;max-width:165px;" onclick="selectAudioOutputIdx(${idx})" title="${escHtml(ep.fullName || ep.name)}">
-                                ${SVG.headphones}<span style="overflow:hidden;text-overflow:ellipsis;">${escHtml(ep.name)}</span>
-                            </button>
-                        `).join('')}
+                    ${audioOuts.length > 1 ? `
+                    <div style="display:flex;align-items:center;gap:6px;margin-top:6px;">
+                        <span style="font-size:10px;font-weight:700;color:var(--text-2);white-space:nowrap;">Çıkış</span>
+                        <select class="aurora-select" style="height:26px;font-size:10.5px;padding:0 24px 0 9px;" onchange="selectAudioOutputIdx(Number(this.value))" title="Varsayılan ses çıkış cihazı">
+                            ${audioOuts.map((ep, idx) => `<option value="${idx}" ${ep.isDefault ? 'selected' : ''}>${escHtml(ep.fullName || ep.name)}</option>`).join('')}
+                        </select>
                     </div>` : ''}
                     ${btDevs.length > 0 ? `
                     <div class="bt-batt-strip">
@@ -5755,9 +5941,9 @@ function buildControlTab() {
                 </div>
             </div>
 
-            <div style="display:flex;flex-direction:column;gap:9px;">
+            <div style="display:flex;flex-direction:column;gap:8px;">
                 <div class="media-hero">
-                    ${m && m.artwork ? `<img class="media-art" src="data:image/png;base64,${m.artwork}"/>` : `<div class="media-art">${SVG.music}</div>`}
+                    ${mArtUri ? `<img class="media-art" src="${escHtml(mArtUri)}"/>` : `<div class="media-art">${SVG.music}</div>`}
                     <div style="flex:1;min-width:0;">
                         <div style="font-size:10px;color:var(--accent-1);font-weight:700;letter-spacing:0.06em;">${m ? escHtml(m.app) : 'MEDYA HAZIR'}</div>
                         <div style="font-size:13.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m ? escHtml(m.title) : 'Aktif medya oynatıcı bekleniyor'}</div>
@@ -5771,28 +5957,26 @@ function buildControlTab() {
                     </div>
                 </div>
 
-                <div class="card" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:11px 12px;">
-                    <div class="card-title" style="flex-shrink:0;">
+                <div class="card" style="display:flex;flex-direction:column;padding:10px 12px;">
+                    <div class="card-title" style="flex-shrink:0;margin-bottom:6px;">
                         <span class="card-title-l">${SVG.sliders}<span>Uygulama Ses Mikseri</span></span>
-                        <div style="display:flex;align-items:center;gap:4px;">
-                            <button class="pill-btn" style="height:21px;padding:0 7px;font-size:10px;" onclick="expanded=false;renderAll();send('startScreenOcr');" title="Ekrandan Metin Yakala (OCR)">${SVG.scanText}<span>OCR</span></button>
-                            <button class="pill-btn" style="height:21px;padding:0 7px;font-size:10px;" onclick="expanded=false;renderAll();send('startColorPicker');" title="Ekrandan Renk Seç (HEX/RGB)">${SVG.pipette}<span>Renk</span></button>
-                            <button class="pill-btn ${recState.recording?'danger-arm':''}" style="height:21px;padding:0 7px;font-size:10px;" onclick="toggleGifRecording()" title="Seçili ekran bölgesini animasyonlu GIF kaydet (10 FPS)">${SVG.record}<span>${recState.recording ? formatRecTime(recState.elapsed) : 'GIF'}</span></button>
-                            <button class="pill-btn num" style="height:21px;padding:0 7px;font-size:10px;" onclick="send('openUri',{uri:'ms-settings:powersleep'})" title="Laptop Pili: %${state.battery.percent} · ${escHtml(state.battery.status || '')} (Güç ayarlarını aç)">
-                                ${buildLaptopBatterySvg(state.battery.percent, Boolean(state.battery.charging))}<span>%${state.battery.percent}${state.battery.charging ? ' · Şarj' : ''}</span>
-                            </button>
-                        </div>
+                        <span class="num" style="font-size:10px;color:var(--text-2);">${sessions.length} aktif</span>
                     </div>
                     ${sessions.length === 0 ? `<div style="font-size:11.5px;color:var(--text-2);">Şu an ses çalan aktif uygulama oturumu yok.</div>` :
-                      `<div style="overflow-y:auto;max-height:180px;padding-right:2px;flex:1;min-height:0;">` +
+                      `<div style="overflow-y:auto;max-height:190px;padding-right:2px;min-height:0;">` +
                       sessions.slice(0, 8).map(s => `
                         <div class="slider-row" style="margin-bottom:5px;gap:6px;">
                             <button class="micro-btn ${s.muted ? 'danger' : ''}" style="width:22px;height:22px;flex-shrink:0;" data-act="toggle-app-mute" data-pid="${Number(s.pid)}" title="${s.muted ? 'Sesini Aç' : 'Uygulamayı Sustur'}">${s.muted ? SVG.mute : SVG.vol}</button>
-                            <span style="width:82px;font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${s.muted?'opacity:0.55;text-decoration:line-through;':''}" title="${escHtml(s.name)}">${escHtml(s.name)}</span>
+                            <span style="width:76px;font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${s.muted?'opacity:0.55;text-decoration:line-through;':''}" title="${escHtml(s.name)}">${escHtml(s.name)}</span>
                             <input type="range" min="0" max="100" value="${s.volume}" oninput="send('setAppVolume',{pid:${Number(s.pid)},value:+this.value})" />
                             <span class="num" style="width:32px;text-align:right;font-size:10.5px;${s.muted?'color:var(--danger);':''}">${s.muted ? 'Sessiz' : '%' + s.volume}</span>
+                            ${state.perAppRoutingSupported && audioOuts.length > 1 ? `
+                            <select class="app-route-sel" onchange="send('setAppAudioOutput',{pid:${Number(s.pid)},deviceId:this.value})" title="Uygulama Ses Çıkışı">
+                                <option value="">Varsayılan</option>
+                                ${audioOuts.map(ep => `<option value="${escHtml(ep.id || '')}" ${(s.routedDeviceId && s.routedDeviceId === ep.id) ? 'selected' : ''}>${escHtml(ep.name)}</option>`).join('')}
+                            </select>` : ''}
                         </div>`).join('') + `</div>`}
-                    ${sessions.length > 0 && !state.perAppRoutingSupported && (state.audioOutputs || []).length > 1
+                    ${sessions.length > 0 && !state.perAppRoutingSupported && audioOuts.length > 1
                         ? `<div style="font-size:9.5px;color:var(--text-2);margin-top:4px;flex-shrink:0;">Not: Uygulama bazlı çıkış yönlendirme için Windows Sistem &gt; Ses Karıştırıcı kullanın.</div>` : ''}
                 </div>
             </div>
@@ -5846,9 +6030,9 @@ function buildShelfTab() {
                         </div>
                     ` : `
                         <div style="max-height:76px;overflow-y:auto;">
-                            ${shelfFiles.map((f, idx) => { const fIcon = resolveItemIcon(f); return `
+                            ${shelfFiles.map((f, idx) => { const fIcon = resolveItemIconUri(f); return `
                                 <div class="shelf-file-row">
-                                    ${fIcon ? `<img src="data:image/png;base64,${fIcon}"/>` : SVG.folder}
+                                    ${fIcon ? `<img src="${escHtml(fIcon)}"/>` : SVG.folder}
                                     <div style="flex:1;min-width:0;cursor:pointer;" onclick="send('openShelfFile',{index:${idx}})" title="${escHtml(f.path)}">
                                         <div style="font-size:11.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(f.name)}</div>
                                     </div>
@@ -5889,29 +6073,13 @@ function buildShelfTab() {
     `;
 }
 
-function buildSparklineSvg(values, color, gradId, fixedMax) {
-    const arr = (Array.isArray(values) && values.length >= 2) ? values : [0, 0];
-    const maxV = fixedMax || Math.max(10, ...arr);
-    const w = 160, h = 28, pad = 2;
-    const pts = arr.map((v, i) => {
-        const x = (i / Math.max(1, arr.length - 1)) * w;
-        const y = h - pad - ((Math.max(0, Math.min(maxV, v)) / maxV) * (h - pad * 2));
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-    });
-    const area = `0,${h} ${pts.join(' ')} ${w},${h}`;
-    return `<svg class="spark-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-        <defs><linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${color}" stop-opacity="0.34"/><stop offset="100%" stop-color="${color}" stop-opacity="0.02"/></linearGradient></defs>
-        <polygon points="${area}" fill="url(#${gradId})"/>
-        <polyline points="${pts.join(' ')}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>`;
-}
-
 function buildMetricsTab() {
     const m = state.metrics;
     const topProcs = state.topProcesses || [];
-    const cpuSpark = buildSparklineSvg(m.cpuHist, 'var(--accent-1)', 'gCpu', 100);
-    const ramSpark = buildSparklineSvg(m.ramHist, 'var(--accent-2)', 'gRam', 100);
-    const netSpark = buildSparklineSvg(m.netHist, 'var(--success)', 'gNet', 0);
+    const cpuSpark = buildSharedSparklineSvg(m.cpuHist, { color: 'var(--accent-1)', gradId: 'gCpu', fixedMax: 100 });
+    const ramSpark = buildSharedSparklineSvg(m.ramHist, { color: 'var(--accent-2)', gradId: 'gRam', fixedMax: 100 });
+    const netSpark = buildSharedSparklineSvg(m.netHist, { color: 'var(--success)', gradId: 'gNet', fixedMax: 0 });
+    const notifTotal = state.notificationHistoryCount ?? (state.notificationHistory || []).length;
     return `
         <div class="bento-grid">
             <div style="display:flex;flex-direction:column;gap:9px;">
@@ -5980,7 +6148,13 @@ function buildMetricsTab() {
                 </div>
 
                 <div class="card" style="flex:1;overflow-y:auto;">
-                    <div class="card-title"><span class="card-title-l">${SVG.bell}<span>Canlı Windows & Sistem Bildirimleri</span></span><span style="cursor:pointer;color:var(--accent-1);" onclick="send('clearNotifications')">Temizle</span></div>
+                    <div class="card-title">
+                        <span class="card-title-l">${SVG.bell}<span>Canlı Windows & Sistem Bildirimleri</span></span>
+                        <div style="display:flex;gap:8px;align-items:center;">
+                            <button class="pill-btn subtle" style="height:21px;padding:0 7px;font-size:10px;" onclick="toggleNotifPopup()">Bildirim Geçmişi (${notifTotal})</button>
+                            <span style="cursor:pointer;color:var(--accent-1);" onclick="send('clearNotifications')">Temizle</span>
+                        </div>
+                    </div>
                     ${(state.notifications || []).slice(0, 4).map((n, idx) => `
                         <div class="notif-row-click" onclick="activateNotificationByIdx(${idx})" title="Tıkla: uygulamada bu bildirimi aç">
                             <div style="display:flex;justify-content:space-between;gap:6px;align-items:center;">
@@ -5996,454 +6170,6 @@ function buildMetricsTab() {
     `;
 }
 
-function normTr(s) {
-    return String(s || '')
-        .replace(/[İIı]/g, 'i')
-        .replace(/[Şş]/g, 's')
-        .replace(/[Ğğ]/g, 'g')
-        .replace(/[Üü]/g, 'u')
-        .replace(/[Öö]/g, 'o')
-        .replace(/[Çç]/g, 'c')
-        .toLowerCase();
-}
-
-function setOmniFilter(f) {
-    omniFilter = f || 'all';
-    omniIdx = 0;
-    document.querySelectorAll('.omni-chip').forEach(c => {
-        c.classList.toggle('active', c.getAttribute('data-filter') === omniFilter);
-    });
-    const inp = document.getElementById('omniInput');
-    renderOmniList(inp ? inp.value : '');
-}
-
-function tryEvalMath(expr) {
-    let cleaned = (expr || '').trim().replace(/,/g, '.');
-    const pctMatch = cleaned.match(/^(\d+(?:\.\d+)?)\s*%\s*(?:of|x|\*)\s*(\d+(?:\.\d+)?)$/i);
-    if (pctMatch) {
-        return Math.round((parseFloat(pctMatch[1]) / 100.0) * parseFloat(pctMatch[2]) * 10000) / 10000;
-    }
-    const safePow = cleaned.replace(/\^/g, '**');
-    if (!/^[0-9+\-*/().\s%]+$/.test(cleaned) && !/^[0-9+\-*/().\s^]+$/.test(cleaned)) return null;
-    if (!/[+\-*/%^]/.test(cleaned)) return null;
-    try {
-        const val = Function(`"use strict"; return (${safePow});`)();
-        return (typeof val === 'number' && isFinite(val)) ? Math.round(val * 10000) / 10000 : null;
-    } catch { return null; }
-}
-
-function tryConvertUnit(raw) {
-    const m = (raw || '').trim().replace(/,/g, '.').match(/^(-?\d+(?:\.\d+)?)\s*([a-zA-ZçğıöşüÇĞİÖŞÜ°]+)\s*(?:to|in|->|=|>)\s*([a-zA-ZçğıöşüÇĞİÖŞÜ°]+)$/i);
-    if (!m) return null;
-    const val = parseFloat(m[1]);
-    const from = normTr(m[2].replace('°', ''));
-    const to = normTr(m[3].replace('°', ''));
-    if (!isFinite(val)) return null;
-
-    const linearGroups = [
-        { km: 1000, m: 1, cm: 0.01, mm: 0.001, mi: 1609.344, mil: 1609.344, ft: 0.3048, in: 0.0254, inc: 0.0254 },
-        { kg: 1000, g: 1, gr: 1, mg: 0.001, lb: 453.59237, lbs: 453.59237, oz: 28.3495 },
-        { b: 1, byte: 1, kb: 1024, mb: 1048576, gb: 1073741824, tb: 1099511627776 },
-        { kmh: 1, mph: 1.609344, ms: 3.6 },
-        { sn: 1, s: 1, sec: 1, dk: 60, min: 60, saat: 3600, h: 3600, hr: 3600, gun: 86400, d: 86400 }
-    ];
-    for (const grp of linearGroups) {
-        if (grp[from] !== undefined && grp[to] !== undefined) {
-            const out = Math.round(((val * grp[from]) / grp[to]) * 10000) / 10000;
-            return { label: `${m[1]} ${m[2]}`, value: `${out} ${m[3]}`, copyText: String(out) };
-        }
-    }
-    // Temperature conversions
-    const tUnits = { c: 'c', f: 'f', k: 'k' };
-    if (tUnits[from] && tUnits[to]) {
-        let cVal = from === 'c' ? val : (from === 'f' ? (val - 32) * 5 / 9 : val - 273.15);
-        let out = to === 'c' ? cVal : (to === 'f' ? cVal * 9 / 5 + 32 : cVal + 273.15);
-        out = Math.round(out * 100) / 100;
-        return { label: `${m[1]}°${from.toUpperCase()}`, value: `${out}°${to.toUpperCase()}`, copyText: String(out) };
-    }
-    return null;
-}
-
-function tryParseColor(raw) {
-    const s = (raw || '').trim();
-    const hexM = s.match(/^#?([0-9a-f]{6})$/i);
-    if (hexM && s.startsWith('#')) {
-        const hex = '#' + hexM[1].toUpperCase();
-        const n = parseInt(hexM[1], 16);
-        const rgb = `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
-        return { css: hex, primary: hex, secondary: rgb };
-    }
-    const rgbM = s.match(/^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i);
-    if (rgbM) {
-        const r = Math.min(255, +rgbM[1]), g = Math.min(255, +rgbM[2]), b = Math.min(255, +rgbM[3]);
-        const hex = '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
-        return { css: hex, primary: hex, secondary: `rgb(${r}, ${g}, ${b})` };
-    }
-    return null;
-}
-
-function scoreSearchCandidate(normTitle, normSub, normKw, qNorm, tokens, frecencyBoost) {
-    if (!qNorm) return frecencyBoost;
-    let base = 0;
-    if (normTitle === qNorm) base = 1000;
-    else if (normTitle.startsWith(qNorm)) base = 780;
-    else {
-        const words = normTitle.split(/[\s\-_./\\()]+/).filter(Boolean);
-        const acronym = words.map(w => w[0]).join('');
-        if (words.some(w => w.startsWith(qNorm))) base = 650;
-        else if (qNorm.length >= 2 && acronym.startsWith(qNorm)) base = 590;
-        else if (normTitle.includes(qNorm)) base = 440;
-        else if (normKw && normKw.includes(qNorm)) base = 390;
-        else if (normSub && normSub.includes(qNorm)) base = 310;
-        else if (tokens.length > 1 && tokens.every(t => normTitle.includes(t) || normKw.includes(t) || normSub.includes(t))) base = 370;
-        else if (qNorm.length >= 3) {
-            // Ordered fuzzy subsequence check
-            let ti = 0;
-            for (let i = 0; i < normTitle.length && ti < qNorm.length; i++) {
-                if (normTitle[i] === qNorm[ti]) ti++;
-            }
-            if (ti === qNorm.length) base = 210;
-        }
-    }
-    if (base === 0) return 0;
-    return base + Math.min(280, frecencyBoost * 35);
-}
-
-function scheduleLocalFileSearch(rawQ) {
-    clearTimeout(fileSearchTimer);
-    const trimmed = (rawQ || '').trim();
-    if (trimmed.length < 2 || trimmed.startsWith('>')) {
-        latestFileHits = [];
-        latestFileQuery = '';
-        return;
-    }
-    if (trimmed === latestFileQuery) return;
-    fileSearchTimer = setTimeout(() => {
-        fileSearchSeq++;
-        latestFileQuery = trimmed;
-        send('searchLocalFiles', { query: trimmed, seq: fileSearchSeq });
-    }, 70);
-}
-
-function renderOmniList(query, skipFileDispatch = false) {
-    if (!state) return;
-    const rawQ = (query || '').trim();
-    const qNorm = normTr(rawQ);
-    const tokens = qNorm.split(/\s+/).filter(Boolean);
-    const calcBox = document.getElementById('calcBox');
-    const gridWrap = document.getElementById('omniGridWrap');
-    const listWrap = document.getElementById('omniResults');
-
-    // 1. Instant Zero-Click Power Banners (Calculator / Unit Converter / Color Swatch)
-    const unitVal = tryConvertUnit(rawQ);
-    const colorVal = !unitVal ? tryParseColor(rawQ) : null;
-    const mathVal = (!unitVal && !colorVal) ? tryEvalMath(rawQ) : null;
-
-    if (unitVal) {
-        calcBox.style.display = 'block';
-        calcBox.innerHTML = `<div class="calc-banner" onclick="send('copyText',{text:'${escHtml(unitVal.copyText)}'});closeOmni();">
-            <div><div style="font-size:10.5px;color:var(--success);font-weight:700;letter-spacing:0.05em;">ANLIK BİRİM ÇEVİRİCİ • ${escHtml(unitVal.label)}</div><div class="num" style="font-size:21px;font-weight:800;">= ${escHtml(unitVal.value)}</div></div>
-            <span class="pill-btn accent">${SVG.copy}<span>Kopyala</span></span>
-        </div>`;
-    } else if (colorVal) {
-        calcBox.style.display = 'block';
-        calcBox.innerHTML = `<div class="calc-banner" onclick="send('copyText',{text:'${escHtml(colorVal.primary)}'});closeOmni();">
-            <div style="display:flex;align-items:center;gap:11px;">
-                <span class="color-swatch" style="background:${escHtml(colorVal.css)};"></span>
-                <div><div style="font-size:10.5px;color:var(--accent-1);font-weight:700;letter-spacing:0.05em;">RENK ÖNİZLEME</div><div class="num" style="font-size:15px;font-weight:800;">${escHtml(colorVal.primary)} <span style="font-size:12px;font-weight:600;color:var(--text-2);">• ${escHtml(colorVal.secondary)}</span></div></div>
-            </div>
-            <span class="pill-btn accent">${SVG.copy}<span>HEX Kopyala</span></span>
-        </div>`;
-    } else if (mathVal !== null) {
-        calcBox.style.display = 'block';
-        calcBox.innerHTML = `<div class="calc-banner" onclick="send('copyText',{text:'${mathVal}'});closeOmni();">
-            <div><div style="font-size:10.5px;color:var(--success);font-weight:700;letter-spacing:0.05em;">ANLIK HESAPLAYICI</div><div class="num" style="font-size:22px;font-weight:800;">= ${mathVal}</div></div>
-            <span class="pill-btn accent">${SVG.copy}<span>Panoya Kopyala</span></span>
-        </div>`;
-    } else {
-        calcBox.style.display = 'none';
-    }
-
-    if (!qNorm && omniFilter === 'all') {
-        listWrap.style.display = 'none';
-        gridWrap.style.display = 'block';
-        const allInstalled = getInstalledApps().filter(a => a.kind !== 'setting');
-        const sorted = [...allInstalled].sort((a, b) => (searchFrecency[b.path] || 0) - (searchFrecency[a.path] || 0));
-        const apps = sorted.slice(0, 48);
-        gridWrap.innerHTML = `
-            <div class="card-title" style="margin-bottom:8px;">
-                <span>Tüm Yüklü Uygulamalar (${allInstalled.length} • Store + Win32)</span>
-                <span style="font-weight:500;">Sık kullanılanlar üstte • Sabitlemek için üzerine gelin</span>
-            </div>
-            <div class="app-grid">
-                ${apps.map((a, i) => { const aIcon = resolveItemIcon(a); return `
-                    <div class="app-card" onclick="execOmni(${i})">
-                        ${aIcon ? `<img src="data:image/png;base64,${aIcon}"/>` : SVG.layers}
-                        <span class="app-name" title="${escHtml(a.name)}">${escHtml(a.name)}</span>
-                        <span class="pin-mini" onclick="event.stopPropagation();pinAppByPath(${i});" title="Dock'a Sabitle">${SVG.pin}</span>
-                    </div>
-                `; }).join('')}
-            </div>
-        `;
-        currentOmniItems = apps.map(a => ({
-            name: a.name,
-            path: a.path,
-            run: () => send('launchPath', { path: a.path })
-        }));
-        requestAnimationFrame(reportHitRects);
-        return;
-    }
-
-    if (!skipFileDispatch && qNorm.length >= 2) {
-        scheduleLocalFileSearch(rawQ);
-    }
-
-    gridWrap.style.display = 'none';
-    listWrap.style.display = 'flex';
-
-    const scored = [];
-
-    // A. Direct Terminal Command Mode ("> ipconfig", "> ping 8.8.8.8")
-    if (rawQ.startsWith('>') && rawQ.length > 1) {
-        const cmdText = rawQ.slice(1).trim();
-        scored.push({
-            score: 2500,
-            badge: 'PowerShell',
-            title: `Komutu Çalıştır: ${cmdText}`,
-            sub: 'Yeni PowerShell penceresinde yürütülür',
-            icon: null,
-            svgIcon: SVG.bolt,
-            run: () => send('launchPath', { path: 'cmdrun:' + cmdText })
-        });
-    }
-
-    // B. Direct URL / Domain Launcher ("github.com", "localhost:3000", "https://...")
-    if (/^(https?:\/\/[^\s]+|localhost:\d+[^\s]*|[a-z0-9-]+(\.[a-z0-9-]+)+\/?[^\s]*)$/i.test(rawQ) && !rawQ.includes('\\')) {
-        const url = /^https?:\/\//i.test(rawQ) ? rawQ : ('https://' + rawQ);
-        scored.push({
-            score: 1800,
-            badge: 'Web Adresi',
-            title: `${rawQ} Adresini Aç`,
-            sub: url,
-            icon: null,
-            svgIcon: SVG.globe,
-            run: () => send('openUri', { uri: url })
-        });
-    }
-
-    // C. Installed Apps + Windows 11 Settings + System Power Tools
-    for (const a of getInstalledApps()) {
-        const isSettingOrTool = (a.kind === 'setting' || a.kind === 'tool');
-        if (omniFilter === 'app' && isSettingOrTool) continue;
-        if (omniFilter === 'setting' && !isSettingOrTool) continue;
-        if (omniFilter === 'file' || omniFilter === 'window') continue;
-
-        const frec = searchFrecency[a.path] || 0;
-        const sc = qNorm
-            ? scoreSearchCandidate(normTr(a.name), normTr(a.category), normTr(a.keywords || ''), qNorm, tokens, frec)
-            : (500 + frec * 35);
-        if (sc <= 0) continue;
-        const kindBoost = a.kind === 'app' ? 45 : (a.kind === 'setting' ? 25 : 20);
-        scored.push({
-            score: sc + kindBoost,
-            badge: a.category || (isSettingOrTool ? 'Sistem' : 'Uygulama'),
-            title: a.name,
-            sub: a.kind === 'setting' ? 'Windows 11 Ayar Sayfası' : (a.kind === 'tool' ? 'Windows Sistem Aracı' : 'Uygulamayı Başlat'),
-            icon: resolveItemIcon(a),
-            svgIcon: a.kind === 'setting' ? SVG.settings : SVG.layers,
-            canPin: a.kind === 'app',
-            pinName: a.name,
-            pinPath: a.path,
-            run: () => send('launchPath', { path: a.path })
-        });
-    }
-
-    // D. Live Open Windows (instant focus!)
-    if (omniFilter === 'all' || omniFilter === 'window') {
-        for (const w of (state.openWindows || [])) {
-            const sc = qNorm
-                ? scoreSearchCandidate(normTr(w.title), normTr(w.processName), 'acik pencere', qNorm, tokens, 1)
-                : 600;
-            if (sc <= 0) continue;
-            scored.push({
-                score: sc + 55,
-                badge: 'Açık Pencere',
-                title: w.title,
-                sub: `${w.processName} • Öne Getir`,
-                icon: resolveItemIcon(w),
-                svgIcon: SVG.desktop,
-                run: () => send('focusWindow', { hwnd: w.hwnd })
-            });
-        }
-    }
-
-    // E. Real Local Files & Folders (Desktop, Documents, Downloads, Recent, Direct Paths!)
-    if ((omniFilter === 'all' || omniFilter === 'file') && latestFileHits.length > 0 && latestFileQuery === rawQ) {
-        for (const f of latestFileHits) {
-            const frec = searchFrecency[f.path] || 0;
-            scored.push({
-                score: (f.score || 400) + Math.min(200, frec * 30),
-                badge: f.badge || (f.isDir ? 'Klasör' : 'Dosya'),
-                title: f.name,
-                sub: f.subtitle || f.path,
-                icon: resolveItemIcon(f),
-                svgIcon: f.isDir ? SVG.folder : SVG.note,
-                revealPath: f.path,
-                run: () => send('launchPath', { path: f.path })
-            });
-        }
-    }
-
-    // F. System Tray Background Apps
-    if (omniFilter === 'all' || omniFilter === 'app') {
-        for (const t of (state.trayApps || [])) {
-            if (!qNorm) continue;
-            const sc = scoreSearchCandidate(normTr(t.name), normTr(t.subtitle || ''), 'tepsi arka plan', qNorm, tokens, 0);
-            if (sc <= 0) continue;
-            scored.push({
-                score: sc + 10,
-                badge: 'Sistem Tepsisi',
-                title: t.name,
-                sub: t.subtitle || `${t.memoryMb} MB arka plan`,
-                icon: resolveItemIcon(t),
-                svgIcon: SVG.tray,
-                run: () => send('openTrayAppByKey', { key: t.key })
-            });
-        }
-    }
-
-    // G. Built-In Aurora Quick Commands
-    if (omniFilter === 'all' || omniFilter === 'setting') {
-        const quickCmds = [
-            { badge: 'Widget', title: 'Widget Stüdyosunu Aç (15 Alt Dock + 24 Masaüstü)', sub: '4 bölgeli Pro Dock widgetları, Ses/Parlaklık kaydırıcı, AI Kota', kw: 'widget galeri saat muzik ai kota chatgpt gemini claude masaustu ses parlaklik', run: () => openSettingsModal('widgets') },
-            { badge: 'Dock', title: 'Alt Dock Widget\'larını Sürükle ve Düzenle', sub: '4 bölge arasında sürükle-bırak düzenleme modu', kw: 'dock duzenle widget tasi surukle edit bolge', run: () => send('setDockEditMode', { active: true }) },
-            { badge: 'Widget', title: 'Masaüstü Widget\'larını Sürükle ve Düzenle', sub: '16px manyetik ızgara düzenleme modu', kw: 'widget duzenle tasi surukle edit', run: () => send('setWidgetEditMode', { active: true }) },
-            { badge: 'Ayarlar', title: 'Aurora Ayarlar & 26 Tema Stüdyosunu Aç', sub: 'Görünüm, Görev Çubuğu Dallanma, Widget\'lar', kw: 'aurora ayarlar tema dallanma studio settings', run: () => openSettingsModal('appearance') },
-            { badge: 'Düzen', title: 'Eşit İkili Düzen Uygula (50 / 50)', sub: '2 pencereyi yan yana yasla', kw: 'ikili duzen split 50 50 tiling', run: () => send('applyWindowLayout', { preset: 'split' }) },
-            { badge: 'Düzen', title: 'Odak Pencere Düzeni Uygula (Merkez)', sub: 'Aktif pencereyi merkezle', kw: 'odak duzen focus center tiling', run: () => send('applyWindowLayout', { preset: 'focus' }) },
-            { badge: 'Düzen', title: 'Tam Ekran Pencere Düzeni', sub: 'Aktif pencereyi büyüt', kw: 'tam ekran max uclu studyo duzen', run: () => send('arrangeActive', { mode: 'max' }) },
-            { badge: 'Masaüstü', title: 'Yeni Sanal Masaüstü Oluştur', sub: 'Ctrl+Win+D', kw: 'yeni sanal masaustu virtual desktop', run: () => send('createVirtualDesktop') },
-            { badge: 'Masaüstü', title: 'Sonraki Sanal Masaüstüne Geç', sub: 'Sanal masaüstü geçişi', kw: 'sonraki masaustu desktop gec', run: () => send('switchVirtualDesktopDelta', { delta: 1 }) },
-            { badge: 'Pencere', title: 'Aktif Pencereyi Sol Yarıya Yasla (%50)', sub: 'Snap Left', kw: 'sol yasla snap left', run: () => send('arrangeActive', { mode: 'left' }) },
-            { badge: 'Pencere', title: 'Aktif Pencereyi Sağ Yarıya Yasla (%50)', sub: 'Snap Right', kw: 'sag yasla snap right', run: () => send('arrangeActive', { mode: 'right' }) },
-            { badge: 'Pencere', title: 'Aktif Pencereyi Zen Modunda Ortala (%75)', sub: 'Snap Center', kw: 'zen ortala center', run: () => send('arrangeActive', { mode: 'center' }) },
-            { badge: 'Üretkenlik', title: '25 Dakika Odak (Pomodoro) Başlat', sub: 'Üst Damla Adada canlı sayaç', kw: 'pomodoro odak timer sayac', run: () => send('setFocusPreset', { minutes: 25, start: true }) },
-            { badge: 'Üretkenlik', title: 'Odak Zamanlayıcıyı Sıfırla', sub: 'Sayacı durdur ve 25 dk sıfırla', kw: 'odak sifirla reset pomodoro', run: () => send('resetFocus') },
-            { badge: 'Araçlar', title: 'Ekrandan Metin Yakala (Çevrimdışı OCR)', sub: 'Görsel veya videodan metin kopyala', kw: 'ocr metin yakala tara resim yazi kopyala text extractor', run: () => send('startScreenOcr') },
-            { badge: 'Araçlar', title: 'Ekrandan Renk Seç (Renk Damlalığı HEX / RGB)', sub: 'Canlı büyüteçle piksel rengi al', kw: 'renk sec damlalik color picker eyedropper hex rgb hsl', run: () => send('startColorPicker') },
-            { badge: 'Güç', title: 'Uyanık Tut (1 Saat — Ekran Kararmaz)', sub: 'Awake / Caffeine Modu', kw: 'uyanik tut awake caffeine uyku engelle ekran acik', run: () => send('setAwakeMode', { mode: '60m' }) },
-            { badge: 'Güç', title: 'Uyanık Tut (Süresiz)', sub: 'Kapatılana kadar uyku devre dışı', kw: 'uyanik tut suresiz awake forever', run: () => send('setAwakeMode', { mode: 'indefinite' }) },
-            { badge: 'Güç', title: 'Uyanık Tut Modunu Kapat', sub: 'Normal güç yönetimine dön', kw: 'uyanik kapat awake off', run: () => send('setAwakeMode', { mode: 'off' }) },
-            { badge: 'Görünüm', title: 'Kompakt / İnce Dock Moduna Geç', sub: 'Dizüstü ekranları için ince görev çubuğu', kw: 'kompakt ince kucuk dock density boyut', run: () => send('setDockDensity', { density: 'Compact' }) },
-            { badge: 'Görünüm', title: 'Standart Dock Boyutuna Dön', sub: 'Varsayılan dock yoğunluğu', kw: 'standart normal dock boyut', run: () => send('setDockDensity', { density: 'Standard' }) },
-            { badge: 'Görünüm', title: 'Dock Konumu: Sol Dikey Kenar', sub: 'Geniş ekranlar için sol dikey dock', kw: 'sol dikey dock kenar left vertical', run: () => send('setDockEdge', { edge: 'Left' }) },
-            { badge: 'Görünüm', title: 'Dock Konumu: Sağ Dikey Kenar', sub: 'Geniş ekranlar için sağ dikey dock', kw: 'sag dikey dock kenar right vertical', run: () => send('setDockEdge', { edge: 'Right' }) },
-            { badge: 'Görünüm', title: 'Dock Konumu: Alt Yatay Kenar', sub: 'Klasik alt orta dock', kw: 'alt yatay dock kenar bottom', run: () => send('setDockEdge', { edge: 'Bottom' }) },
-            { badge: 'Görünüm', title: 'Dock Boyutunu ve Konumunu Sıfırla', sub: 'Ortala ve %100 boyutuna dön', kw: 'dock sifirla reset boyut konum ortala', run: () => send('resetDockTransform') },
-            { badge: 'Pencere', title: 'Alt+Sürükle Pencere & Dock Yönetimi Aç / Kapat', sub: 'Alt+Sol Tık: Taşı • Alt+Sağ Tık: Boyutlandır', kw: 'alt surukle drag tasi boyutlandir altsnap dock', run: () => send('toggleAltDrag') },
-            { badge: 'Görünüm', title: 'Üst Damla Canlı Donanım OSD Aç / Kapat', sub: 'Ses, parlaklık ve CapsLock dinamik ada göstergesi', kw: 'osd hud canli damla ses parlaklik capslock', run: () => send('toggleHardwareOsd') },
-            { badge: 'Görünüm', title: 'Saatte Saniyeyi Göster / Gizle', sub: 'Üst damla saatine saniye ekle (HH:mm:ss)', kw: 'saat saniye seconds clock', run: () => send('toggleClockSeconds') },
-            { badge: 'Sistem', title: 'Mikrofonu Sessize Al / Aç', sub: 'Global Mic Mute', kw: 'mikrofon mic mute sessiz toplanti', run: () => send('toggleMicMute') },
-            { badge: 'Sistem', title: 'Güncellemeleri Kontrol Et (GitHub)', sub: 'Yeni Project Aurora sürümü var mı kontrol et', kw: 'guncelleme kontrol update surum github yeni', run: () => send('checkForUpdates') },
-            { badge: 'Sistem', title: 'Yeni Sürümü İndir ve Güncelle', sub: 'GitHub Releases üzerinden tek tıkla otomatik kur', kw: 'guncelle indir yukle install update aurora', run: () => send('installAvailableUpdate') },
-            { badge: 'Sistem', title: 'Aurora Ayarlarını Yedekle (.aurora-backup)', sub: 'Tema, sabitler ve tüm tercihleri kaydet', kw: 'yedek backup export disa aktar', run: () => send('exportBackupDialog') },
-            { badge: 'Sistem', title: 'Bilgisayarı Uyku Moduna Al', sub: 'Sleep', kw: 'uyku sleep kapat', run: () => send('sleepPc') },
-            { badge: 'Sistem', title: 'Ekranı Kilitle', sub: 'Lock PC', kw: 'kilit lock oturum', run: () => send('lockPc') },
-            { badge: 'Görünüm', title: 'Sabit Bar ↔ Akıllı Kaçınma (Yüzen Dock) Değiştir', sub: 'Sabit ince görev çubuğu ile yüzen Intellihide arası geçiş', kw: 'sabit bar dock pin intellihide akilli kacinma yuzen', run: () => send('toggleDockPinMode') },
-            { badge: 'Görünüm', title: 'Sabit Bar Düzeni: Merkez / 3 Bölgeli Değiştir', sub: 'Sabit bar ikon hizalamasını değiştir', kw: 'bar duzen merkez 3 bolgeli split layout', run: () => send('toggleDockBarLayout') },
-            { badge: 'Tema', title: 'Liquid Glass 26 Teması', sub: 'Kavisli optik cam ve üst kırılma yansıması', kw: 'liquid glass 26 cam koyu tema aurora', run: () => send('applyTheme', { id: 'aurora-glass-dark' }) },
-            { badge: 'Tema', title: 'Bento Silk Teması', sub: 'Katmanlı beyaz porselen kartlar ve doğal derinlik', kw: 'acik tema light bento silk porselen', run: () => send('applyTheme', { id: 'aurora-glass-light' }) },
-            { badge: 'Tema', title: 'Linear Swiss Teması', sub: 'Mat karbon yüzey, altı çizgili sekmeler ve 1px çizgiler', kw: 'linear swiss precision obsidian koyu karbon tema', run: () => send('applyTheme', { id: 'obsidian-pro-dark' }) },
-            { badge: 'Tema', title: 'Mono Matrix Teması', sub: 'Nokta matris doku, dairesel soketler ve 3lü LED', kw: 'mono matrix nothing endustriyel dot tema', run: () => send('applyTheme', { id: 'mono-matrix-dark' }) },
-            { badge: 'Tema', title: 'Spatial Vision Teması', sub: 'Tam kapsül uzamsal cam ve dairesel odak haleleri', kw: 'spatial vision kapsul uzamsal tema flow', run: () => send('applyTheme', { id: 'aurora-flow-dark' }) },
-            { badge: 'Tema', title: 'Cyber HUD Teması', sub: 'Açılı trapez üst çentik, köşe çerçeveleri ve lazer izi', kw: 'cyber hud prism nebula oled siber tema', run: () => send('applyTheme', { id: 'nebula-dark' }) }
-        ];
-        for (const c of quickCmds) {
-            if (!qNorm) continue;
-            const sc = scoreSearchCandidate(normTr(c.title), normTr(c.sub), c.kw, qNorm, tokens, 0);
-            if (sc > 0) scored.push({ score: sc, ...c, icon: null, svgIcon: SVG.bolt });
-        }
-    }
-
-    // H. Persistent Clipboard Vault matches when searching!
-    if ((omniFilter === 'all' || omniFilter === 'file') && qNorm.length >= 2) {
-        for (const c of (state.clipboard || [])) {
-            const hay = normTr((c.text || c.preview || '') + ' ' + (c.sourceApp || ''));
-            if (hay.includes(qNorm) || normTr('pano clipboard').includes(qNorm)) {
-                scored.push({
-                    score: (c.pinned ? 540 : 420),
-                    badge: c.pinned ? 'Pano ★' : 'Pano',
-                    title: c.preview || 'Pano Öğesi',
-                    sub: `${c.sourceApp || 'Pano'} · ${c.time || ''} • Kopyalamak için Enter`,
-                    icon: c.thumb || null,
-                    svgIcon: SVG.clip,
-                    run: () => send('copyClipById', { id: c.id })
-                });
-            }
-        }
-    }
-
-    scored.sort((a, b) => b.score - a.score);
-    currentOmniItems = scored.slice(0, 9);
-
-    if (rawQ && !rawQ.startsWith('>')) {
-        currentOmniItems.push({
-            badge: 'Google',
-            title: `"${rawQ}" için Google'da Ara`,
-            sub: 'Varsayılan tarayıcıda aç',
-            icon: null,
-            svgIcon: SVG.search,
-            run: () => send('openUri', { uri: 'https://www.google.com/search?q=' + encodeURIComponent(rawQ) })
-        });
-    }
-
-    if (omniIdx >= currentOmniItems.length) omniIdx = 0;
-
-    listWrap.innerHTML = currentOmniItems.length === 0
-        ? `<div style="padding:14px;text-align:center;font-size:12px;color:var(--text-2);">Bu filtrede eşleşen sonuç bulunamadı.</div>`
-        : currentOmniItems.map((it, idx) => `
-            <div class="omni-row ${idx===omniIdx?'sel':''}" onclick="execOmni(${idx})">
-                ${it.icon ? `<img src="data:image/png;base64,${it.icon}"/>` : `<span style="width:22px;display:inline-flex;justify-content:center;color:var(--accent-1);">${it.svgIcon || SVG.search}</span>`}
-                <div style="flex:1;min-width:0;">
-                    <div style="font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(it.title)}</div>
-                    <div style="font-size:11px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(it.sub)}</div>
-                </div>
-                <div class="omni-row-actions">
-                    ${it.revealPath ? `<button class="micro-btn" onclick="event.stopPropagation();revealOmniItem(${idx});" title="Klasörde Göster">${SVG.folder}</button>` : ''}
-                    ${it.canPin ? `<button class="micro-btn" onclick="event.stopPropagation();pinOmniItem(${idx});" title="Dock'a Sabitle">${SVG.pin}</button>` : ''}
-                    <span class="pill-btn" style="height:22px;font-size:10.5px;">${escHtml(it.badge)}</span>
-                </div>
-            </div>
-        `).join('');
-
-    scheduleHitRects();
-}
-
-function pinAppByPath(idx) {
-    const it = currentOmniItems[idx];
-    if (!it) return;
-    send('togglePin', { name: it.name, path: it.path });
-}
-
-function pinOmniItem(idx) {
-    const it = currentOmniItems[idx];
-    if (!it || !it.pinPath) return;
-    send('togglePin', { name: it.pinName, path: it.pinPath });
-}
-
-function revealOmniItem(idx) {
-    const it = currentOmniItems[idx];
-    if (!it || !it.revealPath) return;
-    closeOmni();
-    send('launchPath', { path: 'reveal:' + it.revealPath });
-}
-
-function execOmni(idx) {
-    const it = currentOmniItems[idx];
-    closeOmni();
-    if (it) it.run();
-}
-
 let lastTraySig = '';
 let lastDropSig = '';
 let lastNotifSig = '';
@@ -6457,7 +6183,7 @@ function renderTrayPopup() {
     }
     const apps = state.trayApps || [];
     const sig = apps.map(a => {
-        const ic = resolveItemIcon(a);
+        const ic = resolveItemIconUri(a);
         return `${a.key}|${a.name}|${a.memoryMb}|${ic ? ic.length : 0}`;
     }).join(';');
     if (el.classList.contains('open') && sig === lastTraySig) {
@@ -6477,9 +6203,9 @@ function renderTrayPopup() {
             </div>
         ` : `
             <div class="tray-grid">
-                ${apps.map((a, idx) => { const aIcon = resolveItemIcon(a); return `
+                ${apps.map((a, idx) => { const aIcon = resolveItemIconUri(a); return `
                     <div class="tray-item" onclick="send('openTrayApp',{index:${idx}});toggleTrayPopup();" title="${escHtml(a.name)}${a.subtitle ? ' — ' + escHtml(a.subtitle) : ''}${a.memoryMb > 0 ? ' (' + a.memoryMb + ' MB)' : ''}">
-                        ${aIcon ? `<img src="data:image/png;base64,${aIcon}"/>` : `<span style="width:24px;display:inline-flex;justify-content:center;color:var(--accent-1);">${SVG.layers}</span>`}
+                        ${aIcon ? `<img src="${escHtml(aIcon)}"/>` : `<span style="width:24px;display:inline-flex;justify-content:center;color:var(--accent-1);">${SVG.layers}</span>`}
                         <div style="flex:1;min-width:0;">
                             <div style="font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(a.name)}</div>
                             <div style="font-size:10.5px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" class="num">${escHtml(a.subtitle || 'Arka Plan')}${a.memoryMb > 0 ? ' · ' + a.memoryMb + ' MB' : ''}</div>
@@ -6606,7 +6332,7 @@ function renderDropPopup() {
     }
     const files = state.dropShelf || [];
     const sig = `${isDraggingFile}|` + files.map(f => {
-        const ic = resolveItemIcon(f);
+        const ic = resolveItemIconUri(f);
         return `${f.path}|${ic ? ic.length : 0}`;
     }).join(';');
     if (el.classList.contains('open') && sig === lastDropSig) return;
@@ -6629,9 +6355,9 @@ function renderDropPopup() {
         </div>
         ${files.length > 0 ? `
             <div class="shelf-scroll-list" style="max-height:200px;overflow-y:auto;">
-                ${files.map((f, idx) => { const fIcon = resolveItemIcon(f); return `
+                ${files.map((f, idx) => { const fIcon = resolveItemIconUri(f); return `
                     <div class="shelf-file-row">
-                        ${fIcon ? `<img src="data:image/png;base64,${fIcon}"/>` : SVG.folder}
+                        ${fIcon ? `<img src="${escHtml(fIcon)}"/>` : SVG.folder}
                         <div style="flex:1;min-width:0;cursor:pointer;" onclick="send('openShelfFile',{index:${idx}});toggleDropPopup();" title="${escHtml(f.path)}">
                             <div style="font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(f.name)}</div>
                             <div style="font-size:10.5px;color:var(--text-2);">${escHtml(f.sizeLabel)}</div>
@@ -6853,33 +6579,22 @@ function armKillTopProcess(idx) {
     }, 3500);
 }
 
-function confirmPowerAction(kind) {
-    const btn = document.getElementById(kind === 'restart' ? 'pwRestart' : 'pwShutdown');
-    if (armedPowerAction === kind) {
-        armedPowerAction = null;
-        clearTimeout(armedPowerTimer);
-        closeOmni();
-        send(kind === 'restart' ? 'restartPc' : 'shutdownPc');
-        return;
+function tourJumpToDeck(tab) {
+    manualOnboardingOpen = false;
+    onboardingDismissedLocal = true;
+    lastTourSig = '';
+    send('completeOnboarding');
+    if (tab === 'shelf' || tab === 'metrics') {
+        deckMode = 'tools';
+        activeTab = tab;
+    } else if (tab === 'settings' || tab === 'appearance') {
+        deckMode = 'settings';
+    } else {
+        deckMode = 'control';
+        activeTab = 'control';
     }
-    armedPowerAction = kind;
-    resetPowerButtonsUi();
-    if (btn) {
-        btn.classList.add('danger-arm');
-        btn.innerHTML = (kind === 'restart' ? SVG.restart : SVG.power) + '<span>Onayla?</span>';
-    }
-    clearTimeout(armedPowerTimer);
-    armedPowerTimer = setTimeout(() => {
-        armedPowerAction = null;
-        resetPowerButtonsUi();
-    }, 3500);
-}
-
-function resetPowerButtonsUi() {
-    const r = document.getElementById('pwRestart');
-    const s = document.getElementById('pwShutdown');
-    if (r) { r.classList.remove('danger-arm'); r.innerHTML = SVG.restart + '<span>Yeniden Başlat</span>'; }
-    if (s) { s.classList.remove('danger-arm'); s.innerHTML = SVG.power + '<span>Kapat</span>'; }
+    notifyMetricsVisible();
+    toggleCrown(true);
 }
 
 function openOnboardingTour(stepIdx = 0) {
@@ -6905,15 +6620,6 @@ function stepTour(delta) {
     if (next < 0) return;
     if (next > 5) { finishOnboarding(); return; }
     setTourStep(next);
-}
-
-function tourJumpToDeck(tab) {
-    manualOnboardingOpen = false;
-    onboardingDismissedLocal = true;
-    lastTourSig = '';
-    send('completeOnboarding');
-    activeTab = tab || 'control';
-    toggleCrown(true);
 }
 
 function tourJumpToOmni() {
@@ -6959,7 +6665,7 @@ function renderOnboardingCard() {
     const curDock = state.dockMode || 'SmartDodge';
     const curEdge = state.dockEdge || 'Bottom';
     const omniKey = state.omniHotkeyPreset || 'Alt+Space';
-    const appVer = state.version || '8.3.1';
+    const appVer = state.version || '8.4.0';
     const sig = `${tourStep}|${curTheme}|${curDock}|${curEdge}|${omniKey}|${appVer}`;
     if (sig === lastTourSig && el.classList.contains('open')) return;
     lastTourSig = sig;
@@ -6967,7 +6673,7 @@ function renderOnboardingCard() {
     const navTabs = [
         { n: 1, label: 'Kurulum' },
         { n: 2, label: 'Damla & Donanım' },
-        { n: 3, label: 'Dock & Pencere' },
+        { n: 3, label: 'Dock & Widget' },
         { n: 4, label: 'Raf, QR & Pano' },
         { n: 5, label: 'GIF & Telemetri' },
         { n: 6, label: 'Arama & Sistem' }
@@ -6980,18 +6686,18 @@ function renderOnboardingCard() {
 
     if (tourStep === 0) {
         heroTitle = '1. Hızlı Kurulum & Canlı Görünüm Seçici';
-        heroSub = 'Aşağıdaki seçimler masaüstünde anında uygulanır; dilediğin zaman Stüdyo sekmesinden değiştirebilirsin.';
+        heroSub = '14 küratörlü tema ve 6 uyumlu kabuk mimarisi anında uygulanır; dilediğin zaman Ayarlar → Görünüm altından değiştirebilirsin.';
         bodyHtml = `
             <div class="tour-setup-box">
                 <div class="tour-setup-row">
-                    <span class="tour-setup-lbl">2026 Tema Mimarisi</span>
+                    <span class="tour-setup-lbl">14 Küratörlü Tema</span>
                     <div style="display:flex;gap:5px;flex-wrap:wrap;flex:1;">
-                        <button class="pill-btn ${curTheme==='aurora-glass-dark'?'accent':''}" onclick="send('applyTheme',{id:'aurora-glass-dark'})">Liquid Glass 26</button>
-                        <button class="pill-btn ${curTheme==='aurora-glass-light'?'accent':''}" onclick="send('applyTheme',{id:'aurora-glass-light'})">Bento Silk</button>
-                        <button class="pill-btn ${curTheme==='obsidian-pro-dark'?'accent':''}" onclick="send('applyTheme',{id:'obsidian-pro-dark'})">Linear Swiss</button>
+                        <button class="pill-btn ${curTheme==='aurora-glass-dark'?'accent':''}" onclick="send('applyTheme',{id:'aurora-glass-dark'})">Aurora Glass</button>
+                        <button class="pill-btn ${curTheme==='nordic-frost-light'?'accent':''}" onclick="send('applyTheme',{id:'nordic-frost-light'})">Nordic Frost</button>
+                        <button class="pill-btn ${curTheme==='obsidian-pro-dark'?'accent':''}" onclick="send('applyTheme',{id:'obsidian-pro-dark'})">Obsidian Pro</button>
                         <button class="pill-btn ${curTheme==='mono-matrix-dark'?'accent':''}" onclick="send('applyTheme',{id:'mono-matrix-dark'})">Mono Matrix</button>
-                        <button class="pill-btn ${curTheme==='aurora-flow-dark'?'accent':''}" onclick="send('applyTheme',{id:'aurora-flow-dark'})">Spatial Vision</button>
-                        <button class="pill-btn ${curTheme==='nebula-dark'?'accent':''}" onclick="send('applyTheme',{id:'nebula-dark'})">Cyber HUD</button>
+                        <button class="pill-btn ${curTheme==='aurora-flow-dark'?'accent':''}" onclick="send('applyTheme',{id:'aurora-flow-dark'})">Aurora Flow</button>
+                        <button class="pill-btn ${curTheme==='frosted-quartz-light'?'accent':''}" onclick="send('applyTheme',{id:'frosted-quartz-light'})">Frosted Quartz</button>
                         <button class="pill-btn ${curTheme==='aurora-high-contrast'?'accent':''}" onclick="send('applyTheme',{id:'aurora-high-contrast'})">Yüksek Kontrast</button>
                     </div>
                 </div>
@@ -7006,15 +6712,15 @@ function renderOnboardingCard() {
                 <div class="tour-setup-row">
                     <span class="tour-setup-lbl">Dock Davranışı</span>
                     <div style="display:flex;gap:5px;flex-wrap:wrap;flex:1;">
-                        <button class="pill-btn ${curDock==='AlwaysVisible'?'accent':''}" onclick="send('setDockMode',{mode:'AlwaysVisible'})">Sabit Bar (52px Uçtan Uca)</button>
-                        <button class="pill-btn ${curDock==='SmartDodge'?'accent':''}" onclick="send('setDockMode',{mode:'SmartDodge'})">Akıllı Kaçınma (Yüzen Pill)</button>
+                        <button class="pill-btn ${curDock==='AlwaysVisible'?'accent':''}" onclick="send('setDockMode',{mode:'AlwaysVisible'})">Sabit Bar (Uçtan Uca)</button>
+                        <button class="pill-btn ${curDock==='SmartDodge'?'accent':''}" onclick="send('setDockMode',{mode:'SmartDodge'})">Akıllı Kaçınma (Yüzen)</button>
                         <button class="pill-btn ${curDock==='AutoHide'?'accent':''}" onclick="send('setDockMode',{mode:'AutoHide'})">Oto-Gizle</button>
                     </div>
                 </div>
             </div>
             <div class="tour-grid">
-                ${tourCard(SVG.lock, 'Sıfır UAC & Güvenli Kabuk', 'asInvoker', 'ok', 'Yönetici izni istemez, explorer.exe’ye DLL enjekte etmez. Koruma watchdog’u kapanışta Windows çubuğunu anında geri getirir.')}
-                ${tourCard(SVG.monitor, 'Çoklu Monitör & Karma DPI', '3+ Ekran', '', 'Her ekrana ayrı Üst Damla + Dock yerleştirir; tam ekran oyun/video açıldığında yalnızca o ekranda otomatik uykuya geçer.')}
+                ${tourCard(SVG.lock, 'Sıfır UAC & Güvenli Kabuk', 'asInvoker', 'ok', 'Yönetici izni istemez, explorer.exe’ye DLL enjekte etmez. Kapanışta Windows görev çubuğunu eksiksiz geri getirir.')}
+                ${tourCard(SVG.monitor, 'Çoklu Monitör & Karma DPI', 'Çoklu Ekran', '', 'Her monitöre kendi DPI ölçeğinde Üst Ada + Dock yerleştirir; tam ekran oyun/video açıldığında yalnızca o ekranda otomatik uykuya geçer.')}
             </div>`;
     } else if (tourStep === 1) {
         heroTitle = '2. Üst Damla (Aurora Crown) & Canlı Donanım Kontrolü';
@@ -7038,7 +6744,7 @@ function renderOnboardingCard() {
                 ${tourCard(SVG.layers, 'Sol / Sağ Dikey Ray & Akıllı Derle', '2×2 Mozaik', '', 'Dikey modda yalın squircle ray, 175 ms niyet gecikmeli yan etiketler, kategori mozaiği ve dikey sürükle-bırak sabitleme.')}
                 ${tourCard(SVG.desktop, 'Radyal Hub & 60 FPS DWM Önizleme', 'Tekerlek', '', 'Çok pencereli simgeye gelince dairesel küre ve canlı 60 FPS pencere önizlemesi açılır; fare tekerleğiyle pencereler arasında dön.')}
                 ${tourCard(SVG.moveWin, 'Alt + Sürükle Pencere & Dock', 'Alt+Tık', '', 'Herhangi bir pencereyi ortasından Alt+Sol Tık ile taşı, Alt+Sağ Tık ile boyutlandır; aynı hareketle Dock kenarını ve boyutunu (%75–%135) ayarla.')}
-                ${tourCard(SVG.grid, 'Shift + Sürükle Snap Zones', 'Cam Bölgeler', '', 'Pencere taşırken Shift’e basılı tut; 65/35 Kodlama, 50/50 Böl, Üçlü veya Zen odak bölgelerine pürüzsüzce yerleştir.')}
+                ${tourCard(SVG.grid, '19 Masaüstü + 15 Alt Dock Widget', '6 Arketip', '', 'Ayarlar → Widget\'lar altından Günlük Özet, AI Kota, Saat, Medya ve daha fazlasını masaüstüne veya Alt Dock\'a ekle.')}
                 ${tourCard(SVG.folder, 'Klasör Yığınları & Sürükle-Uyandır', 'Drag & Drop', '', 'Dock’a klasör bırakıp hızlı açılır yığın oluştur; bir dosyayı açık pencere simgesinin üzerine tutunca o pencere anında öne gelir.')}
             </div>`;
     } else if (tourStep === 3) {
@@ -7063,8 +6769,8 @@ function renderOnboardingCard() {
                 ${tourCard(SVG.scanText, 'Çevrimdışı Ekran OCR', 'İnternetsiz', 'ok', 'Video, görsel veya kopyalanamayan herhangi bir ekran alanını çiz; Windows yerel OCR motoruyla metni anında panoya çıkar.')}
                 ${tourCard(SVG.pipette, 'Ekran Renk Damlalığı', 'HEX / RGB / HSL', '', 'Büyüteçli piksel seçiciyle ekrandaki herhangi bir rengin kodunu tek tıkla yakala ve Pano Kasası’nda renk kartı olarak gör.')}
                 ${tourCard(SVG.activity, 'Canlı Telemetri Eğrileri & Top-3 RAM', 'Çift-Tık Koru', '', '1.5 sn canlı CPU, RAM, Ağ akışı SVG eğrileri; en çok RAM harcayan 3 süreç için yanlışlıkla kapatmayı önleyen 3.5 sn onay kilidi.')}
-                ${tourCard(SVG.bell, 'Canlı Windows Bildirimleri & Tepsi', 'Tüm Uygulamalar', '', 'WhatsApp, Teams ve sistem bildirimlerini Üst Damla’da topla; arka planda çalışan sistem tepsisi uygulamalarını bellek kullanımıyla gör.')}
-                ${tourCard(SVG.bolt, 'Uyku Destekli Düşük Bellek Motoru', '301 MB / 3 Ekran', '', 'Tek merkezi imleç koordinatörü hareketsizken otomatik uykuya geçer; paylaşımlı tek WebView2 renderer ile çok düşük RAM tüketir.')}
+                ${tourCard(SVG.bell, 'SQLite Bildirim Geçmişi & Tepsi', 'Tüm Uygulamalar', '', 'WhatsApp, Teams ve sistem bildirimlerini Bildirim Geçmişi’nde ara, filtrele veya sustur; tepsi uygulamalarını tek tıkla yönet.')}
+                ${tourCard(SVG.bolt, 'Uyku Destekli Düşük Bellek Motoru', 'Eco Guard', '', 'Tek merkezi imleç koordinatörü hareketsizken otomatik uykuya geçer; paylaşımlı WebView2 motoru ve Eco Guard ile kaynak tasarrufu sağlar.')}
             </div>`;
         tryBtnHtml = `<button class="pill-btn" onclick="tourJumpToDeck('metrics')">${SVG.activity}<span>Telemetri Sekmesini Aç</span></button>`;
     } else {
@@ -7073,14 +6779,14 @@ function renderOnboardingCard() {
         bodyHtml = `
             <div class="tour-grid">
                 ${tourCard(SVG.search, `Evrensel OmniSearch (${escHtml(omniKey)})`, '250+ Uygulama', 'ok', 'Store/Win32 uygulamalar, yerel dosyalar, canlı hesap makinesi (18% of 4500), birim çevirici (100 km to mi) ve > komutları.')}
-                ${tourCard(SVG.palette, 'Çalışma Profilleri & Tek Dokunuş Win', 'İş / Oyun / Akış', '', 'Profiller arası tek tıkla tema/odak değiştir; istersen Stüdyo’dan tek dokunuş Windows tuşunu OmniSearch’e bağla (Win+D/E/L korunur).')}
+                ${tourCard(SVG.palette, 'Çalışma Profilleri & Tek Dokunuş Win', 'İş / Oyun / Akış', '', 'Profiller arası tek tıkla tema/odak değiştir; istersen Ayarlar → Pencere & Kısayollar altından tek dokunuş Windows tuşunu OmniSearch’e bağla.')}
                 ${tourCard(SVG.exportPkg, 'JSON Yedekleme & Geri Yükleme', 'Taşınabilir', '', 'Tüm ayarlar, seçili tema, sabitli kısayollar ve takvim notlarını tek JSON dosyasıyla yedekle veya başka bilgisayara aktar.')}
-                ${tourCard(SVG.refresh, 'GitHub SHA-256 Otomatik Güncelleme', `v${escHtml(appVer)}`, '', 'Yeni sürüm çıkınca Üst Damla’da bildirim al; Stüdyo → Kontrol Et ile ayarlarını kaybetmeden SHA-256 doğrulamalı tek tıkla güncelle.')}
+                ${tourCard(SVG.refresh, 'GitHub SHA-256 Otomatik Güncelleme', `v${escHtml(appVer)}`, '', 'Yeni sürüm çıkınca Üst Damla’da bildirim al; Ayarlar → Sistem altından ayarlarını kaybetmeden SHA-256 doğrulamalı tek tıkla güncelle.')}
             </div>
             <div class="tour-kbd-strip">
                 <div class="tour-kbd-item"><span>OmniSearch</span><span class="tour-kbd">${escHtml(omniKey)}</span></div>
                 <div class="tour-kbd-item"><span>Kontrol Merkezi</span><span class="tour-kbd">Ctrl+Alt+A</span></div>
-                <div class="tour-kbd-item"><span>Stüdyo & Ayarlar</span><span class="tour-kbd">Ctrl+Alt+S</span></div>
+                <div class="tour-kbd-item"><span>Aurora Ayarları</span><span class="tour-kbd">Ctrl+Alt+S</span></div>
                 <div class="tour-kbd-item"><span>Pencere / Dock Taşı</span><span class="tour-kbd">Alt+Sol Tık</span></div>
                 <div class="tour-kbd-item"><span>Pencere / Dock Boyut</span><span class="tour-kbd">Alt+Sağ Tık</span></div>
                 <div class="tour-kbd-item"><span>Snap Zones</span><span class="tour-kbd">Shift+Sürükle</span></div>
@@ -7182,7 +6888,7 @@ function buildClipboardListHtml(clips) {
         );
         const isUrl = c.kind === 'text' && /^https?:\/\/\S+$/i.test(rawTxt);
         const leftVisual = c.kind === 'image' && c.thumb
-            ? `<img class="clip-thumb" src="data:image/png;base64,${c.thumb}"/>`
+            ? `<img class="clip-thumb" src="${escHtml(toImageDataUri(c.thumb))}"/>`
             : (isColor
                 ? `<span class="clip-color-swatch" style="background:${escHtml(rawTxt)};" title="Renk Önizleme: ${escHtml(rawTxt)}"></span>`
                 : `<span style="width:28px;height:28px;border-radius:8px;background:var(--accent-soft);color:var(--accent-1);flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;">${isUrl ? SVG.globe : SVG.copy}</span>`);
@@ -7236,20 +6942,20 @@ function cycleSnapZonePreset() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    const setBtn = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
-    setBtn('pwAuroraSettings', SVG.settings + '<span>Aurora Ayarları</span>');
-    setBtn('pwWidgets', SVG.grid + '<span>Widget\'lar</span>');
-    setBtn('pwTools', SVG.bolt + '<span>Araçlar</span>');
-    setBtn('pwDesktop', SVG.desktop + '<span>Masaüstü</span>');
-    setBtn('pwOcr', SVG.scanText + '<span>Metin OCR</span>');
-    setBtn('pwColor', SVG.pipette + '<span>Renk Seç</span>');
-    setBtn('pwGif', SVG.record + '<span>GIF Kaydet</span>');
-    setBtn('pwTask', SVG.activity + '<span>Görev Yön.</span>');
-    setBtn('pwTrash', SVG.trash + '<span>Çöp</span>');
-    setBtn('pwSettings', SVG.sliders + '<span>Win Ayarları</span>');
-    setBtn('pwSleep', SVG.sleep + '<span>Uyku</span>');
-    setBtn('pwLock', SVG.lock + '<span>Kilitle</span>');
-    resetPowerButtonsUi();
+    document.body.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && e.target?.id === 'weatherCitySearchInp') {
+            e.preventDefault();
+            const q = (e.target.value || '').trim();
+            weatherCityQuery = q;
+            if (q.length >= 2) {
+                weatherCitySearching = true;
+                weatherCitySearched = true;
+                lastExpandedSig = '';
+                renderAll();
+                send('searchWeatherCity', { query: q });
+            }
+        }
+    });
 
     document.body.addEventListener('click', e => {
         const btn = e.target?.closest?.('[data-act]');
@@ -7296,8 +7002,45 @@ document.addEventListener('DOMContentLoaded', () => {
             send('resetAiManualUsage', { provider: btn.getAttribute('data-provider') || '' });
         } else if (act === 'save-ai-key') {
             saveAiKeyFromInput(btn.getAttribute('data-provider') || '');
+        } else if (act === 'save-ai-config') {
+            const prov = btn.getAttribute('data-provider') || '';
+            if (!prov) return;
+            const planName = (document.getElementById('aiPlan_' + prov)?.value || 'Pro').trim() || 'Pro';
+            const windowLimit = Math.max(1, parseInt(document.getElementById('aiLimit_' + prov)?.value || '50', 10) || 50);
+            const windowMinutes = Math.max(1, parseInt(document.getElementById('aiMins_' + prov)?.value || '300', 10) || 300);
+            const monthlyBudgetUsd = Math.max(0, parseFloat(document.getElementById('aiBudget_' + prov)?.value || '0') || 0);
+            send('saveAiProviderConfig', { provider: prov, planName, windowLimit, windowMinutes, monthlyBudgetUsd });
+            showLocalFeedbackToast('AI Kota Güncellendi', `${prov.toUpperCase()} · ${planName} (${windowLimit} / ${windowMinutes} dk)`);
         } else if (act === 'delete-ai-key') {
             send('saveAiApiKey', { provider: btn.getAttribute('data-provider') || '', apiKey: '' });
+        } else if (act === 'search-weather-city') {
+            const inp = document.getElementById('weatherCitySearchInp');
+            const q = (inp?.value || weatherCityQuery || '').trim();
+            weatherCityQuery = q;
+            if (q.length >= 2) {
+                weatherCitySearching = true;
+                weatherCitySearched = true;
+                lastExpandedSig = '';
+                renderAll();
+                send('searchWeatherCity', { query: q });
+            } else {
+                showLocalFeedbackToast('Şehir Arama', 'Lütfen en az 2 karakter girin.');
+            }
+        } else if (act === 'select-weather-city') {
+            const city = btn.getAttribute('data-city') || '';
+            const lat = parseFloat(btn.getAttribute('data-lat') || '');
+            const lon = parseFloat(btn.getAttribute('data-lon') || '');
+            if (city && Number.isFinite(lat) && Number.isFinite(lon)) {
+                weatherCitySearchResults = [];
+                weatherCitySearched = false;
+                weatherCitySearching = false;
+                weatherCityQuery = '';
+                if (!state.weatherLocation) state.weatherLocation = {};
+                state.weatherLocation = { city, lat, lon };
+                lastExpandedSig = '';
+                renderAll();
+                send('setWeatherLocation', { city, lat, lon });
+            }
         } else if (act === 'toggle-mute-notif-app') {
             e.stopPropagation();
             const appKey = btn.getAttribute('data-app-key') || '';
@@ -7391,11 +7134,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Liquid Droplet Hover Wake & Grace Recede
+    // Liquid Droplet Hover Wake (150ms hover-intent delay) & 280ms Grace Recede
     const wrap = document.getElementById('crownWrap');
     const toastEl = document.getElementById('toast');
     wrap.addEventListener('mouseenter', () => {
         clearTimeout(hoverLeaveTimer);
+        clearTimeout(hoverEnterTimer);
         if (liveNotifMorph) {
             // Keep notification banner interactive & readable; NEVER morph into Dynamic Island on hover!
             clearTimeout(notifMorphTimer);
@@ -7406,11 +7150,18 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         if (!crownHovered && !omniOpen) {
-            crownHovered = true;
-            renderAll();
+            hoverEnterTimer = setTimeout(() => {
+                hoverEnterTimer = null;
+                if (!crownHovered && !omniOpen && !liveNotifMorph) {
+                    crownHovered = true;
+                    renderAll();
+                }
+            }, 150);
         }
     });
     wrap.addEventListener('mouseleave', () => {
+        clearTimeout(hoverEnterTimer);
+        hoverEnterTimer = null;
         clearTimeout(hoverLeaveTimer);
         if (liveNotifMorph) {
             clearTimeout(notifMorphTimer);
@@ -7428,7 +7179,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 microDeckOpen = false;
                 renderAll();
             }
-        }, 520);
+        }, 280);
     });
     if (toastEl) {
         toastEl.addEventListener('mouseenter', () => {
@@ -7446,24 +7197,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    const inp = document.getElementById('omniInput');
-    inp.addEventListener('input', () => { omniIdx = 0; renderOmniList(inp.value); });
-    inp.addEventListener('keydown', e => {
-        if (e.key === 'Escape') { closeOmni(); }
-        else if (e.key === 'Tab') {
-            e.preventDefault();
-            const order = ['all', 'app', 'file', 'setting', 'window'];
-            const next = order[(order.indexOf(omniFilter) + (e.shiftKey ? order.length - 1 : 1)) % order.length];
-            setOmniFilter(next);
-        }
-        else if (e.key === 'ArrowDown' && currentOmniItems.length) { e.preventDefault(); omniIdx = (omniIdx + 1) % currentOmniItems.length; renderOmniList(inp.value, true); }
-        else if (e.key === 'ArrowUp' && currentOmniItems.length) { e.preventDefault(); omniIdx = (omniIdx - 1 + currentOmniItems.length) % currentOmniItems.length; renderOmniList(inp.value, true); }
-        else if (e.key === 'Enter') {
-            e.preventDefault();
-            if (currentOmniItems[omniIdx]) execOmni(omniIdx);
-        }
-    });
-
     window.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
             if (isOnboardingVisible()) {
@@ -7471,7 +7204,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 finishOnboarding();
                 return;
             }
-            if (omniOpen) {
+            if (omniOpen || omniCtrl?.isOpen?.()) {
                 e.preventDefault();
                 closeOmni();
                 return;
@@ -7588,24 +7321,23 @@ window.chrome.webview.addEventListener('message', e => {
         if (msg.iconCacheDelta) ingestIconCacheDelta(msg.iconCacheDelta);
         if (Array.isArray(msg.installedApps)) {
             appCatalog = msg.installedApps;
-            for (const a of appCatalog) resolveItemIcon(a);
+            for (const a of appCatalog) resolveItemIconUri(a);
         }
         if (Array.isArray(msg.themes)) themesCatalog = msg.themes;
         if (msg.frecency && typeof msg.frecency === 'object') searchFrecency = msg.frecency;
-        if (omniOpen) {
-            const inp = document.getElementById('omniInput');
-            renderOmniList(inp ? inp.value : '', true);
-        }
+        if (omniCtrl?.isOpen?.()) omniCtrl.refresh();
     } else if (msg.type === 'frecency') {
         if (msg.frecency && typeof msg.frecency === 'object') searchFrecency = msg.frecency;
+        if (omniCtrl?.isOpen?.()) omniCtrl.refresh();
     } else if (msg.type === 'fileSearchResults') {
-        if (msg.seq === fileSearchSeq && Array.isArray(msg.files)) {
-            latestFileHits = msg.files;
-            latestFileQuery = msg.query || '';
-            if (omniOpen) {
-                const inp = document.getElementById('omniInput');
-                renderOmniList(inp ? inp.value : '', true);
-            }
+        omniCtrl?.onFileSearchResults?.(msg);
+    } else if (msg.type === 'weatherCityResults') {
+        weatherCitySearching = false;
+        weatherCitySearched = true;
+        weatherCitySearchResults = Array.isArray(msg.results) ? msg.results : [];
+        if (expanded && deckMode === 'settings' && settingsSection === 'widgets') {
+            lastExpandedSig = '';
+            renderAll();
         }
     } else if (msg.type === 'notificationHistoryResults') {
         if (Array.isArray(msg.items)) {
@@ -7628,10 +7360,10 @@ window.chrome.webview.addEventListener('message', e => {
     } else if (msg.type === 'state') {
         state = msg.payload;
         if (state?.iconCacheDelta) ingestIconCacheDelta(state.iconCacheDelta);
-        if (Array.isArray(state?.openWindows)) state.openWindows.forEach(resolveItemIcon);
-        if (state?.activeWindow) resolveItemIcon(state.activeWindow);
-        if (Array.isArray(state?.trayApps)) state.trayApps.forEach(resolveItemIcon);
-        if (Array.isArray(state?.dropShelf)) state.dropShelf.forEach(resolveItemIcon);
+        if (Array.isArray(state?.openWindows)) state.openWindows.forEach(resolveItemIconUri);
+        if (state?.activeWindow) resolveItemIconUri(state.activeWindow);
+        if (Array.isArray(state?.trayApps)) state.trayApps.forEach(resolveItemIconUri);
+        if (Array.isArray(state?.dropShelf)) state.dropShelf.forEach(resolveItemIconUri);
         if (typeof state.crownPinned === 'boolean') crownPinned = state.crownPinned;
         const activeEl = document.activeElement;
         const editingText = activeEl && (
@@ -7641,7 +7373,9 @@ window.chrome.webview.addEventListener('message', e => {
             activeEl.id === 'mdTodoInp' ||
             activeEl.id === 'stageScratch' ||
             activeEl.id === 'notifSearchInput' ||
+            activeEl.id === 'weatherCitySearchInp' ||
             activeEl.id === 'cpHexInput' ||
+            activeEl.classList?.contains('ai-cfg-inp') ||
             activeEl.classList?.contains('ai-key-inp') ||
             activeEl.classList?.contains('prof-inp')
         );
@@ -7654,6 +7388,12 @@ window.chrome.webview.addEventListener('message', e => {
         openSettingsModal(msg.section || 'appearance');
     } else if (msg.type === 'openTools') {
         openToolsModal(msg.tab || 'shelf');
+    } else if (msg.type === 'openCrownDeck') {
+        deckMode = 'control';
+        activeTab = msg.tab || 'control';
+        toggleCrown(true);
+    } else if (msg.type === 'toggleNotif') {
+        toggleNotifPopup();
     } else if (msg.type === 'toggleOmni') {
         if (omniOpen) closeOmni(); else openOmni();
     } else if (msg.type === 'toggleTray') {
