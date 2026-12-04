@@ -1223,6 +1223,11 @@ impl ShellRuntimePreferences {
             "vinyl-deck" => "vinyl-deck".into(),
             "horizon-ribbon" => "horizon-ribbon".into(),
             "aurora-halo" => "aurora-halo".into(),
+            "bento-bricks" => "bento-bricks".into(),
+            "leica-dial" => "leica-dial".into(),
+            "kinetic-wave" => "kinetic-wave".into(),
+            "floating-cards" => "floating-cards".into(),
+            "neon-monorail" => "neon-monorail".into(),
             _ => "tahoe-glass".into(),
         };
         if self.weather_city.trim().is_empty() {
@@ -1269,6 +1274,11 @@ impl ShellRuntimePreferences {
             "vinyl-deck" => "vinyl-deck",
             "horizon-ribbon" => "horizon-ribbon",
             "aurora-halo" => "aurora-halo",
+            "bento-bricks" => "bento-bricks",
+            "leica-dial" => "leica-dial",
+            "kinetic-wave" => "kinetic-wave",
+            "floating-cards" => "floating-cards",
+            "neon-monorail" => "neon-monorail",
             _ => "tahoe-glass",
         }
     }
@@ -1549,9 +1559,14 @@ pub fn compute_dock_reserved_work_area_for_arch(
             // Icons perch -7px above the shelf ledge: +6px logical top clearance over standard (44/52/60).
             "shelf-pedestal" => Some((50.0, 58.0, 66.0, 36.0, 92.0)),
             "tri-island" | "keycap-deck" | "command-rail" => Some((50.0, 56.0, 62.0, 36.0, 88.0)),
-            "magnetic-beads" | "origami-prism" | "vinyl-deck" | "aurora-halo" => {
-                Some((50.0, 56.0, 64.0, 36.0, 88.0))
-            }
+            "magnetic-beads"
+            | "origami-prism"
+            | "vinyl-deck"
+            | "aurora-halo"
+            | "bento-bricks"
+            | "leica-dial"
+            | "kinetic-wave" => Some((50.0, 56.0, 64.0, 36.0, 88.0)),
+            "floating-cards" | "neon-monorail" => Some((52.0, 58.0, 66.0, 36.0, 92.0)),
             _ => None,
         };
         if let Some((compact_h, standard_h, cozy_h, min_h, max_h)) = bottom_spec {
@@ -1953,6 +1968,11 @@ mod tests {
             "vinyl-deck",
             "horizon-ribbon",
             "aurora-halo",
+            "bento-bricks",
+            "leica-dial",
+            "kinetic-wave",
+            "floating-cards",
+            "neon-monorail",
         ] {
             let mut prefs = ShellRuntimePreferences {
                 shell_architecture: curated.into(),
@@ -2021,7 +2041,7 @@ mod tests {
     }
 
     #[test]
-    fn all_16_canonical_architectures_normalize_and_reserve_valid_work_areas() {
+    fn all_21_canonical_architectures_normalize_and_reserve_valid_work_areas() {
         let canonical = [
             "tahoe-glass",
             "linear-studio",
@@ -2039,8 +2059,13 @@ mod tests {
             "vinyl-deck",
             "horizon-ribbon",
             "aurora-halo",
+            "bento-bricks",
+            "leica-dial",
+            "kinetic-wave",
+            "floating-cards",
+            "neon-monorail",
         ];
-        assert_eq!(canonical.len(), 16);
+        assert_eq!(canonical.len(), 21);
 
         let mon = PhysicalRect::new(0, 0, 2560, 1440);
         for arch in canonical {
@@ -2077,8 +2102,16 @@ mod tests {
             60
         );
 
-        // magnetic-beads, origami-prism, vinyl-deck, aurora-halo: balanced floating (50 / 56 / 64)
-        for arch in ["magnetic-beads", "origami-prism", "vinyl-deck", "aurora-halo"] {
+        // magnetic-beads, origami-prism, vinyl-deck, aurora-halo, bento-bricks, leica-dial, kinetic-wave: balanced floating (50 / 56 / 64)
+        for arch in [
+            "magnetic-beads",
+            "origami-prism",
+            "vinyl-deck",
+            "aurora-halo",
+            "bento-bricks",
+            "leica-dial",
+            "kinetic-wave",
+        ] {
             assert_eq!(
                 mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Compact", arch).bottom(),
                 50
@@ -2094,6 +2127,26 @@ mod tests {
             assert_eq!(
                 mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.25, "Bottom", 100, true, "Standard", arch).bottom(),
                 70
+            );
+        }
+
+        // floating-cards, neon-monorail: comfortable clearance (52 / 58 / 66)
+        for arch in ["floating-cards", "neon-monorail"] {
+            assert_eq!(
+                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Compact", arch).bottom(),
+                52
+            );
+            assert_eq!(
+                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Standard", arch).bottom(),
+                58
+            );
+            assert_eq!(
+                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Cozy", arch).bottom(),
+                66
+            );
+            assert_eq!(
+                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.25, "Bottom", 100, true, "Standard", arch).bottom(),
+                73
             );
         }
     }
