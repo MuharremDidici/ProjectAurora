@@ -1,1 +1,619 @@
-/* Placeholder shared design tokens stylesheet — populated in Milestone 3. */
+/* ==========================================================================
+ * Project Aurora — Unified Design System Tokens & Light/Dark Surface Rules
+ * Loaded by Crown, Dock, and Widgets via https://aurora.local/shared/tokens.css
+ * ========================================================================== */
+
+:root {
+    /* ── Color Tokens (Dark Default — Liquid Glass 26) ── */
+    --bg-canvas: #0A0F1D;
+    --bg-glass-1: rgba(15, 23, 42, 0.90);
+    --bg-glass-2: rgba(22, 32, 56, 0.94);
+    --bg-glass-3: rgba(30, 44, 74, 0.96);
+    --surface-elevated: #1A2744;
+
+    --bg-card: rgba(255, 255, 255, 0.05);
+    --bg-card-hover: rgba(255, 255, 255, 0.10);
+    --bg-inset: rgba(0, 0, 0, 0.28);
+
+    --text-1: #F8FAFC;
+    --text-2: #B6C4D8;
+    --text-disabled: #64748B;
+
+    --accent-1: #38BDF8;
+    --accent-2: #818CF8;
+    --accent-ink: #050B16;
+    --a1-rgb: 56, 189, 248;
+    --a2-rgb: 129, 140, 248;
+    --accent-soft: rgba(var(--a1-rgb), 0.14);
+    --accent-tint: rgba(var(--a1-rgb), 0.22);
+    --accent-ring: rgba(var(--a1-rgb), 0.48);
+    --accent-glow: rgba(var(--a1-rgb), 0.30);
+
+    /* Semantic State Tokens + Legacy Aliases */
+    --state-success: #34D399;
+    --state-warning: #FBBF24;
+    --state-danger: #FB7185;
+    --state-info: #60A5FA;
+    --success: var(--state-success);
+    --ok: var(--state-success);
+    --warning: var(--state-warning);
+    --danger: var(--state-danger);
+    --info: var(--state-info);
+
+    --border-subtle: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --border-rim: var(--border-strong);
+
+    --shadow-intensity: 0.48;
+    --shadow-shell:
+        0 22px 54px -14px rgba(0, 0, 0, 0.72),
+        0 4px 16px -4px rgba(0, 0, 0, 0.38),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 0 0 0.5px rgba(255, 255, 255, 0.07);
+    --shadow-w: var(--shadow-shell);
+
+    /* ── Disciplined 7-Step Type Scale ── */
+    --fs-xs: 10px;
+    --fs-sm: 11px;
+    --fs-base: 12px;
+    --fs-md: 14px;
+    --fs-lg: 16px;
+    --fs-xl: 20px;
+    --fs-hero: 28px;
+
+    /* ── Disciplined 4-Step Radius Scale (Modern Default) ── */
+    --r-xs: 6px;
+    --r-sm: 10px;
+    --r-md: 15px;
+    --r-lg: 22px;
+
+    --radius-item: var(--r-sm);
+    --radius-card: var(--r-md);
+    --radius-shell: var(--r-lg);
+    --radius-w: var(--r-lg);
+    --radius-btn: 999px;
+
+    /* ── Typography & Motion ── */
+    --font: 'Segoe UI Variable Display', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+    --font-mono: 'Cascadia Mono', 'JetBrains Mono', ui-monospace, Consolas, monospace;
+    --spring: cubic-bezier(0.22, 1.12, 0.36, 1);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ── Synced 4-Step Radius Presets Across Crown, Dock & Widgets ── */
+body.radius-sharp {
+    --r-xs: 3px;
+    --r-sm: 5px;
+    --r-md: 7px;
+    --r-lg: 10px;
+    --radius-item: var(--r-sm);
+    --radius-card: var(--r-md);
+    --radius-shell: var(--r-lg);
+    --radius-w: var(--r-lg);
+    --radius-btn: var(--r-xs);
+}
+
+body.radius-modern {
+    --r-xs: 6px;
+    --r-sm: 10px;
+    --r-md: 15px;
+    --r-lg: 22px;
+    --radius-item: var(--r-sm);
+    --radius-card: var(--r-md);
+    --radius-shell: var(--r-lg);
+    --radius-w: var(--r-lg);
+    --radius-btn: 999px;
+}
+
+body.radius-capsule,
+body.radius-soft {
+    --r-xs: 10px;
+    --r-sm: 14px;
+    --r-md: 22px;
+    --r-lg: 28px;
+    --radius-item: var(--r-sm);
+    --radius-card: var(--r-md);
+    --radius-shell: var(--r-lg);
+    --radius-w: var(--r-lg);
+    --radius-btn: 999px;
+}
+
+/* ── Calibrated Light Mode Base Tokens ── */
+body.mode-light {
+    --bg-canvas: #ECEFF4;
+    --bg-glass-1: rgba(247, 248, 252, 0.92);
+    --bg-glass-2: rgba(238, 242, 248, 0.96);
+    --bg-glass-3: rgba(226, 232, 240, 0.98);
+    --surface-elevated: #FFFFFF;
+
+    --bg-card: rgba(15, 23, 42, 0.045);
+    --bg-card-hover: rgba(15, 23, 42, 0.09);
+    --bg-inset: rgba(15, 23, 42, 0.06);
+
+    --text-1: #0F172A;
+    --text-2: #475569;
+    --text-disabled: #748192;
+
+    --state-success: #047857;
+    --state-warning: #B45309;
+    --state-danger: #BE123C;
+    --state-info: #1D4ED8;
+
+    --border-subtle: rgba(15, 23, 42, 0.10);
+    --border-strong: rgba(15, 23, 42, 0.18);
+    --border-rim: var(--border-strong);
+
+    --shadow-shell: 0 18px 44px rgba(15, 23, 42, 0.14), 0 4px 14px rgba(15, 23, 42, 0.08);
+    --shadow-w: 0 18px 44px rgba(15, 23, 42, 0.14), 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+/* ── Light Mode Visual Style Overrides (Nordic Frost, Alabaster Sis, Frosted Quartz, Bento Silk, Warm Latte) ── */
+
+/* 1. Light + Liquid Glass (Nordic Frost, Alabaster Sis) */
+body.mode-light.style-liquid-glass {
+    --border-subtle: rgba(15, 23, 42, 0.11);
+    --border-strong: rgba(15, 23, 42, 0.18);
+    --border-rim: var(--border-strong);
+    --shadow-shell:
+        0 18px 44px rgba(15, 23, 42, 0.14),
+        0 4px 14px rgba(15, 23, 42, 0.08),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.92),
+        inset 0 -1px 0 rgba(15, 23, 42, 0.06);
+}
+body.mode-light.style-liquid-glass .glass-shell {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.18) 38%, transparent 70%),
+        radial-gradient(ellipse 68% 54% at 20% 0%, rgba(var(--a1-rgb), 0.11), transparent 65%),
+        radial-gradient(ellipse 52% 45% at 86% 100%, rgba(var(--a2-rgb), 0.08), transparent 64%),
+        linear-gradient(165deg, var(--bg-glass-1), var(--bg-glass-2));
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-shell);
+}
+body.mode-light.style-liquid-glass .pill-btn:not(.accent):not(.subtle) {
+    background: rgba(255, 255, 255, 0.72);
+    border-color: var(--border-subtle);
+}
+body.mode-light.style-liquid-glass .pill-btn:not(.accent):not(.subtle):hover {
+    background: rgba(255, 255, 255, 0.94);
+    border-color: var(--border-strong);
+}
+
+/* 2. Light + Spatial Vision (Frosted Quartz) */
+body.mode-light.style-spatial-vision {
+    --border-subtle: rgba(15, 23, 42, 0.12);
+    --border-strong: rgba(15, 23, 42, 0.19);
+    --border-rim: var(--border-strong);
+    --shadow-shell:
+        0 18px 44px rgba(15, 23, 42, 0.14),
+        0 4px 14px rgba(15, 23, 42, 0.08),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
+        inset 0 -1px 0 rgba(15, 23, 42, 0.06);
+}
+body.mode-light.style-spatial-vision .glass-shell {
+    background:
+        radial-gradient(ellipse 84% 58% at 50% 0%, rgba(255, 255, 255, 0.72), transparent 64%),
+        radial-gradient(ellipse 64% 55% at 15% 100%, rgba(var(--a1-rgb), 0.12), transparent 62%),
+        radial-gradient(ellipse 60% 55% at 88% 100%, rgba(var(--a2-rgb), 0.10), transparent 62%),
+        linear-gradient(160deg, var(--bg-glass-1), var(--bg-glass-2));
+    border: 1.5px solid var(--border-strong);
+    box-shadow: var(--shadow-shell);
+}
+body.mode-light.style-spatial-vision .pill-btn:not(.accent):not(.subtle) {
+    background: rgba(255, 255, 255, 0.74);
+    border: 1px solid var(--border-subtle);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+body.mode-light.style-spatial-vision .pill-btn:not(.accent):not(.subtle):hover {
+    background: #FFFFFF;
+    border-color: var(--border-strong);
+}
+body.mode-light.style-spatial-vision .pill-btn.accent {
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+    color: var(--accent-ink);
+    border-color: transparent;
+    box-shadow: 0 6px 16px -4px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+body.mode-light.style-spatial-vision .micro-btn:not(.active) {
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid var(--border-subtle);
+}
+body.mode-light.style-spatial-vision .micro-btn:hover {
+    background: #FFFFFF;
+    border-color: var(--border-strong);
+}
+
+/* 3. Light + Bento Silk (Bento Silk, Warm Latte) */
+body.mode-light.style-bento-silk {
+    --border-subtle: rgba(15, 23, 42, 0.11);
+    --border-strong: rgba(15, 23, 42, 0.18);
+    --border-rim: var(--border-strong);
+    --shadow-shell:
+        0 18px 44px rgba(15, 23, 42, 0.14),
+        0 4px 14px rgba(15, 23, 42, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+body.mode-light.style-bento-silk .glass-shell {
+    background: linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2));
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-shell);
+}
+body.mode-light.style-bento-silk .pill-btn:not(.accent):not(.subtle) {
+    background: rgba(255, 255, 255, 0.86);
+    border-color: var(--border-subtle);
+}
+body.mode-light.style-bento-silk .pill-btn:not(.accent):not(.subtle):hover {
+    background: #FFFFFF;
+    border-color: var(--border-strong);
+}
+body.mode-light.style-bento-silk .micro-btn:not(.active) {
+    background: rgba(255, 255, 255, 0.80);
+    border-color: var(--border-subtle);
+}
+
+/* 4. Light + Linear Precision */
+body.mode-light.style-linear-precision {
+    --border-subtle: rgba(15, 23, 42, 0.12);
+    --border-strong: rgba(15, 23, 42, 0.20);
+    --border-rim: var(--border-strong);
+    --shadow-shell:
+        0 18px 44px rgba(15, 23, 42, 0.14),
+        0 4px 14px rgba(15, 23, 42, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+body.mode-light.style-linear-precision .glass-shell {
+    background: var(--bg-glass-1);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--shadow-shell);
+}
+body.mode-light.style-linear-precision .pill-btn:not(.accent):not(.subtle) {
+    background: rgba(255, 255, 255, 0.78);
+    border-color: var(--border-subtle);
+}
+body.mode-light.style-linear-precision .pill-btn:not(.accent):not(.subtle):hover {
+    background: #FFFFFF;
+    border-color: var(--border-strong);
+}
+body.mode-light.style-linear-precision .pill-btn.accent {
+    border-color: transparent;
+}
+body.mode-light.style-linear-precision .micro-btn:not(.active) {
+    background: rgba(255, 255, 255, 0.72);
+    border-color: var(--border-subtle);
+}
+
+/* 5. Light Fallbacks for Mono Matrix, Cyber HUD & High Contrast */
+body.mode-light.style-mono-matrix {
+    --shadow-shell: 0 18px 44px rgba(15, 23, 42, 0.14), 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+body.mode-light.style-mono-matrix .glass-shell {
+    background:
+        radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+        linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2));
+    background-size: 14px 14px, 100% 100%;
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-shell);
+}
+body.mode-light.style-cyber-prism {
+    --shadow-shell: 0 18px 44px rgba(15, 23, 42, 0.14), 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+body.mode-light.style-cyber-prism .glass-shell {
+    box-shadow: var(--shadow-shell);
+}
+body.mode-light.style-high-contrast .glass-shell {
+    background: var(--bg-glass-1);
+    border: 2px solid var(--border-strong);
+    box-shadow: none;
+}
+
+/* ── Shared Base Typography & Scrollbars ── */
+.num { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* ── Unified Flagship OmniSearch Surface Styles (Shared by Crown & Dock) ── */
+.aurora-omni {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.aurora-omni .omni-input-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+    background: var(--bg-inset);
+    border: 1.5px solid var(--accent-ring);
+    border-radius: var(--r-md);
+    padding: 9px 12px;
+    box-shadow: 0 0 0 3px rgba(var(--a1-rgb), 0.10);
+    transition: border-color 0.14s var(--ease), box-shadow 0.14s var(--ease);
+}
+
+.aurora-omni .omni-input-wrap:focus-within {
+    border-color: var(--accent-1);
+    box-shadow: 0 0 0 3px rgba(var(--a1-rgb), 0.22);
+}
+
+.aurora-omni .omni-input-wrap input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text-1);
+    font-family: var(--font);
+    font-size: var(--fs-md);
+    font-weight: 500;
+    user-select: text;
+}
+
+.aurora-omni .omni-input-wrap input::placeholder {
+    color: var(--text-2);
+    opacity: 0.78;
+}
+
+.aurora-omni .omni-filters {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+
+.aurora-omni .omni-chip {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    color: var(--text-2);
+    font-family: var(--font);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s var(--ease), color 0.12s var(--ease), border-color 0.12s var(--ease);
+}
+
+.aurora-omni .omni-chip:hover {
+    color: var(--text-1);
+    border-color: var(--border-strong);
+    background: var(--bg-card-hover);
+}
+
+.aurora-omni .omni-chip.active {
+    background: var(--accent-soft);
+    border-color: var(--accent-ring);
+    color: var(--accent-1);
+}
+
+.aurora-omni .omni-scroll-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    max-height: 312px;
+    overflow-y: auto;
+    padding-right: 3px;
+    padding-bottom: 12px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 16px), transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 16px), transparent 100%);
+}
+
+.aurora-omni .omni-smart-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: linear-gradient(135deg, rgba(var(--a1-rgb), 0.16), rgba(var(--a2-rgb), 0.10));
+    border: 1.5px solid var(--accent-ring);
+    cursor: pointer;
+    transition: border-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
+}
+
+.aurora-omni .omni-smart-card.sel,
+.aurora-omni .omni-smart-card:hover {
+    border-color: var(--accent-1);
+    box-shadow: 0 0 0 2px rgba(var(--a1-rgb), 0.28);
+}
+
+.aurora-omni .omni-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.aurora-omni .omni-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+    padding: 7px 10px;
+    border-radius: var(--r-sm);
+    background: var(--bg-card);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background 0.11s var(--ease), border-color 0.11s var(--ease), box-shadow 0.11s var(--ease);
+}
+
+.aurora-omni .omni-row:hover {
+    background: var(--bg-card-hover);
+    border-color: var(--border-subtle);
+}
+
+.aurora-omni .omni-row.sel {
+    background: var(--accent-soft);
+    border-color: var(--accent-1);
+    box-shadow: 0 0 0 1.5px rgba(var(--a1-rgb), 0.30);
+}
+
+.aurora-omni .omni-row img,
+.aurora-omni .omni-app-card img {
+    width: 22px;
+    height: 22px;
+    border-radius: var(--r-xs);
+    flex-shrink: 0;
+    object-fit: contain;
+}
+
+.aurora-omni .omni-row-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.aurora-omni .omni-act-btn {
+    height: 22px;
+    padding: 0 7px;
+    border-radius: var(--r-xs);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-inset);
+    color: var(--text-2);
+    font-family: var(--font);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    opacity: 0.82;
+    transition: opacity 0.12s, background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.aurora-omni .omni-row:hover .omni-act-btn,
+.aurora-omni .omni-row.sel .omni-act-btn,
+.aurora-omni .omni-smart-card:hover .omni-act-btn,
+.aurora-omni .omni-smart-card.sel .omni-act-btn {
+    opacity: 1;
+}
+
+.aurora-omni .omni-act-btn:hover {
+    background: var(--accent-soft);
+    color: var(--accent-1);
+    border-color: var(--accent-ring);
+}
+
+.aurora-omni .omni-act-btn.danger:hover {
+    background: rgba(251, 113, 133, 0.16);
+    color: var(--state-danger);
+    border-color: var(--state-danger);
+}
+
+.aurora-omni .omni-act-btn.danger.armed {
+    background: rgba(251, 113, 133, 0.24);
+    color: var(--state-danger);
+    border-color: var(--state-danger);
+    opacity: 1;
+}
+
+.aurora-omni .omni-grid-lbl {
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-2);
+    padding: 2px 2px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.aurora-omni .omni-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(154px, 1fr));
+    gap: 6px;
+}
+
+.aurora-omni .omni-app-card {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: var(--r-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    cursor: pointer;
+    transition: background 0.12s var(--ease), border-color 0.12s var(--ease), box-shadow 0.12s var(--ease);
+}
+
+.aurora-omni .omni-app-card:hover {
+    background: var(--bg-card-hover);
+    border-color: var(--border-strong);
+}
+
+.aurora-omni .omni-app-card.sel {
+    background: var(--accent-soft);
+    border-color: var(--accent-1);
+    box-shadow: 0 0 0 1.5px rgba(var(--a1-rgb), 0.32);
+}
+
+.aurora-omni .omni-app-card .pin-mini {
+    opacity: 0;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--r-xs);
+    border: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-inset);
+    color: var(--text-2);
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: opacity 0.12s, color 0.12s;
+}
+
+.aurora-omni .omni-app-card:hover .pin-mini,
+.aurora-omni .omni-app-card.sel .pin-mini,
+.aurora-omni .omni-app-card .pin-mini.pinned {
+    opacity: 1;
+}
+
+.aurora-omni .omni-app-card .pin-mini.pinned,
+.aurora-omni .omni-app-card .pin-mini:hover {
+    color: var(--accent-1);
+}
+
+.aurora-omni .omni-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+    font-size: var(--fs-xs);
+    color: var(--text-2);
+}
+
+.aurora-omni .omni-kbd {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: var(--r-xs);
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-2);
+}
+
+.aurora-omni .omni-swatch {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--r-xs);
+    border: 1px solid var(--border-strong);
+    flex-shrink: 0;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.aurora-omni .omni-empty {
+    padding: 18px 10px;
+    text-align: center;
+    font-size: var(--fs-base);
+    color: var(--text-2);
+}
