@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.3.5)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.0)'
         required: true
-        default: '8.3.5'
+        default: '8.4.0'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.3.5: Microsoft Teams ve desteklenen uygulamalar için 10 durumlu canlı Dock durum rozeti (Çevrimiçi, Dışarıda, Meşgul, Toplantıda, Çağrıda, Sunum Yapıyor, Rahatsız Etmeyin, Hemen Dönecek, Ofis Dışında, Çevrimdışı), sıfır-boşta-yük önbellekli PID takibi, gizlilik sensörü toplantı netleştirmesi, canlı hover durum hapı ve Ayarlar anahtarı eklendi.'
+        default: 'Project Aurora v8.4.0: 6-crate Saf Rust mimarisi, paylaşımlı UI temeli (tokens.css/common.js/omni.js), 14 WCAG AA+/AAA tema, 6 uyumlu kabuk mimarisi, 19 masaüstü & 15 Dock widgetı ve kapsamlı güvenlik/kararlılık sertleştirmesi.'
 
 permissions:
   contents: write
