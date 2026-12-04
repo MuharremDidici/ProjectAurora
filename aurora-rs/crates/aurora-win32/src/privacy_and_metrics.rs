@@ -300,6 +300,21 @@ pub fn compute_net_mbps(
     )
 }
 
+const IF_FLAG_HARDWARE_INTERFACE: u8 = 0x01;
+const IF_FLAG_FILTER_INTERFACE: u8 = 0x02;
+
+/// Returns `true` only for active, non-loopback, non-tunnel hardware NIC rows,
+/// excluding NDIS filter/virtual overlay layers that duplicate physical NIC octets.
+pub(crate) fn should_count_interface_row(oper_up: bool, if_type: u32, flags_bitfield: u8) -> bool {
+    let is_hardware = (flags_bitfield & IF_FLAG_HARDWARE_INTERFACE) != 0;
+    let is_filter = (flags_bitfield & IF_FLAG_FILTER_INTERFACE) != 0;
+    oper_up
+        && if_type != IF_TYPE_SOFTWARE_LOOPBACK
+        && if_type != IF_TYPE_TUNNEL
+        && is_hardware
+        && !is_filter
+}
+
 fn read_active_interface_octets() -> Option<(u64, u64)> {
     unsafe {
         let mut table_ptr: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
@@ -311,10 +326,11 @@ fn read_active_interface_octets() -> Option<(u64, u64)> {
         let mut total_in = 0u64;
         let mut total_out = 0u64;
         for row in rows {
-            if row.OperStatus == IfOperStatusUp
-                && row.Type != IF_TYPE_SOFTWARE_LOOPBACK
-                && row.Type != IF_TYPE_TUNNEL
-            {
+            if should_count_interface_row(
+                row.OperStatus == IfOperStatusUp,
+                row.Type,
+                row.InterfaceAndOperStatusFlags._bitfield,
+            ) {
                 total_in = total_in.saturating_add(row.InOctets);
                 total_out = total_out.saturating_add(row.OutOctets);
             }
@@ -992,5 +1008,31 @@ mod tests {
         assert_eq!(extract_exe_stem("/opt/app/spotify.exe"), "spotify");
         assert_eq!(extract_exe_stem("notepad"), "notepad");
         assert!(!is_safe_to_terminate(extract_exe_stem(r"C:\Windows\explorer.exe")));
+    }
+
+    #[test]
+    fn should_count_interface_row_excludes_ndis_filters_virtual_loopback_tunnel_and_down() {
+        const IF_TYPE_ETHERNET_CSMACD: u32 = 6;
+        const IF_TYPE_IEEE80211: u32 = 71;
+
+        // Hardware Ethernet / Wi-Fi NICs (HardwareInterface=1, FilterInterface=0) -> counted
+        assert!(should_count_interface_row(true, IF_TYPE_ETHERNET_CSMACD, 0x01));
+        assert!(should_count_interface_row(true, IF_TYPE_IEEE80211, 0x05)); // Hardware + ConnectorPresent
+
+        // NDIS light-weight filter / overlay layers -> excluded even when HardwareInterface is set
+        assert!(!should_count_interface_row(true, IF_TYPE_ETHERNET_CSMACD, 0x02)); // FilterInterface only
+        assert!(!should_count_interface_row(true, IF_TYPE_ETHERNET_CSMACD, 0x03)); // Hardware + Filter
+        assert!(!should_count_interface_row(true, IF_TYPE_IEEE80211, 0x07)); // Hardware + Filter + ConnectorPresent
+
+        // Non-hardware virtual interfaces -> excluded
+        assert!(!should_count_interface_row(true, IF_TYPE_ETHERNET_CSMACD, 0x00));
+        assert!(!should_count_interface_row(true, IF_TYPE_ETHERNET_CSMACD, 0x04)); // ConnectorPresent only
+
+        // Loopback & tunnel -> excluded even if hardware flag is set
+        assert!(!should_count_interface_row(true, IF_TYPE_SOFTWARE_LOOPBACK, 0x01));
+        assert!(!should_count_interface_row(true, IF_TYPE_TUNNEL, 0x01));
+
+        // Down interface -> excluded
+        assert!(!should_count_interface_row(false, IF_TYPE_ETHERNET_CSMACD, 0x01));
     }
 }
