@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::BufReader;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -6,6 +6,7 @@ use std::sync::Arc;
 use aurora_core::{InstalledAppEntry, LanQrShareInfo, PhysicalRect, WeatherHourEntry, WeatherSnapshot};
 use chrono::Timelike;
 use qrcode::QrCode;
+use serde::{Deserialize, Serialize};
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Security::Cryptography::CryptographicBuffer;
@@ -384,8 +385,11 @@ impl LanQrShareServer {
             .to_string();
         let size_label = format_size(meta.len());
         let lan_ip = detect_lan_ipv4().unwrap_or_else(|| "127.0.0.1".into());
+        let bind_addr = format!("{lan_ip}:0");
         let server = Arc::new(
-            tiny_http::Server::http("0.0.0.0:0").map_err(|e| anyhow::anyhow!("{e}"))?,
+            tiny_http::Server::http(&bind_addr)
+                .or_else(|_| tiny_http::Server::http("0.0.0.0:0"))
+                .map_err(|e| anyhow::anyhow!("{e}"))?,
         );
         let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(8787);
         let token = generate_csprng_token_128bit()?;
@@ -538,10 +542,11 @@ pub fn zip_shelf_files(paths: &[String], out_zip: &Path) -> anyhow::Result<u64> 
     for p in paths {
         let path = Path::new(p);
         if path.is_file() {
-            if let Ok(bytes) = std::fs::read(path) {
+            if let Ok(src) = std::fs::File::open(path) {
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("dosya");
                 zip.start_file(name, opts)?;
-                zip.write_all(&bytes)?;
+                let mut reader = BufReader::new(src);
+                std::io::copy(&mut reader, &mut zip)?;
             }
         }
     }
@@ -635,9 +640,107 @@ fn wmo_code_to_tr(code: i64) -> &'static str {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeatherCityCandidate {
+    pub name: String,
+    pub country: String,
+    pub admin1: String,
+    pub lat: f64,
+    pub lon: f64,
+}
+
+fn percent_encode_query(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.as_bytes() {
+        let b = *byte;
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+pub fn parse_open_meteo_geocoding(json: &serde_json::Value) -> Vec<WeatherCityCandidate> {
+    let Some(arr) = json.get("results").and_then(|r| r.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let Some(name) = item.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        let Some(lat) = item.get("latitude").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) else {
+            continue;
+        };
+        let Some(lon) = item.get("longitude").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) else {
+            continue;
+        };
+        let country = item
+            .get("country")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let admin1 = item
+            .get("admin1")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        out.push(WeatherCityCandidate {
+            name: name.to_string(),
+            country,
+            admin1,
+            lat,
+            lon,
+        });
+    }
+    out
+}
+
+pub fn search_weather_city(query: &str) -> Result<Vec<WeatherCityCandidate>, String> {
+    let q = query.trim();
+    if q.chars().count() < 2 {
+        return Ok(Vec::new());
+    }
+    let encoded = percent_encode_query(q);
+    let url = format!(
+        "https://geocoding-api.open-meteo.com/v1/search?name={encoded}&count=6&language=tr&format=json"
+    );
+    let resp = ureq::get(&url)
+        .timeout(std::time::Duration::from_secs(6))
+        .call()
+        .map_err(|e| format!("Şehir araması başarısız: {e}"))?;
+    let json = resp
+        .into_json::<serde_json::Value>()
+        .map_err(|e| format!("Şehir yanıtı okunamadı: {e}"))?;
+    Ok(parse_open_meteo_geocoding(&json))
+}
+
 pub fn parse_open_meteo_weather(json: &serde_json::Value, current_hour: u32) -> WeatherSnapshot {
+    parse_open_meteo_weather_for_city(json, current_hour, "İstanbul")
+}
+
+pub fn parse_open_meteo_weather_for_city(
+    json: &serde_json::Value,
+    current_hour: u32,
+    city_name: &str,
+) -> WeatherSnapshot {
+    let resolved_city = if city_name.trim().is_empty() {
+        "İstanbul"
+    } else {
+        city_name.trim()
+    };
     let Some(temp) = json["current"]["temperature_2m"].as_f64() else {
-        return WeatherSnapshot::default();
+        return WeatherSnapshot {
+            city: resolved_city.to_string(),
+            condition_tr: "Veri alınamadı".into(),
+            valid: false,
+            ..Default::default()
+        };
     };
     let code = json["current"]["weather_code"].as_i64().unwrap_or(0);
     let feels_like_c = json["current"]["apparent_temperature"]
@@ -686,7 +789,7 @@ pub fn parse_open_meteo_weather(json: &serde_json::Value, current_hour: u32) -> 
     }
 
     WeatherSnapshot {
-        city: "İstanbul".into(),
+        city: resolved_city.to_string(),
         temp_c: temp as f32,
         condition_tr: wmo_code_to_tr(code).into(),
         valid: true,
@@ -697,16 +800,41 @@ pub fn parse_open_meteo_weather(json: &serde_json::Value, current_hour: u32) -> 
     }
 }
 
-pub fn fetch_live_weather() -> WeatherSnapshot {
-    let url = "https://api.open-meteo.com/v1/forecast?latitude=41.01&longitude=28.97&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,weather_code&forecast_days=1&timezone=auto";
-    let Ok(resp) = ureq::get(url).timeout(std::time::Duration::from_secs(6)).call() else {
-        return WeatherSnapshot::default();
+pub fn fetch_live_weather(city_name: &str, lat: f64, lon: f64) -> WeatherSnapshot {
+    let resolved_city = if city_name.trim().is_empty() {
+        "İstanbul"
+    } else {
+        city_name.trim()
+    };
+    let (resolved_lat, resolved_lon) = if lat.is_finite() && lon.is_finite() {
+        (lat.clamp(-90.0, 90.0), lon.clamp(-180.0, 180.0))
+    } else {
+        (41.01, 28.97)
+    };
+    let url = format!(
+        "https://api.open-meteo.com/v1/forecast?latitude={resolved_lat:.4}&longitude={resolved_lon:.4}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,weather_code&forecast_days=2&timezone=auto"
+    );
+    let resp = match ureq::get(&url).timeout(std::time::Duration::from_secs(6)).call() {
+        Ok(r) => r,
+        Err(_) => {
+            return WeatherSnapshot {
+                city: resolved_city.to_string(),
+                condition_tr: "Bağlantı hatası".into(),
+                valid: false,
+                ..Default::default()
+            };
+        }
     };
     let Ok(json) = resp.into_json::<serde_json::Value>() else {
-        return WeatherSnapshot::default();
+        return WeatherSnapshot {
+            city: resolved_city.to_string(),
+            condition_tr: "Veri alınamadı".into(),
+            valid: false,
+            ..Default::default()
+        };
     };
     let cur_hour = chrono::Local::now().hour();
-    parse_open_meteo_weather(&json, cur_hour)
+    parse_open_meteo_weather_for_city(&json, cur_hour, resolved_city)
 }
 
 fn detect_lan_ipv4_adapters() -> Option<String> {
@@ -835,9 +963,8 @@ mod tests {
         let info = srv.start_sharing(&file_path).expect("QR server starts for file");
         let without_scheme = info.url.trim_start_matches("http://");
         let (host_port, req_path) = without_scheme.split_once('/').unwrap();
-        let port: u16 = host_port.rsplit(':').next().unwrap().parse().unwrap();
         let req_path = format!("/{req_path}");
-        let addr = format!("127.0.0.1:{port}");
+        let addr = host_port.to_string();
 
         // Wrong method -> 405
         {
@@ -876,6 +1003,79 @@ mod tests {
         }
         assert_eq!(srv.download_count(), 1);
         srv.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn weather_city_geocoding_and_midnight_crossing_error_states() {
+        let geo_json = serde_json::json!({
+            "results": [
+                {
+                    "name": "Ankara",
+                    "latitude": 39.92,
+                    "longitude": 32.85,
+                    "country": "Türkiye",
+                    "admin1": "Ankara"
+                },
+                {
+                    "name": "BrokenNoCoords"
+                }
+            ]
+        });
+        let cities = parse_open_meteo_geocoding(&geo_json);
+        assert_eq!(cities.len(), 1);
+        assert_eq!(cities[0].name, "Ankara");
+        assert_eq!(cities[0].country, "Türkiye");
+        assert!((cities[0].lat - 39.92).abs() < 0.001);
+
+        assert!(parse_open_meteo_geocoding(&serde_json::json!({})).is_empty());
+        assert_eq!(percent_encode_query("İzmir Çeşme"), "%C4%B0zmir%20%C3%87e%C5%9Fme");
+
+        // Error state when temperature_2m missing
+        let bad = parse_open_meteo_weather_for_city(&serde_json::json!({}), 12, "Ankara");
+        assert!(!bad.valid);
+        assert_eq!(bad.city, "Ankara");
+        assert_eq!(bad.condition_tr, "Veri alınamadı");
+
+        // Midnight crossing with 2 days of hourly entries
+        let mut times = Vec::new();
+        let mut temps = Vec::new();
+        let mut codes = Vec::new();
+        for day in 1..=2u32 {
+            for h in 0..24u32 {
+                times.push(format!("2026-12-0{day}T{h:02}:00"));
+                temps.push(8.0 + h as f64);
+                codes.push(0);
+            }
+        }
+        let sample = serde_json::json!({
+            "current": { "temperature_2m": 12.0, "weather_code": 0 },
+            "hourly": { "time": times, "temperature_2m": temps, "weather_code": codes }
+        });
+        let w = parse_open_meteo_weather_for_city(&sample, 22, "İzmir");
+        assert!(w.valid);
+        assert_eq!(w.city, "İzmir");
+        assert_eq!(w.hourly_forecast.len(), 6);
+        assert_eq!(w.hourly_forecast[0].hour, "22:00");
+        assert_eq!(w.hourly_forecast[2].hour, "00:00");
+        assert_eq!(w.hourly_forecast[5].hour, "03:00");
+    }
+
+    #[test]
+    fn zip_shelf_files_streams_large_or_multiple_files() {
+        let dir = std::env::temp_dir().join(format!("aurora_zip_stream_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let f1 = dir.join("a.txt");
+        let f2 = dir.join("b.bin");
+        std::fs::write(&f1, b"hello stream zip").unwrap();
+        std::fs::write(&f2, vec![42u8; 64 * 1024]).unwrap();
+        let out = dir.join("out.zip");
+        let bytes = zip_shelf_files(
+            &[f1.to_string_lossy().to_string(), f2.to_string_lossy().to_string()],
+            &out,
+        )
+        .expect("zip_shelf_files should succeed");
+        assert!(bytes > 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

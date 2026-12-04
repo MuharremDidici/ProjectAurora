@@ -7,6 +7,14 @@ use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, Ge
 
 const DRIVE_FIXED_TYPE: u32 = 3;
 
+fn describe_ureq_error(err: &ureq::Error) -> String {
+    match err {
+        ureq::Error::Status(429, _) => "HTTP 429".into(),
+        ureq::Error::Status(code, _) => format!("HTTP {code}"),
+        ureq::Error::Transport(_) => "Çevrimdışı".into(),
+    }
+}
+
 /// Opt-in public FX & Crypto market snapshot (`USD/TRY`, `EUR/TRY`, `BTC/USD`).
 /// Only invoked when the user has enabled a `market` Dock or Desktop widget.
 pub fn fetch_market_snapshot() -> Option<MarketSnapshot> {
@@ -16,53 +24,68 @@ pub fn fetch_market_snapshot() -> Option<MarketSnapshot> {
         .user_agent("ProjectAurora/4.1")
         .build();
 
+    let hhmm = chrono::Local::now().format("%H:%M").to_string();
     let mut snap = MarketSnapshot {
-        updated_at_hhmm: chrono::Local::now().format("%H:%M").to_string(),
+        updated_at_hhmm: hhmm.clone(),
         ..Default::default()
     };
+    let mut last_error: Option<String> = None;
 
     // 1. USD/TRY & EUR/TRY from open.er-api.com (keyless public endpoint)
-    if let Ok(resp) = agent.get("https://open.er-api.com/v6/latest/USD").call() {
-        if let Ok(v) = resp.into_json::<Value>() {
-            if let Some(rates) = v.get("rates").and_then(|r| r.as_object()) {
-                let try_per_usd = rates.get("TRY").and_then(|x| x.as_f64()).unwrap_or(0.0);
-                let eur_per_usd = rates.get("EUR").and_then(|x| x.as_f64()).unwrap_or(0.0);
-                if try_per_usd > 1.0 {
-                    snap.usd_try = (try_per_usd * 100.0).round() / 100.0;
-                    if eur_per_usd > 0.1 {
-                        snap.eur_try = ((try_per_usd / eur_per_usd) * 100.0).round() / 100.0;
+    match agent.get("https://open.er-api.com/v6/latest/USD").call() {
+        Ok(resp) => {
+            if let Ok(v) = resp.into_json::<Value>() {
+                if let Some(rates) = v.get("rates").and_then(|r| r.as_object()) {
+                    let try_per_usd = rates.get("TRY").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                    let eur_per_usd = rates.get("EUR").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                    if try_per_usd > 1.0 {
+                        snap.usd_try = (try_per_usd * 100.0).round() / 100.0;
+                        if eur_per_usd > 0.1 {
+                            snap.eur_try = ((try_per_usd / eur_per_usd) * 100.0).round() / 100.0;
+                        }
+                        snap.valid = true;
                     }
-                    snap.valid = true;
                 }
             }
+        }
+        Err(ref e) => {
+            last_error = Some(describe_ureq_error(e));
         }
     }
 
     // 2. BTC/USD + 24h change from CoinGecko simple price (keyless public endpoint)
-    if let Ok(resp) = agent
+    match agent
         .get("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_change=true")
         .call()
     {
-        if let Ok(v) = resp.into_json::<Value>() {
-            if let Some(btc) = v.get("bitcoin") {
-                if let Some(usd) = btc.get("usd").and_then(|x| x.as_f64()) {
-                    snap.btc_usd = usd.round();
-                    snap.btc_change_24h = btc
-                        .get("usd_24h_change")
-                        .and_then(|x| x.as_f64())
-                        .map(|c| (c * 10.0).round() / 10.0)
-                        .unwrap_or(0.0);
-                    snap.valid = true;
+        Ok(resp) => {
+            if let Ok(v) = resp.into_json::<Value>() {
+                if let Some(btc) = v.get("bitcoin") {
+                    if let Some(usd) = btc.get("usd").and_then(|x| x.as_f64()) {
+                        snap.btc_usd = usd.round();
+                        snap.btc_change_24h = btc
+                            .get("usd_24h_change")
+                            .and_then(|x| x.as_f64())
+                            .map(|c| (c * 10.0).round() / 10.0)
+                            .unwrap_or(0.0);
+                        snap.valid = true;
+                    }
                 }
             }
         }
+        Err(ref e) => {
+            let err_label = describe_ureq_error(e);
+            if snap.valid {
+                snap.updated_at_hhmm = format!("{hhmm} · {err_label}");
+            }
+            last_error = Some(err_label);
+        }
     }
 
-    if snap.valid {
-        Some(snap)
-    } else {
-        None
+    if !snap.valid {
+        snap.updated_at_hhmm = last_error.unwrap_or_else(|| "Çevrimdışı".into());
     }
+    Some(snap)
 }
 
 /// Fast local-only probe (400ms timeout) for running Ollama (`:11434`) & LM Studio (`:1234`) instances.

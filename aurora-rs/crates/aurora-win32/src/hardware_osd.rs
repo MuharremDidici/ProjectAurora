@@ -6,6 +6,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_MENU,
@@ -13,9 +14,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetMessageW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindowVisible, PostMessageW, PostThreadMessageW,
-    SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, SW_HIDE,
-    WH_KEYBOARD_LL, WM_APP, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    GetWindowThreadProcessId, IsWindowVisible, PeekMessageW, PostMessageW, PostThreadMessageW,
+    SetWindowsHookExW, ShowWindowAsync, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE,
+    SW_HIDE, WH_KEYBOARD_LL, WM_APP, WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 use crate::windows_catalog::query_process_image;
@@ -202,11 +203,14 @@ impl LowLevelKeyboardHook {
             .name("aurora-kbd-hook".into())
             .spawn(move || unsafe {
                 let tid = GetCurrentThreadId();
+                // Create the Win32 thread message queue upfront so stop()'s PostThreadMessageW(WM_QUIT)
+                // can never race ahead of GetMessageW and get dropped.
+                let mut msg = MSG::default();
+                let _ = PeekMessageW(&mut msg, HWND::default(), 0, 0, PM_NOREMOVE);
                 let hhook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_kbd_proc), None, 0).ok();
                 let ok = hhook.is_some_and(|h| !h.0.is_null());
                 let _ = ready_tx.send((tid, ok));
                 if let Some(h) = hhook.filter(|h| !h.0.is_null()) {
-                    let mut msg = MSG::default();
                     while GetMessageW(&mut msg, None, 0, 0).0 > 0 {}
                     let _ = UnhookWindowsHookEx(h);
                 }
@@ -510,13 +514,15 @@ pub fn try_suppress_win11_shell_overlay(
             return None;
         }
         let w_rect = PhysicalRect::new(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top);
+        let dpi = GetDpiForWindow(hwnd);
+        let dpi_scale = if dpi >= 96 { dpi as f32 / 96.0 } else { 1.0 };
 
-        if suppress_osd && is_compact_osd_geometry(w_rect, monitors) {
-            let _ = ShowWindow(hwnd, SW_HIDE);
+        if suppress_osd && is_compact_osd_geometry_scaled(w_rect, monitors, dpi_scale) {
+            let _ = ShowWindowAsync(hwnd, SW_HIDE);
             return Some("osd");
         }
-        if suppress_toasts && is_native_toast_banner_match(&title, w_rect, monitors) {
-            let _ = ShowWindow(hwnd, SW_HIDE);
+        if suppress_toasts && is_native_toast_banner_match_scaled(&title, w_rect, monitors, dpi_scale) {
+            let _ = ShowWindowAsync(hwnd, SW_HIDE);
             return Some("toast");
         }
     }
@@ -524,7 +530,21 @@ pub fn try_suppress_win11_shell_overlay(
 }
 
 pub fn is_compact_osd_geometry(r: PhysicalRect, monitors: &[PhysicalRect]) -> bool {
-    if r.width < 110 || r.width > 520 || r.height < 36 || r.height > 155 {
+    is_compact_osd_geometry_scaled(r, monitors, 1.0)
+}
+
+pub fn is_compact_osd_geometry_scaled(
+    r: PhysicalRect,
+    monitors: &[PhysicalRect],
+    dpi_scale: f32,
+) -> bool {
+    let scale = dpi_scale.clamp(1.0, 4.0);
+    let scale_px = |v: i32| ((v as f32) * scale).round() as i32;
+    if r.width < scale_px(110)
+        || r.width > scale_px(520)
+        || r.height < scale_px(36)
+        || r.height > scale_px(155)
+    {
         return false;
     }
     let cx = r.x + r.width / 2;
@@ -534,9 +554,9 @@ pub fn is_compact_osd_geometry(r: PhysicalRect, monitors: &[PhysicalRect]) -> bo
             continue;
         }
         let mon_cx = m.x + m.width / 2;
-        let horiz_center = (cx - mon_cx).abs() <= (m.width / 8).max(120);
-        let near_bottom = r.bottom() >= m.bottom() - (m.height / 4).max(160);
-        let near_top = r.y <= m.y + (m.height / 6).max(120);
+        let horiz_center = (cx - mon_cx).abs() <= (m.width / 8).max(scale_px(120));
+        let near_bottom = r.bottom() >= m.bottom() - (m.height / 4).max(scale_px(160));
+        let near_top = r.y <= m.y + (m.height / 6).max(scale_px(120));
         if horiz_center && (near_bottom || near_top) {
             return true;
         }
@@ -545,6 +565,15 @@ pub fn is_compact_osd_geometry(r: PhysicalRect, monitors: &[PhysicalRect]) -> bo
 }
 
 pub fn is_native_toast_banner_match(title: &str, r: PhysicalRect, monitors: &[PhysicalRect]) -> bool {
+    is_native_toast_banner_match_scaled(title, r, monitors, 1.0)
+}
+
+pub fn is_native_toast_banner_match_scaled(
+    title: &str,
+    r: PhysicalRect,
+    monitors: &[PhysicalRect],
+    dpi_scale: f32,
+) -> bool {
     let t = title.trim().to_lowercase();
     // Strictly protect Action Center, Quick Settings, Start Menu, Tray Overflow, Search, Emoji, Clipboard!
     if t.contains("merkezi")
@@ -568,7 +597,13 @@ pub fn is_native_toast_banner_match(title: &str, r: PhysicalRect, monitors: &[Ph
     {
         return false;
     }
-    if r.width < 220 || r.width > 560 || r.height < 64 || r.height > 290 {
+    let scale = dpi_scale.clamp(1.0, 4.0);
+    let scale_px = |v: i32| ((v as f32) * scale).round() as i32;
+    if r.width < scale_px(220)
+        || r.width > scale_px(560)
+        || r.height < scale_px(64)
+        || r.height > scale_px(290)
+    {
         return false;
     }
     let explicit_toast = t.contains("yeni bildirim") || t.contains("new notification");
@@ -578,8 +613,8 @@ pub fn is_native_toast_banner_match(title: &str, r: PhysicalRect, monitors: &[Ph
         if !m.contains(cx, cy) {
             continue;
         }
-        let near_right = r.right() >= m.right() - 120;
-        let near_bottom = r.bottom() >= m.bottom() - 260;
+        let near_right = r.right() >= m.right() - scale_px(120);
+        let near_bottom = r.bottom() >= m.bottom() - scale_px(260);
         if near_right && near_bottom && (explicit_toast || t.is_empty()) {
             return true;
         }
@@ -792,5 +827,19 @@ mod tests {
                 KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY
             );
         }
+    }
+
+    #[test]
+    fn hidpi_scaled_osd_and_toast_geometry_matches_at_200_percent() {
+        let mon_4k = [PhysicalRect::new(0, 0, 3840, 2160)];
+        // At 200% DPI, a 360x110 logical toast is 720x220 physical pixels near bottom-right.
+        let toast_200 = PhysicalRect::new(3840 - 720 - 32, 2160 - 220 - 120, 720, 220);
+        assert!(!is_native_toast_banner_match("", toast_200, &mon_4k));
+        assert!(is_native_toast_banner_match_scaled("", toast_200, &mon_4k, 2.0));
+
+        // At 200% DPI, a 300x90 logical OSD is 600x180 physical pixels centered near bottom.
+        let osd_200 = PhysicalRect::new((3840 - 600) / 2, 2160 - 180 - 120, 600, 180);
+        assert!(!is_compact_osd_geometry(osd_200, &mon_4k));
+        assert!(is_compact_osd_geometry_scaled(osd_200, &mon_4k, 2.0));
     }
 }

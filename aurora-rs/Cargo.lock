@@ -158,6 +158,7 @@ version = "8.3.5"
 dependencies = [
  "anyhow",
  "aurora-core",
+ "aurora-storage",
  "base64",
  "chrono",
  "crossbeam-channel",

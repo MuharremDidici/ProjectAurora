@@ -1,8 +1,10 @@
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Once;
 use aurora_core::{
     compute_appbar_strip_rect_for_arch, compute_dock_reserved_work_area_for_arch, PhysicalRect,
 };
+use serde::{Deserialize, Serialize};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
@@ -12,8 +14,9 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetAsyncKeyState, VK_MENU};
 use windows::Win32::UI::Shell::{
-    SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABM_GETSTATE, ABM_NEW, ABM_QUERYPOS,
-    ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE, ABN_POSCHANGED, ABS_AUTOHIDE, APPBARDATA,
+    SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETSTATE, ABM_NEW,
+    ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, ABM_SETSTATE, ABN_FULLSCREENAPP, ABN_POSCHANGED,
+    ABS_AUTOHIDE, APPBARDATA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, EnumWindows, FindWindowExW, FindWindowW,
@@ -35,6 +38,56 @@ struct DockAppBarSlot {
     hwnd: HWND,
     #[allow(dead_code)]
     callback_msg: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct SavedRectSerde {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct AppBarRecoveryState {
+    original_state: i32,
+    saved_work_areas: HashMap<String, SavedRectSerde>,
+}
+
+fn appbar_recovery_path() -> PathBuf {
+    aurora_storage::aurora_data_dir().join("appbar_recovery.json")
+}
+
+fn persist_recovery_state_to(
+    path: &Path,
+    original_state: i32,
+    saved_work_areas: &HashMap<String, RECT>,
+) {
+    let payload = AppBarRecoveryState {
+        original_state,
+        saved_work_areas: saved_work_areas
+            .iter()
+            .map(|(k, r)| {
+                (
+                    k.clone(),
+                    SavedRectSerde {
+                        left: r.left,
+                        top: r.top,
+                        right: r.right,
+                        bottom: r.bottom,
+                    },
+                )
+            })
+            .collect(),
+    };
+    if let Ok(bytes) = serde_json::to_vec_pretty(&payload) {
+        let _ = aurora_storage::atomic_write_bytes(path, &bytes);
+    }
+}
+
+fn load_recovery_state_from(path: &Path) -> Option<AppBarRecoveryState> {
+    let bytes = std::fs::read(path).ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 /// Strictly UI-thread-owned Native Win32 Multi-Monitor AppBar & Zero-Peek Taskbar Guard.
@@ -95,6 +148,11 @@ impl NativeAppBarManager {
         }
         self.native_suppressed = true;
         self.last_signature = None;
+        persist_recovery_state_to(
+            &appbar_recovery_path(),
+            self.original_state,
+            &self.saved_work_areas,
+        );
     }
 
     pub fn enforce_native_taskbar_suppressed(&self, changed_hwnd: Option<HWND>) {
@@ -156,6 +214,73 @@ impl NativeAppBarManager {
             }
             let _ = SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(0));
         }
+        let _ = std::fs::remove_file(appbar_recovery_path());
+    }
+
+    /// Re-attaches Aurora's taskbar suppression and AppBar slots after Explorer restarts (`TaskbarCreated`).
+    /// Re-applies `ABM_SETSTATE` on the new `Shell_TrayWnd`, re-registers `ABM_NEW` on existing valid
+    /// slot HWNDs, and refreshes `ABM_SETPOS` via `apply_dock_reservation(..., force_reapply = true)`.
+    pub fn reattach_after_explorer_restart(
+        &mut self,
+        dock_edge: &str,
+        dock_scale_percent: i32,
+        reserve: bool,
+        dock_density: &str,
+        shell_architecture: &str,
+    ) -> bool {
+        if !self.native_suppressed {
+            return false;
+        }
+        unsafe {
+            let primary = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default();
+            if !primary.0.is_null() {
+                let _ = EnableWindow(primary, true);
+                let mut abd = APPBARDATA {
+                    cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                    hWnd: primary,
+                    lParam: LPARAM(ABS_AUTOHIDE as isize),
+                    ..Default::default()
+                };
+                SHAppBarMessage(ABM_SETSTATE, &mut abd);
+            }
+            suppress_all_tray_windows();
+        }
+
+        // Re-register ABM_NEW on active slot HWNDs for the new Explorer instance; drop any invalid ones
+        // so `apply_dock_reservation(..., force_reapply = true)` recreates them cleanly.
+        let slot_keys: Vec<String> = self.slots.keys().cloned().collect();
+        for key in slot_keys {
+            let reregistered = if let Some(slot) = self.slots.get(&key) {
+                unsafe {
+                    if IsWindow(slot.hwnd).as_bool() {
+                        let mut new_abd = APPBARDATA {
+                            cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                            hWnd: slot.hwnd,
+                            uCallbackMessage: slot.callback_msg,
+                            ..Default::default()
+                        };
+                        SHAppBarMessage(ABM_NEW, &mut new_abd) != 0
+                    } else {
+                        false
+                    }
+                }
+            } else {
+                false
+            };
+            if !reregistered {
+                self.release_slot(&key);
+            }
+        }
+
+        self.last_signature = None;
+        self.apply_dock_reservation(
+            dock_edge,
+            dock_scale_percent,
+            reserve,
+            dock_density,
+            shell_architecture,
+            true,
+        )
     }
 
     /// Applies or releases per-monitor native Win32 AppBar WorkArea slots strictly on UI thread.
@@ -413,22 +538,15 @@ impl NativeAppBarManager {
                 hWnd: slot.hwnd,
                 uEdge: u_edge,
                 rc: RECT {
-                    left: mon_bounds.x,
-                    top: mon_bounds.y,
-                    right: mon_bounds.right(),
-                    bottom: mon_bounds.bottom(),
+                    left: strip.x,
+                    top: strip.y,
+                    right: strip.right(),
+                    bottom: strip.bottom(),
                 },
                 ..Default::default()
             };
             SHAppBarMessage(ABM_QUERYPOS, &mut abd);
-            // Pin directly to the monitor-edge strip so an external taskbar or prior reservation
-            // can NEVER cause ABM_QUERYPOS -> ABM_SETPOS to double-stack (e.g. 104px bottom gap)!
-            abd.rc = RECT {
-                left: strip.x,
-                top: strip.y,
-                right: strip.right(),
-                bottom: strip.bottom(),
-            };
+            abd.rc = finalize_appbar_query_rect(abd.rc, strip, mon_bounds, u_edge);
             SHAppBarMessage(ABM_SETPOS, &mut abd);
             let _ = SetWindowPos(
                 slot.hwnd,
@@ -596,19 +714,96 @@ fn ensure_appbar_window_class() {
 }
 
 unsafe extern "system" fn appbar_slot_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if msg >= 0x0400 && wparam.0 == ABN_POSCHANGED as usize {
-        let _ = SetWindowPos(
-            hwnd,
-            HWND_BOTTOM,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS,
-        );
-        return LRESULT(0);
+    if msg >= 0x0400 {
+        match wparam.0 as u32 {
+            ABN_POSCHANGED => {
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_BOTTOM,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS,
+                );
+                return LRESULT(0);
+            }
+            ABN_FULLSCREENAPP => {
+                let entering_fullscreen = lparam.0 != 0;
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_BOTTOM,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE
+                        | SWP_NOMOVE
+                        | SWP_NOSIZE
+                        | SWP_ASYNCWINDOWPOS
+                        | if entering_fullscreen {
+                            SWP_HIDEWINDOW
+                        } else {
+                            SWP_SHOWWINDOW
+                        },
+                );
+                return LRESULT(0);
+            }
+            _ => {}
+        }
     }
     DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+/// Applies Win32 `ABM_QUERYPOS` edge adjustment while preserving exact dock strip thickness
+/// and clamping cleanly inside `mon_bounds`.
+pub fn finalize_appbar_query_rect(
+    queried: RECT,
+    desired_strip: PhysicalRect,
+    mon_bounds: PhysicalRect,
+    u_edge: u32,
+) -> RECT {
+    let w = desired_strip.width.max(1);
+    let h = desired_strip.height.max(1);
+    match u_edge {
+        ABE_LEFT => {
+            let left = queried.left.clamp(mon_bounds.x, mon_bounds.right().saturating_sub(w));
+            RECT {
+                left,
+                top: queried.top.max(mon_bounds.y),
+                right: (left + w).min(mon_bounds.right()),
+                bottom: queried.bottom.min(mon_bounds.bottom()),
+            }
+        }
+        ABE_RIGHT => {
+            let right = queried.right.clamp(mon_bounds.x + w, mon_bounds.right());
+            RECT {
+                left: (right - w).max(mon_bounds.x),
+                top: queried.top.max(mon_bounds.y),
+                right,
+                bottom: queried.bottom.min(mon_bounds.bottom()),
+            }
+        }
+        ABE_TOP => {
+            let top = queried.top.clamp(mon_bounds.y, mon_bounds.bottom().saturating_sub(h));
+            RECT {
+                left: queried.left.max(mon_bounds.x),
+                top,
+                right: queried.right.min(mon_bounds.right()),
+                bottom: (top + h).min(mon_bounds.bottom()),
+            }
+        }
+        _ => {
+            // ABE_BOTTOM
+            let bottom = queried.bottom.clamp(mon_bounds.y + h, mon_bounds.bottom());
+            RECT {
+                left: queried.left.max(mon_bounds.x),
+                top: (bottom - h).max(mon_bounds.y),
+                right: queried.right.min(mon_bounds.right()),
+                bottom,
+            }
+        }
+    }
 }
 
 fn try_get_monitor_work_area(hmon: HMONITOR) -> Option<RECT> {
@@ -716,18 +911,61 @@ pub fn is_work_area_edge_mismatched(
 /// Standalone `--restore-taskbar` recovery helper (invoked by detached crash watchdog or user shortcut).
 pub fn restore_taskbar_standalone() {
     let mut mgr = NativeAppBarManager::new();
+    let rec_path = appbar_recovery_path();
+    let recovered = load_recovery_state_from(&rec_path);
+    let mut recovered_devices: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let original_state = if let Some(rec) = recovered {
+        mgr.original_state = rec.original_state;
+        for (dev, sr) in rec.saved_work_areas {
+            recovered_devices.insert(dev.clone());
+            mgr.saved_work_areas.insert(
+                dev,
+                RECT {
+                    left: sr.left,
+                    top: sr.top,
+                    right: sr.right,
+                    bottom: sr.bottom,
+                },
+            );
+        }
+        rec.original_state
+    } else {
+        0
+    };
+
     mgr.restore_native_taskbar();
+
     unsafe {
+        // Wait up to 150ms (polling every 15ms) for Shell_TrayWnd to become visible after ShowWindowAsync.
+        let primary = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default();
+        if !primary.0.is_null() {
+            for _ in 0..10 {
+                if IsWindowVisible(primary).as_bool() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+        }
+
+        let was_autohide = (original_state as u32 & ABS_AUTOHIDE) != 0;
         let mut tray_rects: Vec<RECT> = Vec::new();
-        for h in enumerate_all_tray_windows() {
-            if IsWindowVisible(h).as_bool() {
-                let mut tr = RECT::default();
-                if GetWindowRect(h, &mut tr).is_ok() && tr.right > tr.left && tr.bottom > tr.top {
-                    tray_rects.push(tr);
+        if !was_autohide {
+            for h in enumerate_all_tray_windows() {
+                if IsWindowVisible(h).as_bool() {
+                    let mut tr = RECT::default();
+                    if GetWindowRect(h, &mut tr).is_ok() && tr.right > tr.left && tr.bottom > tr.top {
+                        tray_rects.push(tr);
+                    }
                 }
             }
         }
+
         for m in enumerate_monitors() {
+            // If `restore_native_taskbar` already restored the exact saved work area for this
+            // monitor (when not ABS_AUTOHIDE), preserve it unless no saved area existed.
+            if !was_autohide && recovered_devices.contains(&m.descriptor.device_id) {
+                continue;
+            }
             let b = m.descriptor.bounds;
             let mut wa = RECT {
                 left: b.x,
@@ -735,20 +973,22 @@ pub fn restore_taskbar_standalone() {
                 right: b.right(),
                 bottom: b.bottom(),
             };
-            for tr in &tray_rects {
-                let cx = (tr.left + tr.right) / 2;
-                let cy = (tr.top + tr.bottom) / 2;
-                if b.contains(cx, cy) {
-                    let tw = tr.right - tr.left;
-                    let th = tr.bottom - tr.top;
-                    if tw >= b.width - 8 && tr.top >= b.y + b.height / 2 {
-                        wa.bottom = tr.top.min(wa.bottom);
-                    } else if tw >= b.width - 8 && tr.bottom <= b.y + b.height / 2 {
-                        wa.top = tr.bottom.max(wa.top);
-                    } else if th >= b.height - 8 && tr.left <= b.x + b.width / 2 {
-                        wa.left = tr.right.max(wa.left);
-                    } else if th >= b.height - 8 && tr.right >= b.x + b.width / 2 {
-                        wa.right = tr.left.min(wa.right);
+            if !was_autohide {
+                for tr in &tray_rects {
+                    let cx = (tr.left + tr.right) / 2;
+                    let cy = (tr.top + tr.bottom) / 2;
+                    if b.contains(cx, cy) {
+                        let tw = tr.right - tr.left;
+                        let th = tr.bottom - tr.top;
+                        if tw >= b.width - 8 && tr.top >= b.y + b.height / 2 {
+                            wa.bottom = tr.top.min(wa.bottom);
+                        } else if tw >= b.width - 8 && tr.bottom <= b.y + b.height / 2 {
+                            wa.top = tr.bottom.max(wa.top);
+                        } else if th >= b.height - 8 && tr.left <= b.x + b.width / 2 {
+                            wa.left = tr.right.max(wa.left);
+                        } else if th >= b.height - 8 && tr.right >= b.x + b.width / 2 {
+                            wa.right = tr.left.min(wa.right);
+                        }
                     }
                 }
             }
@@ -788,5 +1028,42 @@ mod tests {
         let over_right = PhysicalRect::new(0, 0, 2444, 1440);
         assert!(is_work_area_edge_mismatched(over_right, desired_right, "Right"));
         assert!(!is_work_area_edge_mismatched(desired_right, desired_right, "Right"));
+    }
+
+    #[test]
+    fn appbar_recovery_state_roundtrip_preserves_autohide_and_work_areas() {
+        let tmp = std::env::temp_dir().join(format!("aurora_appbar_rec_test_{}.json", std::process::id()));
+        let mut areas = HashMap::new();
+        areas.insert(
+            r"\\.\DISPLAY1".to_string(),
+            RECT { left: 0, top: 0, right: 2560, bottom: 1392 },
+        );
+        persist_recovery_state_to(&tmp, ABS_AUTOHIDE as i32, &areas);
+
+        let loaded = load_recovery_state_from(&tmp).expect("recovery JSON must load cleanly");
+        assert_eq!(loaded.original_state, ABS_AUTOHIDE as i32);
+        let r = loaded.saved_work_areas.get(r"\\.\DISPLAY1").expect("display entry must exist");
+        assert_eq!((r.left, r.top, r.right, r.bottom), (0, 0, 2560, 1392));
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn finalize_appbar_query_rect_respects_querypos_shift_and_strip_thickness() {
+        let mon = PhysicalRect::new(0, 0, 1920, 1080);
+        let strip_bottom = PhysicalRect::new(0, 1028, 1920, 52);
+        // Simulate ABM_QUERYPOS shifting bottom edge up by 40px due to another bar.
+        let queried = RECT { left: 0, top: 1028, right: 1920, bottom: 1040 };
+        let res = finalize_appbar_query_rect(queried, strip_bottom, mon, ABE_BOTTOM);
+        assert_eq!(res.bottom, 1040);
+        assert_eq!(res.top, 1040 - 52);
+        assert_eq!(res.left, 0);
+        assert_eq!(res.right, 1920);
+
+        // Left edge shifted right by 30px
+        let strip_left = PhysicalRect::new(0, 0, 58, 1080);
+        let queried_l = RECT { left: 30, top: 0, right: 58, bottom: 1080 };
+        let res_l = finalize_appbar_query_rect(queried_l, strip_left, mon, ABE_LEFT);
+        assert_eq!(res_l.left, 30);
+        assert_eq!(res_l.right, 30 + 58);
     }
 }
