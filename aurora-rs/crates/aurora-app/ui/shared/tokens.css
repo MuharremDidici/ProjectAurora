@@ -81,7 +81,7 @@
 }
 
 /* ── Synced 4-Step Radius Presets Across Crown, Dock & Widgets ── */
-body.radius-sharp {
+html body.radius-sharp {
     --r-xs: 3px;
     --r-sm: 5px;
     --r-md: 7px;
@@ -93,7 +93,7 @@ body.radius-sharp {
     --radius-btn: var(--r-xs);
 }
 
-body.radius-modern {
+html body.radius-modern {
     --r-xs: 6px;
     --r-sm: 10px;
     --r-md: 15px;
@@ -105,8 +105,8 @@ body.radius-modern {
     --radius-btn: 999px;
 }
 
-body.radius-capsule,
-body.radius-soft {
+html body.radius-capsule,
+html body.radius-soft {
     --r-xs: 10px;
     --r-sm: 14px;
     --r-md: 22px;

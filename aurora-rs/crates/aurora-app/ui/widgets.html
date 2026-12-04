@@ -411,6 +411,12 @@ body.mode-light .widget-card.skin-editorial {
     padding-bottom: 8px; margin-bottom: 10px;
     border-bottom: 1px solid var(--editorial-line);
 }
+html body.radius-sharp .widget-card,
+html body.radius-modern .widget-card,
+html body.radius-capsule .widget-card,
+html body.radius-soft .widget-card {
+    border-radius: var(--radius-w);
+}
 
 /* Edit Mode Overlay */
 body.edit-mode .widget-card {
@@ -2703,6 +2709,7 @@ function buildWidgetInner(w) {
                 </div>
             `;
         }
+        const todayNote = state.agendaNotes?.[todayKey] || '';
         return `
             <div class="w-head">
                 <span class="w-title">${IC.calendar} Takvim</span>
@@ -2715,13 +2722,13 @@ function buildWidgetInner(w) {
                 <div class="cal-day-num num">${now.getDate()}</div>
                 <div style="flex:1;min-width:0;">
                     <div style="font-size:14px;font-weight:700;">${escHtml(days[now.getDay()])}</div>
-                    <div class="w-sub" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${selNote ? escHtml(selNote) : 'Bugün için plan notu yok'}</div>
+                    <div class="w-sub" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${todayNote ? escHtml(todayNote) : 'Bugün için plan notu yok'}</div>
                 </div>
             </div>
             ${calSt.editingNote ? `
                 <div class="cal-note-box">
                     <div class="cal-note-row">
-                        <input class="cal-note-inp" id="calNoteInp-${safeId}" data-wid="${widAttr}" data-date="${escHtml(todayKey)}" value="${escHtml(selNote)}" placeholder="Bugün için plan notu..."/>
+                        <input class="cal-note-inp" id="calNoteInp-${safeId}" data-wid="${widAttr}" data-date="${escHtml(todayKey)}" value="${escHtml(todayNote)}" placeholder="Bugün için plan notu..."/>
                         <button class="w-btn primary" style="height:25px;padding:0 8px;font-size:10px;" data-action="saveCalNote" data-wid="${widAttr}" data-date="${escHtml(todayKey)}">Kaydet</button>
                     </div>
                 </div>
@@ -3271,7 +3278,7 @@ function renderInspector() {
             <button class="w-btn primary" style="width:100%;" data-insp-action="pickPhoto" data-wid="${widEsc}">${IC.photo}<span>Bilgisayardan Fotoğraf Seç</span></button>
         </div>` : ''}
         <div class="insp-foot">
-            <button class="w-btn ${w.pinnedTop ? 'primary' : ''}" data-insp-action="pin" data-wid="${widEsc}" data-pinned="${w.pinnedTop ? '0' : '1'}">${IC.pin} Üstte Tut</button>
+            <button class="w-btn ${w.pinnedTop ? 'primary' : ''}" data-insp-action="pin" data-wid="${widEsc}" data-pinned="${w.pinnedTop ? '0' : '1'}" title="Üst Katmanda Sabitle (Tüm Widget Katmanı)">${IC.pin} Üstte Tut</button>
             <button class="w-btn" data-insp-action="toggleMove" data-edit-next="${state.widgetEditMode ? '0' : '1'}">Taşı</button>
             <button class="w-ibtn danger" data-insp-action="remove" data-wid="${widEsc}" title="Widget'ı Kaldır">${IC.trash}</button>
         </div>
@@ -3421,7 +3428,7 @@ function renderWidgets(force) {
         audio: state.audio,
         outs: state.audioOutputs,
         sess: state.audioSessions,
-        shelf: (state.dropShelf || []).map(s => typeof s === 'string' ? s : `${s.path}|${s.sizeLabel||''}`),
+        shelf: (state.dropShelf || []).map(s => typeof s === 'string' ? s : `${s.path}|${s.sizeLabel||''}|${Boolean(resolveItemIcon(s))}`),
         clips: state.clipboard,
         fstats: state.focusStats,
         photoKeys: state.widgetPhotoKeys || null,
