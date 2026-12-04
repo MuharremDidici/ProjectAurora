@@ -1218,6 +1218,11 @@ impl ShellRuntimePreferences {
             "peninsula-tab" => "peninsula-tab".into(),
             "keycap-deck" => "keycap-deck".into(),
             "command-rail" => "command-rail".into(),
+            "magnetic-beads" => "magnetic-beads".into(),
+            "origami-prism" => "origami-prism".into(),
+            "vinyl-deck" => "vinyl-deck".into(),
+            "horizon-ribbon" => "horizon-ribbon".into(),
+            "aurora-halo" => "aurora-halo".into(),
             _ => "tahoe-glass".into(),
         };
         if self.weather_city.trim().is_empty() {
@@ -1259,6 +1264,11 @@ impl ShellRuntimePreferences {
             "peninsula-tab" => "peninsula-tab",
             "keycap-deck" => "keycap-deck",
             "command-rail" => "command-rail",
+            "magnetic-beads" => "magnetic-beads",
+            "origami-prism" => "origami-prism",
+            "vinyl-deck" => "vinyl-deck",
+            "horizon-ribbon" => "horizon-ribbon",
+            "aurora-halo" => "aurora-halo",
             _ => "tahoe-glass",
         }
     }
@@ -1535,10 +1545,13 @@ pub fn compute_dock_reserved_work_area_for_arch(
         let arch = shell_architecture.trim().to_ascii_lowercase();
         let bottom_spec: Option<(f64, f64, f64, f64, f64)> = match arch.as_str() {
             "linear-studio" => Some((36.0, 40.0, 46.0, 34.0, 72.0)),
-            "peninsula-tab" => Some((42.0, 48.0, 56.0, 32.0, 84.0)),
+            "peninsula-tab" | "horizon-ribbon" => Some((42.0, 48.0, 56.0, 32.0, 84.0)),
             // Icons perch -7px above the shelf ledge: +6px logical top clearance over standard (44/52/60).
             "shelf-pedestal" => Some((50.0, 58.0, 66.0, 36.0, 92.0)),
             "tri-island" | "keycap-deck" | "command-rail" => Some((50.0, 56.0, 62.0, 36.0, 88.0)),
+            "magnetic-beads" | "origami-prism" | "vinyl-deck" | "aurora-halo" => {
+                Some((50.0, 56.0, 64.0, 36.0, 88.0))
+            }
             _ => None,
         };
         if let Some((compact_h, standard_h, cozy_h, min_h, max_h)) = bottom_spec {
@@ -1935,6 +1948,11 @@ mod tests {
             "peninsula-tab",
             "keycap-deck",
             "command-rail",
+            "magnetic-beads",
+            "origami-prism",
+            "vinyl-deck",
+            "horizon-ribbon",
+            "aurora-halo",
         ] {
             let mut prefs = ShellRuntimePreferences {
                 shell_architecture: curated.into(),
@@ -2000,5 +2018,83 @@ mod tests {
             compute_dock_reserved_work_area_for_arch(mon, 1.0, "Left", 100, true, "Standard", "shelf-pedestal").x - mon.x,
             58
         );
+    }
+
+    #[test]
+    fn all_16_canonical_architectures_normalize_and_reserve_valid_work_areas() {
+        let canonical = [
+            "tahoe-glass",
+            "linear-studio",
+            "arc-split",
+            "braun-atelier",
+            "fluent-mica",
+            "zen-ghost",
+            "tri-island",
+            "shelf-pedestal",
+            "peninsula-tab",
+            "keycap-deck",
+            "command-rail",
+            "magnetic-beads",
+            "origami-prism",
+            "vinyl-deck",
+            "horizon-ribbon",
+            "aurora-halo",
+        ];
+        assert_eq!(canonical.len(), 16);
+
+        let mon = PhysicalRect::new(0, 0, 2560, 1440);
+        for arch in canonical {
+            let mut prefs = ShellRuntimePreferences {
+                shell_architecture: format!("  {}  ", arch.to_ascii_uppercase()),
+                ..Default::default()
+            };
+            prefs.normalize();
+            assert_eq!(prefs.shell_architecture, arch);
+            assert_eq!(prefs.effective_shell_architecture(), arch);
+
+            for density in ["Compact", "Standard", "Cozy"] {
+                let wa = compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, density, arch);
+                let inset = mon.bottom() - wa.bottom();
+                assert!((36..=88).contains(&inset), "unexpected inset {inset} for {arch} ({density})");
+            }
+        }
+
+        // horizon-ribbon: slim pinned ribbon (42 / 48 / 56) scaled cleanly
+        assert_eq!(
+            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Compact", "horizon-ribbon").bottom(),
+            42
+        );
+        assert_eq!(
+            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Standard", "horizon-ribbon").bottom(),
+            48
+        );
+        assert_eq!(
+            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Cozy", "horizon-ribbon").bottom(),
+            56
+        );
+        assert_eq!(
+            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.25, "Bottom", 100, true, "Standard", "horizon-ribbon").bottom(),
+            60
+        );
+
+        // magnetic-beads, origami-prism, vinyl-deck, aurora-halo: balanced floating (50 / 56 / 64)
+        for arch in ["magnetic-beads", "origami-prism", "vinyl-deck", "aurora-halo"] {
+            assert_eq!(
+                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Compact", arch).bottom(),
+                50
+            );
+            assert_eq!(
+                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Standard", arch).bottom(),
+                56
+            );
+            assert_eq!(
+                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Cozy", arch).bottom(),
+                64
+            );
+            assert_eq!(
+                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.25, "Bottom", 100, true, "Standard", arch).bottom(),
+                70
+            );
+        }
     }
 }
