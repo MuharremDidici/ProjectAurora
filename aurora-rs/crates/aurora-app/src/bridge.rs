@@ -469,6 +469,14 @@ impl RuntimeState {
         self.crown_stage_open || self.crown_interactive_open
     }
 
+    pub fn effective_native_taskbar_hidden(&self) -> bool {
+        self.prefs.hide_native_taskbar_while_active && !self.diag_safe_mode
+    }
+
+    pub fn effective_reserve_dock_work_area_runtime(&self) -> bool {
+        self.prefs.effective_reserve_pref() && !self.diag_safe_mode
+    }
+
     pub fn refresh_weather_cmd(&self) -> BgCommand {
         BgCommand::RefreshWeather {
             city: self.prefs.weather_city.clone(),
@@ -1452,7 +1460,7 @@ impl RuntimeState {
             "dockEdge": self.prefs.effective_dock_edge(),
             "dockScalePercent": self.prefs.dock_scale_percent,
             "dockOffsetPercent": self.prefs.dock_offset_percent,
-            "reserveDockWorkArea": self.prefs.effective_reserve_pref(),
+            "reserveDockWorkArea": self.effective_reserve_dock_work_area_runtime(),
             "dockDodged": mode == "SmartDodge" && self.overlapped_monitors.contains(mon_id),
             "smartTidy": self.prefs.smart_tidy_enabled,
             "dockMagnification": self.prefs.dock_magnification_percent,
@@ -1969,7 +1977,7 @@ impl RuntimeState {
             "dockEdge": self.prefs.effective_dock_edge(),
             "dockScalePercent": self.prefs.dock_scale_percent,
             "dockOffsetPercent": self.prefs.dock_offset_percent,
-            "reserveDockWorkArea": self.prefs.effective_reserve_pref(),
+            "reserveDockWorkArea": self.effective_reserve_dock_work_area_runtime(),
             "crownVisibilityMode": self.prefs.effective_crown_visibility_mode(),
             "showDockStatusCluster": self.prefs.effective_show_dock_status(),
             "dockHubStyle": self.prefs.effective_dock_hub_style(),
@@ -2037,7 +2045,7 @@ impl RuntimeState {
             },
             "showOnboarding": !self.prefs.onboarding_completed,
             "profileName": active_prof_name,
-            "nativeTaskbarHidden": native_tb_hidden,
+            "nativeTaskbarHidden": native_tb_hidden && !self.diag_safe_mode,
             "dockAutoHide": self.prefs.dock_auto_hide,
             "perMonitorFilter": self.prefs.per_monitor_window_filter,
             "smartTidy": self.prefs.smart_tidy_enabled,
@@ -2168,7 +2176,7 @@ impl RuntimeState {
                 })).collect::<Vec<_>>(),
                 "dbRecovery": self.diag_db_recovery,
                 "safeMode": self.diag_safe_mode,
-                "nativeTaskbarSuppressed": native_tb_hidden,
+                "nativeTaskbarSuppressed": native_tb_hidden && !self.diag_safe_mode,
                 "dockReadyCount": self.diag_dock_ready_count,
                 "dockTotalCount": self.diag_dock_total_count,
                 "widgetsReady": self.diag_widgets_ready,
@@ -4342,20 +4350,24 @@ pub fn handle_bridge_action(
 
         // ── Dock Appearance, Mode, WorkArea & Shell Preferences ──
         "toggleHideNativeTaskbar" => {
-            env.state.prefs.hide_native_taskbar_while_active = !env.state.prefs.hide_native_taskbar_while_active;
+            toggle_hide_native_taskbar_in_state(env.state);
             env.save_prefs();
             *env.needs_taskbar_sync = true;
             *env.needs_bounds_sync = true;
             *env.needs_state_push = true;
         }
         "toggleDockPinMode" => {
-            let pinned = env.state.prefs.effective_reserve_dock_work_area();
+            let pinned = env.state.effective_reserve_dock_work_area_runtime()
+                && env.state.prefs.effective_dock_mode() == "AlwaysVisible";
             if pinned {
                 env.state.prefs.reserve_dock_work_area = Some(false);
                 env.state.prefs.dock_visibility_mode = Some("SmartDodge".into());
                 env.state.prefs.dock_auto_hide = false;
                 env.post_toast("Yüzen Dock", "Akıllı Kaçış (Intellihide) etkin.", None);
             } else {
+                if env.state.diag_safe_mode {
+                    env.state.diag_safe_mode = false;
+                }
                 env.state.prefs.reserve_dock_work_area = Some(true);
                 env.state.prefs.dock_visibility_mode = Some("AlwaysVisible".into());
                 env.state.prefs.dock_auto_hide = false;
@@ -4367,8 +4379,7 @@ pub fn handle_bridge_action(
             *env.needs_state_push = true;
         }
         "toggleReserveDockWorkArea" => {
-            let next = !env.state.prefs.effective_reserve_pref();
-            env.state.prefs.reserve_dock_work_area = Some(next);
+            toggle_reserve_dock_work_area_in_state(env.state);
             env.save_prefs();
             *env.needs_taskbar_sync = true;
             *env.needs_bounds_sync = true;
@@ -5721,6 +5732,26 @@ pub fn widgets_work_area_dip_size(desc: &MonitorDescriptor) -> (i32, i32) {
     let w_dip = ((rect.width as f64) / scale).round() as i32;
     let h_dip = ((rect.height as f64) / scale).round() as i32;
     (w_dip.max(640), h_dip.max(480))
+}
+
+/// Toggles live native taskbar hiding, clearing runtime Safe Mode when the user turns hiding ON.
+fn toggle_hide_native_taskbar_in_state(state: &mut RuntimeState) -> bool {
+    let next_hidden = !state.effective_native_taskbar_hidden();
+    if next_hidden && state.diag_safe_mode {
+        state.diag_safe_mode = false;
+    }
+    state.prefs.hide_native_taskbar_while_active = next_hidden;
+    next_hidden
+}
+
+/// Toggles Dock work-area reservation, clearing runtime Safe Mode when the user turns reservation ON.
+fn toggle_reserve_dock_work_area_in_state(state: &mut RuntimeState) -> bool {
+    let next = !state.effective_reserve_dock_work_area_runtime();
+    if next && state.diag_safe_mode {
+        state.diag_safe_mode = false;
+    }
+    state.prefs.reserve_dock_work_area = Some(next);
+    next
 }
 
 /// Applies a shell architecture selection (plus optional silhouette/island preset defaults)
@@ -7369,5 +7400,56 @@ mod tests {
             assert_eq!(dj["payload"]["dockSilhouette"], expected_silhouette);
             assert_eq!(dj["payload"]["islandStyle"], expected_island);
         }
+    }
+
+    #[test]
+    fn safe_mode_is_runtime_only_and_explicit_toggle_exits_safe_mode() {
+        let tmp = std::env::temp_dir().join(format!("aurora_safemode_prefs_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let prefs_path = tmp.join("shell_settings.json");
+
+        let mut state = mk_test_state();
+        state.prefs.hide_native_taskbar_while_active = true;
+        state.prefs.reserve_dock_work_area = Some(true);
+        state.diag_safe_mode = true;
+
+        // Saving/normalizing prefs while in Safe Mode must NOT poison persisted settings.
+        let store = ShellPreferencesStore::new(Some(prefs_path));
+        store.save(&state.prefs);
+        let reloaded = store.load();
+        assert!(reloaded.hide_native_taskbar_while_active);
+        assert_eq!(reloaded.reserve_dock_work_area, Some(true));
+
+        // Live runtime state and DTOs reflect Safe Mode suppression.
+        assert!(!state.effective_native_taskbar_hidden());
+        assert!(!state.effective_reserve_dock_work_area_runtime());
+        let dj: Value = serde_json::from_str(&state.build_dock_state_json_for_surface(1, "MON1", true, 1000)).unwrap();
+        let cj: Value = serde_json::from_str(&state.build_crown_state_json_for_surface(0, "MON1", 1, true, 1000)).unwrap();
+        assert_eq!(dj["payload"]["reserveDockWorkArea"], false);
+        assert_eq!(cj["payload"]["reserveDockWorkArea"], false);
+        assert_eq!(cj["payload"]["nativeTaskbarHidden"], false);
+        assert_eq!(cj["payload"]["diagnostics"]["nativeTaskbarSuppressed"], false);
+        assert_eq!(cj["payload"]["diagnostics"]["safeMode"], true);
+
+        // Explicit user toggle turns taskbar hiding ON and clears diag_safe_mode.
+        let hidden = toggle_hide_native_taskbar_in_state(&mut state);
+        assert!(hidden);
+        assert!(!state.diag_safe_mode);
+        assert!(state.prefs.hide_native_taskbar_while_active);
+        assert!(state.effective_native_taskbar_hidden());
+
+        let cj2: Value = serde_json::from_str(&state.build_crown_state_json_for_surface(0, "MON1", 1, true, 2000)).unwrap();
+        assert_eq!(cj2["payload"]["nativeTaskbarHidden"], true);
+        assert_eq!(cj2["payload"]["diagnostics"]["safeMode"], false);
+
+        // Explicit user toggle of reserve work area also clears diag_safe_mode when turning ON.
+        state.diag_safe_mode = true;
+        let reserved = toggle_reserve_dock_work_area_in_state(&mut state);
+        assert!(reserved);
+        assert!(!state.diag_safe_mode);
+        assert_eq!(state.prefs.reserve_dock_work_area, Some(true));
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

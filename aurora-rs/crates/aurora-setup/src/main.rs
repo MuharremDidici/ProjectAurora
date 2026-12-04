@@ -450,11 +450,31 @@ fn perform_install<F: Fn(u8)>(auto_start: bool, desktop_lnk: bool, on_progress: 
 
     // Write HKCU Uninstall + Auto-Start registry entries (ZERO UAC!)
     write_hkcu_registry(&dir, &target_exe, auto_start);
+    // Reset boot sentinel so an intentional install/update never counts as a crash on next launch.
+    reset_boot_sentinel_if_present();
     unsafe {
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
     }
     on_progress(100);
     Ok(target_exe)
+}
+
+fn reset_boot_sentinel_in_data_dir(data_dir: &Path) {
+    let sentinel_path = data_dir.join("boot_sentinel.json");
+    if data_dir.exists() || sentinel_path.exists() {
+        let _ = std::fs::create_dir_all(data_dir);
+        let _ = std::fs::write(
+            &sentinel_path,
+            br#"{"consecutiveUncleanBoots":0,"lastBootUtc":""}"#,
+        );
+    }
+}
+
+fn reset_boot_sentinel_if_present() {
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let data_dir = PathBuf::from(local).join("ProjectAurora").join("data");
+        reset_boot_sentinel_in_data_dir(&data_dir);
+    }
 }
 
 fn perform_uninstall() -> anyhow::Result<()> {
@@ -985,5 +1005,20 @@ mod tests {
             Path::new(r"C:\Users\Test\AppData\Local\Programs\ProjectAurora\notepad.exe"),
             expected
         ));
+    }
+
+    #[test]
+    fn reset_boot_sentinel_resets_unclean_boot_count_on_upgrade() {
+        let tmp = std::env::temp_dir().join(format!("aurora_setup_sentinel_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let sentinel = tmp.join("boot_sentinel.json");
+        std::fs::write(&sentinel, r#"{"consecutiveUncleanBoots":3,"lastBootUtc":"2026-12-04T00:00:00Z"}"#).unwrap();
+
+        reset_boot_sentinel_in_data_dir(&tmp);
+        let raw = std::fs::read_to_string(&sentinel).unwrap();
+        assert_eq!(raw, r#"{"consecutiveUncleanBoots":0,"lastBootUtc":""}"#);
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
