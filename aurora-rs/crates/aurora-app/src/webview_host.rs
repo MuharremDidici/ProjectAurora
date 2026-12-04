@@ -663,10 +663,10 @@ impl WebViewOverlaySurface {
             let tx_nav = tx.clone();
             let mut nav_token = EventRegistrationToken::default();
             let nav_handler = NavigationCompletedEventHandler::create(Box::new(move |wv, args| {
-                let mut ok = true;
+                let mut ok = false;
                 let mut err_code = 0i32;
                 if let Some(a) = args {
-                    let mut b = BOOL(1);
+                    let mut b = BOOL(0);
                     if a.IsSuccess(&mut b).is_ok() {
                         ok = b.as_bool();
                     }
@@ -683,16 +683,17 @@ impl WebViewOverlaySurface {
                         CoTaskMemFree(Some(pw.0 as *const _));
                     }
                 }
-                if !ok {
+                if ok {
+                    let _ = tx_nav.try_send(SurfaceMessage::Ready {
+                        surface_id,
+                        source: "nav",
+                    });
+                } else {
                     let _ = tx_nav.try_send(SurfaceMessage::Diag {
                         surface_id,
                         detail: format!("navComplete FAILED ok={ok} err={err_code} url={src_str}"),
                     });
                 }
-                let _ = tx_nav.try_send(SurfaceMessage::Ready {
-                    surface_id,
-                    source: "nav",
-                });
                 post_wake_ui(wake_hwnd);
                 Ok(())
             }));

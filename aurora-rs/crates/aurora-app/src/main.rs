@@ -151,6 +151,7 @@ enum BgReply {
     OcrDone(Option<String>),
     GifDone(Result<(u32, u64, String), String>),
     UpdateChecked(aurora_storage::UpdateCheckOutcome),
+    UpdateProgress(u8),
     UpdateDownloaded(Result<PathBuf, String>),
     ConvertShelfDone(Result<(String, bool), String>),
     BackupExported(Result<PathBuf, String>),
@@ -526,6 +527,22 @@ fn write_if_changed(path: &Path, content: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn select_widgets_monitor<'a>(
+    monitors: &'a [LiveMonitorHandle],
+    widgets_monitor_id: &str,
+) -> Option<&'a LiveMonitorHandle> {
+    let target = widgets_monitor_id.trim();
+    if !target.is_empty() {
+        if let Some(found) = monitors
+            .iter()
+            .find(|m| m.descriptor.device_id.eq_ignore_ascii_case(target))
+        {
+            return Some(found);
+        }
+    }
+    monitors.first()
+}
+
 fn compute_crown_bounds(mon: &LiveMonitorHandle) -> PhysicalRect {
     let b = mon.descriptor.bounds;
     let scale = mon.descriptor.scale_factor().max(1.0);
@@ -751,6 +768,7 @@ fn run_shell_host(
     // 3. Apply initial Windows taskbar lockdown & AppBar BEFORE positioning docks so work areas settle!
     sync_taskbar_and_appbar(&mut appbar, &state, false);
     monitors = enumerate_monitors();
+    state.monitors = monitors.iter().map(|m| m.descriptor.clone()).collect();
 
     // 4. Create Primary Crown (1260x640) + Per-Monitor Docks (660px/560px) sharing ONE WebView2 renderer!
     let mut primary_mon = monitors[0].clone();
@@ -1092,7 +1110,9 @@ fn run_shell_host(
                             crown_ever_focused = false;
                             popup_opened_prev_fg = 0;
                             prev_crown_interactive = false;
-                        } else if state.crown_stage_open || state.crown_interactive_open {
+                        } else if !crown.is_interactive()
+                            && (state.crown_stage_open || state.crown_interactive_open)
+                        {
                             state.crown_stage_open = false;
                             state.crown_interactive_open = false;
                             crown.post_json(r#"{"type":"outsideDeactivate"}"#);
@@ -1207,7 +1227,11 @@ fn run_shell_host(
         while let Ok(smsg) = surf_rx.try_recv() {
             match smsg {
                 SurfaceMessage::Diag { surface_id, detail } => {
-                    logger.info("UI", "SURFACE_DIAG", &format!("surface={surface_id} {detail}"));
+                    if detail.contains("FAILED") || detail.contains("blocked") {
+                        logger.warn("UI", "SURFACE_DIAG", &format!("surface={surface_id} {detail}"));
+                    } else {
+                        logger.info("UI", "SURFACE_DIAG", &format!("surface={surface_id} {detail}"));
+                    }
                 }
                 SurfaceMessage::ProcessFailed { surface_id, reason } => {
                     logger.warn(
@@ -1215,6 +1239,34 @@ fn run_shell_host(
                         "WEBVIEW_PROCESS_FAILED",
                         &format!("surface={surface_id} reason={reason}"),
                     );
+                    let requires_recreate = matches!(
+                        reason.as_str(),
+                        "BrowserProcessExited"
+                            | "RenderProcessExited"
+                            | "RenderProcessUnresponsive"
+                            | "FrameRenderProcessExited"
+                    );
+                    if !requires_recreate {
+                        logger.info(
+                            "UI",
+                            "WEBVIEW_PROCESS_AUTO_RECOVER",
+                            &format!(
+                                "Skipping full WebView teardown for auto-recoverable ProcessFailed ({reason}) on surface={surface_id}"
+                            ),
+                        );
+                        last_crown_json.clear();
+                        last_dock_json.clear();
+                        last_widgets_json.clear();
+                        crown.force_resync_region();
+                        for d in &mut docks {
+                            d.force_resync_region();
+                        }
+                        if let Some(ws) = widgets_surface.as_mut() {
+                            ws.force_resync_region();
+                        }
+                        needs_state_push = true;
+                        continue;
+                    }
                     if wv_crash_window_start.elapsed() >= Duration::from_secs(60) {
                         wv_crash_attempts = 0;
                         wv_crash_window_start = Instant::now();
@@ -1378,6 +1430,8 @@ fn run_shell_host(
                         needs_hotkey_sync: &mut needs_hotkey_sync,
                         needs_widgets_sync: &mut needs_widgets_sync,
                         needs_state_push: &mut needs_state_push,
+                        crown_ready,
+                        dock_ready: &dock_ready,
                         popup_opened_at_ms: &mut popup_opened_at_ms,
                         peek_tray_until_ms: &mut peek_tray_until_ms,
                         now_ms,
@@ -1538,6 +1592,7 @@ fn run_shell_host(
         }
         if coalesced_display_change {
             monitors = enumerate_monitors();
+            state.monitors = monitors.iter().map(|m| m.descriptor.clone()).collect();
             if let Some(m0) = monitors.first() {
                 primary_mon = m0.clone();
             }
@@ -1616,6 +1671,12 @@ fn run_shell_host(
                 crown_ui_ready = false;
                 crown_nav_started = Instant::now();
                 crown_reload_attempts = 0;
+                state.crown_stage_open = false;
+                state.crown_interactive_open = false;
+                state.dock_popover_open_mons.clear();
+                crown_ever_focused = false;
+                popup_opened_prev_fg = 0;
+                prev_crown_interactive = false;
                 dock_ready.clear();
                 dock_ui_ready.clear();
                 dock_nav_started.clear();
@@ -2005,6 +2066,7 @@ fn run_shell_host(
                         aurora_db.append_notifications(&newly_mirrored);
                         state.notification_history_cache =
                             aurora_db.load_notification_history("", "", 40);
+                        state.notification_history_filtered = None;
                     }
                     if added_any {
                         state.notifications.truncate(30);
@@ -2115,6 +2177,8 @@ fn run_shell_host(
                             needs_hotkey_sync: &mut needs_hotkey_sync,
                             needs_widgets_sync: &mut needs_widgets_sync,
                             needs_state_push: &mut needs_state_push,
+                            crown_ready,
+                            dock_ready: &dock_ready,
                             popup_opened_at_ms: &mut popup_opened_at_ms,
                             peek_tray_until_ms: &mut peek_tray_until_ms,
                             now_ms,
@@ -2180,11 +2244,18 @@ fn run_shell_host(
                     }
                     needs_state_push = true;
                 }
+                BgReply::UpdateProgress(pct) => {
+                    let clamped = pct.min(100);
+                    if state.update_download_pct != clamped {
+                        state.update_download_pct = clamped;
+                        needs_state_push = true;
+                    }
+                }
                 BgReply::UpdateDownloaded(res) => {
                     state.update_downloading = false;
-                    state.update_download_pct = 100;
                     match res {
                         Ok(installer_path) => {
+                            state.update_download_pct = 100;
                             let args = format!("--silent --relaunch --wait-pid={}", std::process::id());
                             if let Err(e) = launch_target_with_args(&installer_path.to_string_lossy(), &args) {
                                 state.update_status = format!("Kurulum başlatılamadı: {e}");
@@ -2201,6 +2272,7 @@ fn run_shell_host(
                             }
                         }
                         Err(e) => {
+                            state.update_download_pct = 0;
                             state.update_status = format!("İndirme hatası: {e}");
                             post_toast_json(&crown, "Güncelleme Hatası", &e, "");
                             needs_state_push = true;
@@ -2259,6 +2331,8 @@ fn run_shell_host(
                             needs_hotkey_sync: &mut needs_hotkey_sync,
                             needs_widgets_sync: &mut needs_widgets_sync,
                             needs_state_push: &mut needs_state_push,
+                            crown_ready,
+                            dock_ready: &dock_ready,
                             popup_opened_at_ms: &mut popup_opened_at_ms,
                             peek_tray_until_ms: &mut peek_tray_until_ms,
                             now_ms,
@@ -2807,6 +2881,7 @@ fn run_shell_host(
             let peek_active = peek_tray_until_ms > now_ms;
             sync_taskbar_and_appbar(&mut appbar, &state, peek_active);
             monitors = enumerate_monitors();
+            state.monitors = monitors.iter().map(|m| m.descriptor.clone()).collect();
             needs_bounds_sync = true;
             needs_state_push = true;
         }
@@ -2849,11 +2924,17 @@ fn run_shell_host(
                 }
             }
             if let Some(ws) = widgets_surface.as_mut() {
-                ws.monitor_id = p_mon.descriptor.device_id.clone();
-                ws.set_bounds_px(
-                    p_mon.descriptor.work_area,
-                    p_mon.descriptor.scale_factor() as f32,
-                );
+                if let Some(w_mon) = select_widgets_monitor(&monitors, &state.prefs.widgets_monitor_id) {
+                    let mon_changed = !ws.monitor_id.eq_ignore_ascii_case(&w_mon.descriptor.device_id);
+                    ws.monitor_id = w_mon.descriptor.device_id.clone();
+                    ws.set_bounds_px(
+                        w_mon.descriptor.work_area,
+                        w_mon.descriptor.scale_factor() as f32,
+                    );
+                    if mon_changed {
+                        ws.force_resync_region();
+                    }
+                }
             }
         }
         if needs_hotkey_sync {
@@ -2936,22 +3017,23 @@ fn run_shell_host(
             && !monitors.is_empty()
             && (needs_widgets_sync || (crown_nav_done && docks_done) || now_ms >= 1400)
         {
-            let p_mon = &monitors[0];
-            if let Ok(ws) = WebViewOverlaySurface::create_desktop_widgets(
-                WIDGETS_SURFACE_ID,
-                p_mon.descriptor.device_id.clone(),
-                &wv_env,
-                &ui_dir,
-                p_mon.descriptor.work_area,
-                p_mon.descriptor.scale_factor() as f32,
-                surf_tx.clone(),
-                Some(wake_hwnd),
-                false,
-            ) {
-                widgets_nav_started = Some(Instant::now());
-                widgets_reload_attempts = 0;
-                widgets_surface = Some(ws);
-                needs_widgets_sync = true;
+            if let Some(w_mon) = select_widgets_monitor(&monitors, &state.prefs.widgets_monitor_id) {
+                if let Ok(ws) = WebViewOverlaySurface::create_desktop_widgets(
+                    WIDGETS_SURFACE_ID,
+                    w_mon.descriptor.device_id.clone(),
+                    &wv_env,
+                    &ui_dir,
+                    w_mon.descriptor.work_area,
+                    w_mon.descriptor.scale_factor() as f32,
+                    surf_tx.clone(),
+                    Some(wake_hwnd),
+                    false,
+                ) {
+                    widgets_nav_started = Some(Instant::now());
+                    widgets_reload_attempts = 0;
+                    widgets_surface = Some(ws);
+                    needs_widgets_sync = true;
+                }
             }
         }
         if let Some(ws) = widgets_surface.as_mut() {
@@ -3421,8 +3503,16 @@ fn spawn_background_workers(
                             "aurora-update-dl",
                             Box::new(move || {
                                 let dl_dir = aurora_root_dir().join("updates");
-                                let res = download_and_verify_installer(&man, &dl_dir, |_| {})
-                                    .map_err(|e| e.to_string());
+                                let mut last_pct: u8 = 255;
+                                let res = download_and_verify_installer(&man, &dl_dir, |pct| {
+                                    let clamped = pct.min(100);
+                                    if clamped != last_pct {
+                                        last_pct = clamped;
+                                        let _ = tx.send(BgReply::UpdateProgress(clamped));
+                                        post_wake_ui(wake_hwnd);
+                                    }
+                                })
+                                .map_err(|e| e.to_string());
                                 let _ = tx.send(BgReply::UpdateDownloaded(res));
                                 post_wake_ui(wake_hwnd);
                             }),
