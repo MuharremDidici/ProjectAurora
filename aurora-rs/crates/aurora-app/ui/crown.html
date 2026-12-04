@@ -990,6 +990,7 @@ body.mode-light .cp-swatch { border-color: rgba(15,23,42,0.22); }
     animation: flyUpOmni 0.18s var(--spring);
 }
 body.arch-linear-studio #omnibar { bottom: 50px; }
+body.arch-peninsula-tab #omnibar { bottom: 56px; }
 @keyframes flyUpOmni {
     from { opacity: 0; transform: translateX(-50%) translateY(14px) scale(0.97); }
     to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
@@ -2812,6 +2813,138 @@ body.mode-light.arch-zen-ghost #omnibar {
     box-shadow: 0 14px 36px -12px rgba(15, 23, 42, 0.14);
 }
 
+body.arch-tri-island #crown.expanded,
+body.arch-tri-island #crown.live-stage,
+body.arch-tri-island .flyout-panel,
+body.arch-tri-island #omnibar {
+    border-radius: 20px;
+    border-color: var(--border-rim);
+    box-shadow: var(--shadow-shell), 0 12px 28px -10px rgba(var(--a1-rgb), 0.20);
+}
+body.arch-tri-island .settings-nav {
+    background: linear-gradient(180deg, var(--bg-glass-2), var(--bg-inset));
+    border-radius: 14px;
+    padding: 8px;
+    border: 1px solid var(--border-subtle);
+}
+body.arch-tri-island .card,
+body.arch-tri-island .sp-group {
+    border-radius: 14px;
+}
+body.mode-light.arch-tri-island #crown.expanded,
+body.mode-light.arch-tri-island #crown.live-stage,
+body.mode-light.arch-tri-island .flyout-panel,
+body.mode-light.arch-tri-island #omnibar {
+    box-shadow: var(--shadow-shell), 0 10px 26px -10px rgba(var(--a1-rgb), 0.16);
+}
+
+body.arch-shelf-pedestal #crown.expanded,
+body.arch-shelf-pedestal #crown.live-stage,
+body.arch-shelf-pedestal .flyout-panel,
+body.arch-shelf-pedestal #omnibar {
+    border-radius: 16px;
+    border-bottom: 3px solid var(--border-rim);
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+body.arch-shelf-pedestal .card,
+body.arch-shelf-pedestal .sp-group {
+    border-radius: 12px;
+    border-bottom: 2px solid var(--border-rim);
+}
+body.mode-light.arch-shelf-pedestal #crown.expanded,
+body.mode-light.arch-shelf-pedestal #crown.live-stage,
+body.mode-light.arch-shelf-pedestal .flyout-panel,
+body.mode-light.arch-shelf-pedestal #omnibar {
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1));
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 rgba(255, 255, 255, 0.94);
+}
+
+body.arch-peninsula-tab #crown.droplet:not(.isl-twin-host):not(.isl-orbital-ring) {
+    border-radius: 0 0 18px 18px;
+    border-top: none;
+    border-bottom: 1.5px solid rgba(var(--a1-rgb), 0.55);
+}
+body.arch-peninsula-tab #crown.expanded,
+body.arch-peninsula-tab #crown.live-stage,
+body.arch-peninsula-tab .flyout-panel {
+    border-radius: 18px;
+    border-bottom: 1.5px solid rgba(var(--a1-rgb), 0.48);
+}
+body.arch-peninsula-tab #omnibar {
+    border-radius: 18px;
+    border-top: 1.5px solid rgba(var(--a1-rgb), 0.55);
+}
+body.mode-light.arch-peninsula-tab #crown.expanded,
+body.mode-light.arch-peninsula-tab #crown.live-stage,
+body.mode-light.arch-peninsula-tab .flyout-panel,
+body.mode-light.arch-peninsula-tab #omnibar {
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1));
+}
+
+body.arch-keycap-deck #crown.expanded,
+body.arch-keycap-deck #crown.live-stage,
+body.arch-keycap-deck .flyout-panel,
+body.arch-keycap-deck #omnibar {
+    border-radius: 14px;
+    background: linear-gradient(180deg, var(--bg-inset), var(--bg-glass-2));
+    border: 1px solid var(--border-rim);
+    box-shadow: var(--shadow-shell), inset 0 2px 6px rgba(0, 0, 0, 0.34);
+}
+body.mode-light.arch-keycap-deck #crown.expanded,
+body.mode-light.arch-keycap-deck #crown.live-stage,
+body.mode-light.arch-keycap-deck .flyout-panel,
+body.mode-light.arch-keycap-deck #omnibar {
+    background: linear-gradient(180deg, var(--bg-inset), var(--bg-glass-2));
+    box-shadow: var(--shadow-shell), inset 0 2px 5px rgba(15, 23, 42, 0.12);
+}
+body.arch-keycap-deck .card,
+body.arch-keycap-deck .sp-group {
+    border-radius: 11px;
+    background: var(--bg-glass-1);
+}
+body.arch-keycap-deck .pill-btn,
+body.arch-keycap-deck .micro-btn,
+body.arch-keycap-deck .seg-btn {
+    border-radius: 8px;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+body.mode-light.arch-keycap-deck .pill-btn,
+body.mode-light.arch-keycap-deck .micro-btn,
+body.mode-light.arch-keycap-deck .seg-btn {
+    box-shadow: 0 2px 0 rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+body.arch-keycap-deck .pill-btn:active,
+body.arch-keycap-deck .micro-btn:active,
+body.arch-keycap-deck .seg-btn:active {
+    transform: translateY(1.5px);
+    box-shadow: 0 0.5px 0 rgba(0, 0, 0, 0.42);
+}
+
+body.arch-command-rail #crown.expanded,
+body.arch-command-rail #crown.live-stage,
+body.arch-command-rail .flyout-panel,
+body.arch-command-rail #omnibar {
+    border-radius: 14px;
+    background: linear-gradient(180deg, var(--bg-glass-2), var(--bg-glass-1));
+    border: 1px solid var(--border-rim);
+    border-top: 1.5px solid rgba(var(--a1-rgb), 0.55);
+    box-shadow: var(--shadow-shell);
+}
+body.arch-command-rail .card,
+body.arch-command-rail .sp-group {
+    border-radius: 10px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    box-shadow: inset 0 1.5px 4px rgba(0, 0, 0, 0.22);
+}
+body.mode-light.arch-command-rail .card,
+body.mode-light.arch-command-rail .sp-group {
+    box-shadow: inset 0 1.5px 4px rgba(15, 23, 42, 0.08);
+}
+body.arch-command-rail .pill-btn,
+body.arch-command-rail .micro-btn { border-radius: 7px; }
+body.arch-command-rail .num { font-family: var(--font-mono); letter-spacing: 0.03em; }
+
 /* Weather City Picker & AI Quota Config Grid */
 .city-search-row {
     display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
@@ -3032,6 +3165,7 @@ let hoverLeaveTimer = null;
 let activeTab = 'control';
 let deckMode = 'settings'; // 'settings' | 'tools' | 'control'
 let settingsSection = 'appearance'; // 'appearance' | 'taskbar' | 'widgets' | 'island' | 'windows' | 'system'
+let archCategoryFilter = 'all'; // 'all' | 'spatial' | 'modular' | 'edge' | 'tactile'
 let themeCategoryFilter = 'all'; // 'all' | 'glass' | 'minimal' | 'mood' | 'tech'
 let themeModeFilter = 'all'; // 'all' | 'dark' | 'light'
 let widgetStudioTab = 'dock'; // 'dock' | 'desktop'
@@ -3298,7 +3432,11 @@ function reportHitRects() {
 }
 
 const ALL_VISUAL_STYLES = ['liquid-glass', 'bento-silk', 'linear-precision', 'mono-matrix', 'spatial-vision', 'cyber-prism', 'high-contrast'];
-const ALL_SHELL_ARCHS = ['tahoe-glass', 'nothing-hardware', 'linear-studio', 'vision-orb', 'arc-split', 'braun-atelier', 'swiss-editorial', 'cockpit-hud', 'fluent-mica', 'zen-ghost'];
+const ALL_SHELL_ARCHS = [
+    'tahoe-glass', 'nothing-hardware', 'linear-studio', 'vision-orb', 'arc-split', 'braun-atelier',
+    'swiss-editorial', 'cockpit-hud', 'fluent-mica', 'zen-ghost',
+    'tri-island', 'shelf-pedestal', 'peninsula-tab', 'keycap-deck', 'command-rail'
+];
 const ALL_ISLAND_STYLES = ['liquid-pill', 'mac-notch', 'twin-split', 'horizon-bar', 'nothing-glyph', 'orbital-ring', 'studio-strip', 'stealth-horizon'];
 function normalizeIslandStyle(raw) {
     const s = String(raw || 'liquid-pill').toLowerCase();
@@ -3702,6 +3840,7 @@ function computeExpandedDeckSignature() {
         profile: state.profileName
     };
     if (deckMode === 'settings') {
+        core.archCategoryFilter = archCategoryFilter;
         core.themeCategoryFilter = themeCategoryFilter;
         core.themeModeFilter = themeModeFilter;
         core.widgetStudioTab = widgetStudioTab;
@@ -4766,7 +4905,7 @@ function buildExpandedDeckHtml() {
                 <div class="orb" onclick="openOmni()" title="Başlat & Ara">✦</div>
                 <div>
                     <div style="font-size:13.5px;font-weight:800;letter-spacing:-0.015em;">Aurora Ayarlar <span style="font-size:10.5px;font-weight:700;color:var(--accent-1);">v${escHtml(state.version || '8.4.0')}</span></div>
-                    <div style="font-size:10.5px;color:var(--text-2);">6 Kabuk Mimarisi · 8 Dinamik Ada · ${getThemesList().length} Tema · Her değişiklik anında canlı uygulanır</div>
+                    <div style="font-size:10.5px;color:var(--text-2);">11 Kabuk Mimarisi · 8 Dinamik Ada · ${getThemesList().length} Tema · Her değişiklik anında canlı uygulanır</div>
                 </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;">
@@ -4814,6 +4953,7 @@ function buildSettingsSectionHtml() {
         const shellArchCards = [
             {
                 id: 'tahoe-glass',
+                cat: 'spatial',
                 name: 'Tahoe Cam',
                 tag: 'Optik Cam',
                 desc: 'Yüzen optik cam kapsül, dengeli kenar ışıltısı ve modern derinlik.',
@@ -4821,6 +4961,7 @@ function buildSettingsSectionHtml() {
             },
             {
                 id: 'fluent-mica',
+                cat: 'modular',
                 name: 'Fluent Mica',
                 tag: 'Win11 Pro',
                 desc: 'Windows 11 Fluent Mica malzeme katmanları, net kenarlık ve dengeli yükseklik.',
@@ -4828,6 +4969,7 @@ function buildSettingsSectionHtml() {
             },
             {
                 id: 'linear-studio',
+                cat: 'edge',
                 name: 'Linear Stüdyo',
                 tag: '1px Çizgi',
                 desc: '40px ince kenardan kenara bar, 1px hairline kenarlık ve keskin ufuk çizgisi.',
@@ -4835,6 +4977,7 @@ function buildSettingsSectionHtml() {
             },
             {
                 id: 'arc-split',
+                cat: 'modular',
                 name: 'Arc Bölünmüş',
                 tag: 'Ayrık Pod',
                 desc: 'Solda birleşik Ara+Uygulamalar kartı, sağda ayrı yüzen araç podu.',
@@ -4842,6 +4985,7 @@ function buildSettingsSectionHtml() {
             },
             {
                 id: 'braun-atelier',
+                cat: 'tactile',
                 name: 'Braun Atölye',
                 tag: 'Rams Konsol',
                 desc: 'Mat anodize seramik/metal gövde, içe gömülü yuvalar ve hassas mekanik çizgiler.',
@@ -4849,12 +4993,56 @@ function buildSettingsSectionHtml() {
             },
             {
                 id: 'zen-ghost',
+                cat: 'spatial',
                 name: 'Zen Hayalet',
                 tag: 'Çerçevesiz',
                 desc: 'Tamamen çerçevesiz yüzen ikonlar — duvar kağıdı üzerinde saf sadelik.',
                 svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="66" y="2" width="48" height="2.5" rx="1" fill="var(--accent-1)" opacity="0.7"/><circle cx="66" cy="31" r="3.8" fill="currentColor" opacity="0.55"/><circle cx="82" cy="31" r="3.8" fill="var(--accent-1)"/><circle cx="98" cy="31" r="3.8" fill="currentColor" opacity="0.55"/><circle cx="114" cy="31" r="3.8" fill="currentColor" opacity="0.55"/></svg>`
+            },
+            {
+                id: 'tri-island',
+                cat: 'modular',
+                name: 'Üçlü Ada',
+                tag: 'Geniş Ekran',
+                desc: 'Kompakt sol/sağ araç kanatları ve yükseltilmiş merkezi sahne ile 3 bağımsız ada.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="58" y="4" width="28" height="7" rx="3.5" fill="var(--accent-1)" opacity="0.82"/><rect x="90" y="4" width="32" height="7" rx="3.5" fill="currentColor" opacity="0.28"/><rect x="8" y="27" width="34" height="10" rx="4" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-opacity="0.34" stroke-width="0.8"/><rect x="52" y="22" width="76" height="15" rx="6" fill="var(--accent-1)" opacity="0.22" stroke="var(--accent-1)" stroke-opacity="0.7" stroke-width="1"/><circle cx="72" cy="29.5" r="2.6" fill="currentColor" opacity="0.6"/><circle cx="90" cy="29.5" r="2.8" fill="var(--accent-1)"/><circle cx="108" cy="29.5" r="2.6" fill="currentColor" opacity="0.6"/><rect x="138" y="27" width="34" height="10" rx="4" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-opacity="0.34" stroke-width="0.8"/></svg>`
+            },
+            {
+                id: 'shelf-pedestal',
+                cat: 'spatial',
+                name: 'Kürsü Raf',
+                tag: '3D Raf',
+                desc: 'Alçak profilli zemin rafı üzerinde havada süzülen 3D ikonlar ve temas gölgeleri.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="64" y="4" width="52" height="7" rx="3.5" fill="var(--accent-1)" opacity="0.85"/><rect x="22" y="29" width="136" height="9" rx="4" fill="currentColor" opacity="0.20" stroke="currentColor" stroke-opacity="0.48" stroke-width="1"/><rect x="56" y="19" width="10" height="10" rx="3" fill="currentColor" opacity="0.58"/><rect x="74" y="17" width="11" height="11" rx="3.5" fill="var(--accent-1)"/><rect x="93" y="19" width="10" height="10" rx="3" fill="currentColor" opacity="0.58"/><rect x="111" y="19" width="10" height="10" rx="3" fill="currentColor" opacity="0.58"/><rect x="76" y="30.5" width="7" height="1.8" rx="0.9" fill="var(--accent-1)"/></svg>`
+            },
+            {
+                id: 'peninsula-tab',
+                cat: 'edge',
+                name: 'Yarımada',
+                tag: 'Fitts Hız',
+                desc: 'Alt kenara sıfır boşlukla yapışık Fitts Yasası yarımada sekmesi — sonsuz kenar hedefi.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><path d="M62 0 H118 V6 A5 5 0 0 1 113 11 H67 A5 5 0 0 1 62 6 Z" fill="var(--accent-1)" opacity="0.82"/><path d="M28 42 V30 A7 7 0 0 1 35 23 H145 A7 7 0 0 1 152 30 V42 Z" fill="currentColor" opacity="0.18" stroke="var(--accent-1)" stroke-opacity="0.72" stroke-width="1"/><circle cx="66" cy="32" r="2.8" fill="currentColor" opacity="0.55"/><circle cx="84" cy="32" r="2.8" fill="var(--accent-1)"/><circle cx="102" cy="32" r="2.8" fill="currentColor" opacity="0.55"/><rect x="78" y="40" width="12" height="2" rx="1" fill="var(--accent-1)"/></svg>`
+            },
+            {
+                id: 'keycap-deck',
+                cat: 'tactile',
+                name: 'Mekanik Tuş',
+                tag: 'Dokunsal',
+                desc: 'Gömme klavye plakası içinde basılabilir 3D PBT tuş başlıkları ve üst LED çizgisi.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="64" y="4" width="52" height="8" rx="3" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-opacity="0.42" stroke-width="0.9"/><rect x="20" y="23" width="140" height="16" rx="4.5" fill="currentColor" opacity="0.15" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.9"/><rect x="34" y="26" width="14" height="10" rx="2.5" fill="currentColor" opacity="0.34" stroke="currentColor" stroke-opacity="0.55" stroke-width="0.8"/><rect x="54" y="26" width="14" height="10" rx="2.5" fill="var(--accent-1)" opacity="0.38" stroke="var(--accent-1)" stroke-width="1"/><rect x="74" y="26" width="14" height="10" rx="2.5" fill="currentColor" opacity="0.34" stroke="currentColor" stroke-opacity="0.55" stroke-width="0.8"/><rect x="94" y="26" width="14" height="10" rx="2.5" fill="currentColor" opacity="0.34" stroke="currentColor" stroke-opacity="0.55" stroke-width="0.8"/><rect x="114" y="26" width="32" height="10" rx="2.5" fill="currentColor" opacity="0.28" stroke="currentColor" stroke-opacity="0.48" stroke-width="0.8"/></svg>`
+            },
+            {
+                id: 'command-rail',
+                cat: 'tactile',
+                name: 'Komut Şeridi',
+                tag: 'HMI Pro',
+                desc: 'Geniş çift kanallı otomotiv HMI rayı, gömülü merkez enstrüman kanalı ve üst çentikler.',
+                svg: `<svg width="100%" height="42" viewBox="0 0 180 42"><rect x="52" y="4" width="76" height="7" rx="3" fill="currentColor" opacity="0.20" stroke="var(--accent-1)" stroke-opacity="0.65" stroke-width="0.9"/><rect x="6" y="23" width="168" height="15" rx="4" fill="currentColor" opacity="0.16" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.9"/><line x1="16" y1="23" x2="164" y2="23" stroke="var(--accent-1)" stroke-width="1.3"/><rect x="44" y="26" width="92" height="9.5" rx="2.5" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-opacity="0.30" stroke-width="0.8"/><rect x="76" y="26.5" width="10" height="1.8" rx="0.8" fill="var(--accent-1)"/><circle cx="81" cy="31" r="2.2" fill="var(--accent-1)"/><circle cx="96" cy="31" r="2.2" fill="currentColor" opacity="0.52"/><circle cx="111" cy="31" r="2.2" fill="currentColor" opacity="0.52"/></svg>`
             }
         ];
+        const filteredArchCards = archCategoryFilter === 'all'
+            ? shellArchCards
+            : shellArchCards.filter(a => a.cat === archCategoryFilter);
         const activeArchName = shellArchCards.find(a => a.id === curArch)?.name || 'Tahoe Cam';
         const dayThemes = themes.filter(th => th.isLight);
         const nightThemes = themes.filter(th => !th.isLight);
@@ -4862,19 +5050,26 @@ function buildSettingsSectionHtml() {
         const curNightThemeId = state.nightThemeId || (nightThemes[0]?.id || 'aurora-glass-dark');
         return `
             <div>
-                <div class="sp-title">Görünüm · 6 Kabuk Mimarisi & ${themes.length} Küratörlü Tema</div>
+                <div class="sp-title">Görünüm · 11 Kabuk Mimarisi & ${themes.length} Küratörlü Tema</div>
                 <div class="sp-sub">Üst Ada, Alt Dock ve masaüstü yüzeylerinin ortak görsel dilini seçin; ${themes.length} tema ve Gündüz/Gece otomasyonunu yapılandırın.</div>
             </div>
             <div class="sp-group">
                 <div class="sp-group-title">
-                    <span>6 Uyumlu Kabuk Mimarisi</span>
+                    <span>11 Uyumlu Kabuk Mimarisi (${filteredArchCards.length} gösteriliyor)</span>
                     <div style="display:flex;align-items:center;gap:6px;">
                         <span style="color:var(--accent-1);font-weight:700;">${escHtml(activeArchName)}</span>
                         <button class="pill-btn subtle" style="height:22px;font-size:10px;padding:0 8px;" onclick="send('setShellArchitecture',{arch:'${escJsAttr(curArch)}',applyPresetDefaults:true})" title="Seçili mimarinin önerdiği Dinamik Ada stili ve Dock silüetini birlikte uygular">Ada & Silüeti de Uygula</button>
                     </div>
                 </div>
+                <div class="theme-filter-bar">
+                    <button class="tf-chip ${archCategoryFilter==='all'?'active':''}" onclick="archCategoryFilter='all';lastExpandedSig='';renderAll();">Tümü (11)</button>
+                    <button class="tf-chip ${archCategoryFilter==='spatial'?'active':''}" onclick="archCategoryFilter='spatial';lastExpandedSig='';renderAll();">Cam & 3D</button>
+                    <button class="tf-chip ${archCategoryFilter==='modular'?'active':''}" onclick="archCategoryFilter='modular';lastExpandedSig='';renderAll();">Modüler & Geniş</button>
+                    <button class="tf-chip ${archCategoryFilter==='edge'?'active':''}" onclick="archCategoryFilter='edge';lastExpandedSig='';renderAll();">Kenar & Hız</button>
+                    <button class="tf-chip ${archCategoryFilter==='tactile'?'active':''}" onclick="archCategoryFilter='tactile';lastExpandedSig='';renderAll();">Dokunsal & Pro</button>
+                </div>
                 <div class="arch-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
-                    ${shellArchCards.map(a => `
+                    ${filteredArchCards.map(a => `
                         <button class="arch-card ${curArch===a.id?'active':''}" onclick="send('setShellArchitecture',{arch:'${a.id}',applyPresetDefaults:false})">
                             <div class="arch-diag">${a.svg}</div>
                             <div class="arch-card-head"><strong>${a.name}</strong><span class="arch-badge">${a.tag}</span></div>
@@ -6657,7 +6852,7 @@ function renderOnboardingCard() {
 
     if (tourStep === 0) {
         heroTitle = '1. Hızlı Kurulum & Canlı Görünüm Seçici';
-        heroSub = '14 küratörlü tema ve 6 uyumlu kabuk mimarisi anında uygulanır; dilediğin zaman Ayarlar → Görünüm altından değiştirebilirsin.';
+        heroSub = '14 küratörlü tema ve 11 uyumlu kabuk mimarisi anında uygulanır; dilediğin zaman Ayarlar → Görünüm altından değiştirebilirsin.';
         bodyHtml = `
             <div class="tour-setup-box">
                 <div class="tour-setup-row">

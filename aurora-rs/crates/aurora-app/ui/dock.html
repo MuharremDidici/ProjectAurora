@@ -4345,6 +4345,556 @@ body.arch-zen-ghost.mode-light .dock-clock-pill {
     background: rgba(255, 255, 255, 0.78) !important; border-color: rgba(15, 23, 42, 0.14) !important;
 }
 
+/* 11. TRI-ISLAND (Üçlü Ada) — 3 Modular Pods: Compact Left/Right Wings + Elevated Center Hero Stage */
+body.arch-tri-island:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 8px !important;
+}
+body.arch-tri-island:not(.edge-left):not(.edge-right) #dockBar:not(.tucked):not([data-dock-layout="measure"]) {
+    width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
+    height: auto !important; min-height: 0 !important; padding: 0 !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    pointer-events: none !important; gap: 12px !important; align-items: flex-end !important;
+}
+body.arch-tri-island:not(.edge-left):not(.edge-right) #dockBar:not(.tucked)::after { display: none !important; }
+body.arch-tri-island:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
+body.arch-tri-island:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    pointer-events: auto;
+    height: calc(42px * var(--ds));
+    padding: 0 calc(10px * var(--ds));
+    border-radius: 16px !important;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, transparent 55%),
+        linear-gradient(165deg, var(--bg-glass-2), var(--bg-inset)) !important;
+    border: 1px solid var(--border-subtle) !important;
+    box-shadow: var(--shadow-shell) !important;
+}
+body.arch-tri-island:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center {
+    pointer-events: auto;
+    height: calc(52px * var(--ds));
+    padding: 0 calc(14px * var(--ds));
+    border-radius: 20px !important;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 40%, transparent 72%),
+        radial-gradient(ellipse 78% 48% at 50% 100%, rgba(var(--a1-rgb), 0.16), transparent 72%),
+        linear-gradient(165deg, var(--bg-glass-1), var(--bg-glass-2)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow:
+        var(--shadow-shell),
+        0 12px 28px -10px rgba(var(--a1-rgb), 0.28),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.28) !important;
+}
+body.arch-tri-island:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-left,
+body.arch-tri-island:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-right {
+    height: calc(36px * var(--ds));
+}
+body.arch-tri-island:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-center {
+    height: calc(44px * var(--ds));
+}
+body.arch-tri-island:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-left,
+body.arch-tri-island:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-right {
+    height: calc(48px * var(--ds));
+}
+body.arch-tri-island:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-center {
+    height: calc(58px * var(--ds));
+}
+body.arch-tri-island.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
+body.arch-tri-island.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    background: linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-2)) !important;
+    border-color: var(--border-subtle) !important;
+}
+body.arch-tri-island.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center {
+    background:
+        radial-gradient(ellipse 78% 46% at 50% 100%, rgba(var(--a1-rgb), 0.12), transparent 72%),
+        linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    border-color: var(--border-rim) !important;
+    box-shadow:
+        var(--shadow-shell),
+        0 10px 26px -10px rgba(var(--a1-rgb), 0.22),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.94) !important;
+}
+body.arch-tri-island.edge-left #dockBar:not(.tucked),
+body.arch-tri-island.edge-right #dockBar:not(.tucked) {
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    padding: 0 !important; gap: 8px !important;
+}
+body.arch-tri-island.edge-left #dockBar:not(.tucked)::after,
+body.arch-tri-island.edge-right #dockBar:not(.tucked)::after { display: none !important; }
+body.arch-tri-island.edge-left #dockBar:not(.tucked) .bar-zone-left,
+body.arch-tri-island.edge-left #dockBar:not(.tucked) .bar-zone-right,
+body.arch-tri-island.edge-right #dockBar:not(.tucked) .bar-zone-left,
+body.arch-tri-island.edge-right #dockBar:not(.tucked) .bar-zone-right {
+    width: calc(50px * var(--ds));
+    padding: calc(7px * var(--ds)) calc(4px * var(--ds));
+    border-radius: 15px !important;
+    background: linear-gradient(180deg, var(--bg-glass-2), var(--bg-inset)) !important;
+    border: 1px solid var(--border-subtle) !important;
+    box-shadow: var(--shadow-shell) !important;
+}
+body.arch-tri-island.edge-left #dockBar:not(.tucked) .bar-zone-center,
+body.arch-tri-island.edge-right #dockBar:not(.tucked) .bar-zone-center {
+    width: calc(58px * var(--ds));
+    padding: calc(9px * var(--ds)) calc(5px * var(--ds));
+    border-radius: 18px !important;
+    background:
+        radial-gradient(ellipse 60% 70% at 50% 50%, rgba(var(--a1-rgb), 0.12), transparent 72%),
+        linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell), 0 0 18px -6px rgba(var(--a1-rgb), 0.28) !important;
+}
+body.arch-tri-island .dock-item { border-radius: 13px !important; }
+body.arch-tri-island .dock-item.active {
+    background: var(--accent-soft) !important;
+    border-color: var(--accent-ring) !important;
+}
+body.arch-tri-island .dock-pop,
+body.arch-tri-island #omnibar { border-radius: 20px !important; }
+
+/* 12. SHELF PEDESTAL (Kürsü Raf) — Sculpted Low-Profile Floor Plinth + 3D Floating Perched Icons */
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 10px !important;
+    overflow: visible !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
+    overflow: visible !important;
+    width: fit-content; max-width: calc(100vw - 24px) !important;
+    height: calc(52px * var(--ds)) !important; min-height: calc(52px * var(--ds)) !important;
+    padding: 0 calc(16px * var(--ds)) !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar.has-center-scroll:not(.pinned-bar):not(.tucked) {
+    width: calc(100vw - 24px) !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-compact {
+    height: calc(46px * var(--ds)) !important; min-height: calc(46px * var(--ds)) !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-cozy {
+    height: calc(58px * var(--ds)) !important; min-height: calc(58px * var(--ds)) !important;
+}
+body.arch-shelf-pedestal #dockBar:not(.pinned-bar):not(.tucked)::after { display: none !important; }
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
+    content: '';
+    position: absolute; left: 0; right: 0; bottom: 0;
+    height: calc(28px * var(--ds));
+    border-radius: 14px;
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 40%, transparent 100%),
+        linear-gradient(180deg, var(--bg-glass-2), var(--bg-glass-1));
+    border: 1px solid var(--border-subtle);
+    border-bottom: 3px solid var(--border-rim);
+    box-shadow: var(--shadow-shell), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    z-index: -1;
+    pointer-events: none;
+}
+body.arch-shelf-pedestal.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked)::before {
+    background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--bg-glass-1) 55%, var(--bg-glass-2) 100%);
+    border-color: var(--border-subtle);
+    border-bottom: 3px solid var(--border-rim);
+    box-shadow: var(--shadow-shell), inset 0 1.5px 0 rgba(255, 255, 255, 0.94);
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center:not(.center-scroll) {
+    overflow: visible !important;
+    overflow-y: visible !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center.center-scroll {
+    padding-top: 18px !important;
+    margin-top: -18px !important;
+    padding-bottom: 8px !important;
+    margin-bottom: -8px !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-left,
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-right {
+    align-self: flex-end;
+    margin-bottom: calc(2px * var(--ds));
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item {
+    border-radius: 13px !important;
+    transform: translateY(-7px);
+    transition: transform 0.18s var(--spring), background 0.15s var(--ease), border-color 0.15s var(--ease), box-shadow 0.16s var(--ease);
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateY(-12px) scale(1.06);
+}
+body.arch-shelf-pedestal #dockBar:not(.tucked) .dock-item img {
+    filter: drop-shadow(0 8px 6px rgba(0, 0, 0, 0.44)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.28));
+}
+body.arch-shelf-pedestal.mode-light #dockBar:not(.tucked) .dock-item img {
+    filter: drop-shadow(0 7px 6px rgba(15, 23, 42, 0.24)) drop-shadow(0 2px 3px rgba(15, 23, 42, 0.14));
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    bottom: -5px !important;
+    width: 16px !important; height: 3px !important; border-radius: 99px !important;
+    background: var(--accent-1) !important;
+    box-shadow: 0 0 8px var(--accent-glow) !important;
+}
+body.arch-shelf-pedestal:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.running:not(.active) .dock-dot {
+    bottom: -5px !important;
+}
+body.arch-shelf-pedestal.edge-left #dockBar:not(.tucked),
+body.arch-shelf-pedestal.edge-right #dockBar:not(.tucked) {
+    overflow: visible !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    padding: calc(10px * var(--ds)) calc(8px * var(--ds)) !important;
+}
+body.arch-shelf-pedestal.edge-left #dockBar:not(.tucked)::before,
+body.arch-shelf-pedestal.edge-right #dockBar:not(.tucked)::before {
+    content: '';
+    position: absolute; top: 0; bottom: 0;
+    width: calc(30px * var(--ds));
+    background: linear-gradient(90deg, var(--bg-glass-2), var(--bg-glass-1));
+    border: 1px solid var(--border-subtle);
+    box-shadow: var(--shadow-shell);
+    z-index: -1; pointer-events: none;
+}
+body.arch-shelf-pedestal.edge-left #dockBar:not(.tucked)::before {
+    left: 0; border-radius: 0 14px 14px 0; border-left: 3px solid var(--border-rim);
+}
+body.arch-shelf-pedestal.edge-right #dockBar:not(.tucked)::before {
+    right: 0; border-radius: 14px 0 0 14px; border-right: 3px solid var(--border-rim);
+}
+body.arch-shelf-pedestal.edge-left #dockBar:not(.tucked) .dock-item {
+    transform: translateX(5px);
+}
+body.arch-shelf-pedestal.edge-left #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateX(9px) scale(1.06);
+}
+body.arch-shelf-pedestal.edge-right #dockBar:not(.tucked) .dock-item {
+    transform: translateX(-5px);
+}
+body.arch-shelf-pedestal.edge-right #dockBar:not(.tucked) .dock-item:hover {
+    transform: translateX(-9px) scale(1.06);
+}
+body.arch-shelf-pedestal .dock-pop,
+body.arch-shelf-pedestal #omnibar { border-radius: 16px !important; }
+
+/* 13. PENINSULA TAB (Yarımada) — Fitts's Law Flush Bottom/Side Edge Tab */
+body.arch-peninsula-tab:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 0 !important;
+}
+body.arch-peninsula-tab:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
+    width: fit-content; max-width: calc(100vw - 24px) !important;
+    height: calc(48px * var(--ds)) !important; min-height: calc(48px * var(--ds)) !important;
+    padding: 0 calc(14px * var(--ds)) !important;
+}
+body.arch-peninsula-tab:not(.edge-left):not(.edge-right) #dockBar.has-center-scroll:not(.pinned-bar):not(.tucked) {
+    width: calc(100vw - 24px) !important;
+}
+body.arch-peninsula-tab:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-compact {
+    height: calc(42px * var(--ds)) !important; min-height: calc(42px * var(--ds)) !important;
+}
+body.arch-peninsula-tab:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-cozy {
+    height: calc(56px * var(--ds)) !important; min-height: calc(56px * var(--ds)) !important;
+}
+body.arch-peninsula-tab:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked) {
+    border-radius: 20px 20px 0 0 !important;
+    border: 1px solid var(--border-rim) !important;
+    border-bottom: none !important;
+    border-top: 1.5px solid rgba(var(--a1-rgb), 0.55) !important;
+    background:
+        linear-gradient(180deg, rgba(var(--a1-rgb), 0.10) 0%, rgba(255, 255, 255, 0.03) 34%, transparent 72%),
+        linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2)) !important;
+    box-shadow:
+        0 -10px 30px -8px rgba(0, 0, 0, 0.55),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.28) !important;
+}
+body.arch-peninsula-tab.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked) {
+    background:
+        linear-gradient(180deg, rgba(var(--a1-rgb), 0.08) 0%, transparent 45%),
+        linear-gradient(180deg, var(--surface-elevated), var(--bg-glass-1)) !important;
+    box-shadow:
+        0 -8px 24px -8px rgba(15, 23, 42, 0.16),
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.94) !important;
+}
+body.arch-peninsula-tab:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center {
+    height: 100%;
+    align-items: center;
+}
+body.arch-peninsula-tab:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item {
+    height: 100% !important;
+    border-radius: 12px 12px 4px 4px !important;
+    border-bottom: none !important;
+}
+body.arch-peninsula-tab:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item::before {
+    inset: -2px -3px 0 -3px !important;
+}
+body.arch-peninsula-tab:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    bottom: 0 !important;
+    width: 20px !important; height: 3px !important;
+    border-radius: 3px 3px 0 0 !important;
+    background: linear-gradient(90deg, var(--accent-1), var(--accent-2)) !important;
+    box-shadow: 0 0 8px var(--accent-glow) !important;
+}
+body.arch-peninsula-tab.edge-left .dock-stage:not(.tucked-stage) { padding-left: 0 !important; }
+body.arch-peninsula-tab.edge-right .dock-stage:not(.tucked-stage) { padding-right: 0 !important; }
+body.arch-peninsula-tab.edge-left #dockBar:not(.tucked) {
+    border-radius: 0 20px 20px 0 !important;
+    border: 1px solid var(--border-rim) !important;
+    border-left: none !important;
+    border-right: 1.5px solid rgba(var(--a1-rgb), 0.55) !important;
+    padding: calc(10px * var(--ds)) calc(7px * var(--ds)) calc(10px * var(--ds)) calc(5px * var(--ds)) !important;
+}
+body.arch-peninsula-tab.edge-right #dockBar:not(.tucked) {
+    border-radius: 20px 0 0 20px !important;
+    border: 1px solid var(--border-rim) !important;
+    border-right: none !important;
+    border-left: 1.5px solid rgba(var(--a1-rgb), 0.55) !important;
+    padding: calc(10px * var(--ds)) calc(5px * var(--ds)) calc(10px * var(--ds)) calc(7px * var(--ds)) !important;
+}
+body.arch-peninsula-tab.edge-left #dockBar:not(.tucked) .dock-item,
+body.arch-peninsula-tab.edge-right #dockBar:not(.tucked) .dock-item {
+    width: 100% !important;
+    border-radius: 10px !important;
+}
+body.arch-peninsula-tab.edge-left #dockBar:not(.tucked) .dock-item::before { inset: -3px -6px -3px 0 !important; }
+body.arch-peninsula-tab.edge-right #dockBar:not(.tucked) .dock-item::before { inset: -3px 0 -3px -6px !important; }
+body.arch-peninsula-tab.edge-left #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    left: 0 !important; width: 3px !important; height: 20px !important; border-radius: 0 3px 3px 0 !important;
+}
+body.arch-peninsula-tab.edge-right #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    right: 0 !important; width: 3px !important; height: 20px !important; border-radius: 3px 0 0 3px !important;
+}
+body.arch-peninsula-tab .dock-pop,
+body.arch-peninsula-tab #omnibar { border-radius: 18px !important; }
+
+/* 14. KEYCAP DECK (Mekanik Tuş) — Recessed Keyboard Chassis + Tactile 3D PBT Keycaps */
+body.arch-keycap-deck:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 8px !important;
+}
+body.arch-keycap-deck:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
+    width: fit-content; max-width: calc(100vw - 24px) !important;
+    height: calc(52px * var(--ds)) !important; min-height: calc(52px * var(--ds)) !important;
+    padding: 4px calc(10px * var(--ds)) 7px !important;
+}
+body.arch-keycap-deck:not(.edge-left):not(.edge-right) #dockBar.has-center-scroll:not(.pinned-bar):not(.tucked) {
+    width: calc(100vw - 24px) !important;
+}
+body.arch-keycap-deck:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-compact {
+    height: calc(44px * var(--ds)) !important; min-height: calc(44px * var(--ds)) !important;
+}
+body.arch-keycap-deck:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-cozy {
+    height: calc(58px * var(--ds)) !important; min-height: calc(58px * var(--ds)) !important;
+}
+body.arch-keycap-deck #dockBar:not(.pinned-bar):not(.tucked) {
+    border-radius: 14px !important;
+    background: linear-gradient(180deg, var(--bg-inset), var(--bg-glass-2)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow:
+        var(--shadow-shell),
+        inset 0 2px 6px rgba(0, 0, 0, 0.42),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+body.arch-keycap-deck.mode-light #dockBar:not(.pinned-bar):not(.tucked) {
+    background: linear-gradient(180deg, var(--bg-inset), var(--bg-glass-2)) !important;
+    box-shadow:
+        var(--shadow-shell),
+        inset 0 2px 5px rgba(15, 23, 42, 0.14),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.72) !important;
+}
+body.arch-keycap-deck #dockBar:not(.pinned-bar):not(.tucked)::after { display: none !important; }
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-item,
+body.arch-keycap-deck #dockBar:not(.tucked) .start-btn,
+body.arch-keycap-deck #dockBar:not(.tucked) .tray-btn,
+body.arch-keycap-deck #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean),
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-status-pill {
+    border-radius: 9px !important;
+    background: linear-gradient(180deg, var(--bg-glass-1) 0%, var(--bg-glass-2) 100%) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow:
+        0 3px 0 rgba(0, 0, 0, 0.56),
+        inset 0 1px 0 rgba(255, 255, 255, 0.18),
+        0 4px 8px rgba(0, 0, 0, 0.28) !important;
+    transition: transform 0.10s var(--ease), box-shadow 0.10s var(--ease), border-color 0.14s var(--ease), background 0.14s var(--ease);
+}
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-item,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .start-btn,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .tray-btn,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean),
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-clock-pill,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-status-pill {
+    background: linear-gradient(180deg, var(--surface-elevated) 0%, var(--bg-glass-2) 100%) !important;
+    border-color: var(--border-rim) !important;
+    box-shadow:
+        0 3px 0 rgba(15, 23, 42, 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 0.94),
+        0 4px 8px rgba(15, 23, 42, 0.10) !important;
+}
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-item:hover,
+body.arch-keycap-deck #dockBar:not(.tucked) .start-btn:hover,
+body.arch-keycap-deck #dockBar:not(.tucked) .tray-btn:hover,
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-clock-pill:hover,
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-status-pill:hover {
+    border-color: var(--accent-ring) !important;
+}
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-item:active,
+body.arch-keycap-deck #dockBar:not(.tucked) .start-btn:active,
+body.arch-keycap-deck #dockBar:not(.tucked) .tray-btn:active,
+body.arch-keycap-deck #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean):active,
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-clock-pill:active,
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-status-pill:active {
+    transform: translateY(2px) !important;
+    box-shadow:
+        0 1px 0 rgba(0, 0, 0, 0.56),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+}
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-item:active,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .start-btn:active,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .tray-btn:active,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dw-pill:not(.dw-st-clean):active,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-clock-pill:active,
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-status-pill:active {
+    box-shadow:
+        0 1px 0 rgba(15, 23, 42, 0.22),
+        inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-item.active {
+    border-top: 2px solid var(--accent-1) !important;
+    background: linear-gradient(180deg, rgba(var(--a1-rgb), 0.18), var(--bg-glass-2)) !important;
+    box-shadow:
+        0 3px 0 rgba(0, 0, 0, 0.56),
+        0 0 12px -3px var(--accent-glow),
+        inset 0 1px 0 rgba(255, 255, 255, 0.24) !important;
+}
+body.arch-keycap-deck.mode-light #dockBar:not(.tucked) .dock-item.active {
+    background: linear-gradient(180deg, rgba(var(--a1-rgb), 0.14), var(--surface-elevated)) !important;
+    box-shadow:
+        0 3px 0 rgba(15, 23, 42, 0.22),
+        0 0 10px -3px var(--accent-glow),
+        inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
+}
+body.arch-keycap-deck #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    bottom: 1px !important; width: 12px !important; height: 2.5px !important;
+    background: var(--accent-1) !important;
+    box-shadow: 0 0 6px var(--accent-glow) !important;
+}
+body.arch-keycap-deck.edge-left #dockBar:not(.tucked),
+body.arch-keycap-deck.edge-right #dockBar:not(.tucked) {
+    border-radius: 14px !important;
+    padding: calc(9px * var(--ds)) calc(7px * var(--ds)) calc(11px * var(--ds)) !important;
+    gap: calc(7px * var(--ds)) !important;
+}
+body.arch-keycap-deck.edge-left #dockBar:not(.tucked) .dock-item.active .dock-dot,
+body.arch-keycap-deck.edge-right #dockBar:not(.tucked) .dock-item.active .dock-dot {
+    width: 2.5px !important; height: 12px !important;
+}
+body.arch-keycap-deck .dock-pop,
+body.arch-keycap-deck #omnibar { border-radius: 14px !important; }
+
+/* 15. COMMAND RAIL (Komut Şeridi) — Wide Dual-Track Automotive HMI Instrument Channel */
+body.arch-command-rail:not(.edge-left):not(.edge-right) .dock-stage:not(.tucked-stage) {
+    padding-bottom: 8px !important;
+}
+body.arch-command-rail:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar):not(.tucked):not([data-dock-layout="measure"]) {
+    width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important;
+    height: calc(50px * var(--ds)) !important; min-height: calc(50px * var(--ds)) !important;
+    padding: 0 calc(12px * var(--ds)) !important;
+}
+body.arch-command-rail:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-compact {
+    height: calc(44px * var(--ds)) !important; min-height: calc(44px * var(--ds)) !important;
+}
+body.arch-command-rail:not(.edge-left):not(.edge-right) #dockBar:not(.pinned-bar).density-cozy {
+    height: calc(58px * var(--ds)) !important; min-height: calc(58px * var(--ds)) !important;
+}
+body.arch-command-rail #dockBar:not(.pinned-bar):not(.tucked) {
+    border-radius: 14px !important;
+    background: linear-gradient(180deg, var(--bg-glass-2), var(--bg-glass-1)) !important;
+    border: 1px solid var(--border-rim) !important;
+    box-shadow: var(--shadow-shell) !important;
+}
+body.arch-command-rail #dockBar:not(.tucked)::after { display: none !important; }
+body.arch-command-rail:not(.edge-left):not(.edge-right) #dockBar:not(.tucked)::before {
+    content: '';
+    position: absolute; top: 0; left: 18px; right: 18px; height: 1.5px;
+    background: linear-gradient(90deg, transparent 0%, rgba(var(--a1-rgb), 0.55) 22%, var(--accent-1) 50%, rgba(var(--a2-rgb), 0.55) 78%, transparent 100%);
+    pointer-events: none;
+}
+body.arch-command-rail:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center {
+    background: var(--bg-inset) !important;
+    border: 1px solid var(--border-subtle) !important;
+    border-radius: 10px !important;
+    height: calc(38px * var(--ds));
+    padding: 0 8px;
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+body.arch-command-rail.mode-light:not(.edge-left):not(.edge-right) #dockBar:not(.tucked) .bar-zone-center {
+    box-shadow: inset 0 2px 5px rgba(15, 23, 42, 0.10), inset 0 -1px 0 rgba(255, 255, 255, 0.78);
+}
+body.arch-command-rail:not(.edge-left):not(.edge-right) #dockBar.density-compact:not(.tucked) .bar-zone-center {
+    height: calc(33px * var(--ds));
+}
+body.arch-command-rail:not(.edge-left):not(.edge-right) #dockBar.density-cozy:not(.tucked) .bar-zone-center {
+    height: calc(44px * var(--ds));
+}
+body.arch-command-rail .dock-item {
+    border-radius: 8px !important;
+    height: calc(var(--item-sz) * 0.86) !important;
+}
+body.arch-command-rail .dock-item.active {
+    background: var(--accent-soft) !important;
+    border-color: rgba(var(--a1-rgb), 0.34) !important;
+}
+body.arch-command-rail:not(.edge-left):not(.edge-right) .dock-item.active::before {
+    content: '';
+    position: absolute;
+    top: -1px; left: 50%; right: auto; bottom: auto;
+    transform: translateX(-50%);
+    width: 16px; height: 2.5px;
+    border-radius: 0 0 2px 2px;
+    background: var(--accent-1);
+    box-shadow: 0 0 8px var(--accent-glow);
+    pointer-events: none;
+}
+body.arch-command-rail .dock-item.active .dock-dot { display: none !important; }
+body.arch-command-rail .num,
+body.arch-command-rail .dock-clock-time,
+body.arch-command-rail .dw-ed-time {
+    font-family: var(--font-mono) !important;
+    letter-spacing: 0.03em;
+}
+body.arch-command-rail.edge-left #dockBar:not(.tucked),
+body.arch-command-rail.edge-right #dockBar:not(.tucked) {
+    border-radius: 14px !important;
+    padding: calc(10px * var(--ds)) calc(6px * var(--ds)) !important;
+}
+body.arch-command-rail.edge-left #dockBar:not(.tucked)::before,
+body.arch-command-rail.edge-right #dockBar:not(.tucked)::before {
+    content: '';
+    position: absolute; top: 14px; bottom: 14px; width: 1.5px;
+    background: linear-gradient(180deg, transparent 0%, rgba(var(--a1-rgb), 0.55) 22%, var(--accent-1) 50%, rgba(var(--a2-rgb), 0.55) 78%, transparent 100%);
+    pointer-events: none;
+}
+body.arch-command-rail.edge-left #dockBar:not(.tucked)::before { left: 0; }
+body.arch-command-rail.edge-right #dockBar:not(.tucked)::before { right: 0; }
+body.arch-command-rail.edge-left #dockBar:not(.tucked) .bar-zone-center,
+body.arch-command-rail.edge-right #dockBar:not(.tucked) .bar-zone-center {
+    background: var(--bg-inset) !important;
+    border: 1px solid var(--border-subtle) !important;
+    border-radius: 10px !important;
+    padding: 6px 4px;
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.26);
+}
+body.arch-command-rail.mode-light.edge-left #dockBar:not(.tucked) .bar-zone-center,
+body.arch-command-rail.mode-light.edge-right #dockBar:not(.tucked) .bar-zone-center {
+    box-shadow: inset 0 2px 5px rgba(15, 23, 42, 0.10);
+}
+body.arch-command-rail.edge-left .dock-item.active::before,
+body.arch-command-rail.edge-right .dock-item.active::before {
+    content: '';
+    position: absolute;
+    top: 50%; bottom: auto;
+    transform: translateY(-50%);
+    width: 2.5px; height: 16px;
+    background: var(--accent-1);
+    box-shadow: 0 0 8px var(--accent-glow);
+    pointer-events: none;
+}
+body.arch-command-rail.edge-left .dock-item.active::before { left: -1px; right: auto; border-radius: 0 2px 2px 0; }
+body.arch-command-rail.edge-right .dock-item.active::before { right: -1px; left: auto; border-radius: 2px 0 0 2px; }
+body.arch-command-rail .dock-pop,
+body.arch-command-rail #omnibar {
+    border-radius: 14px !important;
+    border-top: 1.5px solid rgba(var(--a1-rgb), 0.45) !important;
+}
+
 /* 1-Click Dock Design Switcher Chips inside Picker & Context Menu */
 .dwp-design-grid {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
@@ -4697,11 +5247,23 @@ const DOCK_DESIGNS = [
     { id: 'linear-studio', name: 'Linear Stüdyo', sub: 'Sıfır Parıltı' },
     { id: 'arc-split', name: 'Arc Bölünmüş', sub: 'Bölümlü Ada' },
     { id: 'braun-atelier', name: 'Braun Atölye', sub: 'Mat Konsol' },
-    { id: 'zen-ghost', name: 'Zen Hayalet', sub: 'Şeffaf Şerit' }
+    { id: 'zen-ghost', name: 'Zen Hayalet', sub: 'Şeffaf Şerit' },
+    { id: 'tri-island', name: 'Üçlü Ada', sub: '3 Modüler Pod' },
+    { id: 'shelf-pedestal', name: 'Kürsü Raf', sub: '3D Yüzen İkon' },
+    { id: 'peninsula-tab', name: 'Yarımada', sub: 'Fitts Kenar' },
+    { id: 'keycap-deck', name: 'Mekanik Tuş', sub: '3D Keycap' },
+    { id: 'command-rail', name: 'Komut Şeridi', sub: 'HMI Kanalı' }
 ];
-const ALL_SHELL_ARCHS = ['tahoe-glass', 'fluent-mica', 'linear-studio', 'arc-split', 'braun-atelier', 'zen-ghost', 'nothing-hardware', 'vision-orb', 'swiss-editorial', 'cockpit-hud'];
-const FLOATING_ARCHS = ['tahoe-glass', 'vision-orb', 'braun-atelier', 'cockpit-hud'];
-const SPLIT_ARCHS = ['nothing-hardware', 'arc-split', 'zen-ghost'];
+const ALL_SHELL_ARCHS = [
+    'tahoe-glass', 'fluent-mica', 'linear-studio', 'arc-split', 'braun-atelier', 'zen-ghost',
+    'tri-island', 'shelf-pedestal', 'peninsula-tab', 'keycap-deck', 'command-rail',
+    'nothing-hardware', 'vision-orb', 'swiss-editorial', 'cockpit-hud'
+];
+const FLOATING_ARCHS = [
+    'tahoe-glass', 'vision-orb', 'braun-atelier', 'cockpit-hud',
+    'shelf-pedestal', 'peninsula-tab', 'keycap-deck', 'command-rail'
+];
+const SPLIT_ARCHS = ['nothing-hardware', 'arc-split', 'zen-ghost', 'tri-island'];
 function getShellArchitecture() {
     const raw = state?.shellArchitecture || 'tahoe-glass';
     return raw === 'fluent-aurora' ? 'fluent-mica' : raw;
@@ -4806,7 +5368,7 @@ function fitDockZones() {
         const sil = getDockSilhouette();
         const isIslands = (sil === 'islands' || SPLIT_ARCHS.includes(arch));
         const isArc = (arch === 'arc-split');
-        const isFitCapsule = !isPinnedBarMode() && !isIslands && (arch === 'tahoe-glass' || arch === 'vision-orb');
+        const isFitCapsule = !isPinnedBarMode() && !isIslands && (arch === 'tahoe-glass' || arch === 'vision-orb' || arch === 'shelf-pedestal' || arch === 'peninsula-tab' || arch === 'keycap-deck');
         const pinnedNow = isPinnedBarMode();
         const vw = window.innerWidth;
 
@@ -5003,7 +5565,10 @@ function reportHitRectsNow() {
     const edge = getDockEdge();
     const isVert = isVerticalEdge();
     const pinnedBar = isPinnedBarMode();
-    const isIslands = !isVert && (getDockSilhouette() === 'islands' || SPLIT_ARCHS.includes(getShellArchitecture()));
+    const arch = getShellArchitecture();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const isIslands = !isVert && (getDockSilhouette() === 'islands' || SPLIT_ARCHS.includes(arch));
     let dockRect = null;
 
     if (dock && getComputedStyle(dock).display !== 'none') {
@@ -5030,23 +5595,35 @@ function reportHitRectsNow() {
                 if (tuckedNow) {
                     const padY = 48;
                     const rx = edge === 'Left' ? 0 : Math.max(0, r.left - 6);
-                    const rw = edge === 'Left' ? (r.right + 6) : (window.innerWidth - rx);
+                    const rw = edge === 'Left' ? (r.right + 6) : (vw - rx);
                     rects.push({ x: rx, y: Math.max(0, r.top - padY), w: Math.min(14, Math.max(10, rw)), h: r.height + padY * 2 });
                 } else if (pinnedBar) {
                     const hoverPad = pointerOverDock ? 56 : 4;
                     const rx = edge === 'Left' ? 0 : Math.max(0, r.left - hoverPad);
-                    const rw = edge === 'Left' ? (r.right + hoverPad) : (window.innerWidth - rx);
-                    rects.push({ x: rx, y: 0, w: rw, h: window.innerHeight });
+                    const rw = edge === 'Left' ? (r.right + hoverPad) : (vw - rx);
+                    rects.push({ x: rx, y: 0, w: rw, h: vh });
                 } else {
-                    const padLeft = edge === 'Right' ? (pointerOverDock ? 56 : 16) : 12;
-                    const padRight = edge === 'Left' ? (pointerOverDock ? 56 : 16) : 12;
+                    const shelfPad = arch === 'shelf-pedestal' ? 24 : 16;
+                    const padLeft = edge === 'Right' ? (pointerOverDock ? 56 : shelfPad) : 12;
+                    const padRight = edge === 'Left' ? (pointerOverDock ? 56 : shelfPad) : 12;
                     const padY = 16;
-                    rects.push({
-                        x: Math.max(0, r.left - padLeft),
-                        y: Math.max(0, r.top - padY),
-                        w: r.width + padLeft + padRight,
-                        h: r.height + padY * 2
-                    });
+                    if (arch === 'peninsula-tab') {
+                        const rx = edge === 'Left' ? 0 : Math.max(0, r.left - padLeft);
+                        const rw = edge === 'Left' ? (r.right + padRight) : (vw - rx);
+                        rects.push({
+                            x: rx,
+                            y: Math.max(0, r.top - padY),
+                            w: rw,
+                            h: r.height + padY * 2
+                        });
+                    } else {
+                        rects.push({
+                            x: Math.max(0, r.left - padLeft),
+                            y: Math.max(0, r.top - padY),
+                            w: r.width + padLeft + padRight,
+                            h: r.height + padY * 2
+                        });
+                    }
                 }
             } else if (tuckedNow) {
                 // Precision bottom-edge trigger (total ~11px) so WhatsApp/Antigravity typing boxes NEVER accidentally wake Dock!
@@ -5056,18 +5633,21 @@ function reportHitRectsNow() {
                 rects.push({
                     x: Math.max(0, r.left - padX),
                     y: Math.max(0, r.top - extraTop),
-                    w: Math.min(window.innerWidth, r.width + padX * 2),
+                    w: Math.min(vw, r.width + padX * 2),
                     h: Math.min(14, r.height + extraTop + padB)
                 });
             } else if (pinnedBar) {
                 // Dynamic unclipped tooltip halo ONLY while cursor is on the Dock — 0px overlap while typing above!
                 const extraTop = pointerOverDock ? 56 : 2;
-                rects.push({ x: 0, y: Math.max(0, r.top - extraTop), w: window.innerWidth, h: r.height + extraTop });
+                rects.push({ x: 0, y: Math.max(0, r.top - extraTop), w: vw, h: r.height + extraTop });
             } else {
-                const extraTop = pointerOverDock ? 56 : 18;
+                const restTop = arch === 'shelf-pedestal' ? 24 : 18;
+                const extraTop = pointerOverDock ? 56 : restTop;
                 const padX = 14;
                 const padB = 12;
-                rects.push({ x: r.left - padX, y: Math.max(0, r.top - extraTop), w: r.width + padX * 2, h: r.height + extraTop + padB });
+                const yTop = Math.max(0, r.top - extraTop);
+                const hRect = arch === 'peninsula-tab' ? (vh - yTop) : (r.height + extraTop + padB);
+                rects.push({ x: Math.max(0, r.left - padX), y: yTop, w: r.width + padX * 2, h: hRect });
             }
         }
     }
@@ -9750,6 +10330,7 @@ function stepParabolicWave() {
         targets.push({ el, baseDim, cur, target });
     });
 
+    const arch = getShellArchitecture();
     for (const it of targets) {
         let next = it.cur + (it.target - it.cur) * 0.34;
         if (Math.abs(next - it.target) < 0.0015) next = it.target;
@@ -9757,6 +10338,7 @@ function stepParabolicWave() {
 
         it.el._magCur = next;
         const extra = Math.max(0, next - 1.0);
+        const isShelfItem = arch === 'shelf-pedestal' && it.el.classList.contains('dock-item');
         if (extra < 0.001) {
             it.el.style.transform = '';
             it.el.style.zIndex = '';
@@ -9764,9 +10346,11 @@ function stepParabolicWave() {
             const lift = Math.min(6.5, extra * it.baseDim * 0.92);
             if (isVert) {
                 const dir = edge === 'Right' ? -1 : 1;
-                it.el.style.transform = `translateX(${(dir * lift).toFixed(1)}px) scale(${next.toFixed(3)})`;
+                const baseCantilever = isShelfItem ? (dir * 5) : 0;
+                it.el.style.transform = `translateX(${(baseCantilever + dir * lift).toFixed(1)}px) scale(${next.toFixed(3)})`;
             } else {
-                it.el.style.transform = `translateY(-${lift.toFixed(1)}px) scale(${next.toFixed(3)})`;
+                const baseLift = isShelfItem ? 7 : 0;
+                it.el.style.transform = `translateY(-${(baseLift + lift).toFixed(1)}px) scale(${next.toFixed(3)})`;
             }
             it.el.style.zIndex = String(Math.round(next * 100));
         }
