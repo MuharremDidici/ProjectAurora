@@ -589,12 +589,17 @@ fn compute_dock_bounds(
     }
 }
 
+fn effective_tb_hidden(appbar: &NativeAppBarManager, state: &RuntimeState) -> bool {
+    appbar.is_native_taskbar_suppressed() && !state.diag_safe_mode
+}
+
 fn sync_taskbar_and_appbar(
     appbar: &mut NativeAppBarManager,
     state: &RuntimeState,
     peek_active: bool,
 ) {
-    let hide_tb = state.prefs.hide_native_taskbar_while_active && !peek_active;
+    let hide_tb =
+        state.prefs.hide_native_taskbar_while_active && !peek_active && !state.diag_safe_mode;
     if hide_tb {
         if !appbar.is_native_taskbar_suppressed() {
             appbar.hide_native_taskbar();
@@ -602,7 +607,8 @@ fn sync_taskbar_and_appbar(
             appbar.enforce_native_taskbar_suppressed(None);
         }
         let reserve = state.prefs.effective_reserve_dock_work_area()
-            && state.prefs.effective_dock_mode() == "AlwaysVisible";
+            && state.prefs.effective_dock_mode() == "AlwaysVisible"
+            && !state.diag_safe_mode;
         let edge = state.prefs.effective_dock_edge();
         let density = state.prefs.effective_dock_density();
         let arch = state.prefs.effective_shell_architecture();
@@ -666,10 +672,8 @@ fn run_shell_host(
     let safe_mode = force_safe_mode || sentinel_safe;
 
     let prefs_store = ShellPreferencesStore::new(None);
-    let mut prefs = prefs_store.load();
+    let prefs = prefs_store.load();
     if safe_mode {
-        prefs.hide_native_taskbar_while_active = false;
-        prefs.reserve_dock_work_area = Some(false);
         if force_safe_mode {
             logger.warn("BOOT", "SAFE_MODE", "launched with --safe-mode flag");
         } else {
@@ -791,7 +795,7 @@ fn run_shell_host(
         &ui_dir,
         &monitors,
         state.prefs.effective_dock_edge(),
-        appbar.is_native_taskbar_suppressed(),
+        effective_tb_hidden(&appbar, &state),
         &surf_tx,
         wake_hwnd,
     );
@@ -945,8 +949,8 @@ fn run_shell_host(
             docks.len(),
             state.widgets.len(),
             state.prefs.effective_dock_mode(),
-            state.prefs.effective_reserve_dock_work_area(),
-            appbar.is_native_taskbar_suppressed(),
+            state.prefs.effective_reserve_dock_work_area() && !state.diag_safe_mode,
+            effective_tb_hidden(&appbar, &state),
             kbd_hook_ok,
             win_hooks.mouse_hook_ok,
             hk_summary,
@@ -1064,7 +1068,10 @@ fn run_shell_host(
             match hev {
                 ShellHookEvent::ObjectShown { hwnd } => {
                     let peek_active = peek_tray_until_ms > now_ms;
-                    if state.prefs.hide_native_taskbar_while_active && !peek_active {
+                    if state.prefs.hide_native_taskbar_while_active
+                        && !peek_active
+                        && !state.diag_safe_mode
+                    {
                         appbar.enforce_native_taskbar_suppressed(Some(HWND(hwnd as *mut _)));
                     }
                     let mon_rects: Vec<PhysicalRect> =
@@ -1307,7 +1314,7 @@ fn run_shell_host(
                             0,
                             &crown.monitor_id,
                             monitors.len(),
-                            appbar.is_native_taskbar_suppressed(),
+                            effective_tb_hidden(&appbar, &state),
                             now_ms,
                         );
                         crown.post_json(&j);
@@ -1575,9 +1582,13 @@ fn run_shell_host(
             }
         }
         if coalesced_taskbar_recreated {
-            if state.prefs.hide_native_taskbar_while_active && peek_tray_until_ms == 0 {
+            if state.prefs.hide_native_taskbar_while_active
+                && peek_tray_until_ms == 0
+                && !state.diag_safe_mode
+            {
                 let reserve = state.prefs.effective_reserve_dock_work_area()
-                    && state.prefs.effective_dock_mode() == "AlwaysVisible";
+                    && state.prefs.effective_dock_mode() == "AlwaysVisible"
+                    && !state.diag_safe_mode;
                 let _ = appbar.reattach_after_explorer_restart(
                     state.prefs.effective_dock_edge(),
                     state.prefs.dock_scale_percent,
@@ -1662,7 +1673,7 @@ fn run_shell_host(
                     &ui_dir,
                     &monitors,
                     state.prefs.effective_dock_edge(),
-                    appbar.is_native_taskbar_suppressed(),
+                    effective_tb_hidden(&appbar, &state),
                     &surf_tx,
                     wake_hwnd,
                 );
@@ -2708,7 +2719,10 @@ fn run_shell_host(
         }
         if last_tb_guard.elapsed() >= Duration::from_millis(2500) {
             last_tb_guard = Instant::now();
-            if state.prefs.hide_native_taskbar_while_active && peek_tray_until_ms == 0 {
+            if state.prefs.hide_native_taskbar_while_active
+                && peek_tray_until_ms == 0
+                && !state.diag_safe_mode
+            {
                 appbar.enforce_native_taskbar_suppressed(None);
                 // Re-verify AppBar WorkArea edge alignment every sweep (zero-cost no-op when healthy!)
                 sync_taskbar_and_appbar(&mut appbar, &state, false);
@@ -2870,7 +2884,7 @@ fn run_shell_host(
                     needs_state_push = true;
                 }
             }
-            if !sentinel_marked_healthy && now_ms >= 45_000 {
+            if !sentinel_marked_healthy && ((crown_ready && now_ms >= 15_000) || now_ms >= 45_000) {
                 sentinel_marked_healthy = true;
                 sentinel.mark_healthy();
             }
@@ -2893,7 +2907,7 @@ fn run_shell_host(
                 p_mon.descriptor.scale_factor() as f32,
             );
             let edge = state.prefs.effective_dock_edge();
-            let tb_hidden = appbar.is_native_taskbar_suppressed();
+            let tb_hidden = effective_tb_hidden(&appbar, &state);
             if docks.len() != monitors.len() {
                 state.clear_dock_icon_caches();
                 docks = create_dock_surfaces(
@@ -3097,7 +3111,7 @@ fn run_shell_host(
                     0,
                     &crown.monitor_id,
                     monitors.len(),
-                    appbar.is_native_taskbar_suppressed(),
+                    effective_tb_hidden(&appbar, &state),
                     now_ms,
                 );
                 if cj != last_crown_json {

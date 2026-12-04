@@ -19,6 +19,10 @@ impl ShellPreferencesStore {
     pub fn load(&self) -> ShellRuntimePreferences {
         let mut prefs: ShellRuntimePreferences =
             read_json_or_rotate(&self.file_path, "prefs");
+        let healed_city = crate::heal_turkish_mojibake(&prefs.weather_city);
+        if healed_city != prefs.weather_city {
+            prefs.weather_city = healed_city;
+        }
         prefs.normalize();
         prefs
     }
@@ -44,5 +48,27 @@ impl ShellPreferencesStore {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn load_heals_turkish_mojibake_in_weather_city() {
+        let tmp = std::env::temp_dir().join(format!("aurora_prefs_mojibake_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let path = tmp.join("shell_settings.json");
+
+        std::fs::write(&path, r#"{"weatherCity":"Ä°stanbul"}"#).unwrap();
+        let store = ShellPreferencesStore::new(Some(path.clone()));
+        assert_eq!(store.load().weather_city, "İstanbul");
+
+        std::fs::write(&path, r#"{"weatherCity":"Ã‡anakkale / Ã–demiÅŸ / AÄŸrÄ±"}"#).unwrap();
+        assert_eq!(store.load().weather_city, "Çanakkale / Ödemiş / Ağrı");
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }
