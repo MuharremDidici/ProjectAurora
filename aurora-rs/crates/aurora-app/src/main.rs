@@ -1731,6 +1731,10 @@ fn run_shell_host(
                         state.wpn_app_badges = update.app_badges;
                         needs_state_push = true;
                     }
+                    if state.wpn_app_presences != update.app_presences {
+                        state.wpn_app_presences = update.app_presences;
+                        needs_state_push = true;
+                    }
 
                     // Tag-replacement-safe reconciliation: keep earlier unread toast events as long as
                     // the app still has >=1 active toast in wpndatabase.db or just emitted a new toast.

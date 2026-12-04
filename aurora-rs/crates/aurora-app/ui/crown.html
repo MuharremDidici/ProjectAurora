@@ -3672,6 +3672,7 @@ function computeExpandedDeckSignature() {
             state.startupEnabled, state.clipboardAutoPaste,
             state.dockEditMode, state.dockEmptyWheelAction, state.dockEmptyDblClickAction,
             state.dockEmptyMidClickAction, state.dockScrubGestures, state.dockPerAppAudio,
+            state.dockPresenceBadges,
             state.updateStatus, state.updateAvailable, state.updateLatestVersion,
             state.updateDownloading, state.updateDownloadPercent, state.autoCheckUpdatesEnabled,
             state.mutedNotificationApps,
@@ -5100,6 +5101,10 @@ function buildSettingsSectionHtml() {
                 <div class="sp-row">
                     <div><div class="sp-row-lbl">Uygulama İkonunda Canlı Ses Rozeti & Alt+Tekerlek</div><div class="sp-row-desc">Ses çıkaran uygulamanın ikonunda 1-tık susturma rozeti çıkar; Alt+Tekerlek o uygulamanın sesini ayarlar.</div></div>
                     ${buildToggleSwitch(state.dockPerAppAudio !== false, `send('setDockGesturePrefs',{perAppAudio:${state.dockPerAppAudio === false}})`)}
+                </div>
+                <div class="sp-row">
+                    <div><div class="sp-row-lbl">Uygulama İkonunda Canlı Durum Rozeti (Teams)</div><div class="sp-row-desc">Microsoft Teams ve desteklenen uygulamalarda Çevrimiçi, Dışarıda, Meşgul ve Toplantıda durumunu ikon üzerinde canlı gösterir.</div></div>
+                    ${buildToggleSwitch(state.dockPresenceBadges !== false, `send('setDockGesturePrefs',{presenceBadges:${state.dockPresenceBadges === false}})`)}
                 </div>
                 <div class="sp-row">
                     <div><div class="sp-row-lbl">Boş Çubuk Alanında Fare Tekerleği</div><div class="sp-row-desc">Dock'taki boş alan üzerinde tekerleği çevirince yapılacak işlem.</div></div>

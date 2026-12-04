@@ -1,8 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use aurora_core::{AppWindowEntry, DockAppGroup, PinnedShortcut};
-use aurora_win32::{extract_title_unread_badge, AppWpnBadge};
+use aurora_core::{AppWindowEntry, DockAppGroup, PinnedShortcut, PrivacySnapshot};
+use aurora_win32::{
+    extract_title_unread_badge, AppPresenceStatus, AppWpnBadge, AppWpnPresence,
+};
 
 pub fn update_stable_orders(
     open_windows: &[AppWindowEntry],
@@ -701,6 +703,62 @@ pub fn compute_dock_group_badges_with_muted(
     out
 }
 
+/// Resolves live per-app presence statuses (such as Microsoft Teams Available / InMeeting /
+/// Away / DoNotDisturb) for Dock groups, refining active Teams camera/mic usage to `InMeeting`.
+pub fn compute_dock_group_presences(
+    groups: &[DockAppGroup],
+    wpn_presences: &[AppWpnPresence],
+    privacy: &PrivacySnapshot,
+) -> HashMap<String, AppPresenceStatus> {
+    let group_has_windows: HashMap<&str, bool> = groups
+        .iter()
+        .map(|g| (g.group_key.as_str(), !g.windows.is_empty()))
+        .collect();
+
+    let mut best_by_group: HashMap<&str, (bool, AppPresenceStatus)> = HashMap::new();
+    for p in wpn_presences {
+        let Some(gkey) = resolve_best_group_key_for_primary_id(groups, &p.primary_id) else {
+            continue;
+        };
+        if !p.from_live_watcher && !group_has_windows.get(gkey).copied().unwrap_or(false) {
+            continue;
+        }
+        let candidate = (p.from_live_watcher, p.status);
+        let replace = match best_by_group.get(gkey).copied() {
+            None => true,
+            Some((cur_live, cur_status)) => {
+                (candidate.0 && !cur_live)
+                    || (candidate.0 == cur_live && candidate.1.priority() > cur_status.priority())
+            }
+        };
+        if replace {
+            best_by_group.insert(gkey, candidate);
+        }
+    }
+
+    let mut out: HashMap<String, AppPresenceStatus> = best_by_group
+        .into_iter()
+        .map(|(k, (_, st))| (k.to_string(), st))
+        .collect();
+
+    let teams_media_active = privacy
+        .mic_apps
+        .iter()
+        .chain(privacy.camera_apps.iter())
+        .any(|a| a.to_ascii_lowercase().contains("teams"));
+    if teams_media_active && groups.iter().any(|g| g.group_key == "ms-teams") {
+        let cur = out.get("ms-teams").copied();
+        if !matches!(
+            cur,
+            Some(AppPresenceStatus::Presenting | AppPresenceStatus::InCall)
+        ) {
+            out.insert("ms-teams".to_string(), AppPresenceStatus::InMeeting);
+        }
+    }
+
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1272,5 +1330,85 @@ mod tests {
         assert!(!res.contains_key("settings"), "settings must not inherit unrelated Windows badges");
         assert_eq!(res.get("whatsapp"), Some(&(3, false)));
         assert_eq!(res.get("ms-teams"), Some(&(2, false)));
+    }
+
+    #[test]
+    fn compute_dock_group_presences_maps_teams_refines_meeting_via_privacy_and_ignores_closed_wpn() {
+        let groups = vec![
+            mk_group(
+                "ms-teams",
+                "Microsoft Teams",
+                "appsfolder:MSTeams_8wekyb3d8bbwe!MSTeams",
+                Some("MSTeams_8wekyb3d8bbwe!MSTeams"),
+                vec![],
+                false,
+            ),
+            mk_group(
+                "whatsapp",
+                "WhatsApp",
+                "appsfolder:5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
+                Some("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"),
+                vec![],
+                false,
+            ),
+            mk_group(
+                "discord",
+                "Discord",
+                r"C:\Apps\Discord.exe",
+                None,
+                vec![mk_win(101, "discord", "Discord", false)],
+                false,
+            ),
+        ];
+
+        let presences = vec![
+            AppWpnPresence {
+                primary_id: "MSTeams_8wekyb3d8bbwe!MSTeams".into(),
+                status: AppPresenceStatus::Available,
+                boot_id: 200,
+                from_live_watcher: true,
+            },
+            // Closed app with non-live WPN badge -> must be ignored
+            AppWpnPresence {
+                primary_id: "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App".into(),
+                status: AppPresenceStatus::Away,
+                boot_id: 200,
+                from_live_watcher: false,
+            },
+            // Open app with non-live WPN badge -> allowed
+            AppWpnPresence {
+                primary_id: "com.squirrel.Discord.Discord".into(),
+                status: AppPresenceStatus::Busy,
+                boot_id: 200,
+                from_live_watcher: false,
+            },
+        ];
+
+        // 1. Live Teams presence stays Available when mic/cam idle; closed WhatsApp ignored
+        let idle_priv = PrivacySnapshot::default();
+        let res_idle = compute_dock_group_presences(&groups, &presences, &idle_priv);
+        assert_eq!(res_idle.get("ms-teams"), Some(&AppPresenceStatus::Available));
+        assert!(!res_idle.contains_key("whatsapp"));
+        assert_eq!(res_idle.get("discord"), Some(&AppPresenceStatus::Busy));
+
+        // 2. When Teams uses mic/camera, Available refines to InMeeting
+        let meeting_priv = PrivacySnapshot {
+            camera_active: false,
+            mic_active: true,
+            camera_apps: Vec::new(),
+            mic_apps: vec!["MSTeams".into()],
+        };
+        let res_meet = compute_dock_group_presences(&groups, &presences, &meeting_priv);
+        assert_eq!(res_meet.get("ms-teams"), Some(&AppPresenceStatus::InMeeting));
+
+        // 3. Presenting is preserved even when mic is active
+        let presenting = vec![AppWpnPresence {
+            primary_id: "MSTeams_8wekyb3d8bbwe!MSTeams".into(),
+            status: AppPresenceStatus::Presenting,
+            boot_id: 200,
+            from_live_watcher: true,
+        }];
+        let res_pres = compute_dock_group_presences(&groups, &presenting, &meeting_priv);
+        assert_eq!(res_pres.get("ms-teams"), Some(&AppPresenceStatus::Presenting));
     }
 }

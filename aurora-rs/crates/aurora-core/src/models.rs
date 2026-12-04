@@ -1025,6 +1025,8 @@ pub struct ShellRuntimePreferences {
     pub dock_scrub_gestures_enabled: bool,
     #[serde(default = "default_true")]
     pub dock_per_app_audio_enabled: bool,
+    #[serde(default = "default_true")]
+    pub dock_presence_badges_enabled: bool,
     // ── v6.0 Next-Gen Shell Architectures & Live Dynamic Island ──
     #[serde(default = "default_shell_architecture")]
     pub shell_architecture: String,
@@ -1096,6 +1098,7 @@ impl Default for ShellRuntimePreferences {
             dock_empty_midclick_action: "media-play".into(),
             dock_scrub_gestures_enabled: true,
             dock_per_app_audio_enabled: true,
+            dock_presence_badges_enabled: true,
             shell_architecture: "tahoe-glass".into(),
             island_style: "liquid-pill".into(),
             island_idle_mode: "media-ambient".into(),

@@ -31,15 +31,16 @@ use aurora_win32::{
     set_alt_drag_enabled, set_awake_keep_alive, set_clipboard_text, set_snap_zones_enabled,
     set_startup_enabled, sleep_system, switch_virtual_desktop_to_index, terminate_user_process_safe,
     toggle_always_on_top, trigger_power_command, turn_off_monitors, zip_shelf_files, AppWpnBadge,
-    BrightnessController, CoreAudioController, DwmLivePreviewWindow, LanQrShareServer,
-    NativeAppBarManager,
+    AppWpnPresence, BrightnessController, CoreAudioController, DwmLivePreviewWindow,
+    LanQrShareServer, NativeAppBarManager,
 };
 use crossbeam_channel::Sender;
 use serde_json::{json, Value};
 
 use crate::actions::{
-    build_dock_groups_ordered, compute_dock_group_badges_with_muted, is_notification_app_muted,
-    normalize_group_key, reorder_running_group, update_stable_orders, user_known_folder,
+    build_dock_groups_ordered, compute_dock_group_badges_with_muted, compute_dock_group_presences,
+    is_notification_app_muted, normalize_group_key, reorder_running_group, update_stable_orders,
+    user_known_folder,
 };
 use crate::webview_host::WebViewOverlaySurface;
 
@@ -154,6 +155,7 @@ pub struct RuntimeState {
     pub sys_notif_versions: HashMap<i64, (i64, i64)>,
     pub unread_notif_count: usize,
     pub wpn_app_badges: Vec<AppWpnBadge>,
+    pub wpn_app_presences: Vec<AppWpnPresence>,
     pub wpn_current_boot_id: i64,
     pub acknowledged_stale_badges: HashMap<String, (i64, i64, Option<u32>, bool)>,
     pub live_toast_unread: HashMap<String, Vec<(i64, i64)>>,
@@ -286,6 +288,7 @@ impl RuntimeState {
             sys_notif_versions: HashMap::new(),
             unread_notif_count: 0,
             wpn_app_badges: Vec::new(),
+            wpn_app_presences: Vec::new(),
             wpn_current_boot_id: 0,
             acknowledged_stale_badges: HashMap::new(),
             live_toast_unread: HashMap::new(),
@@ -684,12 +687,18 @@ impl RuntimeState {
             &self.acknowledged_stale_badges,
             &self.prefs.muted_notification_apps,
         );
+        let app_presences = if self.prefs.dock_presence_badges_enabled {
+            compute_dock_group_presences(&groups, &self.wpn_app_presences, &self.privacy)
+        } else {
+            HashMap::new()
+        };
         groups
             .iter()
             .filter(|g| g.is_pinned || !g.windows.is_empty())
             .map(|g| {
                 let (notif_count, notif_dot) =
                     app_badges.get(&g.group_key).copied().unwrap_or((0, false));
+                let presence = app_presences.get(&g.group_key).copied();
                 let progress = g
                     .windows
                     .iter()
@@ -744,6 +753,8 @@ impl RuntimeState {
                     "hasAttention": g.needs_attention,
                     "notifCount": notif_count,
                     "notifDot": notif_dot,
+                    "presence": presence.map(|p| p.as_key()),
+                    "presenceLabel": presence.map(|p| p.label_tr()),
                     "progress": progress,
                     "iconKey": g.group_key,
                     "icon": icon,
@@ -1279,6 +1290,7 @@ impl RuntimeState {
             "dockEmptyMidClickAction": self.prefs.effective_empty_midclick_action(),
             "dockScrubGestures": self.prefs.dock_scrub_gestures_enabled,
             "dockPerAppAudio": self.prefs.dock_per_app_audio_enabled,
+            "dockPresenceBadges": self.prefs.dock_presence_badges_enabled,
             "widgetsEnabled": self.prefs.widgets_enabled,
             "widgetEditMode": self.widget_edit_mode,
             "crownVisibilityMode": self.prefs.effective_crown_visibility_mode(),
@@ -1759,6 +1771,7 @@ impl RuntimeState {
             "dockEmptyMidClickAction": self.prefs.effective_empty_midclick_action(),
             "dockScrubGestures": self.prefs.dock_scrub_gestures_enabled,
             "dockPerAppAudio": self.prefs.dock_per_app_audio_enabled,
+            "dockPresenceBadges": self.prefs.dock_presence_badges_enabled,
             "autoDayNightTheme": self.prefs.auto_day_night_theme,
             "dayThemeId": self.prefs.day_theme_id,
             "nightThemeId": self.prefs.night_theme_id,
@@ -2827,6 +2840,9 @@ pub fn handle_bridge_action(
             }
             if let Some(b) = msg.get("perAppAudio").and_then(|v| v.as_bool()) {
                 env.state.prefs.dock_per_app_audio_enabled = b;
+            }
+            if let Some(b) = msg.get("presenceBadges").and_then(|v| v.as_bool()) {
+                env.state.prefs.dock_presence_badges_enabled = b;
             }
             env.save_prefs();
             *env.needs_state_push = true;

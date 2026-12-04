@@ -23,6 +23,75 @@ use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 use crate::windows_catalog::{focus_window, query_process_image};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AppPresenceStatus {
+    Available,
+    InMeeting,
+    InCall,
+    Presenting,
+    DoNotDisturb,
+    Busy,
+    BeRightBack,
+    Away,
+    OutOfOffice,
+    Offline,
+}
+
+impl AppPresenceStatus {
+    pub fn as_key(self) -> &'static str {
+        match self {
+            Self::Available => "available",
+            Self::InMeeting => "in_meeting",
+            Self::InCall => "in_call",
+            Self::Presenting => "presenting",
+            Self::DoNotDisturb => "dnd",
+            Self::Busy => "busy",
+            Self::BeRightBack => "brb",
+            Self::Away => "away",
+            Self::OutOfOffice => "oof",
+            Self::Offline => "offline",
+        }
+    }
+
+    pub fn label_tr(self) -> &'static str {
+        match self {
+            Self::Available => "Çevrimiçi",
+            Self::InMeeting => "Toplantıda",
+            Self::InCall => "Çağrıda",
+            Self::Presenting => "Sunum Yapıyor",
+            Self::DoNotDisturb => "Rahatsız Etmeyin",
+            Self::Busy => "Meşgul",
+            Self::BeRightBack => "Hemen Dönecek",
+            Self::Away => "Dışarıda",
+            Self::OutOfOffice => "Ofis Dışında",
+            Self::Offline => "Çevrimdışı",
+        }
+    }
+
+    pub fn priority(self) -> u8 {
+        match self {
+            Self::Presenting => 100,
+            Self::DoNotDisturb => 90,
+            Self::InCall => 85,
+            Self::InMeeting => 80,
+            Self::Busy => 70,
+            Self::Available => 50,
+            Self::BeRightBack => 40,
+            Self::Away => 30,
+            Self::OutOfOffice => 25,
+            Self::Offline => 10,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppWpnPresence {
+    pub primary_id: String,
+    pub status: AppPresenceStatus,
+    pub boot_id: i64,
+    pub from_live_watcher: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppWpnBadge {
     pub row_id: i64,
@@ -40,6 +109,7 @@ pub struct WpnPollUpdate {
     pub active_toast_ids: HashSet<i64>,
     pub active_toast_primary_ids: HashSet<String>,
     pub app_badges: Vec<AppWpnBadge>,
+    pub app_presences: Vec<AppWpnPresence>,
     pub current_boot_id: i64,
 }
 
@@ -50,6 +120,7 @@ pub struct WpnSqliteSnapshot {
     pub active_toast_primary_ids: HashSet<String>,
     pub all_toast_versions: Vec<(i64, i64, i64)>,
     pub app_badges: Vec<AppWpnBadge>,
+    pub app_presences: Vec<AppWpnPresence>,
     pub current_boot_id: i64,
 }
 
@@ -71,6 +142,14 @@ struct TeamsLogWatcher {
     read_offset: u64,
     live_badge: Option<(Option<u32>, bool)>,
     arrival_ft: i64,
+    classic_log_path: Option<PathBuf>,
+    classic_file_sig: Option<(u64, u128)>,
+    classic_read_offset: u64,
+    live_presence: Option<AppPresenceStatus>,
+    in_meeting_hint: bool,
+    bootstrapped_prev_log: bool,
+    cached_new_teams_pid: Option<u32>,
+    cached_classic_teams_pid: Option<u32>,
     last_proc_check: Option<Instant>,
     assume_running_for_test: bool,
 }
@@ -142,6 +221,13 @@ impl WpnNotificationBridge {
         } else {
             None
         };
+        let classic_log_path = if custom_db_path.is_none() {
+            std::env::var_os("APPDATA")
+                .map(PathBuf::from)
+                .map(|p| p.join(r"Microsoft\Teams\logs.txt"))
+        } else {
+            None
+        };
         let wpn_db_path = custom_db_path.unwrap_or_else(|| {
             local.join(r"Microsoft\Windows\Notifications\wpndatabase.db")
         });
@@ -156,6 +242,7 @@ impl WpnNotificationBridge {
             last_wpn_snap: None,
             teams_watcher: TeamsLogWatcher {
                 logs_dir: teams_logs_dir,
+                classic_log_path,
                 ..Default::default()
             },
             recent: Vec::new(),
@@ -167,8 +254,8 @@ impl WpnNotificationBridge {
     }
 
     /// Snapshots `wpndatabase.db` (+ `-wal`/`-shm`) ONLY when file metadata or `-shm` WAL header changed
-    /// and returns brand-new/updated toasts, active toast IDs/apps, and live per-app OS badge counts
-    /// (supplemented by live New Teams `TaskbarModule` badge updates when Teams falls back to legacy overlay icons).
+    /// and returns brand-new/updated toasts, active toast IDs/apps, live per-app OS badge counts,
+    /// and live presence statuses (supplemented by New/Classic Teams log watchers).
     pub fn poll_update(&mut self) -> Option<WpnPollUpdate> {
         let db_exists = self.wpn_db_path.exists();
         let teams_changed = self.teams_watcher.poll();
@@ -184,8 +271,15 @@ impl WpnNotificationBridge {
                 self.teams_watcher.arrival_ft,
                 0,
             );
+            let mut app_presences = Vec::new();
+            merge_teams_live_presence(
+                &mut app_presences,
+                self.teams_watcher.live_presence,
+                0,
+            );
             return Some(WpnPollUpdate {
                 app_badges,
+                app_presences,
                 ..Default::default()
             });
         }
@@ -213,12 +307,19 @@ impl WpnNotificationBridge {
                 self.teams_watcher.arrival_ft,
                 snap.current_boot_id,
             );
+            let mut app_presences = snap.app_presences;
+            merge_teams_live_presence(
+                &mut app_presences,
+                self.teams_watcher.live_presence,
+                snap.current_boot_id,
+            );
             return Some(WpnPollUpdate {
                 new_toasts: Vec::new(),
                 toast_versions: self.seen_toast_versions.clone(),
                 active_toast_ids: snap.active_toast_ids,
                 active_toast_primary_ids: snap.active_toast_primary_ids,
                 app_badges,
+                app_presences,
                 current_boot_id: snap.current_boot_id,
             });
         }
@@ -313,12 +414,19 @@ impl WpnNotificationBridge {
             self.teams_watcher.arrival_ft,
             snap.current_boot_id,
         );
+        let mut app_presences = snap.app_presences;
+        merge_teams_live_presence(
+            &mut app_presences,
+            self.teams_watcher.live_presence,
+            snap.current_boot_id,
+        );
         Some(WpnPollUpdate {
             new_toasts: arrived,
             toast_versions,
             active_toast_ids: snap.active_toast_ids,
             active_toast_primary_ids: snap.active_toast_primary_ids,
             app_badges,
+            app_presences,
             current_boot_id: snap.current_boot_id,
         })
     }
@@ -559,6 +667,7 @@ pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot
 
     const MAX_STALE_PREBOOT_BADGE_AGE_FT: i64 = 30 * 86_400 * 10_000_000;
     let mut app_badges = Vec::new();
+    let mut app_presences = Vec::new();
     let mut seen_badge_apps = HashSet::new();
     if let Ok(mut b_stmt) = conn.prepare(&badge_sql) {
         if let Ok(rows) = b_stmt.query_map([], |r| {
@@ -599,6 +708,15 @@ pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot
                             boot_id,
                         });
                     }
+                } else if let Some(status) = parse_badge_presence_xml(&xml) {
+                    if current_boot_id == 0 || boot_id == current_boot_id {
+                        app_presences.push(AppWpnPresence {
+                            primary_id: pid_trim.to_string(),
+                            status,
+                            boot_id,
+                            from_live_watcher: false,
+                        });
+                    }
                 }
             }
         }
@@ -610,6 +728,7 @@ pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot
         active_toast_primary_ids,
         all_toast_versions,
         app_badges,
+        app_presences,
         current_boot_id,
     })
 }
@@ -656,9 +775,11 @@ pub fn parse_teams_log_badge_update(chunk: &str) -> Option<TeamsBadgeLogSignal> 
     latest
 }
 
-fn find_newest_teams_log(dir: &Path) -> Option<PathBuf> {
-    let rd = std::fs::read_dir(dir).ok()?;
-    let mut best: Option<(u128, String, PathBuf)> = None;
+fn find_recent_teams_logs(dir: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<(u128, String, PathBuf)> = Vec::new();
     for entry in rd.flatten() {
         let path = entry.path();
         if !path.is_file() {
@@ -671,27 +792,43 @@ fn find_newest_teams_log(dir: &Path) -> Option<PathBuf> {
             continue;
         }
         let (_, mtime_ns) = file_sig(&path);
-        let key = (mtime_ns, name.to_string());
-        if best
-            .as_ref()
-            .is_none_or(|(bm, bn, _)| key.0 > *bm || (key.0 == *bm && key.1 > *bn))
-        {
-            best = Some((key.0, key.1, path));
-        }
+        entries.push((mtime_ns, name.to_string(), path));
     }
-    best.map(|(_, _, p)| p)
+    entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    entries.into_iter().map(|(_, _, p)| p).collect()
 }
 
-fn is_ms_teams_running() -> bool {
+fn is_pid_running_expected(pid: u32, expected_stems: &[&str]) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    unsafe {
+        let Ok(hproc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let mut exit_code = 0u32;
+        let still_running = GetExitCodeProcess(hproc, &mut exit_code).is_ok() && exit_code == 259;
+        let _ = CloseHandle(hproc);
+        if !still_running {
+            return false;
+        }
+    }
+    let (stem, _) = query_process_image(pid);
+    let stem_low = stem.to_ascii_lowercase();
+    expected_stems.iter().any(|&s| stem_low == s)
+}
+
+fn find_teams_pids() -> (Option<u32>, Option<u32>) {
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-            return false;
+            return (None, None);
         };
         let mut pe = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
         };
-        let mut found = false;
+        let mut new_pid = None;
+        let mut classic_pid = None;
         if Process32FirstW(snap, &mut pe).is_ok() {
             loop {
                 let n = pe
@@ -704,8 +841,12 @@ fn is_ms_teams_running() -> bool {
                     .trim_end_matches(".exe")
                     .trim_end_matches(".EXE")
                     .to_ascii_lowercase();
-                if stem == "ms-teams" || stem == "msteams" {
-                    found = true;
+                if new_pid.is_none() && (stem == "ms-teams" || stem == "msteams") {
+                    new_pid = Some(pe.th32ProcessID);
+                } else if classic_pid.is_none() && stem == "teams" {
+                    classic_pid = Some(pe.th32ProcessID);
+                }
+                if new_pid.is_some() && classic_pid.is_some() {
                     break;
                 }
                 if Process32NextW(snap, &mut pe).is_err() {
@@ -714,74 +855,145 @@ fn is_ms_teams_running() -> bool {
             }
         }
         let _ = CloseHandle(snap);
-        found
+        (new_pid, classic_pid)
+    }
+}
+
+fn read_log_tail(
+    path: &Path,
+    read_offset: &mut u64,
+    last_file_sig: &mut Option<(u64, u128)>,
+) -> Option<String> {
+    let cur_sig = file_sig(path);
+    if *last_file_sig == Some(cur_sig) {
+        return None;
+    }
+    *last_file_sig = Some(cur_sig);
+    let len = cur_sig.0;
+    if len < *read_offset {
+        *read_offset = 0;
+    }
+    if len <= *read_offset {
+        return None;
+    }
+    let mut f = std::fs::File::open(path).ok()?;
+    const MAX_TAIL_BYTES: u64 = 4 * 1024 * 1024;
+    let start = if len - *read_offset > MAX_TAIL_BYTES {
+        len - MAX_TAIL_BYTES
+    } else {
+        *read_offset
+    };
+    let skipped_head = start > *read_offset;
+    f.seek(SeekFrom::Start(start)).ok()?;
+    let mut buf = Vec::with_capacity((len - start) as usize);
+    f.read_to_end(&mut buf).ok()?;
+    *read_offset = len;
+    let text = String::from_utf8_lossy(&buf);
+    if skipped_head {
+        Some(text.split_once('\n').map(|(_, r)| r).unwrap_or(&text).to_string())
+    } else {
+        Some(text.into_owned())
     }
 }
 
 impl TeamsLogWatcher {
-    fn poll(&mut self) -> bool {
-        let Some(dir) = self.logs_dir.as_ref() else {
-            return false;
-        };
-        if !dir.exists() {
-            if self.live_badge.is_some() {
-                self.live_badge = None;
-                return true;
+    fn check_teams_alive(&mut self) -> (bool, bool) {
+        if let Some(pid) = self.cached_new_teams_pid {
+            if is_pid_running_expected(pid, &["ms-teams", "msteams"]) {
+                return (true, false);
             }
-            return false;
+            self.cached_new_teams_pid = None;
         }
-
-        let dir_sig = file_sig(dir);
-        if self.active_log.is_none()
-            || self.last_dir_sig != Some(dir_sig)
-            || !self.active_log.as_ref().is_some_and(|p| p.exists())
-        {
-            self.last_dir_sig = Some(dir_sig);
-            let newest = find_newest_teams_log(dir);
-            if newest != self.active_log {
-                self.active_log = newest;
-                self.read_offset = 0;
-                self.last_file_sig = None;
+        if let Some(pid) = self.cached_classic_teams_pid {
+            if is_pid_running_expected(pid, &["teams"]) {
+                return (false, true);
             }
+            self.cached_classic_teams_pid = None;
+        }
+        let (new_pid, classic_pid) = find_teams_pids();
+        self.cached_new_teams_pid = new_pid;
+        self.cached_classic_teams_pid = classic_pid;
+        (new_pid.is_some(), classic_pid.is_some())
+    }
+
+    fn poll(&mut self) -> bool {
+        if self.logs_dir.is_none() && self.classic_log_path.is_none() {
+            return false;
         }
 
         let mut next_badge = self.live_badge;
+        let mut next_presence = self.live_presence;
+        let mut next_meeting_hint = self.in_meeting_hint;
         let mut parsed_new_signal = false;
 
-        if let Some(ref log_path) = self.active_log {
-            let cur_sig = file_sig(log_path);
-            if self.last_file_sig != Some(cur_sig) {
-                self.last_file_sig = Some(cur_sig);
-                let len = cur_sig.0;
-                if len < self.read_offset {
+        let mut recent_logs: Vec<PathBuf> = Vec::new();
+        if let Some(dir) = self.logs_dir.as_ref().filter(|d| d.exists()) {
+            let dir_sig = file_sig(dir);
+            if self.active_log.is_none()
+                || self.last_dir_sig != Some(dir_sig)
+                || !self.active_log.as_ref().is_some_and(|p| p.exists())
+            {
+                self.last_dir_sig = Some(dir_sig);
+                recent_logs = find_recent_teams_logs(dir);
+                let newest = recent_logs.first().cloned();
+                if newest != self.active_log {
+                    self.active_log = newest;
                     self.read_offset = 0;
+                    self.last_file_sig = None;
                 }
-                if len > self.read_offset {
-                    if let Ok(mut f) = std::fs::File::open(log_path) {
-                        const MAX_TAIL_BYTES: u64 = 4 * 1024 * 1024;
-                        let start = if len - self.read_offset > MAX_TAIL_BYTES {
-                            len - MAX_TAIL_BYTES
-                        } else {
-                            self.read_offset
-                        };
-                        let skipped_head = start > self.read_offset;
-                        if f.seek(SeekFrom::Start(start)).is_ok() {
-                            let mut buf = Vec::with_capacity((len - start) as usize);
-                            if f.read_to_end(&mut buf).is_ok() {
-                                self.read_offset = len;
-                                let text = String::from_utf8_lossy(&buf);
-                                let slice = if skipped_head {
-                                    text.split_once('\n').map(|(_, r)| r).unwrap_or(&text)
-                                } else {
-                                    &text
-                                };
-                                if let Some(sig) = parse_teams_log_badge_update(slice) {
+            }
+        } else {
+            self.active_log = None;
+            self.last_dir_sig = None;
+            self.last_file_sig = None;
+            self.read_offset = 0;
+        }
+
+        if let Some(ref log_path) = self.active_log {
+            if let Some(slice) =
+                read_log_tail(log_path, &mut self.read_offset, &mut self.last_file_sig)
+            {
+                if let Some(sig) = parse_teams_log_badge_update(&slice) {
+                    parsed_new_signal = true;
+                    next_badge = match sig {
+                        TeamsBadgeLogSignal::Count(n) => Some((Some(n), false)),
+                        TeamsBadgeLogSignal::Dot => Some((None, true)),
+                        TeamsBadgeLogSignal::Cleared => None,
+                    };
+                }
+                if apply_teams_log_presence_chunk(
+                    &slice,
+                    &mut next_presence,
+                    &mut next_meeting_hint,
+                ) {
+                    parsed_new_signal = true;
+                }
+            }
+
+            if !self.bootstrapped_prev_log {
+                self.bootstrapped_prev_log = true;
+                if next_presence.is_none() {
+                    if recent_logs.is_empty() {
+                        if let Some(dir) = self.logs_dir.as_ref().filter(|d| d.exists()) {
+                            recent_logs = find_recent_teams_logs(dir);
+                        }
+                    }
+                    if let Some(prev_log) = recent_logs.get(1) {
+                        let recent_enough = std::fs::metadata(prev_log)
+                            .ok()
+                            .and_then(|m| m.modified().ok())
+                            .and_then(|t| t.elapsed().ok())
+                            .is_some_and(|e| e <= Duration::from_secs(12 * 3600));
+                        if recent_enough {
+                            let mut off = 0u64;
+                            let mut sig = None;
+                            if let Some(prev_slice) = read_log_tail(prev_log, &mut off, &mut sig) {
+                                if apply_teams_log_presence_chunk(
+                                    &prev_slice,
+                                    &mut next_presence,
+                                    &mut next_meeting_hint,
+                                ) {
                                     parsed_new_signal = true;
-                                    next_badge = match sig {
-                                        TeamsBadgeLogSignal::Count(n) => Some((Some(n), false)),
-                                        TeamsBadgeLogSignal::Dot => Some((None, true)),
-                                        TeamsBadgeLogSignal::Cleared => None,
-                                    };
                                 }
                             }
                         }
@@ -792,28 +1004,98 @@ impl TeamsLogWatcher {
             next_badge = None;
         }
 
-        if next_badge.is_some() && !self.assume_running_for_test {
-            let need_proc_check = parsed_new_signal
-                || self
-                    .last_proc_check
-                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(3));
-            if need_proc_check {
-                self.last_proc_check = Some(Instant::now());
-                if !is_ms_teams_running() {
-                    next_badge = None;
+        let mut checked_running: Option<(bool, bool)> = None;
+        let check_classic = if self.active_log.is_none() {
+            self.classic_log_path.as_ref().is_some_and(|p| p.exists())
+        } else if self.cached_new_teams_pid.is_none() {
+            if let Some(ref classic_path) = self.classic_log_path {
+                if classic_path.exists() && self.classic_file_sig != Some(file_sig(classic_path)) {
+                    if self.assume_running_for_test {
+                        true
+                    } else {
+                        let running = *checked_running.get_or_insert_with(|| self.check_teams_alive());
+                        !running.0 && running.1
+                    }
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+
+        if check_classic {
+            if let Some(ref classic_path) = self.classic_log_path {
+                if classic_path.exists() {
+                    if let Some(slice) = read_log_tail(
+                        classic_path,
+                        &mut self.classic_read_offset,
+                        &mut self.classic_file_sig,
+                    ) {
+                        if apply_teams_log_presence_chunk(
+                            &slice,
+                            &mut next_presence,
+                            &mut next_meeting_hint,
+                        ) {
+                            parsed_new_signal = true;
+                        }
+                    }
                 }
             }
         }
 
-        if next_badge != self.live_badge {
+        if (next_badge.is_some() || next_presence.is_some()) && !self.assume_running_for_test {
+            let need_proc_check = parsed_new_signal
+                || self
+                    .last_proc_check
+                    .is_none_or(|t| t.elapsed() >= Duration::from_secs(5));
+            if need_proc_check {
+                self.last_proc_check = Some(Instant::now());
+                let (new_running, classic_running) =
+                    checked_running.unwrap_or_else(|| self.check_teams_alive());
+                if !new_running && !classic_running {
+                    next_badge = None;
+                    next_presence = None;
+                    next_meeting_hint = false;
+                    self.cached_new_teams_pid = None;
+                    self.cached_classic_teams_pid = None;
+                }
+            }
+        }
+
+        self.in_meeting_hint = next_meeting_hint;
+        let badge_changed = next_badge != self.live_badge;
+        let presence_changed = next_presence != self.live_presence;
+        if badge_changed {
             self.live_badge = next_badge;
             if self.live_badge.is_some() {
                 self.arrival_ft = unix_to_filetime(Utc::now().timestamp());
             }
-            return true;
         }
-        false
+        if presence_changed {
+            self.live_presence = next_presence;
+        }
+        badge_changed || presence_changed
     }
+}
+
+fn merge_teams_live_presence(
+    app_presences: &mut Vec<AppWpnPresence>,
+    teams_presence: Option<AppPresenceStatus>,
+    current_boot_id: i64,
+) {
+    let Some(status) = teams_presence else {
+        return;
+    };
+    app_presences.retain(|p| !p.primary_id.to_ascii_lowercase().contains("msteams"));
+    app_presences.push(AppWpnPresence {
+        primary_id: MS_TEAMS_AUMID.to_string(),
+        status,
+        boot_id: current_boot_id,
+        from_live_watcher: true,
+    });
 }
 
 fn merge_teams_live_badge(
@@ -874,6 +1156,267 @@ pub fn parse_badge_xml(xml: &str) -> Option<(Option<u32>, bool)> {
         | "unread" | "message" => Some((None, true)),
         _ => None,
     }
+}
+
+fn normalize_presence_text(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '"' | '\'' | ',' | '.' | ';' | '}' | ']' | ')')
+    });
+    let mut out = String::with_capacity(trimmed.len());
+    let mut last_space = true;
+    for ch in trimmed.chars() {
+        let mapped = match ch {
+            'İ' | 'I' | 'ı' | 'i' => 'i',
+            'Ş' | 'ş' => 's',
+            'Ğ' | 'ğ' => 'g',
+            'Ü' | 'ü' => 'u',
+            'Ö' | 'ö' => 'o',
+            'Ç' | 'ç' => 'c',
+            '_' | '-' => ' ',
+            c if c.is_ascii_alphanumeric() => c.to_ascii_lowercase(),
+            c if c.is_whitespace() => ' ',
+            _ => continue,
+        };
+        if mapped == ' ' {
+            if !last_space {
+                out.push(' ');
+                last_space = true;
+            }
+        } else {
+            out.push(mapped);
+            last_space = false;
+        }
+    }
+    out.trim().to_string()
+}
+
+/// Parses a Teams/WPN presence token in English or Turkish into `AppPresenceStatus`.
+pub fn parse_presence_token(raw: &str) -> Option<AppPresenceStatus> {
+    let norm = normalize_presence_text(raw);
+    match norm.as_str() {
+        "available" | "availableidle" | "online" | "uygun" | "cevrimici" => {
+            Some(AppPresenceStatus::Available)
+        }
+        "inameeting" | "in a meeting" | "inmeeting" | "meeting" | "toplantida" => {
+            Some(AppPresenceStatus::InMeeting)
+        }
+        "inacall" | "in a call" | "on a call" | "inaconferencecall" | "onthephone"
+        | "on the phone" | "incall" | "cagrida" | "aramada" | "gorusmede" => {
+            Some(AppPresenceStatus::InCall)
+        }
+        "presenting" | "focusing" | "sunum yapiyor" | "ekran paylasiyor" => {
+            Some(AppPresenceStatus::Presenting)
+        }
+        "donotdisturb" | "do not disturb" | "dnd" | "urgentinterruptionsonly"
+        | "rahatsiz etmeyin" | "rahatsiz etme" => Some(AppPresenceStatus::DoNotDisturb),
+        "busy" | "busyidle" | "mesgul" => Some(AppPresenceStatus::Busy),
+        "berightback" | "be right back" | "brb" | "paused" | "hemen donecek"
+        | "hemen donecegim" => Some(AppPresenceStatus::BeRightBack),
+        "away" | "disarida" | "uzakta" => Some(AppPresenceStatus::Away),
+        "outofoffice" | "out of office" | "oof" | "ofis disinda" => {
+            Some(AppPresenceStatus::OutOfOffice)
+        }
+        "offline" | "unavailable" | "appearoffline" | "cevrimdisi" | "cevrimdisi gorun" => {
+            Some(AppPresenceStatus::Offline)
+        }
+        _ => None,
+    }
+}
+
+/// Extracts Windows Badge Notification presence glyphs (`<badge value="available"/>`, `"away"`, `"busy"`, `"paused"`, etc.).
+pub fn parse_badge_presence_xml(xml: &str) -> Option<AppPresenceStatus> {
+    let start = xml.find("<badge")?;
+    let after = &xml[start..];
+    let end = after.find('>')?;
+    let tag = &after[..=end];
+    let raw_val = extract_xml_attr(tag, "value")?;
+    parse_presence_token(&raw_val)
+}
+
+fn update_meeting_hint_from_status(st: AppPresenceStatus, in_meeting_hint: &mut bool) {
+    match st {
+        AppPresenceStatus::InMeeting
+        | AppPresenceStatus::InCall
+        | AppPresenceStatus::Presenting => *in_meeting_hint = true,
+        AppPresenceStatus::Available
+        | AppPresenceStatus::Away
+        | AppPresenceStatus::BeRightBack
+        | AppPresenceStatus::Offline => *in_meeting_hint = false,
+        AppPresenceStatus::DoNotDisturb
+        | AppPresenceStatus::Busy
+        | AppPresenceStatus::OutOfOffice => {}
+    }
+}
+
+fn extract_overlay_presence(line: &str) -> Option<AppPresenceStatus> {
+    let (_, after_overlay) = line.split_once("overlay:")?;
+    let lower = after_overlay.to_ascii_lowercase();
+    for kw in ["durum", "status"] {
+        let mut offset = 0usize;
+        while let Some(rel) = lower[offset..].find(kw) {
+            let abs = offset + rel;
+            let before_ok = abs == 0
+                || !after_overlay.as_bytes()[abs - 1].is_ascii_alphanumeric();
+            let after_kw = &after_overlay[abs + kw.len()..];
+            let sep_ok = after_kw
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_whitespace() || c == ':');
+            if before_ok && sep_ok {
+                let phrase = after_kw
+                    .trim_start_matches(|c: char| c.is_whitespace() || c == ':')
+                    .split([',', ';', '}'])
+                    .next()
+                    .unwrap_or("")
+                    .trim();
+                if let Some(st) = parse_presence_token(phrase) {
+                    return Some(st);
+                }
+            }
+            offset = abs + kw.len();
+        }
+    }
+    None
+}
+
+fn extract_crosscloud_field_best(line: &str, key: &str) -> Option<AppPresenceStatus> {
+    let mut best: Option<AppPresenceStatus> = None;
+    let mut rest = line;
+    while let Some(idx) = rest.find(key) {
+        let after = rest[idx + key.len()..].trim_start();
+        let token = after
+            .split(|c: char| c.is_whitespace() || matches!(c, ',' | '}' | ']'))
+            .next()
+            .unwrap_or("");
+        if let Some(st) = parse_presence_token(token) {
+            if best.is_none_or(|b| st.priority() > b.priority()) {
+                best = Some(st);
+            }
+        }
+        rest = after;
+    }
+    best
+}
+
+/// Parses chronological New Teams (`ms-teams.exe`) & Classic Teams (`Teams.exe`) presence signals
+/// from `chunk`, updating `current` and `in_meeting_hint`. Returns `true` if any presence directive appeared.
+pub fn apply_teams_log_presence_chunk(
+    chunk: &str,
+    current: &mut Option<AppPresenceStatus>,
+    in_meeting_hint: &mut bool,
+) -> bool {
+    let mut seen_any = false;
+    for line in chunk.lines() {
+        // A. TaskbarModule / TaskbarBadgeService ShowBadge / SetBadge lines
+        if line.contains("ShowBadge New Badge:")
+            || line.contains("SetBadge Setting badge:")
+            || line.contains("Setting badge ")
+        {
+            if let Some(glyph_start) = line.find("GlyphBadge{") {
+                if let Some(glyph_body) = line[glyph_start + "GlyphBadge{".len()..]
+                    .split('}')
+                    .next()
+                {
+                    if let Some(st) = parse_presence_token(glyph_body) {
+                        *current = Some(st);
+                        update_meeting_hint_from_status(st, in_meeting_hint);
+                        seen_any = true;
+                    }
+                }
+            }
+            if let Some(st) = extract_overlay_presence(line) {
+                *current = Some(st);
+                update_meeting_hint_from_status(st, in_meeting_hint);
+                seen_any = true;
+            }
+            continue;
+        }
+
+        // B. UserDataCrossCloudModule (UserPresenceAction / CloudStateChanged / BroadcastGlobalState)
+        if line.contains("UserDataCrossCloudModule") {
+            if line.contains("UserDataGlobalState total number of users: 0") {
+                *current = None;
+                *in_meeting_hint = false;
+                seen_any = true;
+                continue;
+            }
+            let best_avail = extract_crosscloud_field_best(line, "availability:");
+            let best_act = extract_crosscloud_field_best(line, "activity:");
+            let resolved = match (best_act, best_avail) {
+                (
+                    Some(
+                        act @ (AppPresenceStatus::InMeeting
+                        | AppPresenceStatus::InCall
+                        | AppPresenceStatus::Presenting
+                        | AppPresenceStatus::OutOfOffice),
+                    ),
+                    _,
+                ) => Some(act),
+                (_, Some(avail)) => Some(avail),
+                (Some(act), None) => Some(act),
+                (None, None) => None,
+            };
+            if let Some(st) = resolved {
+                let is_heartbeat =
+                    line.contains("BroadcastGlobalState") || line.contains("CloudStateChanged");
+                let keep_meeting = st == AppPresenceStatus::Busy
+                    && is_heartbeat
+                    && (*in_meeting_hint
+                        || matches!(
+                            *current,
+                            Some(AppPresenceStatus::InMeeting | AppPresenceStatus::InCall)
+                        ));
+                if !keep_meeting {
+                    *current = Some(st);
+                    update_meeting_hint_from_status(st, in_meeting_hint);
+                }
+                seen_any = true;
+            }
+            continue;
+        }
+
+        // C. New Teams meeting store signal
+        if let Some(idx) = line.find("cross_cloud::meetingstore: global state meetings size:") {
+            let after = line[idx + "cross_cloud::meetingstore: global state meetings size:".len()..]
+                .trim_start();
+            let num_str = after.split_whitespace().next().unwrap_or("");
+            if let Ok(n) = num_str.parse::<u32>() {
+                if n > 0 {
+                    *in_meeting_hint = true;
+                    if matches!(
+                        *current,
+                        None | Some(AppPresenceStatus::Available | AppPresenceStatus::Busy)
+                    ) {
+                        *current = Some(AppPresenceStatus::InMeeting);
+                    }
+                } else {
+                    *in_meeting_hint = false;
+                    if *current == Some(AppPresenceStatus::InMeeting) {
+                        *current = Some(AppPresenceStatus::Available);
+                    }
+                }
+                seen_any = true;
+            }
+            continue;
+        }
+
+        // D. Classic Teams fallback (`StatusIndicatorStateService: Added ...`)
+        if let Some(idx) = line.find("StatusIndicatorStateService: Added ") {
+            let after = line[idx + "StatusIndicatorStateService: Added ".len()..].trim_start();
+            let token = after
+                .split(|c: char| c.is_whitespace() || matches!(c, '(' | ',' | ';'))
+                .next()
+                .unwrap_or("");
+            if !token.eq_ignore_ascii_case("NewActivity") {
+                if let Some(st) = parse_presence_token(token) {
+                    *current = Some(st);
+                    update_meeting_hint_from_status(st, in_meeting_hint);
+                    seen_any = true;
+                }
+            }
+        }
+    }
+    seen_any
 }
 
 /// Extracts leading unread counters/dots from window titles such as `(3) Microsoft Teams`,
@@ -1593,5 +2136,212 @@ mod tests {
         assert_eq!(snap.app_badges[0].count, Some(4));
 
         let _ = std::fs::remove_file(&db_path);
+    }
+
+    #[test]
+    fn parse_presence_token_covers_turkish_english_and_rejects_noise() {
+        assert_eq!(parse_presence_token("Available"), Some(AppPresenceStatus::Available));
+        assert_eq!(parse_presence_token("Uygun"), Some(AppPresenceStatus::Available));
+        assert_eq!(parse_presence_token("Çevrimiçi"), Some(AppPresenceStatus::Available));
+        assert_eq!(parse_presence_token("InAMeeting"), Some(AppPresenceStatus::InMeeting));
+        assert_eq!(parse_presence_token("In a meeting"), Some(AppPresenceStatus::InMeeting));
+        assert_eq!(parse_presence_token("Toplantıda"), Some(AppPresenceStatus::InMeeting));
+        assert_eq!(parse_presence_token("InACall"), Some(AppPresenceStatus::InCall));
+        assert_eq!(parse_presence_token("onThePhone"), Some(AppPresenceStatus::InCall));
+        assert_eq!(parse_presence_token("Çağrıda"), Some(AppPresenceStatus::InCall));
+        assert_eq!(parse_presence_token("Presenting"), Some(AppPresenceStatus::Presenting));
+        assert_eq!(parse_presence_token("Sunum yapıyor"), Some(AppPresenceStatus::Presenting));
+        assert_eq!(parse_presence_token("DoNotDisturb"), Some(AppPresenceStatus::DoNotDisturb));
+        assert_eq!(parse_presence_token("Rahatsız Etmeyin"), Some(AppPresenceStatus::DoNotDisturb));
+        assert_eq!(parse_presence_token("Busy"), Some(AppPresenceStatus::Busy));
+        assert_eq!(parse_presence_token("Meşgul"), Some(AppPresenceStatus::Busy));
+        assert_eq!(parse_presence_token("BeRightBack"), Some(AppPresenceStatus::BeRightBack));
+        assert_eq!(parse_presence_token("Hemen Dönecek"), Some(AppPresenceStatus::BeRightBack));
+        assert_eq!(parse_presence_token("Away"), Some(AppPresenceStatus::Away));
+        assert_eq!(parse_presence_token("Dışarıda"), Some(AppPresenceStatus::Away));
+        assert_eq!(parse_presence_token("OutOfOffice"), Some(AppPresenceStatus::OutOfOffice));
+        assert_eq!(parse_presence_token("Ofis Dışında"), Some(AppPresenceStatus::OutOfOffice));
+        assert_eq!(parse_presence_token("Offline"), Some(AppPresenceStatus::Offline));
+        assert_eq!(parse_presence_token("Çevrimdışı"), Some(AppPresenceStatus::Offline));
+
+        assert_eq!(parse_presence_token("PresenceUnknown"), None);
+        assert_eq!(parse_presence_token("newMessage"), None);
+        assert_eq!(parse_presence_token("NewActivity"), None);
+        assert_eq!(parse_presence_token("none"), None);
+        assert_eq!(parse_presence_token(""), None);
+    }
+
+    #[test]
+    fn parse_badge_presence_xml_handles_wpn_presence_glyphs() {
+        assert_eq!(
+            parse_badge_presence_xml(r#"<badge value="available"/>"#),
+            Some(AppPresenceStatus::Available)
+        );
+        assert_eq!(
+            parse_badge_presence_xml(r#"<badge value="away"/>"#),
+            Some(AppPresenceStatus::Away)
+        );
+        assert_eq!(
+            parse_badge_presence_xml(r#"<badge value="busy"/>"#),
+            Some(AppPresenceStatus::Busy)
+        );
+        assert_eq!(
+            parse_badge_presence_xml(r#"<badge value="paused"/>"#),
+            Some(AppPresenceStatus::BeRightBack)
+        );
+        assert_eq!(parse_badge_presence_xml(r#"<badge value="newMessage"/>"#), None);
+        assert_eq!(parse_badge_presence_xml(r#"<badge value="5"/>"#), None);
+    }
+
+    #[test]
+    fn apply_teams_log_presence_tracks_crosscloud_showbadge_meetings_and_classic() {
+        let mut st = None;
+        let mut meeting_hint = false;
+
+        // 1. UserPresenceAction -> Available
+        assert!(apply_teams_log_presence_chunk(
+            "2026-12-04T06:11:15Z <INFO> native_modules::UserDataCrossCloudModule: Received Action: UserPresenceAction: {cloud_context: https://teams.live.com, availability: Available}\n",
+            &mut st,
+            &mut meeting_hint,
+        ));
+        assert_eq!(st, Some(AppPresenceStatus::Available));
+        assert!(!meeting_hint);
+
+        // 2. NumericBadge{3} coexisting with Turkish overlay durum Dışarıda
+        assert!(apply_teams_log_presence_chunk(
+            "2026-12-04T06:12:04Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{3}, overlay: 3 öğe, durum Dışarıda\n",
+            &mut st,
+            &mut meeting_hint,
+        ));
+        assert_eq!(st, Some(AppPresenceStatus::Away));
+
+        // 3. English ShowBadge overlay status + GlyphBadge
+        assert!(apply_teams_log_presence_chunk(
+            "2026-12-04T06:13:00Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:GlyphBadge{\"busy\"}, overlay: 0 items, status In a meeting\n",
+            &mut st,
+            &mut meeting_hint,
+        ));
+        assert_eq!(st, Some(AppPresenceStatus::InMeeting));
+        assert!(meeting_hint);
+
+        // 4. Periodic BroadcastGlobalState generic Busy heartbeat preserves InMeeting!
+        assert!(apply_teams_log_presence_chunk(
+            "2026-12-04T06:14:00Z <INFO> native_modules::UserDataCrossCloudModule: BroadcastGlobalState: New Global State Event: UserDataGlobalState total number of users: 1 { availability: Busy, unread notification count: 0 }\n",
+            &mut st,
+            &mut meeting_hint,
+        ));
+        assert_eq!(st, Some(AppPresenceStatus::InMeeting));
+        assert!(meeting_hint);
+
+        // 5. Meeting ends (meetings size: 0) -> returns to Available
+        assert!(apply_teams_log_presence_chunk(
+            "2026-12-04T06:20:00Z <DBG> cross_cloud::meetingstore: global state meetings size: 0\n",
+            &mut st,
+            &mut meeting_hint,
+        ));
+        assert_eq!(st, Some(AppPresenceStatus::Available));
+        assert!(!meeting_hint);
+
+        // 6. Meeting starts (meetings size: 1) -> promotes Available to InMeeting
+        assert!(apply_teams_log_presence_chunk(
+            "2026-12-04T06:21:00Z <DBG> cross_cloud::meetingstore: global state meetings size: 1\n",
+            &mut st,
+            &mut meeting_hint,
+        ));
+        assert_eq!(st, Some(AppPresenceStatus::InMeeting));
+        assert!(meeting_hint);
+
+        // 7. Sign-out clears presence (`total number of users: 0`)
+        assert!(apply_teams_log_presence_chunk(
+            "2026-12-04T06:25:00Z <INFO> native_modules::UserDataCrossCloudModule: BroadcastGlobalState: New Global State Event: UserDataGlobalState total number of users: 0\n",
+            &mut st,
+            &mut meeting_hint,
+        ));
+        assert_eq!(st, None);
+        assert!(!meeting_hint);
+
+        // 8. Classic Teams StatusIndicatorStateService ignores NewActivity and tracks DoNotDisturb
+        assert!(!apply_teams_log_presence_chunk(
+            "2026-12-04T06:30:00Z Inf StatusIndicatorStateService: Added NewActivity (current state: Available -> Available)\n",
+            &mut st,
+            &mut meeting_hint,
+        ));
+        assert_eq!(st, None);
+
+        assert!(apply_teams_log_presence_chunk(
+            "2026-12-04T06:31:00Z Inf StatusIndicatorStateService: Added DoNotDisturb (current state: Available -> DoNotDisturb)\n",
+            &mut st,
+            &mut meeting_hint,
+        ));
+        assert_eq!(st, Some(AppPresenceStatus::DoNotDisturb));
+    }
+
+    #[test]
+    fn poll_update_emits_teams_live_presence_alongside_unread_badges() {
+        let cur_pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("aurora_wpn_teams_presence_test_{cur_pid}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let snap_dir = dir.join("snap");
+        let logs_dir = dir.join("teams_logs");
+        std::fs::create_dir_all(&snap_dir).unwrap();
+        std::fs::create_dir_all(&logs_dir).unwrap();
+
+        let log_file = logs_dir.join("MSTeams_2026-12-04_09-11-13.00.log");
+        std::fs::write(
+            &log_file,
+            concat!(
+                "2026-12-04T09:11:15Z <INFO> native_modules::UserDataCrossCloudModule: BroadcastGlobalState: New Global State Event: UserDataGlobalState total number of users: 1 { availability: Available, unread notification count: 0 }\n",
+                "2026-12-04T09:12:00Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{2}, overlay: 2 öğe, durum Uygun\n",
+            ),
+        )
+        .unwrap();
+
+        let mut bridge = WpnNotificationBridge::with_snap_dir(Some(dir.join("missing.db")), snap_dir);
+        bridge.teams_watcher.logs_dir = Some(logs_dir.clone());
+        bridge.teams_watcher.assume_running_for_test = true;
+
+        let u1 = bridge.poll_update().expect("initial Teams poll must emit badge + presence");
+        assert_eq!(u1.app_badges.len(), 1);
+        assert_eq!(u1.app_badges[0].count, Some(2));
+        assert_eq!(u1.app_presences.len(), 1);
+        assert_eq!(u1.app_presences[0].primary_id, MS_TEAMS_AUMID);
+        assert_eq!(u1.app_presences[0].status, AppPresenceStatus::Available);
+        assert!(u1.app_presences[0].from_live_watcher);
+
+        // Idle tick -> None
+        assert!(bridge.poll_update().is_none());
+
+        // User steps away while unread badge stays 2
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(&log_file).unwrap();
+            writeln!(
+                f,
+                "2026-12-04T09:20:00Z <INFO> native_modules::UserDataCrossCloudModule: Received Action: UserPresenceAction: {{cloud_context: https://teams.live.com, availability: Away}}"
+            )
+            .unwrap();
+        }
+        bridge.teams_watcher.last_file_sig = None;
+        let u2 = bridge.poll_update().expect("presence change must emit WpnPollUpdate");
+        assert_eq!(u2.app_badges.len(), 1);
+        assert_eq!(u2.app_badges[0].count, Some(2));
+        assert_eq!(u2.app_presences.len(), 1);
+        assert_eq!(u2.app_presences[0].status, AppPresenceStatus::Away);
+
+        drop(bridge);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pid_liveness_guard_rejects_zero_and_matches_current_process() {
+        assert!(!is_pid_running_expected(0, &["ms-teams", "msteams"]));
+        assert!(!is_pid_running_expected(999_999_991, &["ms-teams", "msteams"]));
+
+        let cur_pid = std::process::id();
+        let (cur_stem, _) = query_process_image(cur_pid);
+        let cur_low = cur_stem.to_ascii_lowercase();
+        assert!(!cur_low.is_empty());
+        assert!(is_pid_running_expected(cur_pid, &[cur_low.as_str()]));
+        assert!(!is_pid_running_expected(cur_pid, &["ms-teams", "msteams"]));
     }
 }

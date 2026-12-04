@@ -1049,6 +1049,9 @@ body.has-hover-portal .hover-label {
     color: var(--text-1);
     font-size: 11px;
     font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     white-space: nowrap;
     pointer-events: none;
     opacity: 0;
@@ -1057,6 +1060,35 @@ body.has-hover-portal .hover-label {
     box-shadow: 0 10px 24px -6px rgba(0,0,0,0.48);
     z-index: 96;
 }
+.tip-presence {
+    display: inline-flex;
+    align-items: center;
+    gap: 4.5px;
+    padding: 1.5px 6.5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--text-1);
+}
+body.mode-light .tip-presence {
+    background: rgba(15, 23, 42, 0.06);
+    border-color: rgba(15, 23, 42, 0.12);
+}
+.tip-pdot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.tip-pdot.p-available { background: #22C55E; box-shadow: 0 0 7px rgba(34, 197, 94, 0.72); }
+.tip-pdot.p-in_meeting, .tip-pdot.p-in_call, .tip-pdot.p-presenting { background: #F43F5E; box-shadow: 0 0 8px rgba(244, 63, 94, 0.78); }
+.tip-pdot.p-dnd, .tip-pdot.p-busy { background: #EF4444; box-shadow: 0 0 7px rgba(239, 68, 68, 0.72); }
+.tip-pdot.p-away, .tip-pdot.p-brb { background: #F59E0B; box-shadow: 0 0 7px rgba(245, 158, 11, 0.70); }
+.tip-pdot.p-oof { background: #A855F7; box-shadow: 0 0 7px rgba(168, 85, 247, 0.70); }
+.tip-pdot.p-offline { background: #94A3B8; }
 #dockHoverTip.show {
     opacity: 1;
     transform: translateY(0);
@@ -1268,6 +1300,136 @@ body.style-bento-silk #dockHoverTip {
     top: auto; bottom: -2px; right: -3px;
     min-width: 14px; height: 14px; font-size: 8.5px;
     z-index: 3;
+}
+.count-pill.bottom-left-pos {
+    top: auto; bottom: -2px; left: -3px; right: auto;
+    min-width: 14px; height: 14px; font-size: 8.5px;
+    z-index: 3;
+}
+@keyframes presenceLivePulse {
+    0%, 100% { transform: scale(1); opacity: 0.72; }
+    55% { transform: scale(1.48); opacity: 0; }
+}
+.presence-badge {
+    position: absolute;
+    bottom: 1px;
+    right: 1px;
+    width: calc(13.5px * var(--ds));
+    height: calc(13.5px * var(--ds));
+    min-width: 11px;
+    min-height: 11px;
+    max-width: 17px;
+    max-height: 17px;
+    border-radius: 50%;
+    border: 1.75px solid var(--bg-glass-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF;
+    pointer-events: none;
+    z-index: 5;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    transition: transform 0.16s var(--ease), background 0.22s var(--ease), box-shadow 0.22s var(--ease), border-color 0.18s ease;
+}
+body.mode-light .presence-badge {
+    border-color: rgba(255, 255, 255, 0.98);
+    box-shadow: 0 2px 5px rgba(15, 23, 42, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+#dockBar.density-compact .presence-badge,
+#dockBar[data-crowd="2"] .presence-badge,
+#dockBar[data-crowd="3"] .presence-badge,
+#dockBar[data-crowd="4"] .presence-badge {
+    width: calc(11.5px * var(--ds));
+    height: calc(11.5px * var(--ds));
+    bottom: 0px;
+    right: 0px;
+    border-width: 1.5px;
+}
+#dockBar.density-cozy .presence-badge {
+    width: calc(15px * var(--ds));
+    height: calc(15px * var(--ds));
+    bottom: 2px;
+    right: 2px;
+}
+body.style-high-contrast .presence-badge {
+    border: 2px solid #000000;
+    box-shadow: none;
+}
+body.style-high-contrast.mode-light .presence-badge {
+    border: 2px solid #FFFFFF;
+    box-shadow: 0 0 0 1px #000000;
+}
+body.style-cyber-prism .tip-presence {
+    border-radius: 2px;
+}
+.presence-badge svg {
+    width: 68%;
+    height: 68%;
+    display: block;
+}
+.presence-badge.pop {
+    animation: notifBadgePop 0.24s var(--spring) both;
+}
+.presence-badge.p-available {
+    background: linear-gradient(155deg, #34D399 0%, #16A34A 100%);
+    box-shadow: 0 2px 7px rgba(22, 163, 74, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+.presence-badge.p-in_meeting {
+    background: linear-gradient(155deg, #FB7185 0%, #E11D48 100%);
+    box-shadow: 0 2px 8px rgba(225, 29, 72, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+.presence-badge.p-in_call {
+    background: linear-gradient(155deg, #FB7185 0%, #DC2626 100%);
+    box-shadow: 0 2px 8px rgba(220, 38, 38, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+.presence-badge.p-presenting {
+    background: linear-gradient(155deg, #F43F5E 0%, #B91C1C 100%);
+    box-shadow: 0 2px 8px rgba(185, 28, 28, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.presence-badge.p-dnd {
+    background: linear-gradient(155deg, #F87171 0%, #DC2626 100%);
+    box-shadow: 0 2px 7px rgba(220, 38, 38, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.presence-badge.p-busy {
+    background: linear-gradient(155deg, #FB7185 0%, #EF4444 100%);
+    box-shadow: 0 2px 7px rgba(239, 68, 68, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.presence-badge.p-away,
+.presence-badge.p-brb {
+    background: linear-gradient(155deg, #FCD34D 0%, #F59E0B 100%);
+    box-shadow: 0 2px 7px rgba(245, 158, 11, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.38);
+}
+.presence-badge.p-oof {
+    background: linear-gradient(155deg, #C084FC 0%, #9333EA 100%);
+    box-shadow: 0 2px 7px rgba(147, 51, 234, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+.presence-badge.p-offline {
+    background: linear-gradient(155deg, #475569 0%, #334155 100%);
+    color: #E2E8F0;
+}
+body.mode-light .presence-badge.p-offline {
+    background: linear-gradient(155deg, #E2E8F0 0%, #CBD5E1 100%);
+    color: #334155;
+}
+.presence-badge.p-in_meeting::after,
+.presence-badge.p-in_call::after,
+.presence-badge.p-presenting::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(251, 113, 133, 0.80);
+    pointer-events: none;
+    will-change: transform, opacity;
+    animation: presenceLivePulse 2.1s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+    .presence-badge.p-in_meeting::after,
+    .presence-badge.p-in_call::after,
+    .presence-badge.p-presenting::after {
+        animation: none;
+        display: none;
+    }
 }
 @keyframes notifBadgePop {
     0% { transform: scale(0.55); opacity: 0; }
@@ -4254,6 +4416,49 @@ body.arch-zen-ghost.mode-light .dock-clock-pill {
 const ICON_CACHE = new Map();
 let prevDockNotifCounts = {};
 let prevDockNotifDots = {};
+let prevDockPresences = {};
+const PRESENCE_META = {
+    available: {
+        label: 'Çevrimiçi',
+        svg: '<svg viewBox="0 0 12 12" fill="none"><path d="M3.1 6.2 5.1 8.2 8.9 4.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    },
+    in_meeting: {
+        label: 'Toplantıda',
+        svg: '<svg viewBox="0 0 12 12" fill="none"><rect x="1.8" y="3.5" width="5.4" height="5" rx="1.2" fill="currentColor"/><path d="M7.6 5.1 10.2 3.7v4.6L7.6 6.9Z" fill="currentColor"/></svg>',
+    },
+    in_call: {
+        label: 'Çağrıda',
+        svg: '<svg viewBox="0 0 12 12" fill="none"><path d="M3.4 2.7c.4-.3.9-.2 1.2.2l.8 1.2c.2.4.2.9-.1 1.2l-.6.6c.5.9 1.2 1.6 2.1 2.1l.6-.6c.3-.3.8-.3 1.2-.1l1.2.8c.4.3.5.8.2 1.2-.5.8-1.4 1.2-2.3.9-2.5-.8-4.5-2.8-5.3-5.3-.3-.9.1-1.8 1-2.2Z" fill="currentColor"/></svg>',
+    },
+    presenting: {
+        label: 'Sunum Yapıyor',
+        svg: '<svg viewBox="0 0 12 12" fill="none"><path d="M3.2 6h5.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
+    },
+    dnd: {
+        label: 'Rahatsız Etmeyin',
+        svg: '<svg viewBox="0 0 12 12" fill="none"><path d="M3.2 6h5.6" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
+    },
+    busy: {
+        label: 'Meşgul',
+        svg: '',
+    },
+    away: {
+        label: 'Dışarıda',
+        svg: '<svg viewBox="0 0 12 12" fill="none"><path d="M6 3.2V6.2L8.2 7.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    },
+    brb: {
+        label: 'Hemen Dönecek',
+        svg: '<svg viewBox="0 0 12 12" fill="none"><path d="M6 3.2V6.2L8.2 7.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    },
+    oof: {
+        label: 'Ofis Dışında',
+        svg: '<svg viewBox="0 0 12 12" fill="none"><path d="M8 3.5L4 6L8 8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    },
+    offline: {
+        label: 'Çevrimdışı',
+        svg: '<svg viewBox="0 0 12 12" fill="none"><path d="M4 4L8 8M8 4L4 8" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg>',
+    },
+};
 let dockCatalog = { installedApps: [], themes: [], frecency: {} };
 let omniOpen = false;
 let omniFilter = 'all';
@@ -5249,6 +5454,35 @@ function renderDock() {
             } else if (badgeEl) {
                 badgeEl.remove();
             }
+            const prog = Number(g.progress || 0);
+            const hasProg = prog > 0 && prog < 100;
+            const presenceKey = (g.presence && PRESENCE_META[g.presence]) ? g.presence : '';
+            const hasPresence = Boolean(presenceKey && !hasProg);
+            const presenceLabel = hasPresence ? (g.presenceLabel || PRESENCE_META[presenceKey].label) : '';
+            const presencePop = hasPresence && prevDockPresences[g.key] !== presenceKey;
+            itemEl.dataset.presence = hasPresence ? presenceKey : '';
+            itemEl.dataset.presenceLabel = presenceLabel;
+            let presEl = itemEl.querySelector('.presence-badge');
+            if (hasPresence) {
+                if (!presEl) {
+                    presEl = document.createElement('span');
+                    const dotEl = itemEl.querySelector('.dock-dot');
+                    if (dotEl) itemEl.insertBefore(presEl, dotEl);
+                    else itemEl.appendChild(presEl);
+                }
+                const wantCls = `presence-badge p-${presenceKey}`;
+                if (presEl.className.replace(/\s*\bpop\b/, '') !== wantCls) {
+                    presEl.className = wantCls;
+                    presEl.innerHTML = PRESENCE_META[presenceKey].svg;
+                }
+                if (presencePop) {
+                    presEl.classList.remove('pop');
+                    void presEl.offsetWidth;
+                    presEl.classList.add('pop');
+                }
+            } else if (presEl) {
+                presEl.remove();
+            }
             const showAudioBadge = state?.dockPerAppAudio !== false && Boolean(g.audioPid);
             const wantAttnPip = hasAttn && !showAudioBadge && !hasNotifBadge;
             let attnPipEl = itemEl.querySelector('.attn-pip');
@@ -5261,7 +5495,10 @@ function renderDock() {
             }
             const countPillEl = itemEl.querySelector('.count-pill');
             if (countPillEl) {
-                countPillEl.classList.toggle('bottom-pos', hasNotifBadge);
+                const useBottomLeft = hasNotifBadge && !hasProg && hasPresence;
+                const useBottomRight = hasNotifBadge && !hasProg && !hasPresence;
+                countPillEl.classList.toggle('bottom-left-pos', useBottomLeft);
+                countPillEl.classList.toggle('bottom-pos', useBottomRight);
             }
             const audioEl = itemEl.querySelector('.app-audio-badge');
             if (audioEl) {
@@ -5272,8 +5509,7 @@ function renderDock() {
                 }
                 audioEl.title = `${wantMuted ? 'Sesi Aç' : 'Uygulamayı Sustur'} (%${g.audioVolume ?? 100} · Alt+Tekerlek: Uygulama Sesi)`;
             }
-            const prog = Number(g.progress || 0);
-            if (prog > 0 && prog < 100) {
+            if (hasProg) {
                 const rectEl = itemEl.querySelector('.dock-prog-svg rect:nth-child(2)');
                 if (rectEl) rectEl.setAttribute('stroke-dashoffset', (152 * (1 - prog / 100)).toFixed(1));
                 const ppEl = itemEl.querySelector('.prog-pill');
@@ -5287,6 +5523,9 @@ function renderDock() {
                     : (singleSub && singleSub.toLowerCase() !== g.displayName.toLowerCase() ? `${g.displayName} · ${shortOrbLabel(singleSub)}` : g.displayName);
                 const fullLbl = notifCount > 0 ? `${baseLbl} · ${notifCount} bildirim` : (notifDot ? `${baseLbl} · Yeni bildirim` : baseLbl);
                 if (lblEl.textContent !== fullLbl) lblEl.textContent = fullLbl;
+            }
+            if (_hoverTipOwner === itemEl) {
+                showDockHoverTipFor(itemEl);
             }
         }
 
@@ -5677,12 +5916,15 @@ function renderDock() {
 
     const nextCounts = {};
     const nextDots = {};
+    const nextPresences = {};
     for (const g of groups) {
         if (g.notifCount > 0) nextCounts[g.key] = Number(g.notifCount);
         if (g.notifDot) nextDots[g.key] = true;
+        if (g.presence && PRESENCE_META[g.presence]) nextPresences[g.key] = g.presence;
     }
     prevDockNotifCounts = nextCounts;
     prevDockNotifDots = nextDots;
+    prevDockPresences = nextPresences;
 }
 
 /* ========== v4.1 CUTE MODULAR BOTTOM DOCK MICRO-WIDGET ENGINE ========== */
@@ -7247,6 +7489,13 @@ function buildDockIconHtml(g, pinIndex, catId, runIndex = -1) {
     const notifPop = (notifCount > (prevDockNotifCounts[g.key] || 0)) || (notifDot && !prevDockNotifDots[g.key]);
     const prog = Number(g.progress || 0);
     const hasProg = prog > 0 && prog < 100;
+    const presenceKey = (g.presence && PRESENCE_META[g.presence]) ? g.presence : '';
+    const hasPresence = Boolean(presenceKey && !hasProg);
+    const presenceLabel = hasPresence ? (g.presenceLabel || PRESENCE_META[presenceKey].label) : '';
+    const presencePop = hasPresence && prevDockPresences[g.key] !== presenceKey;
+    const presenceBadgeHtml = hasPresence
+        ? `<span class="presence-badge p-${presenceKey} ${presencePop ? 'pop' : ''}">${PRESENCE_META[presenceKey].svg}</span>`
+        : '';
     const cls = `dock-item mag-target ${g.hasActive ? 'active' : (g.windows.length > 0 ? 'running' : '')} ${isAnchored ? 'radial-anchored' : ''} ${hasAttn ? 'attention' : ''}`;
     const safeKey = escHtml(g.key);
     const safeCatHtml = catId ? escHtml(catId) : '';
@@ -7292,12 +7541,14 @@ function buildDockIconHtml(g, pinIndex, catId, runIndex = -1) {
     const countPillHtml = g.windows.length > 1
         ? (!hasNotifBadge
             ? `<span class="count-pill num">${g.windows.length}</span>`
-            : (!hasProg ? `<span class="count-pill num bottom-pos">${g.windows.length}</span>` : ''))
+            : (!hasProg
+                ? `<span class="count-pill num ${hasPresence ? 'bottom-left-pos' : 'bottom-pos'}">${g.windows.length}</span>`
+                : ''))
         : '';
 
     const gIconSrc = safeBase64ImgSrc(resolveItemIcon(g));
     return `
-        <div class="${cls}" data-group-key="${safeKey}" data-cat-id="${safeCatHtml}" ${dragAttrs}
+        <div class="${cls}" data-group-key="${safeKey}" data-cat-id="${safeCatHtml}" data-presence="${hasPresence ? presenceKey : ''}" data-presence-label="${escHtml(presenceLabel)}" ${dragAttrs}
              onmouseenter="onDockItemEnter(this,this.dataset.groupKey,${g.windows.length},this.dataset.catId||null)"
              onmouseleave="onDockItemLeave(this.dataset.groupKey)"
              ondragover="onDockAppDragOver(event,this,this.dataset.groupKey)"
@@ -7314,6 +7565,7 @@ function buildDockIconHtml(g, pinIndex, catId, runIndex = -1) {
             ${gIconSrc ? `<img src="${gIconSrc}"/>` : `<div class="fallback-badge">${monogram}</div>`}
             ${notifBadgeHtml}
             ${countPillHtml}
+            ${presenceBadgeHtml}
             ${g.windows.length > 0 ? `<span class="dock-dot"></span>` : ''}
         </div>
     `;
@@ -8871,7 +9123,22 @@ function showDockHoverTipFor(ownerEl) {
     const txt = lbl ? lbl.textContent.trim() : '';
     if (!txt) { hideDockHoverTip(); return; }
     _hoverTipOwner = ownerEl;
-    tip.textContent = txt;
+    const pKey = ownerEl.dataset.presence || '';
+    if (pKey && PRESENCE_META[pKey]) {
+        const pLabel = ownerEl.dataset.presenceLabel || PRESENCE_META[pKey].label;
+        const txtSpan = document.createElement('span');
+        txtSpan.textContent = txt;
+        const badge = document.createElement('span');
+        badge.className = 'tip-presence';
+        const dot = document.createElement('span');
+        dot.className = `tip-pdot p-${pKey}`;
+        const lblSpan = document.createElement('span');
+        lblSpan.textContent = pLabel;
+        badge.append(dot, lblSpan);
+        tip.replaceChildren(txtSpan, badge);
+    } else {
+        tip.textContent = txt;
+    }
     tip.classList.add('show');
     const r = ownerEl.getBoundingClientRect();
     const tr = tip.getBoundingClientRect();
