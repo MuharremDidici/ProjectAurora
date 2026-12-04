@@ -1,9 +1,12 @@
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU8, Ordering};
+use std::sync::OnceLock;
 use aurora_core::PhysicalRect;
 use crossbeam_channel::Sender;
 use parking_lot::Mutex;
 use windows::core::w;
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+use windows::Win32::Foundation::{
+    CloseHandle, BOOL, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+};
 use windows::Win32::Graphics::Dwm::{
     DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmSetWindowAttribute,
     DwmUnregisterThumbnail, DwmUpdateThumbnailProperties, DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -13,9 +16,17 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
+use windows::Win32::Security::{
+    GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+};
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, RegisterClipboardFormatW,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Threading::{
-    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    GetCurrentProcess, GetCurrentThread, GetCurrentThreadId, OpenProcess, OpenProcessToken,
+    SetThreadPriority, PROCESS_QUERY_LIMITED_INFORMATION, THREAD_PRIORITY_HIGHEST,
 };
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -466,6 +477,55 @@ unsafe extern "system" fn win_event_proc(
     }
 }
 
+static SELF_ELEVATED: OnceLock<bool> = OnceLock::new();
+
+unsafe fn is_handle_token_elevated(hproc: windows::Win32::Foundation::HANDLE) -> Option<bool> {
+    let mut htok = windows::Win32::Foundation::HANDLE::default();
+    if OpenProcessToken(hproc, TOKEN_QUERY, &mut htok).is_err() {
+        return None;
+    }
+    let mut elev = TOKEN_ELEVATION::default();
+    let mut out_len = 0u32;
+    let res = if GetTokenInformation(
+        htok,
+        TokenElevation,
+        Some(&mut elev as *mut _ as *mut _),
+        std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+        &mut out_len,
+    )
+    .is_ok()
+    {
+        Some(elev.TokenIsElevated != 0)
+    } else {
+        None
+    };
+    let _ = CloseHandle(htok);
+    res
+}
+
+fn is_self_process_elevated() -> bool {
+    *SELF_ELEVATED.get_or_init(|| unsafe {
+        is_handle_token_elevated(GetCurrentProcess()).unwrap_or(false)
+    })
+}
+
+/// Lightweight UIPI guard for `Alt+Drag`: returns `true` when Aurora is non-elevated and
+/// `target_pid` is elevated (or inaccessible via `PROCESS_QUERY_LIMITED_INFORMATION` / `TOKEN_QUERY`),
+/// so Aurora must NOT swallow `WM_LBUTTONDOWN`/`WM_RBUTTONDOWN` on windows it cannot move.
+fn is_target_uipi_blocked_for_alt_drag(target_pid: u32) -> bool {
+    if target_pid == 0 || is_self_process_elevated() {
+        return false;
+    }
+    unsafe {
+        let Ok(hp) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, target_pid) else {
+            return true;
+        };
+        let blocked = is_handle_token_elevated(hp).unwrap_or(true);
+        let _ = CloseHandle(hp);
+        blocked
+    }
+}
+
 #[inline]
 unsafe fn is_pure_left_alt_now() -> bool {
     let lalt_down = (GetAsyncKeyState(VK_LMENU.0 as i32) as u16 & 0x8000) != 0;
@@ -564,7 +624,7 @@ unsafe extern "system" fn low_level_mouse_proc(code: i32, wparam: WPARAM, lparam
                                             && rc.top <= mi.rcMonitor.top + 2
                                             && rc.right >= mi.rcMonitor.right - 2
                                             && rc.bottom >= mi.rcMonitor.bottom - 2;
-                                        if !is_fullscreen {
+                                        if !is_fullscreen && !is_target_uipi_blocked_for_alt_drag(pid) {
                                             if let Some(mut st) = ALT_STATE.try_lock() {
                                                 let btn = if msg == WM_LBUTTONDOWN { 1 } else { 2 };
                                                 st.begin(btn, root.0 as isize, info.pt.x, info.pt.y, rc);
@@ -687,6 +747,52 @@ pub fn register_aurora_hotkeys(hwnd: HWND, omni_preset: &str) -> Vec<(&'static s
             ("Eyedropper", r_eye),
             (gif_label, r_gif),
         ]
+    }
+}
+
+/// Pure helper evaluating Windows clipboard sensitivity exclusion semantics:
+/// `ExcludeClipboardContentFromMonitorProcessing` presence OR `CanIncludeInClipboardHistory == 0`.
+pub fn is_clipboard_history_value_excluded(
+    exclude_monitor_present: bool,
+    can_include_history_dword: Option<u32>,
+) -> bool {
+    exclude_monitor_present || matches!(can_include_history_dword, Some(0))
+}
+
+/// Checks Windows clipboard privacy markers (`ExcludeClipboardContentFromMonitorProcessing` and
+/// `CanIncludeInClipboardHistory`) so password managers and sensitive copies are never captured into
+/// `clipboard_vault.db`.
+pub fn clipboard_has_excluded_format() -> bool {
+    unsafe {
+        let fmt_exclude =
+            RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
+        if fmt_exclude != 0 && IsClipboardFormatAvailable(fmt_exclude).is_ok() {
+            return true;
+        }
+        let fmt_history = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
+        if fmt_history != 0 && IsClipboardFormatAvailable(fmt_history).is_ok() {
+            let can_include = if crate::productivity::open_clipboard_retry() {
+                let val = GetClipboardData(fmt_history).ok().and_then(|h| {
+                    let hglob = HGLOBAL(h.0);
+                    if GlobalSize(hglob) < std::mem::size_of::<u32>() {
+                        return None;
+                    }
+                    let ptr = GlobalLock(hglob) as *const u32;
+                    if ptr.is_null() {
+                        return None;
+                    }
+                    let dword = std::ptr::read_unaligned(ptr);
+                    let _ = GlobalUnlock(hglob);
+                    Some(dword)
+                });
+                let _ = CloseClipboard();
+                val.unwrap_or(0)
+            } else {
+                0
+            };
+            return is_clipboard_history_value_excluded(false, Some(can_include));
+        }
+        false
     }
 }
 
@@ -1196,6 +1302,25 @@ mod tests {
             assert_eq!(seq[2].Anonymous.ki.dwFlags, KEYEVENTF_KEYUP);
             assert_eq!(seq[3].Anonymous.ki.wVk, VK_MENU);
             assert_eq!(seq[3].Anonymous.ki.dwFlags, KEYEVENTF_KEYUP);
+        }
+    }
+
+    #[test]
+    fn clipboard_exclusion_helper_respects_monitor_exclude_and_history_dword() {
+        assert!(is_clipboard_history_value_excluded(true, None));
+        assert!(is_clipboard_history_value_excluded(true, Some(1)));
+        assert!(is_clipboard_history_value_excluded(false, Some(0)));
+        assert!(!is_clipboard_history_value_excluded(false, Some(1)));
+        assert!(!is_clipboard_history_value_excluded(false, None));
+        // Smoke-check live Win32 clipboard API call never panics
+        let _ = clipboard_has_excluded_format();
+    }
+
+    #[test]
+    fn uipi_elevation_check_handles_invalid_and_self_pids_safely() {
+        assert!(!is_target_uipi_blocked_for_alt_drag(0));
+        if !is_self_process_elevated() {
+            assert!(!is_target_uipi_blocked_for_alt_drag(std::process::id()));
         }
     }
 }

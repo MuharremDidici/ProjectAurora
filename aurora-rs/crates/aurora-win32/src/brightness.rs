@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use aurora_core::ExternalMonitorBrightness;
 use crossbeam_channel::{unbounded, Sender};
@@ -17,24 +18,83 @@ use windows::Win32::System::Registry::{
 
 use crate::monitors::enumerate_monitors;
 
+/// Reference-counted RAII wrapper around a Win32 `hPhysicalMonitor` handle.
+/// Ensures `DestroyPhysicalMonitors` is called exactly once when the final `Arc` reference drops
+/// (even if `discover()` replaces the monitor list while `aurora-ddcci` is mid-I2C write).
+struct PhysicalMonitorHandle {
+    hphys: windows::Win32::Foundation::HANDLE,
+    destroy_win32: bool,
+    #[cfg(test)]
+    drop_counter: Option<Arc<std::sync::atomic::AtomicUsize>>,
+}
+
+impl PhysicalMonitorHandle {
+    fn new(hphys: windows::Win32::Foundation::HANDLE) -> Self {
+        Self {
+            hphys,
+            destroy_win32: true,
+            #[cfg(test)]
+            drop_counter: None,
+        }
+    }
+
+    #[cfg(test)]
+    fn new_synthetic(
+        raw: isize,
+        drop_counter: Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Self {
+        Self {
+            hphys: windows::Win32::Foundation::HANDLE(raw as *mut _),
+            destroy_win32: false,
+            drop_counter: Some(drop_counter),
+        }
+    }
+
+    fn raw(&self) -> windows::Win32::Foundation::HANDLE {
+        self.hphys
+    }
+}
+
+unsafe impl Send for PhysicalMonitorHandle {}
+unsafe impl Sync for PhysicalMonitorHandle {}
+
+impl Drop for PhysicalMonitorHandle {
+    fn drop(&mut self) {
+        if self.destroy_win32 {
+            unsafe {
+                let pm = PHYSICAL_MONITOR {
+                    hPhysicalMonitor: self.hphys,
+                    szPhysicalMonitorDescription: [0u16; 128],
+                };
+                let _ = DestroyPhysicalMonitors(&[pm]);
+            }
+        }
+        #[cfg(test)]
+        if let Some(counter) = &self.drop_counter {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
 struct MonEntry {
     id: String,
     name: String,
-    hphys: windows::Win32::Foundation::HANDLE,
+    handle: Arc<PhysicalMonitorHandle>,
     cur_pct: u8,
     min_v: u32,
     max_v: u32,
     use_vcp: bool,
+    #[cfg(test)]
+    skip_win32_io: bool,
 }
-
-unsafe impl Send for MonEntry {}
-unsafe impl Sync for MonEntry {}
 
 /// Native EDID + DXVA2 DDC/CI External Monitor Brightness Controller with last-value-wins async
 /// I2C write coalescing (zero UI stall while dragging brightness sliders!) + `hPhysicalMonitor == 0` safe!
 pub struct BrightnessController {
     monitors: Arc<Mutex<Vec<MonEntry>>>,
-    write_tx: Sender<(String, u8)>,
+    write_tx: Option<Sender<(String, u8)>>,
+    shutdown: Arc<AtomicBool>,
+    worker_join: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Default for BrightnessController {
@@ -47,12 +107,17 @@ impl BrightnessController {
     pub fn new() -> Self {
         let monitors: Arc<Mutex<Vec<MonEntry>>> = Arc::new(Mutex::new(Vec::new()));
         let (tx, rx) = unbounded::<(String, u8)>();
+        let shutdown = Arc::new(AtomicBool::new(false));
         let mons_bg = Arc::clone(&monitors);
+        let shutdown_bg = Arc::clone(&shutdown);
 
-        std::thread::Builder::new()
+        let worker_join = std::thread::Builder::new()
             .name("aurora-ddcci".into())
             .spawn(move || {
                 while let Ok((mut id, mut pct)) = rx.recv() {
+                    if shutdown_bg.load(Ordering::Acquire) {
+                        break;
+                    }
                     // Last-value-wins coalescing while user drags slider rapidly
                     let mut latest: HashMap<String, u8> = HashMap::new();
                     latest.insert(id, pct);
@@ -61,7 +126,7 @@ impl BrightnessController {
                         pct = npct;
                         latest.insert(id, pct);
                     }
-                    let work: Vec<(String, windows::Win32::Foundation::HANDLE, u32, bool, u8)> = {
+                    let work: Vec<(String, Arc<PhysicalMonitorHandle>, u32, bool, u8, bool)> = {
                         let guard = mons_bg.lock();
                         latest
                             .into_iter()
@@ -71,20 +136,41 @@ impl BrightnessController {
                                     let raw = (entry.min_v as u64)
                                         .saturating_add(((target_pct as u64) * span + 50) / 100)
                                         .min(entry.max_v as u64) as u32;
-                                    (mid, entry.hphys, raw, entry.use_vcp, target_pct)
+                                    #[cfg(test)]
+                                    let skip_io = entry.skip_win32_io;
+                                    #[cfg(not(test))]
+                                    let skip_io = false;
+                                    (
+                                        mid,
+                                        Arc::clone(&entry.handle),
+                                        raw,
+                                        entry.use_vcp,
+                                        target_pct,
+                                        skip_io,
+                                    )
                                 })
                             })
                             .collect()
                     };
-                    for (_, hphys, raw, use_vcp, _) in &work {
+                    for (_, handle, raw, use_vcp, _, skip_io) in &work {
+                        if shutdown_bg.load(Ordering::Acquire) {
+                            break;
+                        }
+                        if *skip_io {
+                            continue;
+                        }
+                        let hphys = handle.raw();
                         unsafe {
-                            if *use_vcp || SetMonitorBrightness(*hphys, *raw) == 0 {
-                                let _ = SetVCPFeature(*hphys, 0x10, *raw);
+                            if *use_vcp || SetMonitorBrightness(hphys, *raw) == 0 {
+                                let _ = SetVCPFeature(hphys, 0x10, *raw);
                             }
                         }
                     }
+                    if shutdown_bg.load(Ordering::Acquire) {
+                        break;
+                    }
                     let mut guard = mons_bg.lock();
-                    for (mid, _, _, _, target_pct) in work {
+                    for (mid, _, _, _, target_pct, _) in work {
                         if let Some(entry) = guard.iter_mut().find(|m| m.id == mid) {
                             entry.cur_pct = target_pct;
                         }
@@ -95,7 +181,9 @@ impl BrightnessController {
 
         Self {
             monitors,
-            write_tx: tx,
+            write_tx: Some(tx),
+            shutdown,
+            worker_join,
         }
     }
 
@@ -119,17 +207,19 @@ impl BrightnessController {
                 }
                 let hw_code = query_monitor_hw_code(&lm.descriptor.device_id);
                 for (sub, pm) in phys.into_iter().enumerate() {
+                    // Wrap immediately in RAII handle so any early continue cleanly destroys it.
+                    let handle = Arc::new(PhysicalMonitorHandle::new(pm.hPhysicalMonitor));
                     // NOTE: On Windows dxva2.dll, hPhysicalMonitor == 0 IS a valid 0-based index handle!
                     let mut min_b = 0u32;
                     let mut cur_b = 0u32;
                     let mut max_b = 100u32;
                     let mut use_vcp = false;
-                    let ok_hl = GetMonitorBrightness(pm.hPhysicalMonitor, &mut min_b, &mut cur_b, &mut max_b) != 0 && max_b > min_b;
+                    let ok_hl = GetMonitorBrightness(handle.raw(), &mut min_b, &mut cur_b, &mut max_b) != 0 && max_b > min_b;
                     let ok_vcp = if !ok_hl {
                         use_vcp = true;
                         let mut vcp_cur = 0u32;
                         let mut vcp_max = 100u32;
-                        let ok = GetVCPFeatureAndVCPFeatureReply(pm.hPhysicalMonitor, 0x10, None, &mut vcp_cur, Some(&mut vcp_max)) != 0
+                        let ok = GetVCPFeatureAndVCPFeatureReply(handle.raw(), 0x10, None, &mut vcp_cur, Some(&mut vcp_max)) != 0
                             && vcp_max > 0;
                         if ok {
                             min_b = 0;
@@ -142,7 +232,7 @@ impl BrightnessController {
                     };
 
                     if !ok_hl && !ok_vcp {
-                        let _ = DestroyPhysicalMonitors(&[pm]);
+                        drop(handle);
                         continue;
                     }
 
@@ -164,29 +254,19 @@ impl BrightnessController {
                     discovered.push(MonEntry {
                         id: format!("ddc-{clean_dev}-{sub}"),
                         name: friendly,
-                        hphys: pm.hPhysicalMonitor,
+                        handle,
                         cur_pct: pct,
                         min_v: min_b,
                         max_v: max_b,
                         use_vcp,
+                        #[cfg(test)]
+                        skip_win32_io: false,
                     });
                 }
             }
         }
 
-        let mut guard = self.monitors.lock();
-        // Cleanly destroy old handles before swapping
-        for old in guard.drain(..) {
-            unsafe {
-                let pm = PHYSICAL_MONITOR {
-                    hPhysicalMonitor: old.hphys,
-                    szPhysicalMonitorDescription: [0u16; 128],
-                };
-                let _ = DestroyPhysicalMonitors(&[pm]);
-            }
-        }
-        *guard = discovered;
-        guard
+        let snap: Vec<ExternalMonitorBrightness> = discovered
             .iter()
             .map(|m| ExternalMonitorBrightness {
                 id: m.id.clone(),
@@ -194,7 +274,17 @@ impl BrightnessController {
                 brightness_percent: m.cur_pct,
                 is_internal: false,
             })
-            .collect()
+            .collect();
+
+        // Swap under lock, then drop old entries outside the mutex so DestroyPhysicalMonitors
+        // runs without blocking concurrent set_brightness/snapshot calls and never invalidates
+        // any handle whose Arc clone is still held by aurora-ddcci.
+        let old_entries = {
+            let mut guard = self.monitors.lock();
+            std::mem::replace(&mut *guard, discovered)
+        };
+        drop(old_entries);
+        snap
     }
 
     pub fn snapshot(&self) -> Vec<ExternalMonitorBrightness> {
@@ -215,22 +305,21 @@ impl BrightnessController {
         if let Some(m) = self.monitors.lock().iter_mut().find(|m| m.id == id) {
             m.cur_pct = clamped;
         }
-        let _ = self.write_tx.try_send((id.to_string(), clamped));
+        if let Some(tx) = &self.write_tx {
+            let _ = tx.try_send((id.to_string(), clamped));
+        }
     }
 }
 
 impl Drop for BrightnessController {
     fn drop(&mut self) {
-        let mut guard = self.monitors.lock();
-        for old in guard.drain(..) {
-            unsafe {
-                let pm = PHYSICAL_MONITOR {
-                    hPhysicalMonitor: old.hphys,
-                    szPhysicalMonitorDescription: [0u16; 128],
-                };
-                let _ = DestroyPhysicalMonitors(&[pm]);
-            }
+        self.shutdown.store(true, Ordering::Release);
+        drop(self.write_tx.take());
+        if let Some(jh) = self.worker_join.take() {
+            let _ = jh.join();
         }
+        let old_entries = std::mem::take(&mut *self.monitors.lock());
+        drop(old_entries);
     }
 }
 
@@ -377,4 +466,110 @@ pub fn parse_edid_model_name(edid: &[u8]) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn physical_monitor_handle_arc_prevents_use_after_free_across_discover_and_drop() {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let ctrl = BrightnessController::new();
+
+        let h1 = Arc::new(PhysicalMonitorHandle::new_synthetic(101, Arc::clone(&drops)));
+        {
+            let mut guard = ctrl.monitors.lock();
+            guard.push(MonEntry {
+                id: "ddc-test-0".into(),
+                name: "Test Monitor".into(),
+                handle: Arc::clone(&h1),
+                cur_pct: 40,
+                min_v: 0,
+                max_v: 100,
+                use_vcp: false,
+                skip_win32_io: true,
+            });
+        }
+        drop(h1);
+
+        // Simulate worker thread holding an Arc clone mid-I2C write while discover() replaces the list.
+        let worker_held = Arc::clone(&ctrl.monitors.lock()[0].handle);
+        assert_eq!(drops.load(Ordering::SeqCst), 0);
+
+        let h2 = Arc::new(PhysicalMonitorHandle::new_synthetic(202, Arc::clone(&drops)));
+        let old = {
+            let mut guard = ctrl.monitors.lock();
+            std::mem::replace(
+                &mut *guard,
+                vec![MonEntry {
+                    id: "ddc-test-0".into(),
+                    name: "Test Monitor".into(),
+                    handle: h2,
+                    cur_pct: 50,
+                    min_v: 0,
+                    max_v: 100,
+                    use_vcp: false,
+                    skip_win32_io: true,
+                }],
+            )
+        };
+        drop(old);
+
+        // Old handle must NOT be destroyed while worker_held still holds an Arc reference!
+        assert_eq!(drops.load(Ordering::SeqCst), 0);
+        assert_eq!(worker_held.raw().0 as isize, 101);
+        drop(worker_held);
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+
+        // Concurrent set_brightness + monitor replacement + Drop must join cleanly and destroy h2.
+        let mut threads = Vec::new();
+        for i in 0..4u8 {
+            let mons = Arc::clone(&ctrl.monitors);
+            let tx = ctrl.write_tx.clone();
+            let drops_c = Arc::clone(&drops);
+            threads.push(std::thread::spawn(move || {
+                for step in 0..25u8 {
+                    let pct = (i * 20 + step) % 101;
+                    if let Some(m) = mons.lock().iter_mut().find(|m| m.id == "ddc-test-0") {
+                        m.cur_pct = pct;
+                    }
+                    if let Some(ref s) = tx {
+                        let _ = s.try_send(("ddc-test-0".into(), pct));
+                    }
+                    if step % 10 == 0 {
+                        let replacement = Arc::new(PhysicalMonitorHandle::new_synthetic(
+                            300 + (i as isize) * 10 + step as isize,
+                            Arc::clone(&drops_c),
+                        ));
+                        let prev = {
+                            let mut g = mons.lock();
+                            std::mem::replace(
+                                &mut *g,
+                                vec![MonEntry {
+                                    id: "ddc-test-0".into(),
+                                    name: "Test Monitor".into(),
+                                    handle: replacement,
+                                    cur_pct: pct,
+                                    min_v: 0,
+                                    max_v: 100,
+                                    use_vcp: false,
+                                    skip_win32_io: true,
+                                }],
+                            )
+                        };
+                        drop(prev);
+                    }
+                }
+            }));
+        }
+        for t in threads {
+            t.join().expect("concurrent brightness thread should finish");
+        }
+        drop(ctrl);
+
+        // Initial 2 handles + 4 threads * 3 replacements (steps 0, 10, 20) = 14 total handles dropped.
+        assert_eq!(drops.load(Ordering::SeqCst), 14);
+    }
 }

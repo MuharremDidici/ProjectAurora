@@ -1,7 +1,12 @@
 use std::collections::{HashMap, HashSet};
+use std::time::Instant;
 use aurora_core::{BackgroundTrayApp, PrivacySnapshot, SystemMetricsSnapshot, TopProcessInfo};
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, NO_ERROR, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::NetworkManagement::IpHelper::{
+    FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, MIB_IF_TABLE2,
+};
+use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -17,15 +22,15 @@ use windows::Win32::System::Registry::{
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::{
-    GetSystemTimes, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_TERMINATE,
+    GetSystemTimes, OpenProcess, TerminateProcess, WaitForSingleObject,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ActivateKeyboardLayout, GetKeyboardLayout, GetKeyboardLayoutList, KLF_SETFORPROCESS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowThreadProcessId, PostMessageW, SendNotifyMessageW, HWND_BROADCAST, SC_MONITORPOWER,
-    WM_SYSCOMMAND,
+    EnumWindows, GetWindowThreadProcessId, PostMessageW, SendNotifyMessageW, HWND_BROADCAST,
+    SC_MONITORPOWER, WM_CLOSE, WM_SYSCOMMAND,
 };
 
 /// Ultra-lightweight Win32 `CreateToolhelp32Snapshot` process name set (replaces heavy .NET `Process.GetProcesses()`!).
@@ -169,11 +174,14 @@ unsafe fn is_consent_active(hkey: HKEY) -> bool {
     ok1 && ok2 && start > 0 && stop == 0
 }
 
-/// Stateful CPU + RAM + Battery + Top-3 Process sampler (0% idle cost when Telemetry tab is closed!).
+/// Stateful CPU + RAM + Live Network Mbps + Battery + Top-3 Process sampler (0% idle cost when Telemetry tab is closed!).
 pub struct MetricsSampler {
     prev_idle: u64,
     prev_kernel: u64,
     prev_user: u64,
+    prev_net_in: u64,
+    prev_net_out: u64,
+    prev_net_at: Option<Instant>,
 }
 
 impl Default for MetricsSampler {
@@ -185,10 +193,17 @@ impl Default for MetricsSampler {
 impl MetricsSampler {
     pub fn new() -> Self {
         let (idle, kernel, user) = read_system_times();
+        let (net_in, net_out, net_at) = match read_active_interface_octets() {
+            Some((i, o)) => (i, o, Some(Instant::now())),
+            None => (0, 0, None),
+        };
         Self {
             prev_idle: idle,
             prev_kernel: kernel,
             prev_user: user,
+            prev_net_in: net_in,
+            prev_net_out: net_out,
+            prev_net_at: net_at,
         }
     }
 
@@ -203,6 +218,22 @@ impl MetricsSampler {
             (((d_tot.saturating_sub(d_idle)) as f64 / d_tot as f64) * 100.0).clamp(0.0, 100.0) as f32
         } else {
             0.0
+        };
+
+        let (net_down_mbps, net_up_mbps) = if let Some((cur_in, cur_out)) = read_active_interface_octets() {
+            let now = Instant::now();
+            let speeds = if let Some(prev_at) = self.prev_net_at {
+                let elapsed = now.saturating_duration_since(prev_at).as_secs_f64();
+                compute_net_mbps(self.prev_net_in, self.prev_net_out, cur_in, cur_out, elapsed)
+            } else {
+                (0.0, 0.0)
+            };
+            self.prev_net_in = cur_in;
+            self.prev_net_out = cur_out;
+            self.prev_net_at = Some(now);
+            speeds
+        } else {
+            (0.0, 0.0)
         };
 
         let mut mem = MEMORYSTATUSEX {
@@ -239,13 +270,57 @@ impl MetricsSampler {
             ram_percent,
             ram_used_gb,
             ram_total_gb,
-            net_down_mbps: 0.0,
-            net_up_mbps: 0.0,
+            net_down_mbps,
+            net_up_mbps,
             battery_present,
             battery_percent,
             is_charging,
             top_processes,
         }
+    }
+}
+
+pub fn compute_net_mbps(
+    prev_in: u64,
+    prev_out: u64,
+    cur_in: u64,
+    cur_out: u64,
+    elapsed_secs: f64,
+) -> (f32, f32) {
+    if elapsed_secs <= 0.01 {
+        return (0.0, 0.0);
+    }
+    let d_in = cur_in.saturating_sub(prev_in) as f64;
+    let d_out = cur_out.saturating_sub(prev_out) as f64;
+    let down = ((d_in * 8.0) / (elapsed_secs * 1_000_000.0)).max(0.0) as f32;
+    let up = ((d_out * 8.0) / (elapsed_secs * 1_000_000.0)).max(0.0) as f32;
+    (
+        (down * 100.0).round() / 100.0,
+        (up * 100.0).round() / 100.0,
+    )
+}
+
+fn read_active_interface_octets() -> Option<(u64, u64)> {
+    unsafe {
+        let mut table_ptr: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+        if GetIfTable2(&mut table_ptr) != NO_ERROR || table_ptr.is_null() {
+            return None;
+        }
+        let num = (*table_ptr).NumEntries as usize;
+        let rows = std::slice::from_raw_parts((*table_ptr).Table.as_ptr(), num);
+        let mut total_in = 0u64;
+        let mut total_out = 0u64;
+        for row in rows {
+            if row.OperStatus == IfOperStatusUp
+                && row.Type != IF_TYPE_SOFTWARE_LOOPBACK
+                && row.Type != IF_TYPE_TUNNEL
+            {
+                total_in = total_in.saturating_add(row.InOctets);
+                total_out = total_out.saturating_add(row.OutOctets);
+            }
+        }
+        FreeMibTable(table_ptr as *const _);
+        Some((total_in, total_out))
     }
 }
 
@@ -341,16 +416,43 @@ pub fn is_safe_to_terminate(name: &str) -> bool {
         )
 }
 
+/// Extracts the executable stem (without `.exe` or directory prefix) from a process name or full path.
+pub fn extract_exe_stem(name_or_path: &str) -> &str {
+    let trimmed = name_or_path.trim().trim_matches('"');
+    let leaf = trimmed.rsplit(['\\', '/']).next().unwrap_or(trimmed).trim();
+    if leaf.len() >= 4 && leaf[leaf.len() - 4..].eq_ignore_ascii_case(".exe") {
+        &leaf[..leaf.len() - 4]
+    } else {
+        leaf
+    }
+}
+
+struct ClosePidCtx {
+    pid: u32,
+    sent: usize,
+}
+
+unsafe extern "system" fn post_wm_close_for_pid_proc(
+    hwnd: HWND,
+    lparam: LPARAM,
+) -> windows::Win32::Foundation::BOOL {
+    let ctx = &mut *(lparam.0 as *mut ClosePidCtx);
+    let mut w_pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut w_pid));
+    if w_pid == ctx.pid && PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() {
+        ctx.sent += 1;
+    }
+    windows::Win32::Foundation::BOOL(1)
+}
+
 /// Safe user-process termination guard: strictly verifies live process image stem matches `name`
-/// and forbids terminating critical OS processes or Aurora itself!
+/// (or stem extracted from an executable path) and forbids terminating critical OS processes or Aurora itself!
+/// Sends graceful `WM_CLOSE` to matching PID windows and waits up to 800ms before escalating to `TerminateProcess`.
 pub fn terminate_user_process_safe(name: &str, pid: u32) -> bool {
-    if pid <= 4 || pid == std::process::id() || !is_safe_to_terminate(name) {
+    let expected_stem = extract_exe_stem(name);
+    if pid <= 4 || pid == std::process::id() || !is_safe_to_terminate(expected_stem) {
         return false;
     }
-    let expected_stem = name
-        .trim()
-        .trim_end_matches(".exe")
-        .trim_end_matches(".EXE");
     let (live_stem, _) = crate::windows_catalog::query_process_image(pid);
     if live_stem.is_empty()
         || !live_stem.eq_ignore_ascii_case(expected_stem)
@@ -359,13 +461,37 @@ pub fn terminate_user_process_safe(name: &str, pid: u32) -> bool {
         return false;
     }
     unsafe {
-        if let Ok(hp) = OpenProcess(PROCESS_TERMINATE, false, pid) {
-            let ok = TerminateProcess(hp, 1).is_ok();
+        let hp = match OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) {
+            Ok(h) => h,
+            Err(_) => match OpenProcess(PROCESS_TERMINATE, false, pid) {
+                Ok(h) => h,
+                Err(_) => return false,
+            },
+        };
+        let mut ctx = ClosePidCtx { pid, sent: 0 };
+        let _ = EnumWindows(
+            Some(post_wm_close_for_pid_proc),
+            LPARAM(&mut ctx as *mut _ as isize),
+        );
+        if ctx.sent > 0 && WaitForSingleObject(hp, 800) == WAIT_OBJECT_0 {
             let _ = CloseHandle(hp);
-            return ok;
+            return true;
         }
+        let ok = TerminateProcess(hp, 1).is_ok();
+        let _ = CloseHandle(hp);
+        ok
     }
-    false
+}
+
+/// Variant of `terminate_user_process_safe` that prefers the real exe stem from `executable_path`
+/// when available (e.g. for tray entries whose display `name` differs from the binary stem).
+pub fn terminate_user_process_with_path(name: &str, executable_path: &str, pid: u32) -> bool {
+    let target = if !executable_path.trim().is_empty() {
+        executable_path
+    } else {
+        name
+    };
+    terminate_user_process_safe(target, pid)
 }
 
 fn read_reg_string_value(hkey: HKEY, name: &str) -> Option<String> {
@@ -842,5 +968,29 @@ mod tests {
             assert!(!is_safe_to_terminate(critical), "{critical} must be blocked");
         }
         assert!(is_safe_to_terminate("spotify"));
+    }
+
+    #[test]
+    fn network_mbps_delta_computes_accurate_megabits_and_handles_wraps() {
+        // 12,500,000 bytes in 1.0s = 100.0 Mbps; 625,000 bytes in 1.0s = 5.0 Mbps
+        let (down, up) = compute_net_mbps(1_000_000, 500_000, 13_500_000, 1_125_000, 1.0);
+        assert!((down - 100.0).abs() < 0.01, "expected 100.0 Mbps, got {down}");
+        assert!((up - 5.0).abs() < 0.01, "expected 5.0 Mbps, got {up}");
+
+        // Counter reset / smaller cur than prev -> saturates cleanly to 0.0
+        assert_eq!(compute_net_mbps(5_000, 5_000, 100, 100, 1.0), (0.0, 0.0));
+        // Tiny/zero elapsed -> 0.0
+        assert_eq!(compute_net_mbps(0, 0, 1_000_000, 1_000_000, 0.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn extract_exe_stem_handles_full_paths_and_case() {
+        assert_eq!(
+            extract_exe_stem(r#""C:\Program Files\Discord\Discord.EXE""#),
+            "Discord"
+        );
+        assert_eq!(extract_exe_stem("/opt/app/spotify.exe"), "spotify");
+        assert_eq!(extract_exe_stem("notepad"), "notepad");
+        assert!(!is_safe_to_terminate(extract_exe_stem(r"C:\Windows\explorer.exe")));
     }
 }
