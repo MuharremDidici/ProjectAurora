@@ -5,15 +5,16 @@ use std::sync::Arc;
 
 use aurora_core::{
     built_in_themes, contrast_ratio, default_dock_widgets, default_starter_widgets,
-    default_workspace_profiles, is_supported_dock_widget_kind, pick_readable_ink,
-    sanitize_widget_id, theme_by_id, AiProviderQuotaConfig, AiProviderQuotaSnapshot,
-    AppWindowEntry, AudioStateSnapshot, BackgroundTrayApp, BluetoothBatteryDevice,
-    ClipboardVaultEntry, ColorMode, CountdownConfig, DesktopWidgetInstance, DiskUsageEntry,
-    DockAppGroup, DockWidgetConfig, ExternalMonitorBrightness, InstalledAppEntry, LanQrShareInfo,
-    LocalAiStatusSnapshot, MarketSnapshot, MediaSessionSnapshot, PhysicalRect, PinnedShortcut,
-    PrivacySnapshot, ReleaseManifest, ShellRuntimePreferences, SnipMode, SystemMetricsSnapshot,
-    SystemToastNotification, ThemeColorCustomization, ThemeTokens, TodoItem, WeatherSnapshot,
-    WorkspaceProfile, AURORA_VERSION,
+    default_workspace_profiles, is_supported_dock_widget_kind, migrate_legacy_widget_kind,
+    pick_readable_ink, sanitize_widget_id, theme_by_id, AiProviderQuotaConfig,
+    AiProviderQuotaSnapshot, AppWindowEntry, AudioStateSnapshot, BackgroundTrayApp,
+    BluetoothBatteryDevice, ClipboardVaultEntry, ColorMode, CountdownConfig, DesktopWidgetInstance,
+    DiskUsageEntry, DockAppGroup, DockWidgetConfig, ExternalMonitorBrightness, InstalledAppEntry,
+    LanQrShareInfo, LocalAiStatusSnapshot, MarketSnapshot, MediaSessionSnapshot,
+    MonitorDescriptor, PhysicalRect, PinnedShortcut, PrivacySnapshot, ReleaseManifest,
+    ShellRuntimePreferences, SnipMode, SystemMetricsSnapshot, SystemToastNotification,
+    ThemeColorCustomization, ThemeTokens, TodoItem, WeatherSnapshot, WorkspaceProfile,
+    AURORA_VERSION,
 };
 use aurora_storage::{
     AuroraBackupBundle, AuroraDb, AuxiliaryStateStore, ClipboardVaultDb, PrivacySafeLogger,
@@ -209,9 +210,11 @@ pub struct RuntimeState {
     pub metrics: SystemMetricsSnapshot,
     pub weather: WeatherSnapshot,
     pub bluetooth_devices: Vec<BluetoothBatteryDevice>,
+    pub monitors: Vec<MonitorDescriptor>,
     pub monitors_brightness: Vec<ExternalMonitorBrightness>,
     pub notifications: Vec<SystemToastNotification>,
     pub notification_history_cache: Vec<SystemToastNotification>,
+    pub notification_history_filtered: Option<Vec<SystemToastNotification>>,
     pub dismissed_sys_notif_ids: HashMap<i64, (i64, i64)>,
     pub sys_notif_versions: HashMap<i64, (i64, i64)>,
     pub unread_notif_count: usize,
@@ -348,9 +351,11 @@ impl RuntimeState {
             metrics: SystemMetricsSnapshot::default(),
             weather: WeatherSnapshot::default(),
             bluetooth_devices: Vec::new(),
+            monitors: Vec::new(),
             monitors_brightness: Vec::new(),
             notifications: Vec::new(),
             notification_history_cache: Vec::new(),
+            notification_history_filtered: None,
             dismissed_sys_notif_ids: HashMap::new(),
             sys_notif_versions: HashMap::new(),
             unread_notif_count: 0,
@@ -500,6 +505,45 @@ impl RuntimeState {
         if self.widgets_undo_stack.len() > 5 {
             self.widgets_undo_stack.remove(0);
         }
+    }
+
+    pub fn build_notification_history_apps(&self) -> Vec<String> {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut apps: Vec<String> = Vec::new();
+        for n in &self.notification_history_cache {
+            let trimmed = n.app_name.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let key = trimmed.to_ascii_lowercase();
+            if seen.insert(key) {
+                apps.push(trimmed.to_string());
+            }
+        }
+        apps.sort_by_key(|a| a.to_ascii_lowercase());
+        apps
+    }
+
+    pub fn build_monitors_dto(&self) -> Vec<Value> {
+        self.monitors
+            .iter()
+            .map(|m| {
+                json!({
+                    "id": m.device_id,
+                    "name": m.friendly_name,
+                    "isPrimary": m.is_primary,
+                })
+            })
+            .collect()
+    }
+
+    pub fn resolve_day_night_theme_for_hour(&self, hour: u32) -> String {
+        let tid = if (7..19).contains(&hour) {
+            &self.prefs.day_theme_id
+        } else {
+            &self.prefs.night_theme_id
+        };
+        theme_by_id(tid).id
     }
 
     pub fn effective_theme(&self) -> (ThemeTokens, ThemeTokens, bool) {
@@ -1470,6 +1514,8 @@ impl RuntimeState {
                 "ramPct": self.metrics.ram_percent.round(),
                 "rxKbps": (self.metrics.net_down_mbps * 125.0).round(),
                 "txKbps": (self.metrics.net_up_mbps * 125.0).round(),
+                "netDownMbps": self.metrics.net_down_mbps,
+                "netUpMbps": self.metrics.net_up_mbps,
                 "cpuHist": self.cpu_history.iter().rev().take(12).rev().copied().collect::<Vec<_>>(),
                 "ramHist": self.ram_history.iter().rev().take(12).rev().copied().collect::<Vec<_>>(),
             },
@@ -1602,6 +1648,8 @@ impl RuntimeState {
                 "ramTotal": self.metrics.ram_total_gb.round(),
                 "rxKbps": (self.metrics.net_down_mbps * 125.0).round(),
                 "txKbps": (self.metrics.net_up_mbps * 125.0).round(),
+                "netDownMbps": self.metrics.net_down_mbps,
+                "netUpMbps": self.metrics.net_up_mbps,
                 "cpuHist": self.cpu_history,
                 "ramHist": self.ram_history,
                 "netHist": self.net_history,
@@ -1624,6 +1672,8 @@ impl RuntimeState {
             "pinnedShortcuts": pinned_dto,
             "dropShelf": shelf_dto,
             "widgets": self.widgets,
+            "widgetsMonitorId": self.prefs.widgets_monitor_id,
+            "monitors": self.build_monitors_dto(),
             "widgetsLocked": self.prefs.widgets_locked,
             "widgetEditMode": self.widget_edit_mode,
             "widgetsSnapGrid": self.prefs.widgets_snap_grid,
@@ -1952,6 +2002,8 @@ impl RuntimeState {
             "nightThemeId": self.prefs.night_theme_id,
             "widgetsEnabled": self.prefs.widgets_enabled,
             "widgetsLocked": self.prefs.widgets_locked,
+            "widgetsMonitorId": self.prefs.widgets_monitor_id,
+            "monitors": self.build_monitors_dto(),
             "widgetEditMode": self.widget_edit_mode,
             "widgets": self.widgets,
             "todos": self.todos,
@@ -2079,6 +2131,8 @@ impl RuntimeState {
                 "gpuName": "Direct3D 11 Hardware",
                 "rxKbps": (self.metrics.net_down_mbps * 125.0).round(),
                 "txKbps": (self.metrics.net_up_mbps * 125.0).round(),
+                "netDownMbps": self.metrics.net_down_mbps,
+                "netUpMbps": self.metrics.net_up_mbps,
                 "cpuHist": self.cpu_history,
                 "ramHist": self.ram_history,
                 "netHist": self.net_history,
@@ -2094,11 +2148,17 @@ impl RuntimeState {
             "widgetsSnapGrid": self.prefs.widgets_snap_grid,
             "canUndoWidgets": !self.widgets_undo_stack.is_empty(),
             "notificationHistory": if crown_open {
-                self.notification_history_cache.iter().map(notification_history_dto).collect::<Vec<_>>()
+                self.notification_history_filtered
+                    .as_deref()
+                    .unwrap_or(&self.notification_history_cache)
+                    .iter()
+                    .map(notification_history_dto)
+                    .collect::<Vec<_>>()
             } else {
                 Vec::new()
             },
             "notificationHistoryCount": self.notification_history_cache.len(),
+            "notificationHistoryApps": self.build_notification_history_apps(),
             "diagnostics": {
                 "kbdHookOk": self.diag_kbd_hook_ok,
                 "mouseHookOk": self.diag_mouse_hook_ok,
@@ -2155,6 +2215,8 @@ pub struct BridgeEnv<'a> {
     pub needs_hotkey_sync: &'a mut bool,
     pub needs_widgets_sync: &'a mut bool,
     pub needs_state_push: &'a mut bool,
+    pub crown_ready: bool,
+    pub dock_ready: &'a HashSet<usize>,
     pub popup_opened_at_ms: &'a mut u64,
     pub peek_tray_until_ms: &'a mut u64,
     pub now_ms: u64,
@@ -2313,6 +2375,11 @@ fn launch_dock_group_reliably(env: &mut BridgeEnv<'_>, g: &DockAppGroup) {
         ),
         None,
     );
+}
+
+fn release_crown_interactive(env: &mut BridgeEnv<'_>) {
+    env.crown.release_interactive();
+    env.state.crown_interactive_open = false;
 }
 
 /// Complete 128-action command router matching `Coordinator.MessageRouter.cs` 1:1!
@@ -2485,7 +2552,7 @@ pub fn handle_bridge_action(
         }
         "openQuickControls" => {
             if env.state.prefs.effective_show_dock_status() && !env.docks.is_empty() && str_prop(msg, "target") != "crown" {
-                env.crown.release_interactive();
+                release_crown_interactive(env);
                 env.docks[0].post_json(r#"{"type":"toggleQuickControls"}"#);
             } else {
                 *env.popup_opened_at_ms = env.now_ms;
@@ -2497,7 +2564,7 @@ pub fn handle_bridge_action(
         }
         "openCalendar" => {
             if env.state.prefs.effective_show_dock_status() && !env.docks.is_empty() {
-                env.crown.release_interactive();
+                release_crown_interactive(env);
                 env.docks[0].post_json(r#"{"type":"toggleCalNotif","tab":"calendar"}"#);
             } else {
                 *env.popup_opened_at_ms = env.now_ms;
@@ -2509,10 +2576,10 @@ pub fn handle_bridge_action(
         }
         "openNotifications" => {
             if env.state.prefs.effective_notification_mode() != "aurora-mirror" {
-                env.crown.release_interactive();
+                release_crown_interactive(env);
                 open_windows_notification_center();
             } else if env.state.prefs.effective_show_dock_status() && !env.docks.is_empty() && str_prop(msg, "target") != "crown" {
-                env.crown.release_interactive();
+                release_crown_interactive(env);
                 env.docks[0].post_json(r#"{"type":"toggleCalNotif","tab":"notifications"}"#);
             } else {
                 *env.popup_opened_at_ms = env.now_ms;
@@ -2523,7 +2590,7 @@ pub fn handle_bridge_action(
             }
         }
         "openWindowsNotifications" => {
-            env.crown.release_interactive();
+            release_crown_interactive(env);
             open_windows_notification_center();
         }
         "setNotificationMode" => {
@@ -3004,7 +3071,7 @@ pub fn handle_bridge_action(
             let active = bool_prop(msg, "active");
             env.state.dock_edit_mode = active;
             if active {
-                env.crown.release_interactive();
+                release_crown_interactive(env);
                 env.crown.post_json(r#"{"type":"outsideDeactivate"}"#);
                 env.post_toast(
                     "Alt Dock Düzenleme Modu",
@@ -3098,7 +3165,7 @@ pub fn handle_bridge_action(
                     }
                 }
                 "ocr" => {
-                    env.crown.release_interactive();
+                    release_crown_interactive(env);
                     env.state.active_snip_mode = Some(SnipMode::Ocr);
                 }
                 "task-view" => open_task_view(),
@@ -3219,12 +3286,7 @@ pub fn handle_bridge_action(
             if env.state.prefs.auto_day_night_theme {
                 use chrono::Timelike;
                 let hr = chrono::Local::now().hour();
-                let tid = if (7..19).contains(&hr) {
-                    env.state.prefs.day_theme_id.clone()
-                } else {
-                    env.state.prefs.night_theme_id.clone()
-                };
-                env.state.theme_id = theme_by_id(&tid).id;
+                env.state.theme_id = env.state.resolve_day_night_theme_for_hour(hr);
                 env.save_user_prefs();
             }
             env.save_prefs();
@@ -3233,11 +3295,10 @@ pub fn handle_bridge_action(
         "setDayNightThemes" => {
             let day = str_prop(msg, "dayThemeId");
             let night = str_prop(msg, "nightThemeId");
-            if !day.is_empty() {
-                env.state.prefs.day_theme_id = theme_by_id(day).id;
-            }
-            if !night.is_empty() {
-                env.state.prefs.night_theme_id = theme_by_id(night).id;
+            use chrono::Timelike;
+            let hr = chrono::Local::now().hour();
+            if apply_day_night_themes_to_state(env.state, day, night, hr) {
+                env.save_user_prefs();
             }
             env.save_prefs();
             *env.needs_state_push = true;
@@ -3269,84 +3330,26 @@ pub fn handle_bridge_action(
                 env.state.prefs.widgets_enabled = true;
                 env.state.prefs.widgets_locked = false;
                 env.save_prefs();
-                env.crown.release_interactive();
+                release_crown_interactive(env);
                 env.crown.post_json(r#"{"type":"outsideDeactivate"}"#);
             }
             *env.needs_widgets_sync = true;
             *env.needs_state_push = true;
         }
         "addDesktopWidget" => {
-            let kind = str_prop(msg, "kind").trim().to_ascii_lowercase();
-            if !kind.is_empty() {
-                let def_variant = match kind.as_str() {
-                    "clock" => "editorial-hero",
-                    "daily-brief" => "brief",
-                    "media" | "studio-strip" => "studio-strip",
-                    "battery" => "multi-ring",
-                    "ai-quota" => "cards",
-                    "weather" => "atmospheric",
-                    "system" => "cockpit",
-                    "calendar" => "today",
-                    "notes" => "glass",
-                    "pomodoro" => "ring",
-                    "launcher" => "grid",
-                    "todo" => "list",
-                    "market" => "cards",
-                    "countdown" => "card",
-                    "storage-net" => "bars",
-                    "quote" => "editorial",
-                    "local-ai" => "status",
-                    "audio-mixer" => "mixer",
-                    "focus-rings" => "rings",
-                    "photo-frame" => "polaroid",
-                    "quick-drop" => "drop",
-                    "world-clock" => "world-clock",
-                    "forecast-strip" => "forecast-strip",
-                    "habit-ring" => "habit-ring",
-                    "pomodoro-studio" => "pomodoro-studio",
-                    "currency-ticker" => "currency-ticker",
-                    "quick-note" => "quick-note",
-                    _ => "default",
-                };
-                let variant_in = str_prop(msg, "variant").trim().to_ascii_lowercase();
-                let variant = if variant_in.is_empty() {
-                    def_variant.to_string()
-                } else {
-                    variant_in
-                };
-                let skin_in = str_prop(msg, "skin").trim().to_ascii_lowercase();
-                let skin = match skin_in.as_str() {
-                    "frameless" | "glass" | "neoglass" | "acrylic" | "braun" | "matrix" | "editorial" => skin_in.as_str(),
-                    _ => if kind == "clock" || kind == "world-clock" { "frameless" } else { "neoglass" },
-                };
-                let size_in = str_prop(msg, "size").trim().to_ascii_uppercase();
-                let size = match size_in.as_str() {
-                    "S" | "M" | "L" => size_in.as_str(),
-                    _ => if kind == "ai-quota" { "L" } else { "M" },
-                };
-                let idx = env.state.widgets.len() as i32;
-                let col = (idx / 3) % 3;
-                let row = idx % 3;
-                let x = -352 - col * 344;
-                let y = 48 + row * 196;
-                let id = format!("w-{}-{:x}", kind, env.now_ms ^ ((idx as u64 + 1) * 131));
-                let mut widget = DesktopWidgetInstance {
-                    id,
-                    kind: kind.clone(),
-                    variant,
-                    skin: skin.into(),
-                    size: size.into(),
-                    x,
-                    y,
-                    opacity: None,
-                    accent_hex: None,
-                    pinned_top: false,
-                    note_text: (kind == "notes" || kind == "quick-note").then(|| "Bugünkü notlarım...".into()),
-                    photo_path: None,
-                    countdown_title: None,
-                    countdown_date: None,
-                };
-                widget.normalize();
+            let raw_kind = str_prop(msg, "kind");
+            let raw_variant = str_prop(msg, "variant");
+            let raw_skin = str_prop(msg, "skin");
+            let raw_size = str_prop(msg, "size");
+            if let Some(widget) = build_desktop_widget_from_input(
+                raw_kind,
+                raw_variant,
+                raw_skin,
+                raw_size,
+                env.state.widgets.len(),
+                env.now_ms,
+            ) {
+                let kind = widget.kind.clone();
                 env.state.push_widgets_undo();
                 env.state.widgets.push(widget);
                 env.state.prefs.widgets_enabled = true;
@@ -3354,16 +3357,22 @@ pub fn handle_bridge_action(
                 env.save_widgets();
                 if kind == "ai-quota" {
                     let _ = env.bg_tx.try_send(BgCommand::RefreshAiQuota(env.state.ai_configs.clone()));
-                } else if kind == "market" || kind == "currency-ticker" {
+                } else if kind == "market" {
                     let _ = env.bg_tx.try_send(BgCommand::RefreshMarket);
-                } else if kind == "local-ai" || kind == "storage-net" || kind == "system" {
+                } else if kind == "local-ai" || kind == "system" {
                     let _ = env.bg_tx.try_send(BgCommand::RefreshLocalAiAndDisks);
-                } else if kind == "daily-brief" || kind == "weather" || kind == "forecast-strip" {
+                } else if kind == "daily-brief" || kind == "weather" {
                     let _ = env.bg_tx.try_send(env.state.refresh_weather_cmd());
                 }
                 env.post_toast("Widget Eklendi", "Masaüstünüze yerleştirildi. Düzenle ile taşıyabilirsiniz.", None);
                 *env.needs_widgets_sync = true;
                 *env.needs_state_push = true;
+            } else if !raw_kind.trim().is_empty() {
+                env.logger.warn(
+                    "BRIDGE",
+                    "REJECTED_WIDGET_KIND",
+                    &format!("Ignored retired or unsupported desktop widget kind: '{}'", raw_kind.trim()),
+                );
             }
         }
         "updateDesktopWidget" => {
@@ -3495,18 +3504,57 @@ pub fn handle_bridge_action(
                 *env.needs_state_push = true;
             }
         }
+        "setWidgetsMonitor" => {
+            let mon_id = str_prop(msg, "monitorId").trim();
+            let mons = enumerate_monitors();
+            env.state.monitors = mons.iter().map(|m| m.descriptor.clone()).collect();
+            let chosen_opt = if mon_id.is_empty() {
+                env.state.prefs.widgets_monitor_id.clear();
+                env.state.monitors.first()
+            } else if let Some(found) = env
+                .state
+                .monitors
+                .iter()
+                .find(|m| m.device_id.eq_ignore_ascii_case(mon_id))
+            {
+                env.state.prefs.widgets_monitor_id = found.device_id.clone();
+                Some(found)
+            } else {
+                env.logger.warn(
+                    "BRIDGE",
+                    "UNKNOWN_WIDGETS_MONITOR",
+                    &format!("Monitor id '{mon_id}' not found; keeping current selection"),
+                );
+                None
+            };
+            if let Some(chosen) = chosen_opt.cloned() {
+                env.save_prefs();
+                let (max_w, max_h) = widgets_work_area_dip_size(&chosen);
+                env.state.push_widgets_undo();
+                clamp_widgets_to_dip_bounds(&mut env.state.widgets, max_w, max_h);
+                env.save_widgets();
+                if let Some(ws) = env.widgets_surface.as_mut() {
+                    let mon_changed = !ws.monitor_id.eq_ignore_ascii_case(&chosen.device_id);
+                    ws.monitor_id = chosen.device_id.clone();
+                    ws.set_bounds_px(chosen.work_area, chosen.scale_factor() as f32);
+                    if mon_changed {
+                        ws.force_resync_region();
+                    }
+                }
+                env.post_toast("Widget Ekranı Güncellendi", &chosen.friendly_name, None);
+                *env.needs_bounds_sync = true;
+                *env.needs_widgets_sync = true;
+                *env.needs_state_push = true;
+            }
+        }
         "clampDesktopWidgets" => {
             env.state.push_widgets_undo();
             let mons = enumerate_monitors();
-            let (max_w, max_h) = mons
-                .first()
-                .map(|m| {
-                    let scale = m.descriptor.scale_factor().max(1.0);
-                    let w_dip = ((m.descriptor.bounds.width as f64) / scale).round() as i32;
-                    let h_dip = ((m.descriptor.bounds.height as f64) / scale).round() as i32;
-                    (w_dip.max(640), h_dip.max(480))
-                })
-                .unwrap_or((1920, 1080));
+            env.state.monitors = mons.iter().map(|m| m.descriptor.clone()).collect();
+            let (max_w, max_h) =
+                select_widgets_monitor_desc(&env.state.monitors, &env.state.prefs.widgets_monitor_id)
+                    .map(widgets_work_area_dip_size)
+                    .unwrap_or((1920, 1080));
             clamp_widgets_to_dip_bounds(&mut env.state.widgets, max_w, max_h);
             env.save_widgets();
             env.post_toast("Widget'lar Hizalandı", "Ekran sınırları içindeki güvenli alana taşındı.", None);
@@ -4214,7 +4262,7 @@ pub fn handle_bridge_action(
                 env.state.live_toast_unread.retain(|_, events| !events.is_empty());
                 let _ = activate_notification(&n, &env.state.open_windows);
             }
-            env.crown.release_interactive();
+            release_crown_interactive(env);
             *env.needs_state_push = true;
         }
         "dismissNotification" => {
@@ -4296,23 +4344,29 @@ pub fn handle_bridge_action(
                 env.aurora_db.delete_notifications_by_app(&app_key);
                 env.state.notification_history_cache =
                     env.aurora_db.load_notification_history("", "", 40);
+                env.state.notification_history_filtered = None;
                 *env.needs_state_push = true;
             }
         }
         "clearNotificationHistory" => {
             env.aurora_db.clear_notification_history();
             env.state.notification_history_cache.clear();
+            env.state.notification_history_filtered = None;
             env.post_toast("Bildirim Geçmişi Temizlendi", "Kalıcı bildirim arşivi sıfırlandı.", None);
             *env.needs_state_push = true;
         }
         "searchNotificationHistory" => {
             let q = str_prop(msg, "query").trim();
             let app_filter = str_prop(msg, "appFilter").trim();
-            env.state.notification_history_cache =
-                env.aurora_db.load_notification_history(q, app_filter, 40);
-            let items: Vec<Value> = env
-                .state
-                .notification_history_cache
+            let items_vec = if q.is_empty() && app_filter.is_empty() {
+                env.state.notification_history_filtered = None;
+                env.state.notification_history_cache.clone()
+            } else {
+                let filtered = env.aurora_db.load_notification_history(q, app_filter, 40);
+                env.state.notification_history_filtered = Some(filtered.clone());
+                filtered
+            };
+            let items: Vec<Value> = items_vec
                 .iter()
                 .map(notification_history_dto)
                 .collect();
@@ -5095,15 +5149,15 @@ pub fn handle_bridge_action(
             }
         }
         "startScreenOcr" => {
-            env.crown.release_interactive();
+            release_crown_interactive(env);
             env.state.active_snip_mode = Some(SnipMode::Ocr);
         }
         "startColorPicker" => {
-            env.crown.release_interactive();
+            release_crown_interactive(env);
             env.state.active_snip_mode = Some(SnipMode::Eyedropper);
         }
         "startGifRecording" => {
-            env.crown.release_interactive();
+            release_crown_interactive(env);
             env.state.active_snip_mode = Some(SnipMode::GifRegion);
         }
         "stopGifRecording" => {
@@ -5301,9 +5355,13 @@ pub fn handle_bridge_action(
                 env.state.surface_icon_sent.clear();
                 env.state.catalog_sent_surfaces.clear();
                 env.state.icon_resolve_misses.clear();
-                env.crown.post_json(&env.state.build_catalog_json_for_surface(0));
+                if env.crown_ready {
+                    env.crown.post_json(&env.state.build_catalog_json_for_surface(0));
+                }
                 for d in env.docks.iter() {
-                    d.post_json(&env.state.build_catalog_json_for_surface(d.surface_id));
+                    if env.dock_ready.contains(&d.surface_id) {
+                        d.post_json(&env.state.build_catalog_json_for_surface(d.surface_id));
+                    }
                 }
             }
             if do_all || target == "taskbar" {
@@ -5339,6 +5397,7 @@ pub fn handle_bridge_action(
         "installAvailableUpdate" => {
             if let Some(man) = env.state.latest_update.clone() {
                 env.state.update_downloading = true;
+                env.state.update_download_pct = 0;
                 env.state.update_status = "İndiriliyor ve SHA-256 doğrulanıyor...".into();
                 let _ = env.bg_tx.try_send(BgCommand::InstallUpdate(man));
                 *env.needs_state_push = true;
@@ -5358,7 +5417,7 @@ fn use_clipboard_item(env: &mut BridgeEnv<'_>, item: &ClipboardVaultEntry) {
         set_clipboard_text(&item.text_content);
         if env.state.prefs.clipboard_auto_paste_enabled && env.state.last_external_hwnd != 0 {
             env.crown.post_json(r#"{"type":"collapseDeckForPaste"}"#);
-            env.crown.release_interactive();
+            release_crown_interactive(env);
             focus_window(env.state.last_external_hwnd);
             // NEVER sleep on the main Win32 UI thread!
             std::thread::spawn(|| {
@@ -5675,6 +5734,120 @@ fn move_dock_widget_in_list(
         dock_widgets[idx].order = enabled_count + offset as i32;
     }
     Some(moved_kind)
+}
+
+pub fn select_widgets_monitor_desc<'a>(
+    monitors: &'a [MonitorDescriptor],
+    widgets_monitor_id: &str,
+) -> Option<&'a MonitorDescriptor> {
+    let target = widgets_monitor_id.trim();
+    if !target.is_empty() {
+        if let Some(found) = monitors
+            .iter()
+            .find(|m| m.device_id.eq_ignore_ascii_case(target))
+        {
+            return Some(found);
+        }
+    }
+    monitors.first()
+}
+
+pub fn widgets_work_area_dip_size(desc: &MonitorDescriptor) -> (i32, i32) {
+    let scale = desc.scale_factor().max(1.0);
+    let rect = if desc.work_area.width > 0 && desc.work_area.height > 0 {
+        desc.work_area
+    } else {
+        desc.bounds
+    };
+    let w_dip = ((rect.width as f64) / scale).round() as i32;
+    let h_dip = ((rect.height as f64) / scale).round() as i32;
+    (w_dip.max(640), h_dip.max(480))
+}
+
+fn apply_day_night_themes_to_state(
+    state: &mut RuntimeState,
+    day: &str,
+    night: &str,
+    hour: u32,
+) -> bool {
+    if !day.is_empty() {
+        state.prefs.day_theme_id = theme_by_id(day).id;
+    }
+    if !night.is_empty() {
+        state.prefs.night_theme_id = theme_by_id(night).id;
+    }
+    if state.prefs.auto_day_night_theme {
+        state.theme_id = state.resolve_day_night_theme_for_hour(hour);
+        true
+    } else {
+        false
+    }
+}
+
+fn build_desktop_widget_from_input(
+    raw_kind: &str,
+    raw_variant: &str,
+    raw_skin: &str,
+    raw_size: &str,
+    existing_len: usize,
+    now_ms: u64,
+) -> Option<DesktopWidgetInstance> {
+    let variant_in = raw_variant.trim().to_ascii_lowercase();
+    let (canonical_kind, migrated_variant) = migrate_legacy_widget_kind(raw_kind, &variant_in)?;
+    let kind = canonical_kind.to_string();
+    let variant = if variant_in.is_empty() || variant_in == "default" {
+        migrated_variant.unwrap_or("default").to_string()
+    } else {
+        variant_in
+    };
+    let skin_in = raw_skin.trim().to_ascii_lowercase();
+    let skin = match skin_in.as_str() {
+        "frameless" | "glass" | "neoglass" | "acrylic" | "braun" | "matrix" | "editorial" => {
+            skin_in.as_str()
+        }
+        _ => {
+            if kind == "clock" {
+                "frameless"
+            } else {
+                "neoglass"
+            }
+        }
+    };
+    let size_in = raw_size.trim().to_ascii_uppercase();
+    let size = match size_in.as_str() {
+        "S" | "M" | "L" => size_in.as_str(),
+        _ => {
+            if kind == "ai-quota" {
+                "L"
+            } else {
+                "M"
+            }
+        }
+    };
+    let idx = existing_len as i32;
+    let col = (idx / 3) % 3;
+    let row = idx % 3;
+    let x = -352 - col * 344;
+    let y = 48 + row * 196;
+    let id = format!("w-{}-{:x}", kind, now_ms ^ ((idx as u64 + 1) * 131));
+    let mut widget = DesktopWidgetInstance {
+        id,
+        kind: kind.clone(),
+        variant,
+        skin: skin.into(),
+        size: size.into(),
+        x,
+        y,
+        opacity: None,
+        accent_hex: None,
+        pinned_top: false,
+        note_text: (kind == "notes").then(|| "Bugünkü notlarım...".into()),
+        photo_path: None,
+        countdown_title: None,
+        countdown_date: None,
+    };
+    widget.normalize();
+    Some(widget)
 }
 
 fn clamp_widgets_to_dip_bounds(widgets: &mut [DesktopWidgetInstance], max_w_dip: i32, max_h_dip: i32) {
@@ -5997,7 +6170,19 @@ fn sanitize_backup_bundle(bundle: &mut AuroraBackupBundle, current_manifest_url:
     bundle.pinned_shortcuts.retain(is_safe_imported_shortcut);
 
     let mut seen_ids = HashSet::new();
-    for (idx, w) in bundle.widgets.iter_mut().enumerate() {
+    let mut cleaned_widgets = Vec::with_capacity(bundle.widgets.len());
+    for (idx, mut w) in bundle.widgets.drain(..).enumerate() {
+        let Some((canonical_kind, migrated_variant)) =
+            migrate_legacy_widget_kind(&w.kind, &w.variant)
+        else {
+            continue;
+        };
+        w.kind = canonical_kind.to_string();
+        if let Some(mv) = migrated_variant {
+            if w.variant.trim().is_empty() || w.variant.trim().eq_ignore_ascii_case("default") {
+                w.variant = mv.to_string();
+            }
+        }
         let mut sid = sanitize_widget_id(&w.id, idx);
         if !seen_ids.insert(sid.clone()) {
             sid = format!("{sid}-{idx}");
@@ -6010,7 +6195,9 @@ fn sanitize_backup_bundle(bundle: &mut AuroraBackupBundle, current_manifest_url:
                 w.photo_path = None;
             }
         }
+        cleaned_widgets.push(w);
     }
+    bundle.widgets = cleaned_widgets;
 
     bundle
         .dock_widgets
@@ -6721,14 +6908,47 @@ mod tests {
             countdown_title: None,
             countdown_date: None,
         }];
-        // 3840x2160 physical at 200% scale => 1920x1080 DIPs
-        let scale = 2.0f64;
-        let max_w_dip = (3840f64 / scale).round() as i32;
-        let max_h_dip = (2160f64 / scale).round() as i32;
+        // 3840x2160 physical bounds, 3840x2032 work_area (64 DIP dock at bottom) at 200% scale => 1920x1016 DIPs
+        let hi_dpi_mon = MonitorDescriptor {
+            device_id: r"\\.\DISPLAY2".into(),
+            friendly_name: "Studio 4K".into(),
+            is_primary: false,
+            effective_dpi: 192,
+            bounds: PhysicalRect::new(1920, 0, 3840, 2160),
+            work_area: PhysicalRect::new(1920, 0, 3840, 2032),
+        };
+        let (max_w_dip, max_h_dip) = widgets_work_area_dip_size(&hi_dpi_mon);
+        assert_eq!((max_w_dip, max_h_dip), (1920, 1016));
         clamp_widgets_to_dip_bounds(&mut widgets, max_w_dip, max_h_dip);
 
         assert!(widgets[0].x <= 1920 - 328 - 12);
-        assert!(widgets[0].y <= 1080 - 176 - 12);
+        assert!(widgets[0].y <= 1016 - 176 - 12);
+
+        // Empty/invalid work_area falls back cleanly to bounds
+        let empty_wa_mon = MonitorDescriptor {
+            device_id: r"\\.\DISPLAY1".into(),
+            friendly_name: "Primary".into(),
+            is_primary: true,
+            effective_dpi: 192,
+            bounds: PhysicalRect::new(0, 0, 3840, 2160),
+            work_area: PhysicalRect::new(0, 0, 0, 0),
+        };
+        assert_eq!(widgets_work_area_dip_size(&empty_wa_mon), (1920, 1080));
+
+        // Multi-monitor selection matches device_id case-insensitively and falls back to [0]
+        let mons = vec![empty_wa_mon, hi_dpi_mon];
+        assert_eq!(
+            select_widgets_monitor_desc(&mons, r"\\.\display2").map(|m| m.device_id.as_str()),
+            Some(r"\\.\DISPLAY2")
+        );
+        assert_eq!(
+            select_widgets_monitor_desc(&mons, "").map(|m| m.device_id.as_str()),
+            Some(r"\\.\DISPLAY1")
+        );
+        assert_eq!(
+            select_widgets_monitor_desc(&mons, r"\\.\DISPLAY99").map(|m| m.device_id.as_str()),
+            Some(r"\\.\DISPLAY1")
+        );
     }
 
     #[test]
@@ -6855,5 +7075,177 @@ mod tests {
         for tok in ["accentInk", "stateSuccess", "stateWarning", "stateDanger", "stateInfo", "borderSubtle", "borderStrong", "textDisabled", "surface3", "surfaceElevated"] {
             assert!(th["colors"][tok].as_str().is_some_and(|s| !s.is_empty()), "Missing theme color token {tok}");
         }
+    }
+
+    #[test]
+    fn add_desktop_widget_migrates_legacy_and_rejects_retired_kinds() {
+        assert!(build_desktop_widget_from_input("quote", "", "", "", 0, 1000).is_none());
+        assert!(build_desktop_widget_from_input("unknown-filler", "", "", "", 0, 1000).is_none());
+        assert!(build_desktop_widget_from_input("   ", "", "", "", 0, 1000).is_none());
+
+        let wc = build_desktop_widget_from_input("world-clock", "", "", "", 0, 1000).unwrap();
+        assert_eq!(wc.kind, "clock");
+        assert_eq!(wc.variant, "world-clock");
+        assert_eq!(wc.skin, "frameless");
+
+        let ss = build_desktop_widget_from_input("studio-strip", "", "", "", 1, 1000).unwrap();
+        assert_eq!(ss.kind, "media");
+        assert_eq!(ss.variant, "studio-strip");
+
+        let sn = build_desktop_widget_from_input("storage-net", "", "", "", 2, 1000).unwrap();
+        assert_eq!(sn.kind, "system");
+        assert_eq!(sn.variant, "cockpit");
+
+        let qn = build_desktop_widget_from_input("quick-note", "", "", "", 3, 1000).unwrap();
+        assert_eq!(qn.kind, "notes");
+        assert!(qn.note_text.is_some());
+
+        // sanitize_backup_bundle migrates legacy widgets and drops retired/unknown kinds
+        let state = mk_test_state();
+        let mut bundle = build_backup_bundle(&state);
+        bundle.widgets = vec![
+            DesktopWidgetInstance {
+                id: "w-ret".into(),
+                kind: "quote".into(),
+                variant: "editorial".into(),
+                skin: "glass".into(),
+                size: "M".into(),
+                x: 20,
+                y: 20,
+                opacity: None,
+                accent_hex: None,
+                pinned_top: false,
+                note_text: None,
+                photo_path: None,
+                countdown_title: None,
+                countdown_date: None,
+            },
+            DesktopWidgetInstance {
+                id: "w-leg".into(),
+                kind: "world-clock".into(),
+                variant: "".into(),
+                skin: "frameless".into(),
+                size: "M".into(),
+                x: 40,
+                y: 40,
+                opacity: None,
+                accent_hex: None,
+                pinned_top: false,
+                note_text: None,
+                photo_path: None,
+                countdown_title: None,
+                countdown_date: None,
+            },
+        ];
+        sanitize_backup_bundle(&mut bundle, &state.prefs.update_manifest_url);
+        assert_eq!(bundle.widgets.len(), 1);
+        assert_eq!(bundle.widgets[0].kind, "clock");
+        assert_eq!(bundle.widgets[0].variant, "world-clock");
+    }
+
+    #[test]
+    fn set_day_night_themes_applies_immediately_when_auto_enabled() {
+        let mut state = mk_test_state();
+        let themes = built_in_themes();
+        let t_day = themes[0].id.clone();
+        let t_night = themes[1].id.clone();
+
+        state.prefs.auto_day_night_theme = false;
+        let orig_theme = state.theme_id.clone();
+        assert!(!apply_day_night_themes_to_state(&mut state, &t_day, &t_night, 12));
+        assert_eq!(state.theme_id, orig_theme);
+
+        state.prefs.auto_day_night_theme = true;
+        assert!(apply_day_night_themes_to_state(&mut state, &t_day, &t_night, 12));
+        assert_eq!(state.theme_id, t_day);
+
+        assert!(apply_day_night_themes_to_state(&mut state, &t_day, &t_night, 22));
+        assert_eq!(state.theme_id, t_night);
+    }
+
+    #[test]
+    fn notification_history_filter_preserves_unfiltered_apps_and_count() {
+        let mut state = mk_test_state();
+        let mk_notif = |id: i64, app: &str| SystemToastNotification {
+            notification_id: id,
+            app_name: app.into(),
+            title: format!("{app} title"),
+            body: "body".into(),
+            arrived_at_utc: "2026-12-04T10:00:00Z".into(),
+            primary_id: format!("{app}.app"),
+            handler_type: String::new(),
+            launch_arguments: String::new(),
+            activation_type: String::new(),
+        };
+        state.notification_history_cache = vec![
+            mk_notif(1, "Slack"),
+            mk_notif(2, "Mail"),
+            mk_notif(3, "Discord"),
+        ];
+        state.notification_history_filtered = Some(vec![mk_notif(1, "Slack")]);
+        state.crown_stage_open = true;
+
+        let cj = state.build_crown_state_json_for_surface(0, "MON1", 1, true, 1000);
+        let cv: Value = serde_json::from_str(&cj).unwrap();
+        let p = &cv["payload"];
+        assert_eq!(p["notificationHistory"].as_array().unwrap().len(), 1);
+        assert_eq!(p["notificationHistory"][0]["app"], "Slack");
+        assert_eq!(p["notificationHistoryCount"], 3);
+        let apps: Vec<&str> = p["notificationHistoryApps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert_eq!(apps, vec!["Discord", "Mail", "Slack"]);
+
+        state.notification_history_filtered = None;
+        let cj2 = state.build_crown_state_json_for_surface(0, "MON1", 1, true, 2000);
+        let cv2: Value = serde_json::from_str(&cj2).unwrap();
+        assert_eq!(cv2["payload"]["notificationHistory"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn metrics_dtos_and_monitors_serialize_correctly() {
+        let mut state = mk_test_state();
+        state.metrics.net_down_mbps = 42.5;
+        state.metrics.net_up_mbps = 12.25;
+        state.prefs.widgets_monitor_id = r"\\.\DISPLAY2".into();
+        state.monitors = vec![
+            MonitorDescriptor {
+                device_id: r"\\.\DISPLAY1".into(),
+                friendly_name: "Birincil Ekran (1920x1080)".into(),
+                is_primary: true,
+                effective_dpi: 96,
+                bounds: PhysicalRect::new(0, 0, 1920, 1080),
+                work_area: PhysicalRect::new(0, 0, 1920, 1032),
+            },
+            MonitorDescriptor {
+                device_id: r"\\.\DISPLAY2".into(),
+                friendly_name: "Ekran 2 (3840x2160)".into(),
+                is_primary: false,
+                effective_dpi: 192,
+                bounds: PhysicalRect::new(1920, 0, 3840, 2160),
+                work_area: PhysicalRect::new(1920, 0, 3840, 2032),
+            },
+        ];
+
+        let dj: Value = serde_json::from_str(&state.build_dock_state_json_for_surface(1, "MON1", true, 1000)).unwrap();
+        let wj: Value = serde_json::from_str(&state.build_widgets_state_json()).unwrap();
+        let cj: Value = serde_json::from_str(&state.build_crown_state_json_for_surface(0, "MON1", 2, true, 1000)).unwrap();
+
+        for v in [&dj, &wj, &cj] {
+            let m = &v["payload"]["metrics"];
+            assert!((m["netDownMbps"].as_f64().unwrap() - 42.5).abs() < 1e-4);
+            assert!((m["netUpMbps"].as_f64().unwrap() - 12.25).abs() < 1e-4);
+        }
+
+        assert_eq!(cj["payload"]["widgetsMonitorId"], r"\\.\DISPLAY2");
+        let mons = cj["payload"]["monitors"].as_array().unwrap();
+        assert_eq!(mons.len(), 2);
+        assert_eq!(mons[0]["id"], r"\\.\DISPLAY1");
+        assert_eq!(mons[0]["isPrimary"], true);
+        assert_eq!(mons[1]["id"], r"\\.\DISPLAY2");
+        assert_eq!(mons[1]["isPrimary"], false);
     }
 }
