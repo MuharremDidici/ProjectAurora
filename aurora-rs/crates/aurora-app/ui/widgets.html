@@ -2,28 +2,12 @@
 <html lang="tr">
 <head>
 <meta charset="UTF-8"/>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://aurora.local data: blob:; style-src 'self' 'unsafe-inline' https://aurora.local; script-src 'self' 'unsafe-inline' https://aurora.local; img-src 'self' https://aurora.local data: blob:; connect-src 'self' https://aurora.local;"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Aurora Desktop Widgets v8.1</title>
+<title>Aurora Desktop Widgets v8.2</title>
+<link rel="stylesheet" href="https://aurora.local/shared/tokens.css"/>
 <style>
 :root {
-    --bg-glass-1: rgba(14, 18, 28, 0.78);
-    --bg-glass-2: rgba(20, 26, 40, 0.90);
-    --bg-card: rgba(255, 255, 255, 0.055);
-    --bg-card-hover: rgba(255, 255, 255, 0.11);
-    --border-subtle: rgba(255, 255, 255, 0.10);
-    --border-rim: rgba(255, 255, 255, 0.20);
-    --text-1: #F8FAFC;
-    --text-2: #94A3B8;
-    --accent-1: #38BDF8;
-    --accent-2: #818CF8;
-    --accent-ink: #040914;
-    --danger: #FB7185;
-    --ok: #34D399;
-    --a1-rgb: 56, 189, 248;
-    --a2-rgb: 129, 140, 248;
-    --radius-w: 22px;
-    --ease: cubic-bezier(0.22, 1, 0.36, 1);
-    --shadow-w: 0 20px 48px -14px rgba(0, 0, 0, 0.58), 0 2px 10px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
     --braun-bg: linear-gradient(180deg, #1E2024 0%, #17181B 100%);
     --braun-solid: #1A1B1E;
     --braun-border: rgba(255, 255, 255, 0.11);
@@ -34,17 +18,6 @@
     --editorial-line: rgba(255, 255, 255, 0.10);
 }
 body.mode-light {
-    --bg-glass-1: rgba(252, 250, 247, 0.84);
-    --bg-glass-2: rgba(255, 254, 252, 0.95);
-    --bg-card: rgba(15, 23, 42, 0.045);
-    --bg-card-hover: rgba(15, 23, 42, 0.09);
-    --border-subtle: rgba(15, 23, 42, 0.09);
-    --border-rim: rgba(15, 23, 42, 0.15);
-    --text-1: #111827;
-    --text-2: #4B5563;
-    --danger: #E11D48;
-    --ok: #059669;
-    --shadow-w: 0 18px 40px -14px rgba(15, 23, 42, 0.17), 0 2px 8px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.96);
     --braun-bg: linear-gradient(180deg, #F5F2EC 0%, #EAE5DC 100%);
     --braun-solid: #EFECE5;
     --braun-border: rgba(24, 24, 27, 0.13);
@@ -54,36 +27,44 @@ body.mode-light {
     --editorial-bg: rgba(252, 250, 247, 0.97);
     --editorial-line: rgba(15, 23, 42, 0.10);
 }
-body.radius-sharp { --radius-w: 10px; }
-body.radius-soft { --radius-w: 28px; }
 body.eco-mode * { animation: none !important; transition-duration: 0.05s !important; }
-body.eco-mode .widget-card { backdrop-filter: none !important; }
 body.widgets-paused #canvas { visibility: hidden; pointer-events: none; }
 body.widgets-paused * { animation-play-state: paused !important; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
 html, body {
     width: 100%; height: 100%; overflow: hidden; background: transparent;
-    font-family: 'Segoe UI Variable Display', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+    font-family: var(--font);
     color: var(--text-1); -webkit-font-smoothing: antialiased;
 }
 .num { font-variant-numeric: tabular-nums; }
-.mono { font-family: 'Cascadia Mono', 'Consolas', monospace; font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 #canvas { position: fixed; inset: 0; pointer-events: none; }
 
-/* Edit Mode Top Control Bar */
+/* Edit Mode Top Control Bar (Fast Layered Glass, No backdrop-filter) */
 #editBanner {
     display: none;
     position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
     max-width: calc(100vw - 24px);
     padding: 7px 10px 7px 14px; border-radius: 999px;
-    background: var(--bg-glass-2);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.025) 42%, transparent 72%),
+        linear-gradient(165deg, var(--bg-glass-1), var(--bg-glass-2));
     border: 1px solid var(--border-rim);
-    backdrop-filter: blur(26px) saturate(165%);
-    box-shadow: 0 20px 50px -12px rgba(0,0,0,0.52);
+    box-shadow:
+        0 20px 50px -12px rgba(0,0,0,0.52),
+        inset 0 1px 0 rgba(255, 255, 255, 0.24);
     align-items: center; flex-wrap: wrap; justify-content: center; gap: 7px; z-index: 900; pointer-events: auto;
     font-size: 12px; font-weight: 600; color: var(--text-1);
+}
+body.mode-light #editBanner {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.84) 0%, rgba(255, 255, 255, 0.24) 45%, transparent 75%),
+        linear-gradient(165deg, var(--bg-glass-1), var(--bg-glass-2));
+    box-shadow:
+        0 18px 40px -12px rgba(15, 23, 42, 0.18),
+        inset 0 1px 0 rgba(255, 255, 255, 0.96);
 }
 body.edit-mode #editBanner { display: flex; }
 .eb-dot {
@@ -111,6 +92,7 @@ body.edit-mode #editBanner { display: flex; }
 .widget-card {
     --wp-y: 16px;
     --wp-x: 18px;
+    --w-accent: var(--accent-1);
     position: absolute; pointer-events: auto;
     border-radius: var(--radius-w);
     padding: var(--wp-y) var(--wp-x);
@@ -139,13 +121,13 @@ body.edit-mode #editBanner { display: flex; }
 
 /* ═══════════ 6 FLAGSHIP INDUSTRIAL DESIGN SKINS (DARK + LIGHT) ═══════════ */
 
-/* 1. OPTICAL GLASS (visionOS / Tahoe Directional Rim) */
+/* 1. OPTICAL GLASS (visionOS / Tahoe Directional Rim — Fast Layered Glass) */
 .widget-card.skin-glass {
     background:
-        linear-gradient(155deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(0, 0, 0, 0.08) 100%),
-        var(--bg-glass-1);
+        linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 38%, transparent 68%),
+        radial-gradient(ellipse 70% 55% at 18% 0%, rgba(var(--a1-rgb), 0.11), transparent 65%),
+        linear-gradient(160deg, var(--bg-glass-1), var(--bg-glass-2));
     border: 1px solid rgba(255, 255, 255, 0.20);
-    backdrop-filter: blur(30px) saturate(175%);
     box-shadow:
         0 20px 46px -14px rgba(0, 0, 0, 0.56),
         inset 0 1px 0 rgba(255, 255, 255, 0.28),
@@ -153,8 +135,8 @@ body.edit-mode #editBanner { display: flex; }
 }
 body.mode-light .widget-card.skin-glass {
     background:
-        linear-gradient(155deg, rgba(255, 255, 255, 0.88) 0%, rgba(248, 250, 252, 0.72) 55%, rgba(235, 241, 248, 0.76) 100%),
-        var(--bg-glass-1);
+        linear-gradient(180deg, rgba(255, 255, 255, 0.86) 0%, rgba(248, 250, 252, 0.68) 45%, rgba(235, 241, 248, 0.82) 100%),
+        linear-gradient(160deg, var(--bg-glass-1), var(--bg-glass-2));
     border-color: rgba(15, 23, 42, 0.12);
     box-shadow:
         0 18px 38px -14px rgba(15, 23, 42, 0.16),
@@ -172,15 +154,14 @@ body.mode-light .widget-card.skin-glass::before {
     opacity: 0.95;
 }
 
-/* 2. ACRYLIC / NEO-GLASS (Deep Multi-Layer Specular Acrylic) */
+/* 2. ACRYLIC / NEO-GLASS (Deep Multi-Layer Specular Acrylic — Fast Compositing) */
 .widget-card.skin-acrylic,
 .widget-card.skin-neoglass {
     background:
         radial-gradient(120% 80% at 10% 0%, rgba(255, 255, 255, 0.16) 0%, transparent 56%),
-        linear-gradient(148deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 44%, rgba(var(--a1-rgb), 0.10) 100%),
-        var(--bg-glass-1);
+        linear-gradient(148deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 44%, rgba(var(--a1-rgb), 0.11) 100%),
+        linear-gradient(165deg, var(--bg-glass-1), var(--bg-glass-2));
     border: 1px solid rgba(255, 255, 255, 0.28);
-    backdrop-filter: blur(36px) saturate(195%);
     box-shadow:
         0 26px 56px -14px rgba(0, 0, 0, 0.62),
         0 4px 12px rgba(0, 0, 0, 0.22),
@@ -192,7 +173,7 @@ body.mode-light .widget-card.skin-acrylic,
 body.mode-light .widget-card.skin-neoglass {
     background:
         radial-gradient(120% 80% at 10% 0%, rgba(255, 255, 255, 0.98) 0%, transparent 56%),
-        linear-gradient(150deg, rgba(255, 255, 255, 0.92) 0%, rgba(243, 247, 253, 0.80) 60%, rgba(var(--a1-rgb), 0.09) 100%);
+        linear-gradient(150deg, rgba(255, 255, 255, 0.94) 0%, rgba(243, 247, 253, 0.84) 60%, rgba(var(--a1-rgb), 0.10) 100%);
     border-color: rgba(15, 23, 42, 0.11);
     box-shadow:
         0 20px 44px -14px rgba(15, 23, 42, 0.18),
@@ -211,28 +192,35 @@ body.mode-light .widget-card.skin-neoglass {
 .widget-card.skin-frameless {
     background: transparent !important;
     border: 1px solid transparent !important;
-    backdrop-filter: none !important;
     box-shadow: none !important;
     text-shadow: 0 2px 18px rgba(0, 0, 0, 0.56), 0 1px 4px rgba(0, 0, 0, 0.44);
     color: #FFFFFF;
+}
+body.mode-light .widget-card.skin-frameless {
+    color: #0F172A;
+    text-shadow: 0 1px 12px rgba(255, 255, 255, 0.78), 0 1px 2px rgba(255, 255, 255, 0.62);
 }
 .widget-card.skin-frameless .w-sub,
 .widget-card.skin-frameless .w-title {
     color: rgba(255, 255, 255, 0.84);
 }
+body.mode-light .widget-card.skin-frameless .w-sub,
+body.mode-light .widget-card.skin-frameless .w-title {
+    color: rgba(15, 23, 42, 0.78);
+}
 .widget-card.skin-frameless .w-btn,
 .widget-card.skin-frameless .w-ibtn,
 .widget-card.skin-frameless .db-pill {
-    background: rgba(12, 16, 26, 0.46);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(12, 16, 26, 0.62));
     border-color: rgba(255, 255, 255, 0.22);
     color: #FFFFFF;
     text-shadow: none;
-    backdrop-filter: blur(18px) saturate(150%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
 .widget-card.skin-frameless .w-btn:hover,
 .widget-card.skin-frameless .w-ibtn:hover,
 .widget-card.skin-frameless .db-pill:hover {
-    background: rgba(12, 16, 26, 0.66);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(12, 16, 26, 0.78));
 }
 .widget-card.skin-frameless .w-btn.primary,
 .widget-card.skin-frameless .db-pill.active {
@@ -253,18 +241,22 @@ body.mode-light .widget-card.skin-neoglass {
 .widget-card.skin-frameless .qdrop-shelf-row,
 .widget-card.skin-frameless .qdrop-clip,
 .widget-card.skin-frameless .local-ai-chip,
-.widget-card.skin-frameless .sys-stat-pill {
-    background: rgba(12, 16, 26, 0.44);
+.widget-card.skin-frameless .sys-stat-pill,
+.widget-card.skin-frameless .cockpit-gauge,
+.widget-card.skin-frameless .cockpit-net-row {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(12, 16, 26, 0.62));
     border-color: rgba(255, 255, 255, 0.18);
     color: #FFFFFF;
     text-shadow: none;
-    backdrop-filter: blur(16px) saturate(145%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 .widget-card.skin-frameless .td-inp,
 .widget-card.skin-frameless .note-ta,
 .widget-card.skin-frameless .mkt-conv-inp,
-.widget-card.skin-frameless .mkt-conv-sel {
-    background: rgba(12, 16, 26, 0.54);
+.widget-card.skin-frameless .mkt-conv-sel,
+.widget-card.skin-frameless .cal-note-inp,
+.widget-card.skin-frameless .cd-inp {
+    background: rgba(12, 16, 26, 0.64);
     border-color: rgba(255, 255, 255, 0.22);
     color: #FFFFFF;
     text-shadow: none;
@@ -285,35 +277,58 @@ body.mode-light .widget-card.skin-frameless .db-task,
 body.mode-light .widget-card.skin-frameless .qdrop-shelf-row,
 body.mode-light .widget-card.skin-frameless .qdrop-clip,
 body.mode-light .widget-card.skin-frameless .local-ai-chip,
-body.mode-light .widget-card.skin-frameless .sys-stat-pill {
-    background: rgba(255, 255, 255, 0.78);
-    border-color: rgba(15, 23, 42, 0.12);
-    color: #111827;
+body.mode-light .widget-card.skin-frameless .sys-stat-pill,
+body.mode-light .widget-card.skin-frameless .cockpit-gauge,
+body.mode-light .widget-card.skin-frameless .cockpit-net-row {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.90), rgba(244, 247, 252, 0.80));
+    border-color: rgba(15, 23, 42, 0.14);
+    color: #0F172A;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 6px rgba(15, 23, 42, 0.06);
 }
-body.mode-light .widget-card.skin-frameless .w-sub {
-    color: rgba(255, 255, 255, 0.88);
+body.mode-light .widget-card.skin-frameless .td-inp,
+body.mode-light .widget-card.skin-frameless .note-ta,
+body.mode-light .widget-card.skin-frameless .mkt-conv-inp,
+body.mode-light .widget-card.skin-frameless .mkt-conv-sel,
+body.mode-light .widget-card.skin-frameless .cal-note-inp,
+body.mode-light .widget-card.skin-frameless .cd-inp {
+    background: rgba(255, 255, 255, 0.88);
+    border-color: rgba(15, 23, 42, 0.16);
+    color: #0F172A;
 }
 body.mode-light .widget-card.skin-frameless .db-chip .w-sub,
 body.mode-light .widget-card.skin-frameless .world-cell .w-sub,
 body.mode-light .widget-card.skin-frameless .mkt-chip .w-sub,
-body.mode-light .widget-card.skin-frameless .sys-stat-pill .w-sub {
-    color: #4B5563;
+body.mode-light .widget-card.skin-frameless .sys-stat-pill .w-sub,
+body.mode-light .widget-card.skin-frameless .cockpit-gauge .w-sub,
+body.mode-light .widget-card.skin-frameless .cockpit-net-row .w-sub {
+    color: #475569;
 }
 body.mode-light .widget-card.skin-frameless .w-btn.primary,
 body.mode-light .widget-card.skin-frameless .db-pill.active {
     background: var(--accent-1);
     color: var(--accent-ink);
 }
+body.mode-light .widget-card.skin-frameless .w-ms-btn {
+    color: #0F172A;
+    text-shadow: none;
+}
 body.mode-light .widget-card.skin-frameless .w-ms-btn.box,
 body.mode-light .widget-card.skin-frameless .med-vol-pill {
-    background: rgba(255, 255, 255, 0.78);
-    border-color: rgba(15, 23, 42, 0.12);
-    color: #111827;
+    background: rgba(255, 255, 255, 0.86);
+    border-color: rgba(15, 23, 42, 0.14);
+    color: #0F172A;
     text-shadow: none;
+}
+body.mode-light .widget-card.skin-frameless .bar-track,
+body.mode-light .widget-card.skin-frameless .w-seek-rail {
+    background: rgba(15, 23, 42, 0.18);
 }
 body.edit-mode .widget-card.skin-frameless {
     border: 1px dashed rgba(var(--a1-rgb), 0.72) !important;
     background: rgba(10, 14, 24, 0.28) !important;
+}
+body.mode-light.edit-mode .widget-card.skin-frameless {
+    background: rgba(248, 250, 252, 0.42) !important;
 }
 
 /* 4. BRAUN / DIETER RAMS TACTILE INSTRUMENT */
@@ -346,11 +361,12 @@ body.mode-light .widget-card.skin-braun {
 /* 5. DOT-MATRIX / NOTHING HARDWARE */
 .widget-card.skin-matrix {
     background-color: var(--matrix-bg);
-    background-image: radial-gradient(var(--matrix-dot) 1.15px, transparent 1.15px);
-    background-size: 10px 10px;
+    background-image:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, transparent 40%),
+        radial-gradient(var(--matrix-dot) 1.15px, transparent 1.15px);
+    background-size: 100% 100%, 10px 10px;
     border: 1px solid var(--border-rim);
     border-radius: 18px;
-    backdrop-filter: blur(24px) saturate(140%);
     box-shadow:
         0 22px 46px -16px rgba(0, 0, 0, 0.60),
         inset 0 1px 0 rgba(255, 255, 255, 0.10);
@@ -415,9 +431,11 @@ body.edit-mode .widget-card.dragging {
     position: absolute; top: 7px; left: 7px; right: 7px;
     justify-content: space-between; align-items: center; gap: 4px;
     padding: 4px 6px; border-radius: 10px;
-    background: var(--bg-glass-2);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, transparent 65%),
+        var(--bg-glass-2);
     border: 1px solid var(--border-rim);
-    backdrop-filter: blur(18px);
+    box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.18);
     z-index: 30;
 }
 body.edit-mode .widget-card:hover .w-edit-bar,
@@ -693,8 +711,9 @@ body.mode-light .widget-card:not(.skin-frameless) .w-seek-rail {
 .w-ms-btn:hover { background: rgba(255,255,255,0.12); opacity: 1; }
 .w-ms-btn.box {
     width: 28px; height: 28px; border-radius: 8px; opacity: 1;
-    background: rgba(255,255,255,0.13); border: 1px solid rgba(255,255,255,0.10);
-    backdrop-filter: blur(12px);
+    background: linear-gradient(180deg, rgba(255,255,255,0.18), rgba(255,255,255,0.09));
+    border: 1px solid rgba(255,255,255,0.14);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.20);
 }
 body.mode-light .widget-card:not(.skin-frameless) .w-ms-btn:hover { background: rgba(15,23,42,0.08); }
 body.mode-light .widget-card:not(.skin-frameless) .w-ms-btn.box {
@@ -767,8 +786,9 @@ body.mode-light .widget-card:not(.skin-frameless) .deck-window { background: rgb
 .weath-atmo-pill {
     display: inline-flex; align-items: center; gap: 5px;
     padding: 4px 8px; border-radius: 999px;
-    background: rgba(255, 255, 255, 0.16); border: 1px solid rgba(255, 255, 255, 0.22);
-    backdrop-filter: blur(12px);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.11));
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
     font-size: 10.5px; font-weight: 600; color: #FFFFFF;
 }
 .weath-atmo-pill svg { width: 12px; height: 12px; opacity: 0.9; }
@@ -874,9 +894,9 @@ body.mode-light .widget-card:not(.skin-frameless) .bar-track { background: rgba(
     border: 1px solid var(--border-subtle); background: var(--bg-glass-2); color: var(--text-1);
     font-family: inherit; font-size: 10px; font-weight: 700; outline: none; cursor: pointer;
 }
-.forecast-strip-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 9px; }
+.forecast-strip-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); gap: 5px; margin-top: 9px; }
 .forecast-slot {
-    padding: 7px 5px; border-radius: 10px; text-align: center;
+    padding: 6px 4px; border-radius: 10px; text-align: center;
     background: var(--bg-card); border: 1px solid var(--border-subtle);
     display: flex; flex-direction: column; align-items: center; gap: 3px;
 }
@@ -889,18 +909,61 @@ body.mode-light .widget-card:not(.skin-frameless) .bar-track { background: rgba(
 .pomo-preset-btn:hover, .pomo-preset-btn.active {
     background: rgba(var(--a1-rgb), 0.18); border-color: var(--accent-1); color: var(--accent-1);
 }
-.quote-body { font-size: 13.5px; font-weight: 500; line-height: 1.5; font-style: italic; }
+.med-wave-bars {
+    display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); align-items: end; gap: 2.5px;
+    height: 30px; padding: 4px 6px; border-radius: 9px;
+    background: var(--bg-card); border: 1px solid var(--border-subtle); margin-bottom: 4px;
+}
+.med-wave-bar {
+    width: 100%; border-radius: 99px;
+    background: var(--border-subtle);
+    transition: background-color 0.18s ease, opacity 0.18s ease, height 0.18s ease;
+}
+.med-wave-bar.lit { background: var(--accent-1); opacity: 0.92; }
+.med-wave-bar.head { background: var(--accent-2); opacity: 1; }
+.w-err-box {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 9px; border-radius: 10px; margin-top: 6px;
+    background: rgba(251, 191, 36, 0.11); border: 1px solid rgba(251, 191, 36, 0.28);
+    font-size: 11px; color: var(--text-1);
+}
+.cal-nav-btn {
+    width: 22px; height: 22px; border-radius: 7px;
+    border: 1px solid var(--border-subtle); background: var(--bg-card);
+    color: var(--text-1); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700;
+}
+.cal-nav-btn:hover { background: var(--bg-card-hover); border-color: var(--border-rim); }
+.cal-note-box {
+    margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border-subtle);
+    display: flex; flex-direction: column; gap: 5px;
+}
+.cal-note-row { display: flex; gap: 5px; align-items: center; }
+.cal-note-inp {
+    flex: 1; min-width: 0; height: 25px; border-radius: 7px;
+    border: 1px solid var(--border-subtle); background: var(--bg-card);
+    color: var(--text-1); font: inherit; font-size: 11px; padding: 0 8px; outline: none; user-select: text;
+}
+.cal-note-inp:focus { border-color: var(--accent-1); }
 
-/* ═══════════ UPGRADED VISUAL STIL / SKIN INSPECTOR ═══════════ */
+/* ═══════════ UPGRADED VISUAL STIL / SKIN INSPECTOR (Fast Layered Glass) ═══════════ */
 #widgetInspector {
     display: none; position: fixed; z-index: 950; pointer-events: auto;
     width: 312px; padding: 14px; border-radius: 18px;
-    background: var(--bg-glass-2);
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.025) 36%, transparent 66%),
+        radial-gradient(ellipse 70% 55% at 18% 0%, rgba(var(--a1-rgb), 0.12), transparent 65%),
+        linear-gradient(165deg, var(--bg-glass-1), var(--bg-glass-2));
     border: 1px solid var(--border-rim);
-    backdrop-filter: blur(32px) saturate(175%);
-    box-shadow: 0 28px 68px -12px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    box-shadow: 0 28px 68px -12px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 255, 255, 0.24);
     color: var(--text-1);
     animation: inspIn 0.16s var(--ease);
+}
+body.mode-light #widgetInspector {
+    background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.28) 42%, transparent 72%),
+        linear-gradient(165deg, var(--bg-glass-1), var(--bg-glass-2));
+    box-shadow: 0 22px 52px -12px rgba(15, 23, 42, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.96);
 }
 #widgetInspector.open { display: block; }
 @keyframes inspIn { from { opacity: 0; transform: scale(0.95) translateY(4px); } to { opacity: 1; transform: scale(1) translateY(0); } }
@@ -988,17 +1051,26 @@ body.mode-light .widget-card:not(.skin-frameless) .cassette-shell {
     background: var(--bg-card); border: 1px solid var(--border-subtle);
     display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 6px;
 }
+.w-sz-S .photo-box { height: 106px; }
+.w-sz-L .photo-box { height: 214px; }
 .photo-box img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .photo-box.polaroid { padding: 8px 8px 26px 8px; background: #FAF9F6; border-radius: 6px; color: #18181B; height: 172px; }
+.w-sz-S .photo-box.polaroid { padding: 6px 6px 20px 6px; height: 122px; }
+.w-sz-L .photo-box.polaroid { padding: 10px 10px 30px 10px; height: 238px; }
 .photo-box.polaroid img { border-radius: 3px; }
 .photo-box.gallery-mat { padding: 14px; background: #14161D; border: 2px solid rgba(255,255,255,0.16); }
+.w-sz-S .photo-box.gallery-mat { padding: 8px; }
+.w-sz-L .photo-box.gallery-mat { padding: 18px; }
 .photo-pick-btn { position: absolute; bottom: 8px; right: 8px; opacity: 0; transition: opacity 0.16s; }
 .widget-card:hover .photo-pick-btn, .photo-box.empty .photo-pick-btn { opacity: 1; }
 .cal-month-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; font-size: 10.5px; }
 .cal-m-dow { font-size: 9px; font-weight: 700; color: var(--text-2); padding: 2px 0; }
-.cal-m-cell { height: 22px; border-radius: 6px; display: flex; align-items: center; justify-content: center; position: relative; font-weight: 600; }
-.cal-m-cell.muted { opacity: 0.3; }
+.cal-m-cell { height: 22px; border-radius: 6px; display: flex; align-items: center; justify-content: center; position: relative; font-weight: 600; cursor: pointer; border: 1px solid transparent; transition: background 0.12s, border-color 0.12s; }
+.cal-m-cell:hover { background: var(--bg-card-hover); }
+.cal-m-cell.muted { opacity: 0.3; cursor: default; pointer-events: none; }
 .cal-m-cell.today { background: var(--accent-1); color: var(--accent-ink); font-weight: 800; }
+.cal-m-cell.selected:not(.today) { border-color: var(--accent-1); background: rgba(var(--a1-rgb), 0.16); }
+.cal-m-cell.selected.today { box-shadow: 0 0 0 1.5px var(--text-1); }
 .cal-m-cell.note::after { content: ''; position: absolute; bottom: 2px; width: 3.5px; height: 3.5px; border-radius: 50%; background: var(--accent-2); }
 .qdrop-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
 .qdrop-shelf { display: flex; flex-direction: column; gap: 4px; margin-bottom: 7px; }
@@ -1051,10 +1123,21 @@ body.mode-light .widget-card:not(.skin-frameless) .cassette-shell {
 <div id="canvas"></div>
 <div id="widgetInspector"></div>
 
+<script src="https://aurora.local/shared/common.js"></script>
 <script>
+const AC = window.AuroraCommon;
+const escHtml = AC.escHtml;
+const escJsAttr = AC.escJsAttr;
+const safeDomId = AC.safeDomId;
+const safeCssColor = AC.safeCssColor;
+
 const send = (action, data = {}) => {
     try { window.chrome.webview.postMessage({ action, ...data }); } catch (_) {}
 };
+
+const hitReporter = AC.createHitRectReporter(msg => {
+    try { window.chrome.webview.postMessage(msg); } catch (_) {}
+});
 
 /* ═══════════ ZERO-EMOJI PRECISION 1.6px MONOLINE SVG ICON SET ═══════════ */
 const IC = {
@@ -1213,8 +1296,6 @@ const VARIANT_CATALOG = {
     todo: [{ id: 'list', name: 'Görevler' }],
     market: [{ id: 'cards', name: 'Kartlar' }],
     countdown: [{ id: 'card', name: 'Sayaç' }],
-    'storage-net': [{ id: 'bars', name: 'Çubuklar' }],
-    quote: [{ id: 'editorial', name: 'Editoryal' }],
     'local-ai': [{ id: 'status', name: 'Durum' }]
 };
 
@@ -1227,64 +1308,52 @@ const KIND_LABELS = {
     'photo-frame': 'Fotoğraf Çerçevesi', 'quick-drop': 'Hızlı Pano & Araç',
     notes: 'Yapışkan Not', 'quick-note': 'Hızlı Not', pomodoro: 'Odak Zamanlayıcı', 'pomodoro-studio': 'Odak Stüdyo', focus: 'Odak Zamanlayıcı',
     launcher: 'Hızlı Başlatıcı', todo: 'Görev Listesi', market: 'Piyasa & Döviz', 'currency-ticker': 'Döviz Çevirici',
-    countdown: 'Geri Sayım', 'storage-net': 'Disk & Ağ', quote: 'Günün Sözü', 'local-ai': 'Yerel AI Monitör'
+    countdown: 'Geri Sayım', 'local-ai': 'Yerel AI Monitör'
 };
-
-const QUOTES_TR = [
-    { text: 'İyi tasarım mümkün olan en az tasarımdır.', author: 'Dieter Rams' },
-    { text: 'Sadelik, karmaşıklığın ustalıkla süzülmüş halidir.', author: 'Leonardo da Vinci' },
-    { text: 'Detaylar detay değildir; tasarımı oluşturan onlardır.', author: 'Charles Eames' },
-    { text: 'Tasarım yalnızca nasıl göründüğü değil, nasıl çalıştığıdır.', author: 'Steve Jobs' },
-    { text: 'Odaklanmak, yüzlerce iyi fikre hayır diyebilmektir.', author: 'Aurora Stüdyo' }
-];
 
 const iconCacheMap = new Map();
 function ingestIconCache(obj) {
-    if (!obj || typeof obj !== 'object') return;
-    for (const [k, v] of Object.entries(obj)) {
-        if (k && typeof v === 'string' && v.length > 0) {
-            iconCacheMap.set(k, v);
-        }
-    }
-}
-function sanitizeImageDataUri(raw) {
-    if (typeof raw !== 'string') return null;
-    const trimmed = raw.trim();
-    const m = /^data:image\/(png|jpeg|jpg|webp|gif|bmp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
-    if (!m) return null;
-    const b64 = m[2].replace(/\s+/g, '');
-    if (!b64 || b64.length % 4 === 1) return null;
-    return `data:image/${m[1].toLowerCase()};base64,${b64}`;
-}
-function rawBase64ToImageUri(raw, mime = 'image/png') {
-    if (typeof raw !== 'string') return null;
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-    if (trimmed.startsWith('data:')) return sanitizeImageDataUri(trimmed);
-    const b64 = trimmed.replace(/\s+/g, '');
-    if (!/^[A-Za-z0-9+/=]+$/.test(b64) || b64.length % 4 === 1) return null;
-    return `data:${mime};base64,${b64}`;
+    AC.ingestIconCache(iconCacheMap, obj);
 }
 function resolveItemIcon(item) {
-    if (!item || typeof item !== 'object') return null;
-    const direct = item.icon || item.iconBase64 || null;
-    if (typeof direct === 'string' && direct.length > 0) {
-        const safe = rawBase64ToImageUri(direct, 'image/png');
-        if (safe && item.iconKey) iconCacheMap.set(item.iconKey, safe);
-        return safe;
+    const raw = AC.resolveItemIcon(iconCacheMap, item);
+    return raw ? AC.toImageDataUri(raw, 'image/png') : null;
+}
+function resolveMediaArtwork(m) {
+    if (!m || typeof m !== 'object') return '';
+    if (m.artworkKey && iconCacheMap.has(m.artworkKey)) {
+        const cached = AC.toImageDataUri(iconCacheMap.get(m.artworkKey), 'image/jpeg');
+        if (cached) return cached;
     }
-    if (item.iconKey && iconCacheMap.has(item.iconKey)) {
-        return rawBase64ToImageUri(iconCacheMap.get(item.iconKey), 'image/png');
+    if (typeof m.artwork === 'string' && m.artwork.length > 0) {
+        const uri = AC.toImageDataUri(m.artwork, 'image/jpeg');
+        if (uri && m.artworkKey) iconCacheMap.set(m.artworkKey, uri);
+        return uri;
     }
-    return null;
+    return '';
+}
+function resolveWidgetPhoto(wid) {
+    const pKey = state?.widgetPhotoKeys?.[wid];
+    if (pKey && iconCacheMap.has(pKey)) {
+        const uri = AC.toImageDataUri(iconCacheMap.get(pKey), 'image/jpeg');
+        if (uri) return uri;
+    }
+    const fallback = state?.widgetPhotos?.[wid];
+    if (typeof fallback === 'string' && fallback.length > 0) {
+        const uri = AC.toImageDataUri(fallback, 'image/jpeg');
+        if (uri && pKey) iconCacheMap.set(pKey, uri);
+        return uri;
+    }
+    return '';
 }
 
 let state = null;
 let dragCtx = null;
 let lastRenderSig = '';
 let hitTimer = null;
-let countdownEditOpen = false;
-let quoteOffset = 0;
+const countdownEditMap = {};
+const calViewState = {};
+const marketConvByWid = {};
 let inspectorWid = null;
 let inspectorPos = { x: 0, y: 0 };
 let selectedWid = null;
@@ -1292,22 +1361,25 @@ let pendingDeferredRender = false;
 let noteSaveTimer = null;
 let armedBannerAction = null;
 let armedBannerTimer = null;
-const marketConvState = { amount: '100', pair: 'usd-try' };
 
-function escHtml(s) {
-    return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function getMarketConvState(wid) {
+    if (!marketConvByWid[wid]) {
+        marketConvByWid[wid] = { amount: '100', pair: 'usd-try' };
+    }
+    return marketConvByWid[wid];
 }
-function escJsAttr(s) {
-    return String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, ' ');
-}
-function hexToRgb(hex) {
-    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
-    return m ? `${parseInt(m[1],16)}, ${parseInt(m[2],16)}, ${parseInt(m[3],16)}` : '56, 189, 248';
-}
-function hexLum(hex) {
-    const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
-    if (!m) return 0.5;
-    return (0.299 * parseInt(m[1],16) + 0.587 * parseInt(m[2],16) + 0.114 * parseInt(m[3],16)) / 255;
+function getCalViewState(wid, now) {
+    const d = now || new Date();
+    if (!calViewState[wid]) {
+        const todayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        calViewState[wid] = {
+            year: d.getFullYear(),
+            month: d.getMonth(),
+            selectedDateKey: todayKey,
+            editingNote: false
+        };
+    }
+    return calViewState[wid];
 }
 
 function normalizeVariant(kind, raw) {
@@ -1403,40 +1475,13 @@ function renderDotMatrix5x7Svg(text, accent) {
     }
     return `<svg viewBox="0 0 ${cx} 40" style="width:100%;height:54px;display:block;">${dots}</svg>`;
 }
-function renderOscilloscopeSvg(arr, color, w, h, idSfx) {
-    const pts = (Array.isArray(arr) && arr.length > 1) ? arr : [18,22,19,28,24,35,30,26,32,29];
-    const maxV = Math.max(25, ...pts);
-    const coords = pts.map((v, i) => `${((i / (pts.length - 1)) * w).toFixed(1)},${(h - 4 - (Math.max(0, v) / maxV) * (h - 8)).toFixed(1)}`);
-    const poly = coords.join(' ');
-    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:${h}px;display:block;">
-        <defs><linearGradient id="osc-${idSfx}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${color}" stop-opacity="0.34"/><stop offset="100%" stop-color="${color}" stop-opacity="0.01"/></linearGradient></defs>
-        <line x1="0" y1="${(h*0.25).toFixed(0)}" x2="${w}" y2="${(h*0.25).toFixed(0)}" stroke="currentColor" stroke-opacity="0.08" stroke-dasharray="3 3"/>
-        <line x1="0" y1="${(h*0.50).toFixed(0)}" x2="${w}" y2="${(h*0.50).toFixed(0)}" stroke="currentColor" stroke-opacity="0.08" stroke-dasharray="3 3"/>
-        <line x1="0" y1="${(h*0.75).toFixed(0)}" x2="${w}" y2="${(h*0.75).toFixed(0)}" stroke="currentColor" stroke-opacity="0.08" stroke-dasharray="3 3"/>
-        <polygon points="0,${h} ${poly} ${w},${h}" fill="url(#osc-${idSfx})"/>
-        <polyline points="${poly}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-    </svg>`;
-}
-
 function applyTheme(t, radiusPreset, eco) {
     if (!t || !t.colors) return;
-    const isLight = t.colorMode === 'Light';
-    document.body.classList.toggle('mode-light', isLight);
-    document.body.classList.toggle('eco-mode', Boolean(eco));
-    document.body.classList.remove('radius-sharp', 'radius-modern', 'radius-soft');
-    document.body.classList.add('radius-' + (radiusPreset || 'modern'));
-    const c = t.colors;
-    const op = Math.max(0.64, Math.min(0.98, Number(t.surfaceOpacity ?? (isLight ? 0.86 : 0.78))));
-    const root = document.documentElement.style;
-    root.setProperty('--bg-glass-1', `rgba(${hexToRgb(c.surface1)}, ${op.toFixed(2)})`);
-    root.setProperty('--bg-glass-2', `rgba(${hexToRgb(c.surface2)}, ${Math.min(0.98, op + 0.08).toFixed(2)})`);
-    root.setProperty('--text-1', c.textPrimary);
-    root.setProperty('--text-2', c.textSecondary);
-    root.setProperty('--accent-1', c.accentPrimary);
-    root.setProperty('--accent-2', c.accentSecondary);
-    root.setProperty('--a1-rgb', hexToRgb(c.accentPrimary));
-    root.setProperty('--a2-rgb', hexToRgb(c.accentSecondary));
-    root.setProperty('--accent-ink', hexLum(c.accentPrimary) > 0.56 ? '#090D16' : '#FFFFFF');
+    AC.applyThemeVars(t, {
+        minOpacity: 0.64,
+        cornerRadiusPreset: radiusPreset || 'modern',
+        eco: Boolean(eco)
+    });
 }
 
 function reportHitRects() {
@@ -1463,15 +1508,7 @@ function reportHitRects() {
         const insp = document.getElementById('widgetInspector');
         if (insp && insp.classList.contains('open')) addEl(insp);
     }
-    try {
-        window.chrome.webview.postMessage({
-            type: 'hitRects',
-            fullCanvas,
-            rects,
-            vw,
-            vh
-        });
-    } catch (_) {}
+    hitReporter.report({ fullCanvas, rects, vw, vh });
 }
 function scheduleHitRects() {
     if (dragCtx) return;
@@ -1550,18 +1587,22 @@ function buildChronographSvg(now) {
     </svg>`;
 }
 
-function buildRingSvg(pct, color, label, subIcon, isCharging = false) {
-    const p = Math.max(0, Math.min(100, Number(pct) || 0));
+function buildRingSvg(pct, color, label, subIcon, isCharging = false, centerTextOverride = null) {
+    const hasVal = centerTextOverride == null;
+    const p = hasVal ? Math.max(0, Math.min(100, Number(pct) || 0)) : 100;
     const r = 23, c = 2 * Math.PI * r;
-    const off = c * (1 - p / 100);
+    const off = hasVal ? c * (1 - p / 100) : 0;
+    const centerTxt = hasVal ? `${p}%` : String(centerTextOverride);
+    const fSize = hasVal ? '11.5' : '9.5';
     return `
         <div class="ring-item">
             <svg class="ring-svg" viewBox="0 0 58 58">
                 <circle cx="29" cy="29" r="${r}" fill="none" stroke="var(--border-subtle)" stroke-width="4.8"/>
                 <circle cx="29" cy="29" r="${r}" fill="none" stroke="${color}" stroke-width="4.8"
-                    stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"
+                    ${hasVal ? '' : 'stroke-opacity="0.48" stroke-dasharray="4 3"'}
+                    stroke-linecap="round" ${hasVal ? `stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"` : ''}
                     transform="rotate(-90 29 29)"/>
-                <text x="29" y="${isCharging ? 31 : 33}" text-anchor="middle" fill="currentColor" font-size="11.5" font-weight="800" class="num">${p}%</text>
+                <text x="29" y="${isCharging ? 31 : 33}" text-anchor="middle" fill="currentColor" font-size="${fSize}" font-weight="800" class="num">${escHtml(centerTxt)}</text>
                 ${isCharging ? `<path d="M30.5 34.5 27.5 39h2.2l-.4 3.5 3-4.5h-2.2l.4-3.5z" fill="${color}"/>` : ''}
             </svg>
             <div class="ring-lbl" title="${escHtml(label)}">${subIcon ? `<span style="display:inline-flex;vertical-align:-2px;margin-right:3px;width:11px;height:11px;color:${color};">${subIcon}</span>` : ''}${escHtml(label)}</div>
@@ -1577,27 +1618,6 @@ function buildRadialGaugeSvg(pct, color) {
         <circle cx="23" cy="23" r="${r}" fill="none" stroke="var(--border-subtle)" stroke-width="4.2"/>
         <circle cx="23" cy="23" r="${r}" fill="none" stroke="${color}" stroke-width="4.2" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(-90 23 23)"/>
         <text x="23" y="26.5" text-anchor="middle" fill="currentColor" font-size="10.5" font-weight="800" class="num">${p}%</text>
-    </svg>`;
-}
-
-function buildSparklineSvg(arr, color, idSuffix) {
-    const pts = (Array.isArray(arr) && arr.length > 1) ? arr : [10, 14, 12, 18, 15, 22, 19, 24];
-    const maxV = Math.max(20, ...pts);
-    const w = 132, h = 34;
-    const coords = pts.map((v, i) => {
-        const x = (i / (pts.length - 1)) * w;
-        const y = h - 3 - ((Math.max(0, v) / maxV) * (h - 6));
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-    });
-    const poly = coords.join(' ');
-    const area = `0,${h} ${poly} ${w},${h}`;
-    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:${h}px;display:block;overflow:visible;">
-        <defs><linearGradient id="sg-${idSuffix}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${color}" stop-opacity="0.34"/>
-            <stop offset="100%" stop-color="${color}" stop-opacity="0.0"/>
-        </linearGradient></defs>
-        <polygon points="${area}" fill="url(#sg-${idSuffix})"/>
-        <polyline points="${poly}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>`;
 }
 
@@ -1656,59 +1676,92 @@ function renderWorldClockHtml(now, compact) {
     `;
 }
 
-function renderForecastStripHtml(wt, now) {
-    const live = Boolean(wt?.live);
-    const tempNum = (live && wt?.temp != null) ? Math.round(wt.temp) : null;
-    const city = wt?.city || 'Konum Bekleniyor';
-    const sum = wt?.summary || (live ? 'Açık' : 'Veri bekleniyor');
+function isWeatherLive(wt) {
+    if (!wt) return false;
+    if (wt.valid === false) return false;
+    return Boolean(wt.live);
+}
+function getWeatherCity(wt) {
+    return wt?.city || state?.weatherLocation?.city || 'Konum Bekleniyor';
+}
+function buildForecastSlots(wt, sum, maxSlots = 6) {
     const rawHourly = Array.isArray(wt?.hourlyForecast) && wt.hourlyForecast.length
         ? wt.hourlyForecast
         : (Array.isArray(wt?.forecast) && wt.forecast.length ? wt.forecast : []);
-    const slots = rawHourly.slice(0, 4).map(item => {
-        const lbl = item?.hour ?? item?.label ?? '--:--';
+    let prevHour = null;
+    let dayRolled = false;
+    return rawHourly.slice(0, maxSlots).map(item => {
+        const lbl = String(item?.hour ?? item?.label ?? '--:--');
         const tVal = item?.tempC ?? item?.temp;
         const sTxt = item?.summary || sum;
-        const hNum = parseInt(String(lbl).split(':')[0], 10);
+        const hNum = parseInt(lbl.split(':')[0], 10);
+        if (!isNaN(hNum)) {
+            if (prevHour !== null && hNum < prevHour) dayRolled = true;
+            prevHour = hNum;
+        }
         const isNightSlot = !isNaN(hNum) ? (hNum >= 20 || hNum < 6) : Boolean(item?.isNight);
         return {
             label: lbl,
+            dayTag: item?.dayLabel || (dayRolled ? 'Yarın' : ''),
             temp: tVal != null && !isNaN(Number(tVal)) ? Math.round(Number(tVal)) : null,
             summary: sTxt,
             isNight: isNightSlot
         };
     });
+}
+function renderForecastStripHtml(wt, now, size = 'M') {
+    const live = isWeatherLive(wt);
+    const tempNum = (live && wt?.temp != null) ? Math.round(wt.temp) : null;
+    const city = getWeatherCity(wt);
+    const sum = wt?.summary || (live ? 'Açık' : 'Bağlantı yok veya veri alınamadı');
+    const maxSlots = size === 'S' ? 4 : 6;
+    const slots = live ? buildForecastSlots(wt, sum, maxSlots) : [];
     return `
         <div class="w-head">
             <span class="w-title">${IC.sun} Hava Tahmin Şeridi</span>
-            <span class="w-badge">${escHtml(city)} · ${tempNum !== null ? tempNum + '°' : '--°'}</span>
-        </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:2px;">
-            <div>
-                <div class="num" style="font-size:28px;font-weight:800;line-height:1;">${tempNum !== null ? tempNum + '°' : '--°'}</div>
-                <div class="w-sub" style="margin-top:2px;">${escHtml(sum)}</div>
+            <div style="display:flex;align-items:center;gap:5px;">
+                <span class="w-badge">${escHtml(city)} · ${tempNum !== null ? tempNum + '°' : '--°'}</span>
+                <button class="w-ibtn" style="width:22px;height:22px;" data-action="refreshWeather" title="Hava Durumunu Yenile">${IC.refresh}</button>
             </div>
-            <div style="width:42px;height:42px;">${weatherIllustrationSvg(sum, now.getHours() >= 20 || now.getHours() < 6).replace('class="weath-svg"', 'width="42" height="42"')}</div>
         </div>
-        ${slots.length > 0 ? `
-        <div class="forecast-strip-grid">
-            ${slots.map(s => `
-                <div class="forecast-slot">
-                    <span class="num w-sub" style="font-size:9.5px;font-weight:700;">${escHtml(s.label)}</span>
-                    <span style="width:22px;height:22px;display:inline-flex;">${weatherIllustrationSvg(s.summary || sum, Boolean(s.isNight)).replace('class="weath-svg"', 'width="22" height="22"')}</span>
-                    <span class="num" style="font-size:12.5px;font-weight:800;">${s.temp !== null ? s.temp + '°' : '-'}</span>
+        ${!live ? `
+            <div class="w-err-box">
+                <div style="min-width:0;">
+                    <div style="font-weight:700;">${escHtml(city)} · Çevrimdışı</div>
+                    <div class="w-sub" style="margin-top:2px;">${escHtml(sum)}</div>
                 </div>
-            `).join('')}
-        </div>` : `<div class="w-sub" style="margin-top:8px;padding:7px 9px;border-radius:9px;background:var(--bg-card);border:1px solid var(--border-subtle);text-align:center;">Saatlik tahmin verisi bekleniyor</div>`}
+                <button class="w-btn primary" style="height:24px;font-size:10px;flex-shrink:0;" data-action="refreshWeather">${IC.refresh}<span>Yenile</span></button>
+            </div>
+        ` : `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:2px;">
+                <div>
+                    <div class="num" style="font-size:28px;font-weight:800;line-height:1;">${tempNum !== null ? tempNum + '°' : '--°'}</div>
+                    <div class="w-sub" style="margin-top:2px;">${escHtml(sum)}</div>
+                </div>
+                <div style="width:42px;height:42px;">${weatherIllustrationSvg(sum, now.getHours() >= 20 || now.getHours() < 6).replace('class="weath-svg"', 'width="42" height="42"')}</div>
+            </div>
+            ${slots.length > 0 ? `
+            <div class="forecast-strip-grid">
+                ${slots.map(s => `
+                    <div class="forecast-slot">
+                        <span class="num w-sub" style="font-size:9px;font-weight:700;">${s.dayTag ? escHtml(s.dayTag) + ' ' : ''}${escHtml(s.label)}</span>
+                        <span style="width:22px;height:22px;display:inline-flex;">${weatherIllustrationSvg(s.summary || sum, Boolean(s.isNight)).replace('class="weath-svg"', 'width="22" height="22"')}</span>
+                        <span class="num" style="font-size:12.5px;font-weight:800;">${s.temp !== null ? s.temp + '°' : '-'}</span>
+                    </div>
+                `).join('')}
+            </div>` : `<div class="w-sub" style="margin-top:8px;padding:7px 9px;border-radius:9px;background:var(--bg-card);border:1px solid var(--border-subtle);text-align:center;">Saatlik tahmin verisi bekleniyor</div>`}
+        `}
     `;
 }
 
-function computeMarketConversion(mk) {
-    const amt = parseFloat(String(marketConvState.amount || '0').replace(',', '.'));
+function computeMarketConversion(mk, convState) {
+    const st = convState || { amount: '100', pair: 'usd-try' };
+    const amt = parseFloat(String(st.amount || '0').replace(',', '.'));
     if (!isFinite(amt) || amt < 0) return '--';
     const usd = Number(mk?.usdTry) || 0;
     const eur = Number(mk?.eurTry) || 0;
     const btc = Number(mk?.btcUsd) || 0;
-    const pair = marketConvState.pair || 'usd-try';
+    const pair = st.pair || 'usd-try';
     if (pair === 'usd-try' && usd > 0) return (amt * usd).toFixed(2) + ' ₺';
     if (pair === 'eur-try' && eur > 0) return (amt * eur).toFixed(2) + ' ₺';
     if (pair === 'try-usd' && usd > 0) return '$' + (amt / usd).toFixed(2);
@@ -1718,12 +1771,14 @@ function computeMarketConversion(mk) {
 }
 
 function updateMarketConvPreview(wid) {
-    const amtEl = document.getElementById('mktAmt-' + wid);
-    const pairEl = document.getElementById('mktPair-' + wid);
-    const outEl = document.getElementById('mktOut-' + wid);
-    if (amtEl) marketConvState.amount = amtEl.value;
-    if (pairEl) marketConvState.pair = pairEl.value;
-    if (outEl) outEl.textContent = computeMarketConversion(state?.market);
+    const safeId = safeDomId(wid);
+    const st = getMarketConvState(wid);
+    const amtEl = document.getElementById('mktAmt-' + safeId);
+    const pairEl = document.getElementById('mktPair-' + safeId);
+    const outEl = document.getElementById('mktOut-' + safeId);
+    if (amtEl) st.amount = amtEl.value;
+    if (pairEl) st.pair = pairEl.value;
+    if (outEl) outEl.textContent = computeMarketConversion(state?.market, st);
 }
 
 function formatMediaClockTime(secs) {
@@ -1802,7 +1857,26 @@ window.startWidgetMediaSeek = function(e, trackEl, durSecs) {
     window.addEventListener('pointercancel', onUp);
 };
 
+function buildMediaWaveBarsHtml(m) {
+    const dur = Math.max(0, Number(m?.durationSecs) || 0);
+    const pos = getWidgetLiveMediaPos(m);
+    const playing = Boolean(m?.isPlaying);
+    const totalBars = 24;
+    const ratio = dur > 0 ? Math.max(0, Math.min(1, pos / dur)) : 0;
+    const litIdx = dur > 0 ? Math.round(ratio * totalBars) : 0;
+    const profile = [32, 48, 66, 52, 78, 92, 68, 84, 58, 74, 96, 82, 62, 88, 70, 54, 78, 90, 64, 50, 72, 60, 44, 34];
+    return `<div class="med-wave-bars" data-live-media-bars="1" data-dur="${dur}" title="${dur > 0 ? `İlerleme: %${Math.round(ratio * 100)}` : (playing ? 'Canlı Akış' : 'Duraklatıldı')}">
+        ${profile.map((hPct, i) => {
+            const isLit = dur > 0 ? (i < litIdx) : false;
+            const isHead = dur > 0 && playing && i === Math.min(totalBars - 1, litIdx);
+            const barH = dur > 0 ? hPct : (playing ? 36 : 22);
+            return `<span class="med-wave-bar${isLit ? ' lit' : ''}${isHead ? ' head' : ''}" data-bar-idx="${i}" style="height:${barH}%;"></span>`;
+        }).join('')}
+    </div>`;
+}
+
 function buildWidgetInner(w) {
+    const safeId = safeDomId(w.id);
     const variant = normalizeVariant(w.kind, w.variant);
     const now = new Date();
     const days = ['Pazar','Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi'];
@@ -1814,7 +1888,9 @@ function buildWidgetInner(w) {
     const mm = parts[1] || String(now.getMinutes()).padStart(2,'0');
     const ss = String(now.getSeconds()).padStart(2,'0');
     const secPct = ((now.getSeconds() / 59) * 100).toFixed(1);
-    const weathLine = state.weather?.live ? `${Math.round(state.weather.temp)}° · ${escHtml(state.weather.city || '')}` : '';
+    const weathLine = isWeatherLive(state.weather)
+        ? `${Math.round(state.weather.temp)}° · ${escHtml(getWeatherCity(state.weather))}`
+        : '';
 
     /* 0. DAILY BRIEF (GÜNLÜK ÖZET) */
     if (w.kind === 'daily-brief') {
@@ -1883,7 +1959,7 @@ function buildWidgetInner(w) {
             return `
                 <div class="w-head"><span class="w-title">${IC.clock} DOT-MATRIX LED</span><span class="mono w-sub" data-clock-ss>${ss}s</span></div>
                 <div class="dm-box">
-                    <div id="dmLed-${escHtml(w.id)}" data-dm-time="${escHtml(hh)}:${escHtml(mm)}">${renderDotMatrix5x7Svg(`${hh}:${mm}`, 'var(--accent-1)')}</div>
+                    <div id="dmLed-${safeId}" data-dm-time="${escHtml(hh)}:${escHtml(mm)}">${renderDotMatrix5x7Svg(`${hh}:${mm}`, 'var(--accent-1)')}</div>
                     <div class="dm-dots" data-dm-lit="${lit}">${strip}</div>
                 </div>
                 <div class="clk-meta-row" style="margin-top:8px;"><span class="mono">${escHtml(fullDateTr)}</span><span class="mono">${weathLine}</span></div>
@@ -1910,19 +1986,19 @@ function buildWidgetInner(w) {
             `;
         }
         if (variant === 'orbital') {
-            const hp = ((now.getHours() % 12) / 12) * 100;
-            const mp = (now.getMinutes() / 60) * 100;
+            const hp = (((now.getHours() % 12) + now.getMinutes() / 60) / 12) * 100;
+            const mp = ((now.getMinutes() + now.getSeconds() / 60) / 60) * 100;
             const sp = (now.getSeconds() / 60) * 100;
-            const ring = (r, p, col) => {
+            const ring = (r, p, col, key) => {
                 const c = 2 * Math.PI * r;
-                return `<circle cx="44" cy="44" r="${r}" fill="none" stroke="${col}" stroke-opacity="0.16" stroke-width="4.5"/><circle cx="44" cy="44" r="${r}" fill="none" stroke="${col}" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c*(1-p/100)).toFixed(1)}" transform="rotate(-90 44 44)"/>`;
+                return `<circle cx="44" cy="44" r="${r}" fill="none" stroke="${col}" stroke-opacity="0.16" stroke-width="4.5"/><circle data-orbital-ring="${key}" data-ring-c="${c.toFixed(1)}" cx="44" cy="44" r="${r}" fill="none" stroke="${col}" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c*(1-p/100)).toFixed(1)}" transform="rotate(-90 44 44)"/>`;
             };
             return `
                 <div style="display:flex;align-items:center;gap:14px;">
                     <svg viewBox="0 0 88 88" width="84" height="84" style="flex-shrink:0;">
-                        ${ring(38, hp, 'var(--accent-1)')}
-                        ${ring(29, mp, 'var(--accent-2)')}
-                        ${ring(20, sp, '#34D399')}
+                        ${ring(38, hp, 'var(--accent-1)', 'h')}
+                        ${ring(29, mp, 'var(--accent-2)', 'm')}
+                        ${ring(20, sp, '#34D399', 's')}
                     </svg>
                     <div style="flex:1;min-width:0;">
                         <div class="w-title" style="margin-bottom:4px;">Orbital</div>
@@ -2018,7 +2094,7 @@ function buildWidgetInner(w) {
         const playing = Boolean(m?.isPlaying);
         const title = m?.title || 'Çalan Medya Yok';
         const artist = m?.artist || (m?.app || 'Spotify · Tarayıcı · Medya');
-        const artSrc = m?.artwork ? rawBase64ToImageUri(m.artwork, 'image/jpeg') : null;
+        const artSrc = resolveMediaArtwork(m);
         const vol = Math.max(0, Math.min(100, Math.round(state.audio?.volume ?? 50)));
         const muted = Boolean(state.audio?.muted);
         const seekBar = renderMediaSeekBarHtml(m);
@@ -2131,18 +2207,20 @@ function buildWidgetInner(w) {
                         </div>
                         ${reelSvg}
                     </div>
-                    ${seekBar || `<div style="height:3px;border-radius:99px;background:rgba(255,255,255,0.1);overflow:hidden;"><div style="width:${playing ? '64%' : '20%'};height:100%;background:var(--accent-1);"></div></div>`}
+                    ${seekBar || `<div style="height:3px;border-radius:99px;background:rgba(255,255,255,0.1);overflow:hidden;"><div style="width:${playing ? '100%;opacity:0.42' : '0%'};height:100%;background:var(--accent-1);"></div></div>`}
                 </div>
                 ${ctrls}
             `;
         }
         if (variant === 'waveform') {
-            const fakeWave = playing ? [25, 58, 42, 84, 65, 92, 48, 76, 38, 62, 74, 40] : [18, 20, 18, 22, 19, 21, 18, 20, 19, 18, 20, 18];
+            const dur = Math.max(0, Number(m?.durationSecs) || 0);
+            const pos = getWidgetLiveMediaPos(m);
+            const pctLbl = dur > 0 ? `%${Math.round((pos / dur) * 100)}` : (playing ? 'Çalıyor' : 'Beklemede');
             return `
-                <div class="w-head"><span class="w-title">${IC.music} Ses Dalgası</span><span class="w-sub">${escHtml(m?.app || 'Medya')}</span></div>
+                <div class="w-head"><span class="w-title">${IC.music} Oynatma Çubuğu</span><span class="w-sub num" data-live-media-pct>${escHtml(m?.app || 'Medya')} · ${pctLbl}</span></div>
                 <div class="med-title">${escHtml(title)}</div>
                 <div class="med-artist" style="margin-bottom:6px;">${escHtml(artist)}</div>
-                ${renderOscilloscopeSvg(fakeWave, 'var(--accent-1)', 260, 34, escHtml(w.id) + 'mw')}
+                ${buildMediaWaveBarsHtml(m)}
                 ${seekBar}
                 ${ctrls}
             `;
@@ -2182,16 +2260,24 @@ function buildWidgetInner(w) {
 
     /* 3. WEATHER (ATMOSPHERIC + FORECAST STRIP + MINIMAL STUDIO) */
     if (w.kind === 'forecast-strip' || (w.kind === 'weather' && variant === 'forecast-strip')) {
-        return renderForecastStripHtml(state.weather, now);
+        return renderForecastStripHtml(state.weather, now, w.size || 'M');
     }
     if (w.kind === 'weather') {
         const wt = state.weather || {};
-        const tempNum = (wt.live && wt.temp != null) ? Math.round(wt.temp) : null;
+        const live = isWeatherLive(wt);
+        const tempNum = (live && wt.temp != null) ? Math.round(wt.temp) : null;
         const temp = tempNum !== null ? `${tempNum}°` : '--°';
-        const city = wt.city || 'Konum Bekleniyor';
-        const sum = wt.summary || 'Veri yenileniyor';
+        const city = getWeatherCity(wt);
+        const sum = wt.summary || (live ? 'Açık' : 'Bağlantı yok veya veri alınamadı');
         const hr = now.getHours();
         const isNight = hr < 6 || hr >= 20;
+        const slots = live ? buildForecastSlots(wt, sum, 6) : [];
+        const offlineRow = !live ? `
+            <div class="w-err-box" style="${variant === 'atmospheric' ? 'background:rgba(15,23,42,0.45);border-color:rgba(255,255,255,0.24);color:#FFF;' : ''}">
+                <span>Çevrimdışı · Güncellenemedi</span>
+                <button class="w-btn primary" style="height:22px;padding:0 8px;font-size:10px;" data-action="refreshWeather">${IC.refresh}<span>Yenile</span></button>
+            </div>
+        ` : '';
         if (variant === 'atmospheric') {
             const isRain = /(yağmur|sağanak|rain|storm|fırtına)/i.test(sum);
             const isSnow = /(kar|snow)/i.test(sum);
@@ -2200,20 +2286,24 @@ function buildWidgetInner(w) {
             const windRaw = wt.windKmh ?? wt.wind;
             const humRaw = wt.humidityPct ?? wt.humidity;
             const atmoPills = [];
-            if (feelsRaw != null && !isNaN(Number(feelsRaw))) {
+            if (live && feelsRaw != null && !isNaN(Number(feelsRaw))) {
                 atmoPills.push(`<span class="weath-atmo-pill">${IC.thermo}<span class="num">His ${Math.round(Number(feelsRaw))}°</span></span>`);
             }
-            if (windRaw != null && String(windRaw).trim() !== '') {
+            if (live && windRaw != null && String(windRaw).trim() !== '') {
                 const wLbl = isNaN(Number(windRaw)) ? escHtml(String(windRaw)) : `${Math.round(Number(windRaw))} km/s`;
                 atmoPills.push(`<span class="weath-atmo-pill">${IC.wind}<span class="num">${wLbl}</span></span>`);
             }
-            if (humRaw != null && !isNaN(Number(humRaw))) {
+            if (live && humRaw != null && !isNaN(Number(humRaw))) {
                 atmoPills.push(`<span class="weath-atmo-pill">${IC.drop}<span class="num">%${Math.round(Number(humRaw))}</span></span>`);
             }
             return `
                 <div class="weath-sky-card ${skyCls}">
-                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;opacity:0.9;">
-                        <span>${escHtml(city)}</span><span>${wt.live ? 'CANLI' : 'HAVA'}</span>
+                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;opacity:0.92;">
+                        <span>${escHtml(city)}</span>
+                        <span style="display:inline-flex;align-items:center;gap:6px;">
+                            <span>${live ? 'CANLI' : 'ÇEVRİMDIŞI'}</span>
+                            <button class="w-ibtn" style="width:20px;height:20px;background:rgba(255,255,255,0.16);border-color:rgba(255,255,255,0.24);color:#FFF;" data-action="refreshWeather" title="Yenile">${IC.refresh}</button>
+                        </span>
                     </div>
                     <div class="weath-hero" style="margin-top:8px;">
                         <div>
@@ -2223,6 +2313,15 @@ function buildWidgetInner(w) {
                         ${weatherIllustrationSvg(sum, isNight)}
                     </div>
                     ${atmoPills.length > 0 ? `<div class="weath-atmo-pills">${atmoPills.join('')}</div>` : ''}
+                    ${w.size === 'L' && slots.length > 0 ? `
+                        <div class="forecast-strip-grid" style="margin-top:10px;">
+                            ${slots.map(s => `<div class="forecast-slot" style="background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.22);color:#FFF;">
+                                <span class="num" style="font-size:9px;font-weight:700;opacity:0.88;">${s.dayTag ? escHtml(s.dayTag) + ' ' : ''}${escHtml(s.label)}</span>
+                                <span style="width:20px;height:20px;display:inline-flex;">${weatherIllustrationSvg(s.summary || sum, Boolean(s.isNight)).replace('class="weath-svg"', 'width="20" height="20"')}</span>
+                                <span class="num" style="font-size:12px;font-weight:800;">${s.temp !== null ? s.temp + '°' : '-'}</span>
+                            </div>`).join('')}
+                        </div>` : ''}
+                    ${offlineRow}
                 </div>
             `;
         }
@@ -2231,7 +2330,13 @@ function buildWidgetInner(w) {
             const norm = Math.max(0, Math.min(1, (tNum + 10) / 55));
             const ang = -125 + norm * 250;
             return `
-                <div class="w-head"><span class="w-title">${IC.sun} Barometre</span><span class="w-sub">${escHtml(city)}</span></div>
+                <div class="w-head">
+                    <span class="w-title">${IC.sun} Barometre</span>
+                    <div style="display:flex;align-items:center;gap:5px;">
+                        <span class="w-sub">${escHtml(city)}</span>
+                        <button class="w-ibtn" style="width:22px;height:22px;" data-action="refreshWeather" title="Yenile">${IC.refresh}</button>
+                    </div>
+                </div>
                 <div style="display:flex;align-items:center;gap:14px;">
                     <svg viewBox="0 0 80 80" width="76" height="76" style="flex-shrink:0;">
                         <circle cx="40" cy="40" r="34" fill="none" stroke="var(--border-rim)" stroke-width="3" stroke-dasharray="150 220" stroke-dashoffset="-15" transform="rotate(140 40 40)"/>
@@ -2240,6 +2345,7 @@ function buildWidgetInner(w) {
                     </svg>
                     <div><div class="weath-temp num" style="font-size:36px;">${temp}</div><div class="w-sub" style="margin-top:3px;">${escHtml(sum)}</div></div>
                 </div>
+                ${offlineRow}
             `;
         }
         if (variant === 'minimal-studio') {
@@ -2252,13 +2358,22 @@ function buildWidgetInner(w) {
                             <div class="w-sub" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(city)} · ${escHtml(sum)}</div>
                         </div>
                     </div>
-                    <span class="w-badge">${wt.live ? 'Canlı' : 'Hazır'}</span>
+                    <div style="display:flex;align-items:center;gap:5px;">
+                        <span class="w-badge">${live ? 'Canlı' : 'Çevrimdışı'}</span>
+                        ${!live ? `<button class="w-ibtn" style="width:22px;height:22px;" data-action="refreshWeather" title="Yenile">${IC.refresh}</button>` : ''}
+                    </div>
                 </div>
             `;
         }
         if (variant === 'telemetry') {
             return `
-                <div class="w-head"><span class="w-title">${IC.sun} Hava Telemetri</span><span class="w-badge">${wt.live ? 'Canlı' : 'Çevrimdışı'}</span></div>
+                <div class="w-head">
+                    <span class="w-title">${IC.sun} Hava Telemetri</span>
+                    <div style="display:flex;align-items:center;gap:5px;">
+                        <span class="w-badge">${live ? 'Canlı' : 'Çevrimdışı'}</span>
+                        <button class="w-ibtn" style="width:22px;height:22px;" data-action="refreshWeather" title="Yenile">${IC.refresh}</button>
+                    </div>
+                </div>
                 <div class="weath-hero">
                     <div>
                         <div class="weath-temp num">${temp}</div>
@@ -2270,10 +2385,25 @@ function buildWidgetInner(w) {
                     <div class="weath-cell"><div class="w-sub">Durum</div><div style="font-weight:700;margin-top:2px;">${escHtml(sum)}</div></div>
                     <div class="weath-cell"><div class="w-sub">Tarih</div><div style="font-weight:700;margin-top:2px;" class="num">${escHtml(state.shortDate || '')}</div></div>
                 </div>
+                ${slots.length > 0 ? `
+                    <div class="forecast-strip-grid">
+                        ${slots.map(s => `<div class="forecast-slot">
+                            <span class="num w-sub" style="font-size:9px;font-weight:700;">${s.dayTag ? escHtml(s.dayTag) + ' ' : ''}${escHtml(s.label)}</span>
+                            <span style="width:20px;height:20px;display:inline-flex;">${weatherIllustrationSvg(s.summary || sum, Boolean(s.isNight)).replace('class="weath-svg"', 'width="20" height="20"')}</span>
+                            <span class="num" style="font-size:12px;font-weight:800;">${s.temp !== null ? s.temp + '°' : '-'}</span>
+                        </div>`).join('')}
+                    </div>` : ''}
+                ${offlineRow}
             `;
         }
         return `
-            <div class="w-head"><span class="w-title">${IC.sun} Hava Durumu</span><span class="w-sub">${escHtml(city)}</span></div>
+            <div class="w-head">
+                <span class="w-title">${IC.sun} Hava Durumu</span>
+                <div style="display:flex;align-items:center;gap:5px;">
+                    <span class="w-sub">${escHtml(city)}</span>
+                    <button class="w-ibtn" style="width:22px;height:22px;" data-action="refreshWeather" title="Yenile">${IC.refresh}</button>
+                </div>
+            </div>
             <div class="weath-hero">
                 <div>
                     <div class="weath-temp num">${temp}</div>
@@ -2281,58 +2411,86 @@ function buildWidgetInner(w) {
                 </div>
                 ${weatherIllustrationSvg(sum, isNight)}
             </div>
+            ${offlineRow}
         `;
     }
 
     /* 4. AI QUOTA STUDIO */
     if (w.kind === 'ai-quota') {
-        const snaps = state.aiSnapshots || [];
+        const snaps = Array.isArray(state.aiSnapshots) ? state.aiSnapshots : [];
         const colorOf = p => p === 'openai' ? '#10B981' : (p === 'gemini' ? '#38BDF8' : '#F59E0B');
         const emblemOf = p => p === 'openai' ? IC.openai : (p === 'gemini' ? IC.gemini : IC.claude);
-        const list = snaps.length > 0 ? snaps : [
-            { provider: 'openai', displayName: 'ChatGPT', planName: 'Plus', sourceBadge: 'Sayaç', remainingPercent: 100, primaryLabel: '0 / 80', secondaryLabel: 'Hazır' },
-            { provider: 'gemini', displayName: 'Gemini', planName: 'Pro', sourceBadge: 'Sayaç', remainingPercent: 100, primaryLabel: '0 / 100', secondaryLabel: 'Hazır' },
-            { provider: 'claude', displayName: 'Claude', planName: 'Pro', sourceBadge: 'Sayaç', remainingPercent: 100, primaryLabel: '0 / 45', secondaryLabel: 'Hazır' }
-        ];
+        const headerCtrls = `
+            <div style="display:flex;gap:4px;">
+                <button class="w-ibtn" style="width:22px;height:22px;" data-action="refreshAiQuota" title="Yenile">${IC.refresh}</button>
+                <button class="w-ibtn" style="width:22px;height:22px;" data-action="openWidgetSettings" title="API & Plan Ayarları">${IC.sliders}</button>
+            </div>
+        `;
+        if (snaps.length === 0) {
+            return `
+                <div class="w-head"><span class="w-title">${IC.spark} AI Kota Stüdyosu</span>${headerCtrls}</div>
+                <div class="w-err-box" style="background:var(--bg-card);border-color:var(--border-subtle);">
+                    <span>Kota & CLI log verisi taranıyor</span>
+                    <button class="w-btn primary" style="height:22px;padding:0 8px;font-size:10px;" data-action="refreshAiQuota">${IC.refresh}<span>Tara</span></button>
+                </div>
+            `;
+        }
         if (variant === 'rings') {
             return `
                 <div class="w-head">
                     <span class="w-title">${IC.spark} AI Kota Stüdyosu</span>
-                    <button class="w-ibtn" style="width:22px;height:22px;" data-action="refreshAiQuota" title="Yenile">${IC.refresh}</button>
+                    ${headerCtrls}
                 </div>
                 <div class="rings-grid">
-                    ${list.map(s => buildRingSvg(s.remainingPercent, colorOf(s.provider), s.displayName, emblemOf(s.provider))).join('')}
+                    ${snaps.map(s => {
+                        const col = colorOf(s.provider);
+                        const isConnectedOnly = s.sourceBadge === 'API Bağlı';
+                        const pct = Math.max(0, Math.min(100, Number(s.remainingPercent ?? 0)));
+                        const subText = isConnectedOnly ? 'API Bağlı' : (s.primaryLabel || s.sourceBadge || '');
+                        return `<div style="display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;">
+                            ${buildRingSvg(pct, col, s.displayName, emblemOf(s.provider), false, isConnectedOnly ? 'Bağlı' : null)}
+                            <div class="w-sub num" style="font-size:9.5px;max-width:94px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(s.secondaryLabel || subText)}">${escHtml(subText)}</div>
+                            ${s.sourceBadge === 'Sayaç' ? `<button class="w-btn" style="height:19px;padding:0 6px;font-size:9px;" data-action="bumpAiManualUsage" data-provider="${escHtml(s.provider)}" title="+1 İstem">+1</button>` : ''}
+                        </div>`;
+                    }).join('')}
                 </div>
             `;
         }
         return `
             <div class="w-head">
                 <span class="w-title">${IC.spark} AI Kota Stüdyosu</span>
-                <div style="display:flex;gap:4px;">
-                    <button class="w-ibtn" style="width:22px;height:22px;" data-action="refreshAiQuota" title="Yenile">${IC.refresh}</button>
-                    <button class="w-ibtn" style="width:22px;height:22px;" data-action="openWidgetSettings" title="API & Plan Ayarları">${IC.sliders}</button>
-                </div>
+                ${headerCtrls}
             </div>
             <div class="ai-list">
-                ${list.map(s => {
+                ${snaps.map(s => {
                     const col = colorOf(s.provider);
-                    const pct = Math.max(0, Math.min(100, Number(s.remainingPercent ?? 100)));
+                    const badge = s.sourceBadge || 'Sayaç';
+                    const isConnectedOnly = badge === 'API Bağlı';
+                    const isCli = badge === 'CLI Log';
+                    const pct = Math.max(0, Math.min(100, Number(s.remainingPercent ?? 0)));
+                    const showManualBump = badge === 'Sayaç';
                     return `<div class="ai-row">
                         <div class="ai-emblem">${emblemOf(s.provider)}</div>
                         <div style="flex:1;min-width:0;">
                             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
                                 <span style="font-size:12px;font-weight:700;">${escHtml(s.displayName)} <span style="font-size:10px;color:var(--text-2);font-weight:500;">${escHtml(s.planName || '')}</span></span>
-                                <span style="font-size:10.5px;font-weight:800;color:${col};" class="num">${pct}%</span>
+                                ${isConnectedOnly
+                                    ? `<span class="w-badge" style="color:${col};border-color:${col}55;background:${col}18;">API Bağlı</span>`
+                                    : `<span style="font-size:10.5px;font-weight:800;color:${col};" class="num">${pct}%</span>`
+                                }
                             </div>
-                            <div style="display:flex;align-items:center;justify-content:space-between;font-size:10px;color:var(--text-2);margin-top:1px;">
-                                <span class="num">${escHtml(s.primaryLabel || '')}</span>
-                                <span>${escHtml(s.sourceBadge || 'Sayaç')}</span>
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;color:var(--text-2);margin-top:2px;">
+                                <span class="num" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(s.primaryLabel || '')}</span>
+                                <span style="flex-shrink:0;">${escHtml(isCli && s.tokensToday ? `${badge} · ${s.secondaryLabel || ''}` : badge)}</span>
                             </div>
-                            <div class="ai-bar"><div class="ai-fill" style="width:${pct}%;background:${col};"></div></div>
+                            ${isConnectedOnly
+                                ? `<div style="font-size:9.5px;color:var(--text-2);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(s.secondaryLabel || 'Canlı kota uç noktası yok')}</div>`
+                                : `<div class="ai-bar"><div class="ai-fill" style="width:${pct}%;background:${col};"></div></div>`
+                            }
                         </div>
-                        <div style="display:flex;gap:3px;">
+                        ${showManualBump ? `<div style="display:flex;gap:3px;">
                             <button class="w-btn" style="height:22px;padding:0 7px;font-size:10px;" data-action="bumpAiManualUsage" data-provider="${escHtml(s.provider)}" title="+1 İstem">+1</button>
-                        </div>
+                        </div>` : ''}
                     </div>`;
                 }).join('')}
             </div>
@@ -2348,23 +2506,26 @@ function buildWidgetInner(w) {
             items.push({
                 name: chg ? 'PC · Şarj' : 'Bilgisayar',
                 pct,
+                hasBattery: true,
                 col: chg ? '#34D399' : (pct <= 20 ? '#FB7185' : 'var(--accent-1)'),
                 icon: IC.laptop,
                 charging: chg
             });
         }
         (state.btDevices || []).slice(0, 3).forEach(d => {
-            const pct = d.hasBattery === false ? 100 : (d.percent ?? 0);
+            const hasBat = d.hasBattery !== false && d.percent != null;
+            const pct = hasBat ? Math.max(0, Math.min(100, Number(d.percent) || 0)) : null;
             items.push({
                 name: d.name || 'Bluetooth',
                 pct,
-                col: pct <= 20 ? '#FB7185' : '#38BDF8',
+                hasBattery: hasBat,
+                col: hasBat ? (pct <= 20 ? '#FB7185' : '#38BDF8') : '#38BDF8',
                 icon: btDeviceIcon(d.category),
                 charging: false
             });
         });
         if (items.length === 0) {
-            items.push({ name: 'AC Güç', pct: 100, col: '#34D399', icon: IC.bolt, charging: true });
+            items.push({ name: 'AC Güç', pct: 100, hasBattery: true, col: '#34D399', icon: IC.bolt, charging: true });
         }
         if (variant === 'bars') {
             return `
@@ -2373,27 +2534,36 @@ function buildWidgetInner(w) {
                     ${items.map(it => `<div>
                         <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;margin-bottom:4px;">
                             <span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;"><span style="width:13px;height:13px;color:${it.col};">${it.icon}</span>${escHtml(it.name)}</span>
-                            <span class="num" style="font-weight:700;">${it.pct}%</span>
+                            ${it.hasBattery
+                                ? `<span class="num" style="font-weight:700;">${it.pct}%</span>`
+                                : `<span class="w-badge">Bağlı</span>`
+                            }
                         </div>
-                        <div class="bar-track"><div class="bar-fill" style="width:${it.pct}%;background:${it.col};"></div></div>
+                        ${it.hasBattery
+                            ? `<div class="bar-track"><div class="bar-fill" style="width:${it.pct}%;background:${it.col};"></div></div>`
+                            : `<div class="w-sub" style="font-size:10px;">Pil seviyesi raporlanmıyor</div>`
+                        }
                     </div>`).join('')}
                 </div>
             `;
         }
         return `
             <div class="w-head"><span class="w-title">${IC.battery} Pil & Bluetooth</span><span class="w-sub">${items.length} cihaz</span></div>
-            <div class="rings-grid">${items.map(it => buildRingSvg(it.pct, it.col, it.name, it.icon, it.charging)).join('')}</div>
+            <div class="rings-grid">${items.map(it => buildRingSvg(it.pct ?? 0, it.col, it.name, it.icon, it.charging, it.hasBattery ? null : 'Bağlı')).join('')}</div>
         `;
     }
 
     /* 6. SYSTEM TELEMETRY (COCKPIT + OSCILLOSCOPE + RINGS + SPARK) */
-    if (w.kind === 'system') {
+    if (w.kind === 'system' || w.kind === 'storage-net') {
+        const effVar = w.kind === 'storage-net' ? 'cockpit' : variant;
         const m = state.metrics || {};
         const cpu = Math.round(m.cpu || 0), ram = Math.round(m.ramPct || 0);
         const rx = Number(m.rxKbps || 0), tx = Number(m.txKbps || 0);
-        const fmtNet = k => k >= 1024 ? `${(k / 1024).toFixed(1)} MB/s` : `${Math.round(k)} KB/s`;
-        const netLbl = fmtNet(rx);
-        if (variant === 'cockpit') {
+        const downMbps = m.netDownMbps != null ? Number(m.netDownMbps) : (rx / 125);
+        const upMbps = m.netUpMbps != null ? Number(m.netUpMbps) : (tx / 125);
+        const fmtMbps = v => `${(Number.isFinite(v) ? Math.max(0, v) : 0).toFixed(v >= 10 ? 1 : 2)} Mbps`;
+        const netLbl = `↓ ${fmtMbps(downMbps)}`;
+        if (effVar === 'cockpit') {
             const disks = (state.disks || []).slice(0, 2);
             return `
                 <div class="w-head">
@@ -2402,14 +2572,14 @@ function buildWidgetInner(w) {
                 </div>
                 <div class="cockpit-top">
                     <div class="cockpit-gauge">
-                        ${buildRadialGaugeSvg(cpu, 'var(--accent-1)', 'CPU')}
+                        ${buildRadialGaugeSvg(cpu, 'var(--accent-1)')}
                         <div style="min-width:0;">
                             <div class="w-sub" style="font-size:10px;">İşlemci</div>
                             <div class="num" style="font-size:14px;font-weight:800;">${cpu}%</div>
                         </div>
                     </div>
                     <div class="cockpit-gauge">
-                        ${buildRadialGaugeSvg(ram, 'var(--accent-2)', 'RAM')}
+                        ${buildRadialGaugeSvg(ram, 'var(--accent-2)')}
                         <div style="min-width:0;">
                             <div class="w-sub" style="font-size:10px;">Bellek</div>
                             <div class="num" style="font-size:14px;font-weight:800;">${m.ramUsed ?? 0} GB</div>
@@ -2417,12 +2587,12 @@ function buildWidgetInner(w) {
                     </div>
                 </div>
                 <div style="margin-top:8px;">
-                    ${buildSparklineSvg(m.cpuHist, 'var(--accent-1)', w.id + 'ck')}
+                    ${AC.buildSparklineSvg(m.cpuHist, { color: 'var(--accent-1)', gradId: `${safeId}_ck`, width: 160, height: 34, fixedMax: 100 })}
                 </div>
                 <div class="cockpit-net-row">
                     <span class="w-sub" style="font-weight:700;">Ağ</span>
-                    <span class="mono" style="color:var(--accent-1);font-weight:700;">↓ ${fmtNet(rx)}</span>
-                    <span class="mono" style="color:var(--accent-2);font-weight:700;">↑ ${fmtNet(tx)}</span>
+                    <span class="mono" style="color:var(--accent-1);font-weight:700;">↓ ${fmtMbps(downMbps)}</span>
+                    <span class="mono" style="color:var(--accent-2);font-weight:700;">↑ ${fmtMbps(upMbps)}</span>
                 </div>
                 ${disks.length > 0 ? `
                     <div class="cockpit-disks">
@@ -2440,33 +2610,37 @@ function buildWidgetInner(w) {
                 ` : ''}
             `;
         }
-        if (variant === 'oscilloscope') {
+        if (effVar === 'oscilloscope') {
             return `
                 <div class="w-head"><span class="w-title">${IC.cpu} OSİLOSKOP</span><span class="mono w-sub">CPU ${cpu}% · RAM ${ram}%</span></div>
                 <div style="display:flex;flex-direction:column;gap:6px;">
                     <div>
                         <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-2);margin-bottom:2px;"><span>CPU Yükü</span><span class="mono" style="color:var(--accent-1);font-weight:700;">${cpu}%</span></div>
-                        ${renderOscilloscopeSvg(m.cpuHist, 'var(--accent-1)', 260, 32, w.id + 'oc')}
+                        ${AC.buildSparklineSvg(m.cpuHist, { color: 'var(--accent-1)', gradId: `${safeId}_oc`, width: 260, height: 32, fixedMax: 100, showGrid: true, strokeWidth: 2 })}
                     </div>
                     <div>
                         <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--text-2);margin-bottom:2px;"><span>Bellek (${m.ramUsed ?? 0}/${m.ramTotal ?? 0} GB)</span><span class="mono" style="color:var(--accent-2);font-weight:700;">${ram}%</span></div>
-                        ${renderOscilloscopeSvg(m.ramHist, 'var(--accent-2)', 260, 32, w.id + 'or')}
+                        ${AC.buildSparklineSvg(m.ramHist, { color: 'var(--accent-2)', gradId: `${safeId}_or`, width: 260, height: 32, fixedMax: 100, showGrid: true, strokeWidth: 2 })}
                     </div>
                 </div>
             `;
         }
-        if (variant === 'spark') {
+        if (effVar === 'spark') {
             return `
                 <div class="w-head"><span class="w-title">${IC.cpu} Canlı Telemetri</span><span class="mono w-sub">${netLbl}</span></div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
                     <div>
                         <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;"><span class="w-sub">CPU</span><span class="num" style="font-weight:800;">${cpu}%</span></div>
-                        ${buildSparklineSvg(m.cpuHist, '#38BDF8', w.id + 'c')}
+                        ${AC.buildSparklineSvg(m.cpuHist, { color: '#38BDF8', gradId: `${safeId}_c`, width: 132, height: 34, fixedMax: 100 })}
                     </div>
                     <div>
                         <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;"><span class="w-sub">RAM</span><span class="num" style="font-weight:800;">${ram}%</span></div>
-                        ${buildSparklineSvg(m.ramHist, '#818CF8', w.id + 'r')}
+                        ${AC.buildSparklineSvg(m.ramHist, { color: '#818CF8', gradId: `${safeId}_r`, width: 132, height: 34, fixedMax: 100 })}
                     </div>
+                </div>
+                <div class="cockpit-net-row" style="margin-top:8px;">
+                    <span class="mono" style="color:var(--accent-1);font-weight:700;">↓ ${fmtMbps(downMbps)}</span>
+                    <span class="mono" style="color:var(--accent-2);font-weight:700;">↑ ${fmtMbps(upMbps)}</span>
                 </div>
             `;
         }
@@ -2475,17 +2649,21 @@ function buildWidgetInner(w) {
             <div class="rings-grid">
                 ${buildRingSvg(cpu, '#38BDF8', 'CPU', null)}
                 ${buildRingSvg(ram, '#818CF8', 'RAM', null)}
-                ${buildRingSvg(Math.min(100, Math.round(rx / 120)), '#34D399', 'Ağ', null)}
+                ${buildRingSvg(Math.min(100, Math.round(downMbps)), '#34D399', 'Ağ', null)}
             </div>
         `;
     }
 
-    /* 7. CALENDAR */
+    /* 7. CALENDAR (INTERACTIVE MONTH + INLINE AGENDA NOTES) */
     if (w.kind === 'calendar') {
+        const calSt = getCalViewState(w.id, now);
         const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const note = state.agendaNotes?.[todayKey] || '';
+        const selKey = calSt.selectedDateKey || todayKey;
+        const selNote = state.agendaNotes?.[selKey] || '';
+        const widAttr = escHtml(w.id);
         if (variant === 'month') {
-            const yr = now.getFullYear(), mo = now.getMonth();
+            const yr = calSt.year, mo = calSt.month;
+            const isCurMonth = yr === now.getFullYear() && mo === now.getMonth();
             const firstDow = (new Date(yr, mo, 1).getDay() + 6) % 7;
             const daysInMo = new Date(yr, mo + 1, 0).getDate();
             const prevDays = new Date(yr, mo, 0).getDate();
@@ -2494,28 +2672,60 @@ function buildWidgetInner(w) {
             for (let d = 1; d <= daysInMo; d++) {
                 const dk = `${yr}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
                 const hasNote = Boolean(state.agendaNotes?.[dk]);
-                const isToday = d === now.getDate();
-                cells.push(`<div class="cal-m-cell num ${isToday ? 'today' : ''} ${hasNote ? 'note' : ''}">${d}</div>`);
+                const isToday = dk === todayKey;
+                const isSel = dk === selKey;
+                cells.push(`<button type="button" class="cal-m-cell num ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''} ${hasNote ? 'note' : ''}" data-action="calSelectDay" data-wid="${widAttr}" data-date="${escHtml(dk)}" style="background-color:${isToday || isSel ? '' : 'transparent'};color:inherit;font-family:inherit;">${d}</button>`);
             }
             let nextD = 1;
             while (cells.length % 7 !== 0) cells.push(`<div class="cal-m-cell muted num">${nextD++}</div>`);
             return `
-                <div class="w-head"><span class="w-title">${IC.calendar} ${escHtml(months[mo])} ${yr}</span><span class="w-sub">${now.getDate()}</span></div>
+                <div class="w-head">
+                    <span class="w-title">${IC.calendar} ${escHtml(months[mo])} ${yr}</span>
+                    <div style="display:flex;align-items:center;gap:4px;">
+                        ${!isCurMonth ? `<button class="w-btn" style="height:21px;padding:0 6px;font-size:9.5px;" data-action="calToday" data-wid="${widAttr}">Bugün</button>` : ''}
+                        <button class="cal-nav-btn" data-action="calPrevMonth" data-wid="${widAttr}" title="Önceki Ay">‹</button>
+                        <button class="cal-nav-btn" data-action="calNextMonth" data-wid="${widAttr}" title="Sonraki Ay">›</button>
+                    </div>
+                </div>
                 <div class="cal-month-grid">
                     ${['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'].map(d => `<div class="cal-m-dow">${d}</div>`).join('')}
                     ${cells.join('')}
                 </div>
+                <div class="cal-note-box">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;">
+                        <span class="mono w-sub">${escHtml(selKey)}</span>
+                        <span class="w-sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${selNote ? escHtml(selNote) : 'Not yok'}</span>
+                    </div>
+                    <div class="cal-note-row">
+                        <input class="cal-note-inp" id="calNoteInp-${safeId}" data-wid="${widAttr}" data-date="${escHtml(selKey)}" value="${escHtml(selNote)}" placeholder="${escHtml(selKey)} için not..."/>
+                        <button class="w-btn primary" style="height:25px;padding:0 8px;font-size:10px;" data-action="saveCalNote" data-wid="${widAttr}" data-date="${escHtml(selKey)}">Kaydet</button>
+                    </div>
+                </div>
             `;
         }
         return `
-            <div class="w-head"><span class="w-title">${IC.calendar} Takvim</span><span class="w-sub">${escHtml(months[now.getMonth()])} ${now.getFullYear()}</span></div>
+            <div class="w-head">
+                <span class="w-title">${IC.calendar} Takvim</span>
+                <div style="display:flex;align-items:center;gap:5px;">
+                    <span class="w-sub">${escHtml(months[now.getMonth()])} ${now.getFullYear()}</span>
+                    <button class="w-ibtn" style="width:22px;height:22px;" data-action="calToggleNoteEdit" data-wid="${widAttr}" title="Günün Notunu Düzenle">${IC.sliders}</button>
+                </div>
+            </div>
             <div style="display:flex;align-items:center;gap:14px;">
                 <div class="cal-day-num num">${now.getDate()}</div>
                 <div style="flex:1;min-width:0;">
                     <div style="font-size:14px;font-weight:700;">${escHtml(days[now.getDay()])}</div>
-                    <div class="w-sub" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${note ? escHtml(note) : 'Bugün için plan notu yok'}</div>
+                    <div class="w-sub" style="margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${selNote ? escHtml(selNote) : 'Bugün için plan notu yok'}</div>
                 </div>
             </div>
+            ${calSt.editingNote ? `
+                <div class="cal-note-box">
+                    <div class="cal-note-row">
+                        <input class="cal-note-inp" id="calNoteInp-${safeId}" data-wid="${widAttr}" data-date="${escHtml(todayKey)}" value="${escHtml(selNote)}" placeholder="Bugün için plan notu..."/>
+                        <button class="w-btn primary" style="height:25px;padding:0 8px;font-size:10px;" data-action="saveCalNote" data-wid="${widAttr}" data-date="${escHtml(todayKey)}">Kaydet</button>
+                    </div>
+                </div>
+            ` : ''}
         `;
     }
 
@@ -2591,7 +2801,7 @@ function buildWidgetInner(w) {
                 </div>
             </div>
             <div class="td-inp-row">
-                <input class="td-inp" id="tdInp-${escHtml(w.id)}" data-wid="${escHtml(w.id)}" placeholder="Yeni görev ekle..."/>
+                <input class="td-inp" id="tdInp-${safeId}" data-wid="${escHtml(w.id)}" placeholder="Yeni görev ekle..."/>
                 <button class="w-btn primary" data-action="submitTodo" data-wid="${escHtml(w.id)}">Ekle</button>
             </div>
             <div class="td-list">
@@ -2609,6 +2819,8 @@ function buildWidgetInner(w) {
     /* 12. MARKET & INLINE CURRENCY CONVERTER */
     if (w.kind === 'market' || w.kind === 'currency-ticker') {
         const mk = state.market || {};
+        const convSt = getMarketConvState(w.id);
+        const mkValid = mk.valid !== false && (Number(mk.usdTry) > 0 || Number(mk.eurTry) > 0 || Number(mk.btcUsd) > 0);
         const btcChg = Number(mk.btcChange24h || 0);
         const chgLbl = mk.btcUsd ? `${btcChg >= 0 ? '+' : ''}${btcChg.toFixed(1)}%` : '';
         const rows = [
@@ -2616,95 +2828,70 @@ function buildWidgetInner(w) {
             { k: 'EUR/TRY', v: mk.eurTry ? mk.eurTry.toFixed(2) + ' ₺' : '--', sub: '' },
             { k: 'BTC', v: mk.btcUsd ? '$' + Math.round(mk.btcUsd).toLocaleString('tr-TR') : '--', sub: chgLbl }
         ];
-        const convVal = computeMarketConversion(mk);
+        const convVal = computeMarketConversion(mk, convSt);
+        const widAttr = escHtml(w.id);
         return `
             <div class="w-head">
                 <span class="w-title">${IC.chart} Piyasa & Döviz</span>
                 <div style="display:flex;align-items:center;gap:5px;">
-                    ${mk.updatedAtHhmm ? `<span class="num w-sub" style="font-size:9.5px;">${escHtml(mk.updatedAtHhmm)}</span>` : ''}
+                    ${mk.updatedAtHhmm ? `<span class="num w-sub" style="font-size:9.5px;${!mkValid ? 'color:var(--warning);font-weight:700;' : ''}">${escHtml(mk.updatedAtHhmm)}</span>` : ''}
                     <button class="w-ibtn" style="width:22px;height:22px;" data-action="refreshMarket" title="Yenile">${IC.refresh}</button>
                 </div>
             </div>
-            <div class="mkt-grid">
-                ${rows.map(r => `<div class="mkt-chip">
-                    <div class="w-sub" style="font-size:9.5px;display:flex;justify-content:space-between;"><span>${r.k}</span>${r.sub ? `<span class="num" style="color:${btcChg>=0?'#10B981':'#FB7185'};font-weight:700;">${r.sub}</span>` : ''}</div>
-                    <div class="num" style="font-size:13px;font-weight:800;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${r.v}</div>
-                </div>`).join('')}
-            </div>
-            <div class="mkt-conv">
-                <input class="mkt-conv-inp num" id="mktAmt-${escHtml(w.id)}" data-wid="${escHtml(w.id)}" value="${escHtml(marketConvState.amount)}" inputmode="decimal"/>
-                <select class="mkt-conv-sel" id="mktPair-${escHtml(w.id)}" data-wid="${escHtml(w.id)}">
-                    <option value="usd-try" ${marketConvState.pair==='usd-try'?'selected':''}>USD→TRY</option>
-                    <option value="eur-try" ${marketConvState.pair==='eur-try'?'selected':''}>EUR→TRY</option>
-                    <option value="try-usd" ${marketConvState.pair==='try-usd'?'selected':''}>TRY→USD</option>
-                    <option value="try-eur" ${marketConvState.pair==='try-eur'?'selected':''}>TRY→EUR</option>
-                    <option value="btc-usd" ${marketConvState.pair==='btc-usd'?'selected':''}>BTC→USD</option>
-                </select>
-                <span class="num" id="mktOut-${escHtml(w.id)}" style="margin-left:auto;font-size:12px;font-weight:800;color:var(--accent-1);">${escHtml(convVal)}</span>
-            </div>
+            ${!mkValid ? `
+                <div class="w-err-box">
+                    <span>${escHtml(mk.updatedAtHhmm || 'Çevrimdışı / Hız Sınırı')}</span>
+                    <button class="w-btn primary" style="height:22px;padding:0 8px;font-size:10px;" data-action="refreshMarket">${IC.refresh}<span>Tekrar Dene</span></button>
+                </div>
+            ` : `
+                <div class="mkt-grid">
+                    ${rows.map(r => `<div class="mkt-chip">
+                        <div class="w-sub" style="font-size:9.5px;display:flex;justify-content:space-between;"><span>${escHtml(r.k)}</span>${r.sub ? `<span class="num" style="color:${btcChg>=0?'#10B981':'#FB7185'};font-weight:700;">${escHtml(r.sub)}</span>` : ''}</div>
+                        <div class="num" style="font-size:13px;font-weight:800;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(r.v)}</div>
+                    </div>`).join('')}
+                </div>
+                <div class="mkt-conv">
+                    <input class="mkt-conv-inp num" id="mktAmt-${safeId}" data-wid="${widAttr}" value="${escHtml(convSt.amount)}" inputmode="decimal"/>
+                    <select class="mkt-conv-sel" id="mktPair-${safeId}" data-wid="${widAttr}">
+                        <option value="usd-try" ${convSt.pair==='usd-try'?'selected':''}>USD→TRY</option>
+                        <option value="eur-try" ${convSt.pair==='eur-try'?'selected':''}>EUR→TRY</option>
+                        <option value="try-usd" ${convSt.pair==='try-usd'?'selected':''}>TRY→USD</option>
+                        <option value="try-eur" ${convSt.pair==='try-eur'?'selected':''}>TRY→EUR</option>
+                        <option value="btc-usd" ${convSt.pair==='btc-usd'?'selected':''}>BTC→USD</option>
+                    </select>
+                    <span class="num" id="mktOut-${safeId}" style="margin-left:auto;font-size:12px;font-weight:800;color:var(--accent-1);">${escHtml(convVal)}</span>
+                </div>
+            `}
         `;
     }
 
-    /* 13. COUNTDOWN */
+    /* 13. COUNTDOWN (PER-WIDGET CONFIG) */
     if (w.kind === 'countdown') {
-        const cd = state.countdown || { title: 'Hedef', targetDate: '2026-12-31' };
-        const diffDays = Math.max(0, Math.ceil((new Date(cd.targetDate + 'T00:00:00') - now) / 86400000));
+        const cdTitle = w.countdownTitle || state.countdown?.title || 'Hedef';
+        const cdDate = w.countdownDate || state.countdown?.targetDate || '2026-12-31';
+        const isEditing = Boolean(countdownEditMap[w.id]);
+        const diffDays = Math.max(0, Math.ceil((new Date(cdDate + 'T00:00:00') - now) / 86400000));
+        const widAttr = escHtml(w.id);
         return `
             <div class="w-head">
                 <span class="w-title">${IC.flag} Geri Sayım</span>
-                <button class="w-ibtn" style="width:22px;height:22px;" data-action="toggleCountdownEdit" title="Düzenle">${IC.sliders}</button>
+                <button class="w-ibtn" style="width:22px;height:22px;" data-action="toggleCountdownEdit" data-wid="${widAttr}" title="Düzenle">${IC.sliders}</button>
             </div>
-            ${countdownEditOpen ? `
+            ${isEditing ? `
                 <div style="display:flex;flex-direction:column;gap:6px;">
-                    <input class="td-inp" id="cdTitle" value="${escHtml(cd.title)}"/>
-                    <input class="td-inp" id="cdDate" type="date" value="${escHtml(cd.targetDate)}"/>
-                    <button class="w-btn primary" data-action="saveCountdown">Kaydet</button>
+                    <input class="td-inp cd-inp" id="cdTitle-${safeId}" data-wid="${widAttr}" value="${escHtml(cdTitle)}" placeholder="Hedef başlığı..."/>
+                    <input class="td-inp cd-inp" id="cdDate-${safeId}" data-wid="${widAttr}" type="date" value="${escHtml(cdDate)}"/>
+                    <button class="w-btn primary" data-action="saveCountdown" data-wid="${widAttr}">Kaydet</button>
                 </div>
             ` : `
                 <div style="display:flex;align-items:baseline;gap:10px;">
                     <div style="font-size:42px;font-weight:800;color:var(--accent-1);line-height:1;" class="num">${isNaN(diffDays) ? 0 : diffDays}</div>
                     <div>
                         <div style="font-size:13px;font-weight:700;">gün kaldı</div>
-                        <div class="w-sub">${escHtml(cd.title)} · ${escHtml(cd.targetDate)}</div>
+                        <div class="w-sub">${escHtml(cdTitle)} · ${escHtml(cdDate)}</div>
                     </div>
                 </div>
             `}
-        `;
-    }
-
-    /* 14. STORAGE & NET */
-    if (w.kind === 'storage-net') {
-        const disks = (state.disks || []).slice(0, 3);
-        return `
-            <div class="w-head">
-                <span class="w-title">${IC.disk} Disk & Depolama</span>
-                <button class="w-ibtn" style="width:22px;height:22px;" data-action="refreshLocalAi">${IC.refresh}</button>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:8px;">
-                ${disks.length === 0 ? `<div class="w-sub">Diskler taranıyor...</div>` : disks.map(d => {
-                    const pct = Math.round(d.usedPercent || 0);
-                    return `<div>
-                        <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px;">
-                            <span style="font-weight:700;">${escHtml(d.drive)}</span>
-                            <span class="num w-sub">${(d.freeGb || 0).toFixed(0)} GB boş · ${pct}%</span>
-                        </div>
-                        <div class="bar-track"><div class="bar-fill" style="width:${pct}%;${pct > 88 ? 'background:#FB7185;' : ''}"></div></div>
-                    </div>`;
-                }).join('')}
-            </div>
-        `;
-    }
-
-    /* 15. QUOTE */
-    if (w.kind === 'quote') {
-        const q = QUOTES_TR[(now.getDate() + quoteOffset) % QUOTES_TR.length];
-        return `
-            <div class="w-head">
-                <span class="w-title">${IC.quote} İlham</span>
-                <button class="w-ibtn" style="width:22px;height:22px;" data-action="nextQuote" title="Sonraki Söz">${IC.refresh}</button>
-            </div>
-            <div class="quote-body">“${escHtml(q.text)}”</div>
-            <div class="w-sub" style="margin-top:8px;font-weight:600;">— ${escHtml(q.author)}</div>
         `;
     }
 
@@ -2830,7 +3017,7 @@ function buildWidgetInner(w) {
 
     /* 19. PHOTO FRAME */
     if (w.kind === 'photo-frame') {
-        const uri = sanitizeImageDataUri(state.widgetPhotos?.[w.id]);
+        const uri = resolveWidgetPhoto(w.id);
         const frameCls = variant === 'polaroid' ? 'polaroid' : ((variant === 'gallery-mat' || variant === 'gallery') ? 'gallery-mat' : '');
         return `
             <div class="w-head"><span class="w-title">${IC.photo} Fotoğraf</span><button class="w-btn" style="height:22px;font-size:10px;" data-action="pickWidgetPhoto" data-wid="${escHtml(w.id)}">Değiştir</button></div>
@@ -2885,7 +3072,7 @@ function buildWidgetInner(w) {
         `;
     }
 
-    return `<div class="w-sub">${escHtml(w.kind)}</div>`;
+    return `<div class="w-head"><span class="w-title">${escHtml(KIND_LABELS[w.kind] || w.kind)}</span></div><div class="w-sub">Bu widget türü kullanımdan kaldırıldı</div>`;
 }
 
 function launchPinnedIndex(idx) {
@@ -2907,18 +3094,40 @@ function flushWidgetNote(id, txt) {
     saveWidgetNote(id, txt);
 }
 function submitTodo(wid) {
-    const el = document.getElementById('tdInp-' + wid);
+    const el = document.getElementById('tdInp-' + safeDomId(wid));
     if (!el) return;
     const txt = el.value.trim();
     if (!txt) return;
     el.value = '';
     send('addTodo', { text: txt });
 }
-function saveCountdownForm() {
-    const title = document.getElementById('cdTitle')?.value?.trim() || 'Hedef';
-    const targetDate = document.getElementById('cdDate')?.value || '2026-12-31';
-    countdownEditOpen = false;
-    send('saveCountdown', { title, targetDate });
+function saveCountdownForm(wid) {
+    if (!wid) return;
+    const safeId = safeDomId(wid);
+    const title = document.getElementById('cdTitle-' + safeId)?.value?.trim() || 'Hedef';
+    const date = document.getElementById('cdDate-' + safeId)?.value || '2026-12-31';
+    countdownEditMap[wid] = false;
+    const w = (state?.widgets || []).find(x => x.id === wid);
+    if (w) {
+        w.countdownTitle = title;
+        w.countdownDate = date;
+    }
+    send('setCountdownConfig', { widgetId: wid, title, date });
+    renderWidgets(true);
+}
+function saveCalendarNote(wid, dateKey) {
+    if (!wid || !dateKey) return;
+    const safeId = safeDomId(wid);
+    const inp = document.getElementById('calNoteInp-' + safeId);
+    if (!inp) return;
+    const note = inp.value.trim();
+    if (!state.agendaNotes) state.agendaNotes = {};
+    if (note) state.agendaNotes[dateKey] = note;
+    else delete state.agendaNotes[dateKey];
+    const calSt = getCalViewState(wid);
+    calSt.editingNote = false;
+    send('saveAgendaNote', { date: dateKey, note });
+    renderWidgets(true);
 }
 function cycleSize(id, cur) {
     const next = cur === 'S' ? 'M' : (cur === 'M' ? 'L' : 'S');
@@ -2941,8 +3150,8 @@ function isEditingInline() {
             ae.classList?.contains('note-ta') ||
             ae.classList?.contains('mkt-conv-inp') ||
             ae.classList?.contains('mkt-conv-sel') ||
-            ae.id === 'cdTitle' ||
-            ae.id === 'cdDate'
+            ae.classList?.contains('cal-note-inp') ||
+            ae.classList?.contains('cd-inp')
         )
     );
 }
@@ -3093,22 +3302,22 @@ function updateSelectedCardClass() {
 function computeCardContentSig(w, variant) {
     const k = w.kind;
     if (k === 'daily-brief') {
-        return JSON.stringify([variant, state.clock, state.shortDate, state.weather, state.todos, state.focus]);
+        return JSON.stringify([variant, w.size, state.clock, state.shortDate, state.weather, state.weatherLocation, state.todos, state.focus]);
     }
     if (k === 'clock' || k === 'world-clock') {
-        return JSON.stringify([variant, w.size, state.clock, state.shortDate, state.weather]);
+        return JSON.stringify([variant, w.size, state.clock, state.shortDate, state.weather, state.weatherLocation]);
     }
     if (k === 'media' || k === 'studio-strip') {
         const m = state.media;
         return JSON.stringify([
             variant,
-            m ? [m.title, m.artist, m.app, m.isPlaying, m.artwork ? m.artwork.length : 0, m.durationSecs || 0] : null,
+            m ? [m.title, m.artist, m.app, m.isPlaying, m.artworkKey || '', Boolean(resolveMediaArtwork(m)), m.durationSecs || 0] : null,
             state.audio?.volume,
             state.audio?.muted
         ]);
     }
     if (k === 'weather' || k === 'forecast-strip') {
-        return JSON.stringify([variant, state.weather, state.shortDate]);
+        return JSON.stringify([variant, w.size, state.weather, state.weatherLocation, state.shortDate]);
     }
     if (k === 'ai-quota') {
         return JSON.stringify([variant, state.aiSnapshots]);
@@ -3116,11 +3325,11 @@ function computeCardContentSig(w, variant) {
     if (k === 'battery') {
         return JSON.stringify([variant, state.battery, state.btDevices]);
     }
-    if (k === 'system') {
+    if (k === 'system' || k === 'storage-net') {
         return JSON.stringify([variant, state.metrics, state.disks]);
     }
     if (k === 'calendar') {
-        return JSON.stringify([variant, state.shortDate, state.agendaNotes]);
+        return JSON.stringify([variant, state.shortDate, state.agendaNotes, calViewState[w.id] || null]);
     }
     if (k === 'notes' || k === 'quick-note') {
         return JSON.stringify([variant, w.noteText || '']);
@@ -3139,16 +3348,10 @@ function computeCardContentSig(w, variant) {
         return JSON.stringify([variant, state.todos]);
     }
     if (k === 'market' || k === 'currency-ticker') {
-        return JSON.stringify([variant, state.market, marketConvState]);
+        return JSON.stringify([variant, state.market, marketConvByWid[w.id] || null]);
     }
     if (k === 'countdown') {
-        return JSON.stringify([variant, state.countdown, countdownEditOpen]);
-    }
-    if (k === 'storage-net') {
-        return JSON.stringify([variant, state.disks]);
-    }
-    if (k === 'quote') {
-        return JSON.stringify([variant, quoteOffset, state.shortDate]);
+        return JSON.stringify([variant, w.countdownTitle || '', w.countdownDate || '', state.countdown, Boolean(countdownEditMap[w.id]), state.shortDate]);
     }
     if (k === 'local-ai') {
         return JSON.stringify([variant, state.localAi]);
@@ -3160,7 +3363,9 @@ function computeCardContentSig(w, variant) {
         return JSON.stringify([variant, state.focusStats, state.todos, state.focus]);
     }
     if (k === 'photo-frame') {
-        return JSON.stringify([variant, state.widgetPhotos?.[w.id] || '']);
+        const pKey = state.widgetPhotoKeys?.[w.id] || '';
+        const hasPhoto = Boolean(resolveWidgetPhoto(w.id));
+        return JSON.stringify([variant, w.size, w.photoPath || '', pKey, hasPhoto]);
     }
     if (k === 'quick-drop') {
         return JSON.stringify([
@@ -3210,7 +3415,7 @@ function renderWidgets(force) {
         theme: state.theme?.id,
         rad: state.cornerRadiusPreset,
         widgets: state.widgets,
-        media: state.media ? `${state.media.title}|${state.media.isPlaying}|${Boolean(state.media.artwork)}|${state.media.durationSecs || 0}` : null,
+        media: state.media ? `${state.media.title}|${state.media.isPlaying}|${state.media.artworkKey || ''}|${Boolean(resolveMediaArtwork(state.media))}|${state.media.durationSecs || 0}` : null,
         bat: state.battery,
         bts: state.btDevices,
         audio: state.audio,
@@ -3219,16 +3424,19 @@ function renderWidgets(force) {
         shelf: (state.dropShelf || []).map(s => typeof s === 'string' ? s : `${s.path}|${s.sizeLabel||''}`),
         clips: state.clipboard,
         fstats: state.focusStats,
+        photoKeys: state.widgetPhotoKeys || null,
         photos: Object.keys(state.widgetPhotos || {}).map(k => `${k}:${(state.widgetPhotos[k]||'').length}`),
-        met: state.metrics ? `${state.metrics.cpu}|${state.metrics.ramPct}|${state.metrics.rxKbps}|${state.metrics.txKbps}` : null,
+        met: state.metrics ? `${state.metrics.cpu}|${state.metrics.ramPct}|${state.metrics.rxKbps}|${state.metrics.txKbps}|${state.metrics.netDownMbps ?? ''}|${state.metrics.netUpMbps ?? ''}|${(state.metrics.cpuHist || []).length}|${(state.metrics.ramHist || []).length}` : null,
         weath: state.weather,
+        weathLoc: state.weatherLocation,
         focus: state.focus,
         ai: state.aiSnapshots,
         todos: state.todos,
         countdown: state.countdown,
-        cdEdit: countdownEditOpen,
-        qOff: quoteOffset,
+        cdEdit: countdownEditMap,
+        calView: calViewState,
         market: state.market,
+        mktConv: marketConvByWid,
         localAi: state.localAi,
         disks: state.disks,
         notes: state.agendaNotes,
@@ -3294,6 +3502,21 @@ function renderWidgets(force) {
         }
         const opVal = typeof w.opacity === 'number' ? w.opacity.toFixed(2) : '';
         if (card.style.opacity !== opVal) card.style.opacity = opVal;
+
+        const safeAcc = w.accentHex ? safeCssColor(w.accentHex) : '';
+        if (safeAcc && /^#[0-9a-f]{3,8}$/i.test(safeAcc)) {
+            if (card.style.getPropertyValue('--w-accent') !== safeAcc) {
+                card.style.setProperty('--w-accent', safeAcc);
+                card.style.setProperty('--accent-1', safeAcc);
+                card.style.setProperty('--a1-rgb', AC.parseHexRgb(safeAcc, [56, 189, 248]).join(','));
+                card.style.setProperty('--accent-ink', AC.pickReadableInk(safeAcc));
+            }
+        } else if (card.style.getPropertyValue('--w-accent')) {
+            card.style.removeProperty('--w-accent');
+            card.style.removeProperty('--accent-1');
+            card.style.removeProperty('--a1-rgb');
+            card.style.removeProperty('--accent-ink');
+        }
 
         const sizeBtn = card.querySelector('[data-edit-action="size"]');
         if (sizeBtn && sizeBtn.textContent !== size) sizeBtn.textContent = size;
@@ -3415,6 +3638,22 @@ function updateLiveClockDom() {
     document.querySelectorAll('[data-chrono-m]').forEach(el => el.setAttribute('transform', `rotate(${mDeg} 50 50)`));
     document.querySelectorAll('[data-chrono-s]').forEach(el => el.setAttribute('transform', `rotate(${sDeg} 50 50)`));
     document.querySelectorAll('[data-chrono-sub-s]').forEach(el => el.setAttribute('transform', `rotate(${sDeg} 50 72)`));
+
+    const orbitalRings = document.querySelectorAll('[data-orbital-ring]');
+    if (orbitalRings.length > 0) {
+        const hp = (((effHour % 12) + effMin / 60) / 12) * 100;
+        const mp = ((effMin + now.getSeconds() / 60) / 60) * 100;
+        const sp = (now.getSeconds() / 60) * 100;
+        orbitalRings.forEach(el => {
+            const kind = el.getAttribute('data-orbital-ring');
+            const circ = Number(el.getAttribute('data-ring-c')) || 0;
+            const pct = kind === 'h' ? hp : (kind === 'm' ? mp : sp);
+            if (circ > 0) {
+                el.setAttribute('stroke-dashoffset', (circ * (1 - pct / 100)).toFixed(1));
+            }
+        });
+    }
+
     document.querySelectorAll('[data-world-tz]').forEach(el => {
         const tz = el.getAttribute('data-world-tz');
         if (!tz) return;
@@ -3426,7 +3665,8 @@ function updateLiveClockDom() {
     if (!window.__widgetMediaSeeking && state?.media && Number(state.media.durationSecs) > 0) {
         const dur = Number(state.media.durationSecs);
         const pos = getWidgetLiveMediaPos(state.media);
-        const pct = Math.max(0, Math.min(100, (pos / dur) * 100)).toFixed(2) + '%';
+        const ratio = Math.max(0, Math.min(1, pos / dur));
+        const pct = (ratio * 100).toFixed(2) + '%';
         const txt = formatMediaClockTime(pos);
         document.querySelectorAll('[data-live-media-seek]').forEach(row => {
             const p = row.querySelector('[data-live-media-pos]');
@@ -3435,6 +3675,20 @@ function updateLiveClockDom() {
             if (p) p.textContent = txt;
             if (f) f.style.width = pct;
             if (k) k.style.left = pct;
+        });
+        document.querySelectorAll('[data-live-media-bars]').forEach(box => {
+            const bars = box.querySelectorAll('[data-bar-idx]');
+            const totalBars = bars.length || 24;
+            const litIdx = Math.round(ratio * totalBars);
+            const playing = Boolean(state.media?.isPlaying);
+            bars.forEach((bar, i) => {
+                bar.classList.toggle('lit', i < litIdx);
+                bar.classList.toggle('head', playing && i === Math.min(totalBars - 1, litIdx));
+            });
+        });
+        document.querySelectorAll('[data-live-media-pct]').forEach(el => {
+            const app = state.media?.app || 'Medya';
+            el.textContent = `${app} · %${Math.round(ratio * 100)}`;
         });
     }
 }
@@ -3539,7 +3793,7 @@ canvasEl?.addEventListener('pointerdown', e => {
         selectedWid = wid;
         updateSelectedCardClass();
     }
-    if (e.target.closest('button, input, textarea, select, .w-edit-bar, .w-seek-row, .td-list, .qdrop-shelf, .mix-row, .mix-outs, .photo-box, .note-ta, .db-tasks, .db-pills, .ln-grid, .td-inp-row, .mkt-conv')) {
+    if (e.target.closest('button, input, textarea, select, .w-edit-bar, .w-seek-row, .td-list, .qdrop-shelf, .mix-row, .mix-outs, .photo-box, .note-ta, .db-tasks, .db-pills, .ln-grid, .td-inp-row, .mkt-conv, .cal-month-grid, .cal-note-box')) {
         e.stopPropagation();
         return;
     }
@@ -3582,10 +3836,56 @@ canvasEl?.addEventListener('click', e => {
     else if (act === 'bumpAiManualUsage') send('bumpAiManualUsage', { provider: actEl.getAttribute('data-provider'), delta: 1 });
     else if (act === 'launchPinned') launchPinnedIndex(Number(actEl.getAttribute('data-idx')));
     else if (act === 'refreshMarket') send('refreshMarket');
-    else if (act === 'toggleCountdownEdit') { countdownEditOpen = !countdownEditOpen; renderWidgets(true); }
-    else if (act === 'saveCountdown') saveCountdownForm();
-    else if (act === 'refreshLocalAi') send('refreshLocalAi');
-    else if (act === 'nextQuote') { quoteOffset++; renderWidgets(true); }
+    else if (act === 'refreshWeather') send('refreshWeather');
+    else if (act === 'calPrevMonth') {
+        const wid = actEl.getAttribute('data-wid');
+        if (wid) {
+            const st = getCalViewState(wid);
+            st.month -= 1;
+            if (st.month < 0) { st.month = 11; st.year -= 1; }
+            renderWidgets(true);
+        }
+    } else if (act === 'calNextMonth') {
+        const wid = actEl.getAttribute('data-wid');
+        if (wid) {
+            const st = getCalViewState(wid);
+            st.month += 1;
+            if (st.month > 11) { st.month = 0; st.year += 1; }
+            renderWidgets(true);
+        }
+    } else if (act === 'calToday') {
+        const wid = actEl.getAttribute('data-wid');
+        if (wid) {
+            delete calViewState[wid];
+            getCalViewState(wid, new Date());
+            renderWidgets(true);
+        }
+    } else if (act === 'calSelectDay') {
+        const wid = actEl.getAttribute('data-wid');
+        const date = actEl.getAttribute('data-date');
+        if (wid && date) {
+            const st = getCalViewState(wid);
+            st.selectedDateKey = date;
+            renderWidgets(true);
+        }
+    } else if (act === 'calToggleNoteEdit') {
+        const wid = actEl.getAttribute('data-wid');
+        if (wid) {
+            const st = getCalViewState(wid);
+            st.editingNote = !st.editingNote;
+            renderWidgets(true);
+        }
+    } else if (act === 'saveCalNote') {
+        saveCalendarNote(actEl.getAttribute('data-wid'), actEl.getAttribute('data-date'));
+    } else if (act === 'toggleCountdownEdit') {
+        const wid = actEl.getAttribute('data-wid');
+        if (wid) {
+            countdownEditMap[wid] = !countdownEditMap[wid];
+            renderWidgets(true);
+        }
+    } else if (act === 'saveCountdown') {
+        saveCountdownForm(actEl.getAttribute('data-wid'));
+    } else if (act === 'refreshLocalAi') send('refreshLocalAi');
     else if (act === 'pickWidgetPhoto') send('pickWidgetPhoto', { id: actEl.getAttribute('data-wid') });
     else if (act === 'launchShelfPath') { const p = actEl.getAttribute('data-path'); if (p) send('launchPath', { path: p }); }
     else if (act === 'revealShelfPath') { const p = actEl.getAttribute('data-path'); if (p) send('revealPath', { path: p }); }
@@ -3628,13 +3928,17 @@ canvasEl?.addEventListener('change', e => {
     }
 });
 canvasEl?.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.classList?.contains('td-inp')) {
+    if (e.key === 'Enter' && e.target.classList?.contains('td-inp') && !e.target.classList?.contains('cd-inp')) {
         submitTodo(e.target.getAttribute('data-wid'));
+    } else if (e.key === 'Enter' && e.target.classList?.contains('cal-note-inp')) {
+        saveCalendarNote(e.target.getAttribute('data-wid'), e.target.getAttribute('data-date'));
+    } else if (e.key === 'Enter' && e.target.classList?.contains('cd-inp')) {
+        saveCountdownForm(e.target.getAttribute('data-wid'));
     }
 });
 canvasEl?.addEventListener('focusin', e => {
     const t = e.target;
-    if (t.classList?.contains('td-inp') || t.classList?.contains('note-ta') || t.classList?.contains('mkt-conv-inp') || t.classList?.contains('mkt-conv-sel') || t.id === 'cdTitle' || t.id === 'cdDate') {
+    if (t.classList?.contains('td-inp') || t.classList?.contains('note-ta') || t.classList?.contains('mkt-conv-inp') || t.classList?.contains('mkt-conv-sel') || t.classList?.contains('cal-note-inp') || t.classList?.contains('cd-inp')) {
         send('requestWidgetFocus');
     }
 });
@@ -3644,7 +3948,7 @@ canvasEl?.addEventListener('focusout', e => {
         const wid = t.getAttribute('data-note-wid');
         if (wid) flushWidgetNote(wid, t.value);
     }
-    if (t.classList?.contains('td-inp') || t.classList?.contains('note-ta') || t.classList?.contains('mkt-conv-inp') || t.classList?.contains('mkt-conv-sel') || t.id === 'cdTitle' || t.id === 'cdDate') {
+    if (t.classList?.contains('td-inp') || t.classList?.contains('note-ta') || t.classList?.contains('mkt-conv-inp') || t.classList?.contains('mkt-conv-sel') || t.classList?.contains('cal-note-inp') || t.classList?.contains('cd-inp')) {
         send('releaseWidgetFocus');
         setTimeout(() => {
             if (!isEditingInline() && pendingDeferredRender) {
@@ -3800,6 +4104,7 @@ window.chrome.webview.addEventListener('message', e => {
         state = msg.payload;
         if (state?.iconCache) ingestIconCache(state.iconCache);
         if (state?.iconCacheDelta) ingestIconCache(state.iconCacheDelta);
+        if (state) ingestIconCache(state);
         if (Array.isArray(state?.pinnedShortcuts)) state.pinnedShortcuts.forEach(resolveItemIcon);
         if (Array.isArray(state?.dropShelf)) state.dropShelf.forEach(resolveItemIcon);
         renderWidgets(false);
@@ -3811,6 +4116,7 @@ window.chrome.webview.addEventListener('message', e => {
     } else if (msg.type === 'widgetVisibility') {
         document.body.classList.toggle('widgets-paused', Boolean(msg.paused));
     } else if (msg.type === 'syncLayout') {
+        hitReporter.reset();
         renderWidgets(true);
         scheduleHitRects();
     }
