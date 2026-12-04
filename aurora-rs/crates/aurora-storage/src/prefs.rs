@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use aurora_core::ShellRuntimePreferences;
-use crate::{atomic_write_bytes, aurora_data_dir};
+use crate::{atomic_write_bytes, aurora_data_dir, read_json_or_rotate, storage_logger};
 
 pub struct ShellPreferencesStore {
     file_path: PathBuf,
@@ -17,11 +17,8 @@ impl ShellPreferencesStore {
     }
 
     pub fn load(&self) -> ShellRuntimePreferences {
-        let Ok(raw) = std::fs::read_to_string(&self.file_path) else {
-            return ShellRuntimePreferences::default();
-        };
         let mut prefs: ShellRuntimePreferences =
-            serde_json::from_str(&raw).unwrap_or_default();
+            read_json_or_rotate(&self.file_path, "prefs");
         prefs.normalize();
         prefs
     }
@@ -29,8 +26,23 @@ impl ShellPreferencesStore {
     pub fn save(&self, prefs: &ShellRuntimePreferences) {
         let mut normalized = prefs.clone();
         normalized.normalize();
-        if let Ok(json) = serde_json::to_vec_pretty(&normalized) {
-            let _ = atomic_write_bytes(&self.file_path, &json);
+        match serde_json::to_vec_pretty(&normalized) {
+            Ok(json) => {
+                if let Err(err) = atomic_write_bytes(&self.file_path, &json) {
+                    storage_logger().error(
+                        "prefs",
+                        "PREFS_SAVE_FAILED",
+                        &format!("Failed to save shell_settings.json: {err}"),
+                    );
+                }
+            }
+            Err(err) => {
+                storage_logger().error(
+                    "prefs",
+                    "PREFS_SERIALIZE_FAILED",
+                    &format!("Failed to serialize shell_settings.json: {err}"),
+                );
+            }
         }
     }
 }

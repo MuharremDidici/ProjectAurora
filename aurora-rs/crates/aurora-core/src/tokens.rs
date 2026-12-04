@@ -175,7 +175,7 @@ pub fn meets_wcag_aa(fg_hex: &str, bg_hex: &str, large_text: bool) -> bool {
 }
 
 pub fn pick_readable_ink(bg_hex: &str) -> &'static str {
-    if relative_luminance(bg_hex) > 0.36 {
+    if contrast_ratio("#050B16", bg_hex) >= contrast_ratio("#FFFFFF", bg_hex) {
         "#050B16"
     } else {
         "#FFFFFF"
@@ -457,11 +457,11 @@ pub fn built_in_themes() -> Vec<ThemeTokens> {
                 surface_elevated: "#FFFFFF".into(),
                 text_primary: "#14161A".into(),
                 text_secondary: "#4A515E".into(),
-                text_disabled: "#9098A6".into(),
+                text_disabled: "#757E8C".into(),
                 border_subtle: "#D6D2C8".into(),
                 border_strong: "#B5AFA3".into(),
                 accent_primary: "#2563EB".into(),
-                accent_secondary: "#0EA5E9".into(),
+                accent_secondary: "#0369A1".into(),
                 state_success: "#059669".into(),
                 state_warning: "#D97706".into(),
                 state_danger: "#E11D48".into(),
@@ -621,7 +621,7 @@ pub fn built_in_themes() -> Vec<ThemeTokens> {
                 border_subtle: "#BFD3E8".into(),
                 border_strong: "#91B4D8".into(),
                 accent_primary: "#0369A1".into(),
-                accent_secondary: "#0284C7".into(),
+                accent_secondary: "#0369A1".into(),
                 state_success: "#047857".into(),
                 state_warning: "#B45309".into(),
                 state_danger: "#BE123C".into(),
@@ -794,71 +794,7 @@ pub fn built_in_themes() -> Vec<ThemeTokens> {
             radius_btn: 5.0,
             shadow_intensity: 0.0,
         },
-        // 13. Aurora Borealis — Northern Lights Emerald & Violet Optical Glass (Dark)
-        ThemeTokens {
-            id: "aurora-borealis-dark".into(),
-            display_name: "Aurora Borealis".into(),
-            description: "Kuzey ışıkları zümrüt ve mor kırılmalı gece camı, akışkan atmosfer derinliği.".into(),
-            color_mode: ColorMode::Dark,
-            visual_style: VisualStyle::LiquidGlass,
-            colors: ThemePalette {
-                canvas: "#060B16".into(),
-                surface1: "#0B1322".into(),
-                surface2: "#121E34".into(),
-                surface3: "#1B2C49".into(),
-                surface_elevated: "#15233C".into(),
-                text_primary: "#F0FDF9".into(),
-                text_secondary: "#A7D8CE".into(),
-                text_disabled: "#5A7D88".into(),
-                border_subtle: "#223A58".into(),
-                border_strong: "#3A6388".into(),
-                accent_primary: "#2DD4BF".into(),
-                accent_secondary: "#C084FC".into(),
-                state_success: "#34D399".into(),
-                state_warning: "#FBBF24".into(),
-                state_danger: "#FB7185".into(),
-                state_info: "#38BDF8".into(),
-            },
-            surface_opacity: 0.85,
-            radius_shell: 24.0,
-            radius_card: 18.0,
-            radius_item: 13.0,
-            radius_btn: 999.0,
-            shadow_intensity: 0.50,
-        },
-        // 14. Crystal Sapphire — Deep Refractive Sapphire Crystal (Dark)
-        ThemeTokens {
-            id: "crystal-sapphire-dark".into(),
-            display_name: "Crystal Sapphire".into(),
-            description: "Derin safir kırılma camı, berrak kobalt vurgular ve keskin uzamsal yansımalar.".into(),
-            color_mode: ColorMode::Dark,
-            visual_style: VisualStyle::LiquidGlass,
-            colors: ThemePalette {
-                canvas: "#060D1C".into(),
-                surface1: "#0A1428".into(),
-                surface2: "#11203D".into(),
-                surface3: "#192E56".into(),
-                surface_elevated: "#142648".into(),
-                text_primary: "#F2F7FF".into(),
-                text_secondary: "#AFC8EB".into(),
-                text_disabled: "#607AA3".into(),
-                border_subtle: "#223B6B".into(),
-                border_strong: "#3D62A8".into(),
-                accent_primary: "#60A5FA".into(),
-                accent_secondary: "#38BDF8".into(),
-                state_success: "#34D399".into(),
-                state_warning: "#FBBF24".into(),
-                state_danger: "#FB7185".into(),
-                state_info: "#60A5FA".into(),
-            },
-            surface_opacity: 0.86,
-            radius_shell: 24.0,
-            radius_card: 17.0,
-            radius_item: 13.0,
-            radius_btn: 12.0,
-            shadow_intensity: 0.48,
-        },
-        // 15. Frosted Quartz — Frosted Lavender Quartz Spatial Glass (Light)
+        // 13. Frosted Quartz — Frosted Lavender Quartz Spatial Glass (Light)
         ThemeTokens {
             id: "frosted-quartz-light".into(),
             display_name: "Frosted Quartz".into(),
@@ -890,327 +826,7 @@ pub fn built_in_themes() -> Vec<ThemeTokens> {
             radius_btn: 999.0,
             shadow_intensity: 0.24,
         },
-        // 16. Matcha Paper — Calm Japanese Matcha & Rice Paper (Light)
-        ThemeTokens {
-            id: "matcha-paper-light".into(),
-            display_name: "Matcha Paper".into(),
-            description: "Dingin Japon matcha yeşili, pirinç kağıdı dokusu ve göz dinlendiren doğal palet.".into(),
-            color_mode: ColorMode::Light,
-            visual_style: VisualStyle::BentoSilk,
-            colors: ThemePalette {
-                canvas: "#E6ECE0".into(),
-                surface1: "#F4F6F0".into(),
-                surface2: "#E8EDE1".into(),
-                surface3: "#DCE4D2".into(),
-                surface_elevated: "#FCFDFB".into(),
-                text_primary: "#151F16".into(),
-                text_secondary: "#3F5241".into(),
-                text_disabled: "#738775".into(),
-                border_subtle: "#CBD6C1".into(),
-                border_strong: "#A2B594".into(),
-                accent_primary: "#166534".into(),
-                accent_secondary: "#4D7C0F".into(),
-                state_success: "#15803D".into(),
-                state_warning: "#B45309".into(),
-                state_danger: "#B91C1C".into(),
-                state_info: "#0369A1".into(),
-            },
-            surface_opacity: 0.96,
-            radius_shell: 20.0,
-            radius_card: 15.0,
-            radius_item: 12.0,
-            radius_btn: 11.0,
-            shadow_intensity: 0.20,
-        },
-        // 17. Graphite Studio — Neutral Apple Pro Graphite & Titanium (Dark)
-        ThemeTokens {
-            id: "graphite-studio-dark".into(),
-            display_name: "Graphite Studio".into(),
-            description: "Nötr Apple Pro grafit yüzeyi, titanyum gümüş vurgular ve sıfır renk sapması.".into(),
-            color_mode: ColorMode::Dark,
-            visual_style: VisualStyle::LinearPrecision,
-            colors: ThemePalette {
-                canvas: "#101114".into(),
-                surface1: "#16171A".into(),
-                surface2: "#1F2126".into(),
-                surface3: "#292C33".into(),
-                surface_elevated: "#22252B".into(),
-                text_primary: "#F5F6F8".into(),
-                text_secondary: "#B2B6C0".into(),
-                text_disabled: "#6E7380".into(),
-                border_subtle: "#2F333D".into(),
-                border_strong: "#4B5160".into(),
-                accent_primary: "#CBD5E1".into(),
-                accent_secondary: "#60A5FA".into(),
-                state_success: "#34D399".into(),
-                state_warning: "#FBBF24".into(),
-                state_danger: "#FB7185".into(),
-                state_info: "#60A5FA".into(),
-            },
-            surface_opacity: 0.96,
-            radius_shell: 14.0,
-            radius_card: 11.0,
-            radius_item: 9.0,
-            radius_btn: 9.0,
-            shadow_intensity: 0.34,
-        },
-        // 18. Tokyo Rain — Indigo Night Rain & Neon Rose (Dark)
-        ThemeTokens {
-            id: "tokyo-rain-dark".into(),
-            display_name: "Tokyo Rain".into(),
-            description: "Gece yağmuru çivit yüzeyi, neon gül ve elektrik camgöbeği keskin kontrast.".into(),
-            color_mode: ColorMode::Dark,
-            visual_style: VisualStyle::CyberHud,
-            colors: ThemePalette {
-                canvas: "#080914".into(),
-                surface1: "#0D0F1E".into(),
-                surface2: "#151830".into(),
-                surface3: "#1E2244".into(),
-                surface_elevated: "#181C38".into(),
-                text_primary: "#F5F4FF".into(),
-                text_secondary: "#B6B4DC".into(),
-                text_disabled: "#696794".into(),
-                border_subtle: "#282D59".into(),
-                border_strong: "#FB7185".into(),
-                accent_primary: "#FB7185".into(),
-                accent_secondary: "#38BDF8".into(),
-                state_success: "#4ADE80".into(),
-                state_warning: "#FACC15".into(),
-                state_danger: "#F43F5E".into(),
-                state_info: "#38BDF8".into(),
-            },
-            surface_opacity: 0.92,
-            radius_shell: 10.0,
-            radius_card: 8.0,
-            radius_item: 8.0,
-            radius_btn: 7.0,
-            shadow_intensity: 0.52,
-        },
-        // 19. Rose Velvet — Deep Burgundy Velvet & Rose Gold (Dark)
-        ThemeTokens {
-            id: "rose-velvet-dark".into(),
-            display_name: "Rose Velvet".into(),
-            description: "Şarap kadife yüzey, rose gold vurgular ve sıcak akşam cam dokusu.".into(),
-            color_mode: ColorMode::Dark,
-            visual_style: VisualStyle::SpatialVision,
-            colors: ThemePalette {
-                canvas: "#12090F".into(),
-                surface1: "#1A0E15".into(),
-                surface2: "#261520".into(),
-                surface3: "#341E2C".into(),
-                surface_elevated: "#2C1825".into(),
-                text_primary: "#FFF3F6".into(),
-                text_secondary: "#DDBBC9".into(),
-                text_disabled: "#8F6B7B".into(),
-                border_subtle: "#49293D".into(),
-                border_strong: "#7A4566".into(),
-                accent_primary: "#F9A8D4".into(),
-                accent_secondary: "#FDBA74".into(),
-                state_success: "#34D399".into(),
-                state_warning: "#FBBF24".into(),
-                state_danger: "#FB7185".into(),
-                state_info: "#93C5FD".into(),
-            },
-            surface_opacity: 0.88,
-            radius_shell: 26.0,
-            radius_card: 19.0,
-            radius_item: 14.0,
-            radius_btn: 999.0,
-            shadow_intensity: 0.48,
-        },
-        // 20. Desert Dune — Warm Sandstone & Amber Gold (Dark)
-        ThemeTokens {
-            id: "desert-dune-dark".into(),
-            display_name: "Desert Dune".into(),
-            description: "Sıcak kumtaşı koyu yüzey, kehribar altın parıltısı ve organik sakinlik.".into(),
-            color_mode: ColorMode::Dark,
-            visual_style: VisualStyle::BentoSilk,
-            colors: ThemePalette {
-                canvas: "#110D09".into(),
-                surface1: "#19140E".into(),
-                surface2: "#241D15".into(),
-                surface3: "#32281D".into(),
-                surface_elevated: "#2B2218".into(),
-                text_primary: "#FDF8F1".into(),
-                text_secondary: "#D6C5B2".into(),
-                text_disabled: "#8C7A68".into(),
-                border_subtle: "#423527".into(),
-                border_strong: "#6E5840".into(),
-                accent_primary: "#FBBF24".into(),
-                accent_secondary: "#FB923C".into(),
-                state_success: "#34D399".into(),
-                state_warning: "#FBBF24".into(),
-                state_danger: "#FB7185".into(),
-                state_info: "#60A5FA".into(),
-            },
-            surface_opacity: 0.94,
-            radius_shell: 20.0,
-            radius_card: 15.0,
-            radius_item: 12.0,
-            radius_btn: 11.0,
-            shadow_intensity: 0.44,
-        },
-        // 21. OLED Karbon — Pure Carbon OLED Matte (Dark)
-        ThemeTokens {
-            id: "oled-carbon".into(),
-            display_name: "OLED Karbon".into(),
-            description: "Saf karbon OLED siyahı, ultra düşük parıltı ve hassas İsviçre çizgileri.".into(),
-            color_mode: ColorMode::Dark,
-            visual_style: VisualStyle::LinearPrecision,
-            colors: ThemePalette {
-                canvas: "#000000".into(),
-                surface1: "#040406".into(),
-                surface2: "#0B0C10".into(),
-                surface3: "#14161D".into(),
-                surface_elevated: "#0E1015".into(),
-                text_primary: "#F8FAFC".into(),
-                text_secondary: "#AEB8C8".into(),
-                text_disabled: "#646D7E".into(),
-                border_subtle: "#1E222D".into(),
-                border_strong: "#3A4254".into(),
-                accent_primary: "#38BDF8".into(),
-                accent_secondary: "#94A3B8".into(),
-                state_success: "#34D399".into(),
-                state_warning: "#FBBF24".into(),
-                state_danger: "#FB7185".into(),
-                state_info: "#38BDF8".into(),
-            },
-            surface_opacity: 0.99,
-            radius_shell: 12.0,
-            radius_card: 9.0,
-            radius_item: 8.0,
-            radius_btn: 7.0,
-            shadow_intensity: 0.22,
-        },
-        // 22. Kyoto Kağıt — Warm Washi Paper & Torii Vermilion (Light)
-        ThemeTokens {
-            id: "kyoto-paper".into(),
-            display_name: "Kyoto Kağıt".into(),
-            description: "Doğal Japon washi kağıdı dokusu, torii kırmızısı vurgu ve dingin editoryal kontrast.".into(),
-            color_mode: ColorMode::Light,
-            visual_style: VisualStyle::BentoSilk,
-            colors: ThemePalette {
-                canvas: "#EAE4D9".into(),
-                surface1: "#F6F2EA".into(),
-                surface2: "#ECE6DA".into(),
-                surface3: "#E1D9CA".into(),
-                surface_elevated: "#FCF9F4".into(),
-                text_primary: "#1B1917".into(),
-                text_secondary: "#524B42".into(),
-                text_disabled: "#8A8175".into(),
-                border_subtle: "#D7CFC0".into(),
-                border_strong: "#B3A793".into(),
-                accent_primary: "#B91C1C".into(),
-                accent_secondary: "#1D4ED8".into(),
-                state_success: "#15803D".into(),
-                state_warning: "#B45309".into(),
-                state_danger: "#B91C1C".into(),
-                state_info: "#1D4ED8".into(),
-            },
-            surface_opacity: 0.97,
-            radius_shell: 20.0,
-            radius_card: 15.0,
-            radius_item: 12.0,
-            radius_btn: 10.0,
-            shadow_intensity: 0.20,
-        },
-        // 23. Arktik Gece — Deep Arctic Night Glass & Glacier Ice (Dark)
-        ThemeTokens {
-            id: "nordic-frost".into(),
-            display_name: "Arktik Gece".into(),
-            description: "Kutup gecesi buz camı, berrak buzul mavisi vurgular ve sakin kuzey derinliği.".into(),
-            color_mode: ColorMode::Dark,
-            visual_style: VisualStyle::LiquidGlass,
-            colors: ThemePalette {
-                canvas: "#050B14".into(),
-                surface1: "#0A1526".into(),
-                surface2: "#112138".into(),
-                surface3: "#192F4D".into(),
-                surface_elevated: "#132640".into(),
-                text_primary: "#F0F8FF".into(),
-                text_secondary: "#AECAE6".into(),
-                text_disabled: "#5D7D9E".into(),
-                border_subtle: "#203959".into(),
-                border_strong: "#3B6291".into(),
-                accent_primary: "#7DD3FC".into(),
-                accent_secondary: "#38BDF8".into(),
-                state_success: "#34D399".into(),
-                state_warning: "#FBBF24".into(),
-                state_danger: "#FB7185".into(),
-                state_info: "#7DD3FC".into(),
-            },
-            surface_opacity: 0.86,
-            radius_shell: 24.0,
-            radius_card: 17.0,
-            radius_item: 13.0,
-            radius_btn: 12.0,
-            shadow_intensity: 0.46,
-        },
-        // 24. Bordo Kadife — Plush Plum Velvet & Rose Quartz (Dark)
-        ThemeTokens {
-            id: "rose-velvet".into(),
-            display_name: "Bordo Kadife".into(),
-            description: "Derin bordo kadife yüzeyi, yumuşak pembe kuvars vurgular ve sıcak akşam parıltısı.".into(),
-            color_mode: ColorMode::Dark,
-            visual_style: VisualStyle::SpatialVision,
-            colors: ThemePalette {
-                canvas: "#0E070D".into(),
-                surface1: "#170C15".into(),
-                surface2: "#231320".into(),
-                surface3: "#311B2D".into(),
-                surface_elevated: "#281625".into(),
-                text_primary: "#FFF1F5".into(),
-                text_secondary: "#E0BAC9".into(),
-                text_disabled: "#916B7B".into(),
-                border_subtle: "#47263E".into(),
-                border_strong: "#7A426B".into(),
-                accent_primary: "#F472B6".into(),
-                accent_secondary: "#FBBF24".into(),
-                state_success: "#34D399".into(),
-                state_warning: "#FBBF24".into(),
-                state_danger: "#FB7185".into(),
-                state_info: "#93C5FD".into(),
-            },
-            surface_opacity: 0.88,
-            radius_shell: 28.0,
-            radius_card: 20.0,
-            radius_item: 14.0,
-            radius_btn: 999.0,
-            shadow_intensity: 0.48,
-        },
-        // 25. Zümrüt Stüdyo — Matte Slate Emerald Precision (Dark)
-        ThemeTokens {
-            id: "emerald-studio".into(),
-            display_name: "Zümrüt Stüdyo".into(),
-            description: "Mat arduvaz zümrüt stüdyo yüzeyi, yüksek okunaklı yeşil vurgular ve odak odaklı düzen.".into(),
-            color_mode: ColorMode::Dark,
-            visual_style: VisualStyle::LinearPrecision,
-            colors: ThemePalette {
-                canvas: "#060C0A".into(),
-                surface1: "#0B1512".into(),
-                surface2: "#12211C".into(),
-                surface3: "#1A2E27".into(),
-                surface_elevated: "#152620".into(),
-                text_primary: "#ECFDF5".into(),
-                text_secondary: "#A6D4C4".into(),
-                text_disabled: "#5D8779".into(),
-                border_subtle: "#1F3930".into(),
-                border_strong: "#366152".into(),
-                accent_primary: "#10B981".into(),
-                accent_secondary: "#6EE7B7".into(),
-                state_success: "#34D399".into(),
-                state_warning: "#FBBF24".into(),
-                state_danger: "#FB7185".into(),
-                state_info: "#38BDF8".into(),
-            },
-            surface_opacity: 0.95,
-            radius_shell: 14.0,
-            radius_card: 10.0,
-            radius_item: 9.0,
-            radius_btn: 8.0,
-            shadow_intensity: 0.34,
-        },
-        // 26. Alabaster Sis — Cool Minimalist Alabaster Stone & Mist Teal (Light)
+        // 14. Alabaster Sis — Cool Minimalist Alabaster Stone & Mist Teal (Light)
         ThemeTokens {
             id: "alabaster-mist".into(),
             display_name: "Alabaster Sis".into(),
@@ -1225,7 +841,7 @@ pub fn built_in_themes() -> Vec<ThemeTokens> {
                 surface_elevated: "#FFFFFF".into(),
                 text_primary: "#111827".into(),
                 text_secondary: "#475569".into(),
-                text_disabled: "#8592A3".into(),
+                text_disabled: "#748192".into(),
                 border_subtle: "#CFD7E2".into(),
                 border_strong: "#A3B1C4".into(),
                 accent_primary: "#0F766E".into(),
@@ -1279,9 +895,24 @@ fn fallback_default_theme() -> ThemeTokens {
     }
 }
 
+pub fn canonical_theme_id(id: &str) -> &str {
+    match id.trim().to_ascii_lowercase().as_str() {
+        "oled-carbon" => "oled-obsidian-dark",
+        "kyoto-paper" => "warm-latte-light",
+        "nordic-frost" => "aurora-glass-dark",
+        "rose-velvet" | "rose-velvet-dark" | "tokyo-rain-dark" => "sunset-kyoto-dark",
+        "emerald-studio" => "midnight-emerald-dark",
+        "crystal-sapphire-dark" | "aurora-borealis-dark" => "aurora-glass-dark",
+        "matcha-paper-light" => "warm-latte-light",
+        "graphite-studio-dark" | "desert-dune-dark" => "obsidian-pro-dark",
+        _ => id.trim(),
+    }
+}
+
 pub fn theme_by_id(id: &str) -> ThemeTokens {
+    let target = canonical_theme_id(id);
     let mut all = built_in_themes();
-    if let Some(pos) = all.iter().position(|t| t.id.eq_ignore_ascii_case(id)) {
+    if let Some(pos) = all.iter().position(|t| t.id.eq_ignore_ascii_case(target)) {
         return all.swap_remove(pos);
     }
     all.into_iter().next().unwrap_or_else(fallback_default_theme)
@@ -1292,9 +923,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_twenty_six_themes_exceed_wcag_aa_on_primary_secondary_and_accent() {
+    fn all_fourteen_curated_themes_meet_wcag_contrast_requirements() {
         let themes = built_in_themes();
-        assert_eq!(themes.len(), 26, "Expected 26 curated built-in themes");
+        assert_eq!(themes.len(), 14, "Expected 14 curated built-in themes");
 
         let required_ids = [
             "aurora-glass-dark",
@@ -1309,19 +940,7 @@ mod tests {
             "sunset-kyoto-dark",
             "oled-obsidian-dark",
             "aurora-high-contrast",
-            "aurora-borealis-dark",
-            "crystal-sapphire-dark",
             "frosted-quartz-light",
-            "matcha-paper-light",
-            "graphite-studio-dark",
-            "tokyo-rain-dark",
-            "rose-velvet-dark",
-            "desert-dune-dark",
-            "oled-carbon",
-            "kyoto-paper",
-            "nordic-frost",
-            "rose-velvet",
-            "emerald-studio",
             "alabaster-mist",
         ];
         for id in required_ids {
@@ -1347,6 +966,10 @@ mod tests {
             let r_primary = contrast_ratio(&theme.colors.text_primary, &theme.colors.surface1);
             let r_secondary = contrast_ratio(&theme.colors.text_secondary, &theme.colors.surface2);
             let r_accent = contrast_ratio(&theme.colors.accent_primary, &theme.colors.surface1);
+            let ink = pick_readable_ink(&theme.colors.accent_primary);
+            let r_ink = contrast_ratio(ink, &theme.colors.accent_primary);
+            let r_accent_sec = contrast_ratio(&theme.colors.accent_secondary, &theme.colors.surface1);
+            let r_disabled = contrast_ratio(&theme.colors.text_disabled, &theme.colors.surface1);
             assert!(
                 r_primary >= 7.0,
                 "{} ({}) primary text contrast {r_primary}:1 < 7.0 (AAA)",
@@ -1365,7 +988,51 @@ mod tests {
                 theme.display_name,
                 theme.id
             );
+            assert!(
+                r_ink >= 4.5,
+                "{} ({}) pick_readable_ink({ink}) on accent_primary ({}) contrast {r_ink}:1 < 4.5 (AA)",
+                theme.display_name,
+                theme.id,
+                theme.colors.accent_primary
+            );
+            assert!(
+                r_accent_sec >= 3.0,
+                "{} ({}) accent_secondary contrast {r_accent_sec}:1 < 3.0",
+                theme.display_name,
+                theme.id
+            );
+            assert!(
+                r_disabled >= 3.0,
+                "{} ({}) text_disabled contrast {r_disabled}:1 < 3.0",
+                theme.display_name,
+                theme.id
+            );
         }
+    }
+
+    #[test]
+    fn legacy_retired_theme_ids_resolve_losslessly() {
+        let aliases = [
+            ("oled-carbon", "oled-obsidian-dark"),
+            ("kyoto-paper", "warm-latte-light"),
+            ("nordic-frost", "aurora-glass-dark"),
+            ("rose-velvet", "sunset-kyoto-dark"),
+            ("rose-velvet-dark", "sunset-kyoto-dark"),
+            ("emerald-studio", "midnight-emerald-dark"),
+            ("crystal-sapphire-dark", "aurora-glass-dark"),
+            ("aurora-borealis-dark", "aurora-glass-dark"),
+            ("matcha-paper-light", "warm-latte-light"),
+            ("graphite-studio-dark", "obsidian-pro-dark"),
+            ("tokyo-rain-dark", "sunset-kyoto-dark"),
+            ("desert-dune-dark", "obsidian-pro-dark"),
+        ];
+        for (legacy, canonical) in aliases {
+            let resolved = theme_by_id(legacy);
+            assert_eq!(resolved.id, canonical, "Alias {legacy} failed to resolve to {canonical}");
+            let upper = theme_by_id(&format!("  {}  ", legacy.to_uppercase()));
+            assert_eq!(upper.id, canonical);
+        }
+        assert_eq!(theme_by_id("nonexistent-theme").id, "aurora-glass-dark");
     }
 
     #[test]

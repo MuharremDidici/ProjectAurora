@@ -8,7 +8,11 @@ use parking_lot::Mutex;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
-use crate::aurora_data_dir;
+use crate::{aurora_data_dir, storage_logger};
+
+fn log_db_err(code: &str, context: &str, err: &dyn std::fmt::Display) {
+    storage_logger().error("aurora_db", code, &format!("{context}: {err}"));
+}
 
 const MAX_NOTIFICATION_HISTORY_ROWS: i64 = 250;
 
@@ -68,7 +72,9 @@ impl AuroraDb {
                 *guard = None;
             }
             backup_and_clean_corrupt_sqlite(&db.db_path);
-            let _ = db.init_pooled_connection();
+            if let Err(err) = db.init_pooled_connection() {
+                log_db_err("DB_REOPEN_FAILED", "Failed to re-init aurora.db after recovery", &err);
+            }
         }
         db
     }
@@ -93,8 +99,16 @@ impl AuroraDb {
     {
         let mut guard = self.conn.lock();
         if guard.is_none() {
-            let conn = Self::open_connection(&self.db_path).ok()?;
-            let _ = Self::ensure_schema_on(&conn);
+            let conn = match Self::open_connection(&self.db_path) {
+                Ok(c) => c,
+                Err(err) => {
+                    log_db_err("DB_OPEN_FAILED", "Failed to open aurora.db", &err);
+                    return None;
+                }
+            };
+            if let Err(err) = Self::ensure_schema_on(&conn) {
+                log_db_err("DB_SCHEMA_FAILED", "Failed to ensure aurora.db schema", &err);
+            }
             *guard = Some(conn);
         }
         guard.as_mut().map(f)
@@ -166,12 +180,14 @@ impl AuroraDb {
             return;
         };
         let _ = self.with_conn(|conn| {
-            let _ = conn.execute(
+            if let Err(err) = conn.execute(
                 "INSERT INTO KeyValueState (StateKey, JsonPayload, UpdatedAtUtc)
                  VALUES ('user_preferences', ?1, ?2)
                  ON CONFLICT(StateKey) DO UPDATE SET JsonPayload = excluded.JsonPayload, UpdatedAtUtc = excluded.UpdatedAtUtc;",
                 params![json, Utc::now().to_rfc3339()],
-            );
+            ) {
+                log_db_err("DB_EXEC_FAILED", "save_user_preferences execute failed", &err);
+            }
         });
     }
 
@@ -209,23 +225,40 @@ impl AuroraDb {
 
     pub fn save_pinned_shortcuts(&self, shortcuts: &[PinnedShortcut]) {
         let _ = self.with_conn(|conn| {
-            let Ok(tx) = conn.transaction() else { return };
-            let _ = tx.execute("DELETE FROM PinnedShortcuts;", []);
+            let tx = match conn.transaction() {
+                Ok(t) => t,
+                Err(err) => {
+                    log_db_err("DB_TX_FAILED", "save_pinned_shortcuts transaction failed", &err);
+                    return;
+                }
+            };
+            if let Err(err) = tx.execute("DELETE FROM PinnedShortcuts;", []) {
+                log_db_err("DB_EXEC_FAILED", "save_pinned_shortcuts delete failed", &err);
+                return;
+            }
             for (idx, item) in shortcuts.iter().enumerate() {
                 if let Ok(json) = serde_json::to_string(item) {
-                    let _ = tx.execute(
+                    if let Err(err) = tx.execute(
                         "INSERT INTO PinnedShortcuts (Id, OrderIndex, JsonPayload) VALUES (?1, ?2, ?3);",
                         params![item.id, idx as i64, json],
-                    );
+                    ) {
+                        log_db_err("DB_EXEC_FAILED", "save_pinned_shortcuts insert failed", &err);
+                        return;
+                    }
                 }
             }
-            let _ = tx.execute(
+            if let Err(err) = tx.execute(
                 "INSERT INTO KeyValueState (StateKey, JsonPayload, UpdatedAtUtc)
                  VALUES ('pinned_shortcuts_seeded', 'true', ?1)
                  ON CONFLICT(StateKey) DO UPDATE SET JsonPayload = excluded.JsonPayload, UpdatedAtUtc = excluded.UpdatedAtUtc;",
                 params![Utc::now().to_rfc3339()],
-            );
-            let _ = tx.commit();
+            ) {
+                log_db_err("DB_EXEC_FAILED", "save_pinned_shortcuts seeded marker failed", &err);
+                return;
+            }
+            if let Err(err) = tx.commit() {
+                log_db_err("DB_COMMIT_FAILED", "save_pinned_shortcuts commit failed", &err);
+            }
         });
     }
 
@@ -253,17 +286,31 @@ impl AuroraDb {
 
     pub fn save_workspace_profiles(&self, profiles: &[WorkspaceProfile]) {
         let _ = self.with_conn(|conn| {
-            let Ok(tx) = conn.transaction() else { return };
-            let _ = tx.execute("DELETE FROM WorkspaceProfiles;", []);
+            let tx = match conn.transaction() {
+                Ok(t) => t,
+                Err(err) => {
+                    log_db_err("DB_TX_FAILED", "save_workspace_profiles transaction failed", &err);
+                    return;
+                }
+            };
+            if let Err(err) = tx.execute("DELETE FROM WorkspaceProfiles;", []) {
+                log_db_err("DB_EXEC_FAILED", "save_workspace_profiles delete failed", &err);
+                return;
+            }
             for (idx, profile) in profiles.iter().enumerate() {
                 if let Ok(json) = serde_json::to_string(profile) {
-                    let _ = tx.execute(
+                    if let Err(err) = tx.execute(
                         "INSERT INTO WorkspaceProfiles (Id, OrderIndex, JsonPayload) VALUES (?1, ?2, ?3);",
                         params![profile.id, idx as i64, json],
-                    );
+                    ) {
+                        log_db_err("DB_EXEC_FAILED", "save_workspace_profiles insert failed", &err);
+                        return;
+                    }
                 }
             }
-            let _ = tx.commit();
+            if let Err(err) = tx.commit() {
+                log_db_err("DB_COMMIT_FAILED", "save_workspace_profiles commit failed", &err);
+            }
         });
     }
 
@@ -272,7 +319,13 @@ impl AuroraDb {
             return;
         }
         let _ = self.with_conn(|conn| {
-            let Ok(tx) = conn.transaction() else { return };
+            let tx = match conn.transaction() {
+                Ok(t) => t,
+                Err(err) => {
+                    log_db_err("DB_TX_FAILED", "append_notifications transaction failed", &err);
+                    return;
+                }
+            };
             for item in items {
                 let id = notification_row_id(item);
                 let created_at = if item.arrived_at_utc.trim().is_empty() {
@@ -281,21 +334,29 @@ impl AuroraDb {
                     item.arrived_at_utc.clone()
                 };
                 if let Ok(json) = serde_json::to_string(item) {
-                    let _ = tx.execute(
+                    if let Err(err) = tx.execute(
                         "INSERT INTO NotificationHistory (Id, CreatedAtUtc, JsonPayload)
                          VALUES (?1, ?2, ?3)
                          ON CONFLICT(Id) DO UPDATE SET CreatedAtUtc = excluded.CreatedAtUtc, JsonPayload = excluded.JsonPayload;",
                         params![id, created_at, json],
-                    );
+                    ) {
+                        log_db_err("DB_EXEC_FAILED", "append_notifications insert failed", &err);
+                        return;
+                    }
                 }
             }
-            let _ = tx.execute(
+            if let Err(err) = tx.execute(
                 "DELETE FROM NotificationHistory WHERE rowid NOT IN (
                      SELECT rowid FROM NotificationHistory ORDER BY CreatedAtUtc DESC, rowid DESC LIMIT ?1
                  );",
                 params![MAX_NOTIFICATION_HISTORY_ROWS],
-            );
-            let _ = tx.commit();
+            ) {
+                log_db_err("DB_EXEC_FAILED", "append_notifications prune failed", &err);
+                return;
+            }
+            if let Err(err) = tx.commit() {
+                log_db_err("DB_COMMIT_FAILED", "append_notifications commit failed", &err);
+            }
         });
     }
 
@@ -372,17 +433,30 @@ impl AuroraDb {
             if ids.is_empty() {
                 return;
             }
-            let Ok(tx) = conn.transaction() else { return };
+            let tx = match conn.transaction() {
+                Ok(t) => t,
+                Err(err) => {
+                    log_db_err("DB_TX_FAILED", "delete_notifications_by_app transaction failed", &err);
+                    return;
+                }
+            };
             for id in ids {
-                let _ = tx.execute("DELETE FROM NotificationHistory WHERE Id = ?1;", params![id]);
+                if let Err(err) = tx.execute("DELETE FROM NotificationHistory WHERE Id = ?1;", params![id]) {
+                    log_db_err("DB_EXEC_FAILED", "delete_notifications_by_app delete failed", &err);
+                    return;
+                }
             }
-            let _ = tx.commit();
+            if let Err(err) = tx.commit() {
+                log_db_err("DB_COMMIT_FAILED", "delete_notifications_by_app commit failed", &err);
+            }
         });
     }
 
     pub fn clear_notification_history(&self) {
         let _ = self.with_conn(|conn| {
-            let _ = conn.execute("DELETE FROM NotificationHistory;", []);
+            if let Err(err) = conn.execute("DELETE FROM NotificationHistory;", []) {
+                log_db_err("DB_EXEC_FAILED", "clear_notification_history delete failed", &err);
+            }
         });
     }
 }
@@ -409,7 +483,15 @@ pub(crate) fn backup_and_clean_corrupt_sqlite(db_path: &Path) {
             db_path,
             &format!(".recovery.{}.bak", Utc::now().format("%Y%m%d%H%M%S")),
         );
-        let _ = std::fs::rename(db_path, bak);
+        if let Err(err) = std::fs::rename(db_path, &bak) {
+            log_db_err("DB_RECOVERY_RENAME_FAILED", "Failed to rotate corrupt SQLite file", &err);
+        } else {
+            storage_logger().warn(
+                "aurora_db",
+                "DB_CORRUPT_ROTATED",
+                &format!("Rotated corrupt SQLite DB to {:?}", bak.file_name()),
+            );
+        }
     }
     let _ = std::fs::remove_file(sqlite_sidecar_path(db_path, "-wal"));
     let _ = std::fs::remove_file(sqlite_sidecar_path(db_path, "-shm"));
