@@ -62,7 +62,11 @@
   - Tam çerçevesiz Dock ve Masaüstü Stüdyo Müzik Çubuğu (`0:00 —●—— 2:21` gerçek WinRT GSMTC zaman çizelgesi + canlı sürüklenebilir `mediaSeek` sarıcı, buzlu cam kontroller, ses seviyesi göstergesi).
   - İki satırlı Stüdyo Hava Durumu / Pil / CPU-RAM Dock widget'ları, başparmak topuzlu ince ses/parlaklık kaydırıcıları ve Dinamik Ada Canlı Sahne mini zaman çubuğu.
 
-- **6 Uyumlu Kabuk Tasarım Mimarisi (Tüm Yüzeylerde Ortak Dil):** `Tahoe Cam`, `Fluent Mica`, `Linear Stüdyo` *(ultra-ince `40 px` WorkArea)*, `Arc Bölünmüş`, `Braun Atölye` ve `Zen Hayalet` — her biri Crown, Dock ve Masaüstü Widget'larında tutarlı yerleşim, kart geometrisi ve etkileşim diliyle çalışır (emekliye ayrılan eski mimari kimlikleri otomatik göç edilir).
+- **21 Kabuk Tasarım Mimarisi (6 Temel + 5 UX Mimarisi + 10 Deneysel/Yenilikçi):**
+  - *6 Temel:* `Tahoe Cam`, `Fluent Mica`, `Linear Stüdyo` *(ultra-ince `40 px` WorkArea)*, `Arc Bölünmüş`, `Braun Atölye`, `Zen Hayalet`
+  - *5 UX Mimarisi:* `Üçlü Ada`, `Kürsü Raf`, `Yarımada Sekme`, `Mekanik Tuş`, `Komut Rayı`
+  - *10 Deneysel / Yenilikçi:* `Manyetik Boncuklar`, `Origami Prizma`, `Vinil Pikap`, `Ufuk Şeridi`, `Aurora Hale`, `Bento Tuğlalar`, `Leica Kadran`, `Kinetik Dalga`, `Yüzen Kartlar`, `Neon Monoray`
+  — tamamı Açık/Koyu temalar ve Yatay/Dikey Dock yerleşimleriyle uyumludur (emekliye ayrılan eski mimari kimlikleri otomatik göç edilir).
 - **Yeni Nesil Dinamik Ada (`Aurora Crown`) & 4 Sekmeli Canlı Sahne:**
   - **8 Ada Stili + 5 Boşta Modu:** `Sıvı Hap`, `Mac Çentik`, `İkili Kapsül`, `Ufuk Çizgisi`, `Nothing Kapsül`, `Yörünge Halka`, `Stüdyo Şerit`, `Gizli Ufuk`; boşta `Medya Ortamı`, `Otomatik Gizli`, `Hava Durumu`, `Sistem Nabzı` veya `Minimal Marka` modları.
   - **Canlı Sahne & Donanım OSD HUD:** Medya/Bluetooth/Gizlilik LED ve `Canlı Sahne · Hızlı Kontrol · Araçlar · Telemetri` sekmeleri; CoreAudio (`<2 ms`) geri çağrımı ve donanım OSD HUD.
@@ -140,7 +144,7 @@
 
 ```text
 aurora-rs/ (6 Crate — Rust Stable + Win32 Native + Direct2D/DirectComposition + Shared WebView2)
-├── crates/aurora-core/      # 6 kabuk mimarisi, 8 ada stili, 14 WCAG AA+/AAA tema + aliaslar, 19 masaüstü / 15 dock widget modeli, WorkArea fiziği, omni calc/DST/fuzzy
+├── crates/aurora-core/      # 21 kabuk mimarisi, 8 ada stili, 14 WCAG AA+/AAA tema + aliaslar, 19 masaüstü / 15 dock widget modeli, WorkArea fiziği, omni calc/DST/fuzzy
 ├── crates/aurora-storage/   # Atomik JSON, havuzlu WAL SQLite (aurora.db, clipboard_vault.db), ön-doğrulamalı HTTPS + SHA-256 güncelleyici
 ├── crates/aurora-render/    # Direct3D 11 / Direct2D 1.3 / DirectComposition motoru (OCR/GIF/Snap + ikon çıkarımı + aurora-setup)
 ├── crates/aurora-win32/     # Native AppBar (TaskbarCreated), CoreAudio, BrightnessController RAII Arc, Live BT, GSMTC, NotifyIconSettings, GetIfTable2 Mbps, DPAPI AI kota, pano gizliliği

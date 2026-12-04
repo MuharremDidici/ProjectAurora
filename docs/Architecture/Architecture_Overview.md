@@ -4,7 +4,7 @@
 
 ```text
 aurora-rs/ (6 Crate — Rust Stable + Win32 Native + Direct2D/DirectComposition + Tek Paylaşımlı WebView2)
-├── crates/aurora-core/      # Modeller, 14 küratörlü WCAG AA+/AAA tema (+ eski ID takma adları, pick_readable_ink), 6 kabuk mimarisi, 8 ada stili, 19 masaüstü + 15 dock widget modeli, WorkArea hesabı, omni calc/DST/fuzzy
+├── crates/aurora-core/      # Modeller, 14 küratörlü WCAG AA+/AAA tema (+ eski ID takma adları, pick_readable_ink), 21 kabuk mimarisi, 8 ada stili, 19 masaüstü + 15 dock widget modeli, WorkArea hesabı, omni calc/DST/fuzzy
 ├── crates/aurora-storage/   # Atomik JSON tercihleri, havuzlu WAL SQLite (aurora.db, clipboard_vault.db), ön-doğrulamalı HTTPS + SHA-256 güncelleyici
 ├── crates/aurora-render/    # Direct3D 11 / Direct2D 1.3 / DirectComposition motoru (OCR/GIF/Snap yakalama, ikon çıkarımı + aurora-setup)
 ├── crates/aurora-win32/     # Native AppBar (TaskbarCreated yeniden bağlanma), CoreAudio, BrightnessController RAII Arc (DDC/CI EDID), Live Bluetooth, GSMTC, NotifyIconSettings, GetIfTable2 ağ Mbps, 3 katmanlı AI kota, pano gizliliği, OCR/GIF/QR
@@ -18,8 +18,8 @@ aurora-rs/ (6 Crate — Rust Stable + Win32 Native + Direct2D/DirectComposition 
   - `tokens.css`, `common.js` (`AuroraCommon`) ve `omni.js` (`AuroraOmni`) dosyaları Crown, Dock ve Masaüstü Widget yüzeyleri tarafından ortak kullanılır; tekrarlanan tema/yardımcı/arama kodu tekleştirilmiştir.
   - `AuroraOmni`, `eval()` içermeyen özyinelemeli-iniş (recursive-descent) matematik ayrıştırıcısı, birim/döviz dönüşümü, DST uyumlu dünya saatleri ve hızlı komutları tek merkezde sunar.
   - Tüm WebView2 sayfaları katı `Content-Security-Policy` (`default-src 'self' https://aurora.local data: blob:`) başlığı ile yüklenir.
-- **6 Uyumlu Kabuk Mimarisi + 8 Dinamik Ada Stili + 14 WCAG AA+/AAA Tema:**
-  - `Tahoe Cam`, `Fluent Mica`, `Linear Stüdyo`, `Arc Bölünmüş`, `Braun Atölye` ve `Zen Hayalet` mimarileri (emekliye ayrılan eski kimlikler otomatik göç edilir) + 8 Dinamik Ada stili.
+- **21 Kabuk Mimarisi + 8 Dinamik Ada Stili + 14 WCAG AA+/AAA Tema:**
+  - 6 temel (`Tahoe Cam`, `Fluent Mica`, `Linear Stüdyo`, `Arc Bölünmüş`, `Braun Atölye`, `Zen Hayalet`), 5 UX mimarisi (`Üçlü Ada`, `Kürsü Raf`, `Yarımada Sekme`, `Mekanik Tuş`, `Komut Rayı`) ve 10 deneysel/yenilikçi (`Manyetik Boncuklar`, `Origami Prizma`, `Vinil Pikap`, `Ufuk Şeridi`, `Aurora Hale`, `Bento Tuğlalar`, `Leica Kadran`, `Kinetik Dalga`, `Yüzen Kartlar`, `Neon Monoray`) mimari (emekliye ayrılan eski kimlikler otomatik göç edilir) + 8 Dinamik Ada stili.
   - 14 küratörlü tema (`aurora-glass-dark`, `aurora-glass-light`, `obsidian-pro-dark`, `mono-matrix-dark`, `aurora-flow-dark`, `nebula-dark`, `nordic-frost-light`, `warm-latte-light`, `midnight-emerald-dark`, `sunset-kyoto-dark`, `oled-obsidian-dark`, `aurora-high-contrast`, `frosted-quartz-light`, `alabaster-mist`) eski tema kimlikleri için geriye dönük takma ad desteği (`canonical_theme_id`) ve `pick_readable_ink` kesin WCAG kontrast seçimiyle çalışır.
 - **19 Masaüstü Widget'ı & 15 Dock Widget'ı:**
   - Masaüstü (`widgets.html`): Çoklu monitör widget monitör seçicisi (`widgetsMonitorId`), etkileşimli aylık takvim, widget başına bağımsız geri sayım yapılandırması, Open-Meteo şehir arama, 3 katmanlı dürüst AI kota telemetrisi (`API Canlı` / `CLI Log` / `API Bağlı` / `Sayaç`).

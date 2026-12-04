@@ -46,7 +46,7 @@ if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
     }
 }
 if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
-    $ReleaseNotes = "Project Aurora v$semver — 6-crate Saf Rust Win32 + Tek Paylaşımlı WebView2 masaüstü kabuğu: 6 kabuk mimarisi, 8 Dinamik Ada stili, 14 WCAG AA+/AAA tema, 19 masaüstü & 15 Dock widget'ı ve v2.x/v3.x+ sorunsuz otomatik yükseltme."
+    $ReleaseNotes = "Project Aurora v$semver — 6-crate Saf Rust Win32 + Tek Paylaşımlı WebView2 masaüstü kabuğu: 21 kabuk mimarisi, 8 Dinamik Ada stili, 14 WCAG AA+/AAA tema, 19 masaüstü & 15 Dock widget'ı ve v2.x/v3.x+ sorunsuz otomatik yükseltme."
 }
 
 $distDir = Join-Path $root "dist"

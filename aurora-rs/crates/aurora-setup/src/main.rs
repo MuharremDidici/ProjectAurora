@@ -865,7 +865,7 @@ fn run_installer_gui() -> anyhow::Result<()> {
                     "• Saf Rust + Tek Paylaşımlı WebView2: Sıfır .NET 10, Tek Paket Kurulum"
                 };
                 p.draw_text(runtime_line, RectF::new(info.x + 14.0, info.y + 10.0, info.w - 28.0, 20.0), 11.0, 600, theme.text_primary, FontFamily::Ui, TextAlign::Left, true, false);
-                p.draw_text("• 6 Kabuk Mimarisi, 8 Ada Stili, 14 WCAG Tema, 19 Masaüstü & 15 Dock Widget'ı", RectF::new(info.x + 14.0, info.y + 34.0, info.w - 28.0, 20.0), 11.0, 500, theme.text_secondary, FontFamily::Ui, TextAlign::Left, true, false);
+                p.draw_text("• 21 Kabuk Mimarisi, 8 Ada Stili, 14 WCAG Tema, 19 Masaüstü & 15 Dock Widget'ı", RectF::new(info.x + 14.0, info.y + 34.0, info.w - 28.0, 20.0), 11.0, 500, theme.text_secondary, FontFamily::Ui, TextAlign::Left, true, false);
                 p.draw_text("• Yönetici izni (UAC) gerekmez • v2.x / v3.x+ verileriniz %100 korunur", RectF::new(info.x + 14.0, info.y + 56.0, info.w - 28.0, 20.0), 11.0, 500, theme.success, FontFamily::Ui, TextAlign::Left, true, false);
 
                 if state.stage == WizardStage::Ready {
