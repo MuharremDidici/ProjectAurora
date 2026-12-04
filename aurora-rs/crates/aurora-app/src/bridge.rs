@@ -5746,6 +5746,11 @@ fn apply_shell_architecture_to_prefs(
         "peninsula-tab" => "peninsula-tab",
         "keycap-deck" => "keycap-deck",
         "command-rail" => "command-rail",
+        "magnetic-beads" => "magnetic-beads",
+        "origami-prism" => "origami-prism",
+        "vinyl-deck" => "vinyl-deck",
+        "horizon-ribbon" => "horizon-ribbon",
+        "aurora-halo" => "aurora-halo",
         _ => "tahoe-glass",
     };
     prefs.shell_architecture = arch.into();
@@ -5758,19 +5763,22 @@ fn apply_shell_architecture_to_prefs(
             | "shelf-pedestal"
             | "peninsula-tab"
             | "keycap-deck"
-            | "command-rail" => "floating",
-            "nothing-hardware" | "arc-split" | "zen-ghost" | "tri-island" => "islands",
+            | "command-rail"
+            | "origami-prism"
+            | "vinyl-deck"
+            | "aurora-halo" => "floating",
+            "nothing-hardware" | "arc-split" | "zen-ghost" | "tri-island" | "magnetic-beads" => "islands",
             "linear-studio" => "minimal-rail",
             _ => "fixed",
         }
         .into();
         prefs.island_style = match arch {
             "nothing-hardware" | "keycap-deck" => "nothing-glyph",
-            "braun-atelier" | "command-rail" => "studio-strip",
-            "linear-studio" | "swiss-editorial" => "horizon-bar",
-            "arc-split" | "cockpit-hud" | "tri-island" => "twin-split",
+            "braun-atelier" | "command-rail" | "vinyl-deck" => "studio-strip",
+            "linear-studio" | "swiss-editorial" | "horizon-ribbon" => "horizon-bar",
+            "arc-split" | "cockpit-hud" | "tri-island" | "origami-prism" => "twin-split",
             "zen-ghost" => "stealth-horizon",
-            "vision-orb" | "shelf-pedestal" => "orbital-ring",
+            "vision-orb" | "shelf-pedestal" | "magnetic-beads" => "orbital-ring",
             "fluent-mica" | "peninsula-tab" => "mac-notch",
             _ => "liquid-pill",
         }
@@ -5791,6 +5799,11 @@ fn apply_shell_architecture_to_prefs(
         "peninsula-tab" => "Yarımada (Fitts Kenar)",
         "keycap-deck" => "Mekanik Tuş (Keycap)",
         "command-rail" => "Komut Şeridi (HMI Rail)",
+        "magnetic-beads" => "Manyetik Boncuklar",
+        "origami-prism" => "Origami Prizma",
+        "vinyl-deck" => "Stüdyo Mikser",
+        "horizon-ribbon" => "Ufuk Şeridi",
+        "aurora-halo" => "Aurora Halesi",
         _ => "macOS Tahoe Spatial Mimarisi",
     };
     (arch, toast_name)
@@ -7289,6 +7302,11 @@ mod tests {
             ("peninsula-tab", "floating", "mac-notch", "Yarımada (Fitts Kenar)"),
             ("keycap-deck", "floating", "nothing-glyph", "Mekanik Tuş (Keycap)"),
             ("command-rail", "floating", "studio-strip", "Komut Şeridi (HMI Rail)"),
+            ("magnetic-beads", "islands", "orbital-ring", "Manyetik Boncuklar"),
+            ("origami-prism", "floating", "twin-split", "Origami Prizma"),
+            ("vinyl-deck", "floating", "studio-strip", "Stüdyo Mikser"),
+            ("horizon-ribbon", "fixed", "horizon-bar", "Ufuk Şeridi"),
+            ("aurora-halo", "floating", "liquid-pill", "Aurora Halesi"),
         ];
 
         // 1. applyPresetDefaults == false preserves existing silhouette & island_style
