@@ -5,8 +5,6 @@ members = [
     "crates/aurora-storage",
     "crates/aurora-win32",
     "crates/aurora-render",
-    "crates/aurora-ui",
-    "crates/aurora-surfaces",
     "crates/aurora-app",
     "crates/aurora-setup",
 ]
@@ -22,8 +20,6 @@ aurora-core = { path = "crates/aurora-core" }
 aurora-storage = { path = "crates/aurora-storage" }
 aurora-win32 = { path = "crates/aurora-win32" }
 aurora-render = { path = "crates/aurora-render" }
-aurora-ui = { path = "crates/aurora-ui" }
-aurora-surfaces = { path = "crates/aurora-surfaces" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -32,7 +28,6 @@ chrono = { version = "0.4", features = ["serde", "clock"] }
 sha2 = "0.10"
 hex = "0.4"
 rusqlite = { version = "0.32", features = ["bundled"] }
-taffy = "0.7"
 parking_lot = "0.12"
 crossbeam-channel = "0.5"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }

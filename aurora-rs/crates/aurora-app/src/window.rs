@@ -1,9 +1,56 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use aurora_core::PhysicalRect;
-use aurora_render::{CompositionSurface, GpuContext, Painter};
-use aurora_ui::{HitTree, UiAction};
+use aurora_render::{CompositionSurface, GpuContext, Painter, RectF};
 use aurora_win32::WM_AURORA_WAKE;
+
+/// Minimal hit-test action attached to transient D2D overlay regions.
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiAction {
+    None,
+    HoverOnly,
+}
+
+/// Interactive hit-test rectangle inside a transient D2D overlay.
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub struct HitRect {
+    pub id: String,
+    pub rect: RectF,
+    pub action: UiAction,
+}
+
+/// Minimal hit-test ledger used by `ShellOverlayWindow` (`WM_NCHITTEST` & `SetWindowRgn`).
+#[derive(Debug, Default, Clone)]
+pub struct HitTree {
+    pub opaque_shells: Vec<RectF>,
+    pub regions: Vec<HitRect>,
+}
+
+impl HitTree {
+    pub fn clear(&mut self) {
+        self.opaque_shells.clear();
+        self.regions.clear();
+    }
+
+    #[allow(dead_code)]
+    pub fn push_shell(&mut self, rect: RectF) {
+        if rect.w > 0.0 && rect.h > 0.0 {
+            self.opaque_shells.push(rect);
+        }
+    }
+
+    pub fn is_opaque_at(&self, dip_x: f32, dip_y: f32) -> bool {
+        self.opaque_shells.iter().any(|r| r.contains(dip_x, dip_y))
+            || self.regions.iter().any(|h| h.rect.contains(dip_x, dip_y))
+    }
+
+    #[allow(dead_code)]
+    pub fn hit_test(&self, dip_x: f32, dip_y: f32) -> Option<&HitRect> {
+        self.regions.iter().rev().find(|h| h.rect.contains(dip_x, dip_y))
+    }
+}
 use crossbeam_channel::Sender;
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};

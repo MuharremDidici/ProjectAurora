@@ -3,13 +3,12 @@
 
 mod actions;
 mod bridge;
-mod capture_suite;
 mod webview_host;
 mod window;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -21,8 +20,8 @@ use aurora_core::{
     theme_by_id, AiProviderQuotaSnapshot, AudioStateSnapshot, BackgroundTrayApp,
     BluetoothBatteryDevice, Color, DiskUsageEntry, ExternalMonitorBrightness, InstalledAppEntry,
     LocalAiStatusSnapshot, MarketSnapshot, MediaSessionSnapshot, MonitorDescriptor, PhysicalRect,
-    PrivacySnapshot, SystemMetricsSnapshot, ThemeColorCustomization,
-    WeatherSnapshot, AURORA_VERSION,
+    PrivacySnapshot, SnipMode, SystemMetricsSnapshot, ThemeColorCustomization, WeatherSnapshot,
+    AURORA_VERSION,
 };
 use aurora_render::{FontFamily, GpuContext, RectF, TextAlign};
 use aurora_storage::{
@@ -32,43 +31,45 @@ use aurora_storage::{
     UserPreferencesRecord, WidgetsLayoutStore, WidgetsPersistenceDoc,
     CURRENT_DOCK_WIDGETS_SCHEMA_VER,
 };
-use aurora_surfaces::SnipMode;
 use aurora_win32::{
-    analyze_fullscreen_and_dodge, build_full_installed_app_catalog, compute_next_volume_step,
-    compute_snap_zones, convert_image_file, enable_per_monitor_dpi_v2, enumerate_monitors,
-    enumerate_open_windows, extract_icon_png_base64, extract_shell_path_icon_base64,
-    extract_wallpaper_accent_colors, fetch_live_weather, fetch_market_snapshot,
-    force_foreground_window, format_size, friendly_folder_name, get_clipboard_text,
-    get_foreground_hwnd, get_keyboard_layout_code, is_point_inside_window_or_owned,
-    is_startup_enabled, is_window_owned_by, launch_target_with_args,
-    pick_file_dialog, pick_folder_dialog, post_wake_ui, query_ai_quota_snapshots,
-    query_background_tray_apps, query_bluetooth_batteries, query_disk_usages,
-    query_local_ai_status, query_media_session, query_privacy_snapshot, query_process_image,
-    read_folder_stack_entries_full, recognize_screen_region_ocr, record_gif_region,
-    register_aurora_hotkeys, restore_taskbar_standalone, reveal_local_path,
-    sample_screen_pixel_hex, save_file_dialog, search_local_files, set_alt_drag_enabled,
-    set_clipboard_text, set_snap_zones_enabled, set_watch_external_clicks,
+    analyze_fullscreen_and_dodge, build_full_installed_app_catalog, clipboard_has_excluded_format,
+    compute_next_volume_step, compute_snap_zones, convert_image_file, enable_per_monitor_dpi_v2,
+    enumerate_monitors, enumerate_open_windows, extract_icon_png_base64,
+    extract_shell_path_icon_base64, extract_wallpaper_accent_colors, fetch_live_weather,
+    fetch_market_snapshot, force_foreground_window, format_size, friendly_folder_name,
+    get_clipboard_text, get_foreground_hwnd, get_keyboard_layout_code,
+    is_point_inside_window_or_owned, is_startup_enabled, is_window_owned_by,
+    launch_target_with_args, pick_file_dialog, pick_folder_dialog, post_wake_ui,
+    query_ai_quota_snapshots, query_background_tray_apps, query_bluetooth_batteries,
+    query_disk_usages, query_local_ai_status, query_media_session, query_privacy_snapshot,
+    query_process_image, read_folder_stack_entries_full, recognize_screen_region_ocr,
+    record_gif_region, register_aurora_hotkeys, restore_taskbar_standalone, reveal_local_path,
+    sample_screen_pixel_hex, save_file_dialog, search_local_files, search_weather_city,
+    set_alt_drag_enabled, set_clipboard_text, set_snap_zones_enabled, set_watch_external_clicks,
     try_get_clipboard_image_png, try_suppress_win11_shell_overlay, unregister_aurora_hotkeys,
     zip_shelf_files, AudioNotifyEvent, BrightnessController, CoreAudioController,
     DwmLivePreviewWindow, LanQrShareServer, LiveMonitorHandle, LowLevelKeyEvent,
     LowLevelKeyboardHook, MetricsSampler, NativeAppBarManager, ShellEventHooks, ShellHookEvent,
-    WpnNotificationBridge, WpnPollUpdate, HOTKEY_CROWN_DECK, HOTKEY_EYEDROPPER,
-    HOTKEY_GIF_RECORDER, HOTKEY_OCR_SNIP, HOTKEY_OMNI_SEARCH,
+    WeatherCityCandidate, WpnNotificationBridge, WpnPollUpdate, HOTKEY_CROWN_DECK,
+    HOTKEY_EYEDROPPER, HOTKEY_GIF_RECORDER, HOTKEY_OCR_SNIP, HOTKEY_OMNI_SEARCH,
 };
 use bridge::{
-    apply_backup_bundle, handle_bridge_action, start_qr_for_path, BgCommand, BridgeEnv,
+    apply_backup_bundle, handle_bridge_action, start_qr_for_path, BgCommand, BgSender, BridgeEnv,
     RuntimeState,
 };
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
+use parking_lot::RwLock;
 use serde_json::{json, Value};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
 use webview_host::{create_shared_webview_env, SurfaceMessage, WebViewOverlaySurface};
 use window::{ShellOverlayWindow, WindowEvent};
 use windows::core::w;
 use windows::Win32::Foundation::{
-    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, POINT, WAIT_OBJECT_0,
+    CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0,
+    WPARAM,
 };
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
     CreateMutexW, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
 };
@@ -76,20 +77,28 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetCursorPos, GetWindowThreadProcessId, IsZoomed,
-    MsgWaitForMultipleObjectsEx, PeekMessageW, SetWindowPos, ShowWindowAsync, TranslateMessage,
-    MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
-    SWP_NOZORDER, SW_RESTORE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
+    GetWindowThreadProcessId, IsZoomed, MsgWaitForMultipleObjectsEx, PeekMessageW, RegisterClassW,
+    SetWindowPos, ShowWindowAsync, TranslateMessage, HWND_MESSAGE, MSG, MWMO_INPUTAVAILABLE,
+    PM_REMOVE, QS_ALLINPUT, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SW_RESTORE,
+    WNDCLASSW,
 };
 
 const CROWN_HTML: &str = include_str!("../ui/crown.html");
 const DOCK_HTML: &str = include_str!("../ui/dock.html");
 const WIDGETS_HTML: &str = include_str!("../ui/widgets.html");
+const SHARED_TOKENS_CSS: &str = include_str!("../ui/shared/tokens.css");
+const SHARED_COMMON_JS: &str = include_str!("../ui/shared/common.js");
+const SHARED_OMNI_JS: &str = include_str!("../ui/shared/omni.js");
 const WIDGETS_SURFACE_ID: usize = 100;
 
 enum BgReply {
     InstalledApps(Vec<InstalledAppEntry>),
     Weather(WeatherSnapshot),
+    WeatherCityResults {
+        query: String,
+        results: Vec<WeatherCityCandidate>,
+    },
     AiQuota(Vec<AiProviderQuotaSnapshot>),
     Market(MarketSnapshot),
     LocalAiAndDisks {
@@ -148,6 +157,8 @@ enum BgReply {
     BackupImported(Box<Option<AuroraBackupBundle>>),
 }
 
+type OverlayPaintSig = (Option<SnipMode>, String, bool, Option<usize>, PhysicalRect, String);
+
 /// On-demand full-screen Direct2D / DirectComposition overlay instantiated ONLY during
 /// OCR Snip, Eyedropper, GIF Region selection, or Shift+Drag Snap Zones (0 MB idle overhead!).
 struct TransientD2DOverlay {
@@ -157,6 +168,8 @@ struct TransientD2DOverlay {
     snip_drag_start: Option<(f32, f32)>,
     snip_drag_cur: (f32, f32),
     eyedropper_hex: String,
+    needs_repaint: bool,
+    last_paint_sig: Option<OverlayPaintSig>,
 }
 
 impl TransientD2DOverlay {
@@ -174,7 +187,41 @@ impl TransientD2DOverlay {
                 bounds_px.height as f32 / (2.0 * dpi_scale),
             ),
             eyedropper_hex: "#000000".into(),
+            needs_repaint: true,
+            last_paint_sig: None,
         })
+    }
+
+    fn paint_if_dirty(
+        &mut self,
+        snip_mode: Option<SnipMode>,
+        snap_preset: &str,
+        snap_active: bool,
+        snap_hover: Option<usize>,
+        work_area_px: PhysicalRect,
+        accent_hex: &str,
+    ) {
+        let sig: OverlayPaintSig = (
+            snip_mode,
+            snap_preset.to_string(),
+            snap_active,
+            snap_hover,
+            work_area_px,
+            accent_hex.to_string(),
+        );
+        if !self.needs_repaint && self.last_paint_sig.as_ref() == Some(&sig) {
+            return;
+        }
+        self.needs_repaint = false;
+        self.last_paint_sig = Some(sig);
+        self.paint(
+            snip_mode,
+            snap_preset,
+            snap_active,
+            snap_hover,
+            work_area_px,
+            accent_hex,
+        );
     }
 
     fn paint(
@@ -346,18 +393,7 @@ fn main() {
         return;
     }
 
-    // 3. Headless GPU 7-Theme Visual Capture Suite Mode
-    if let Some(dir) = parse_arg_value(&args, "--capture-ui-dir") {
-        enable_per_monitor_dpi_v2();
-        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        if let Err(e) = capture_suite::run_visual_capture_suite(Path::new(&dir)) {
-            eprintln!("capture suite failed: {e}");
-            std::process::exit(1);
-        }
-        return;
-    }
-
-    // 4. Single-Instance Guard
+    // 3. Single-Instance Guard
     let _mutex_guard = unsafe {
         let h = CreateMutexW(None, true, w!("Global\\ProjectAuroraV3SingleInstance")).ok();
         if GetLastError() == ERROR_ALREADY_EXISTS {
@@ -393,79 +429,11 @@ fn parse_arg_value(args: &[String], flag: &str) -> Option<String> {
     None
 }
 
-fn trim_process_working_set() {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use windows::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-        TH32CS_SNAPPROCESS,
-    };
-    use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
-    use windows::Win32::System::SystemInformation::GetTickCount64;
-    use windows::Win32::System::Threading::{
-        GetCurrentProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
-    };
-
-    static LAST_TREE_TRIM_MS: AtomicU64 = AtomicU64::new(0);
-    unsafe {
-        let cur = GetCurrentProcess();
-        let _ = K32EmptyWorkingSet(cur);
-
-        // Gently trim cold working-set pages of Aurora's OWN child msedgewebview2.exe tree
-        // (debounced to at most once per 25s; NEVER touches external apps or browsers!).
-        let now = GetTickCount64();
-        let prev = LAST_TREE_TRIM_MS.load(Ordering::Relaxed);
-        if prev != 0 && now.saturating_sub(prev) < 25_000 {
-            return;
-        }
-        LAST_TREE_TRIM_MS.store(now, Ordering::Relaxed);
-
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return };
-        let mut children: HashMap<u32, Vec<(u32, String)>> = HashMap::new();
-        let mut pe = PROCESSENTRY32W {
-            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
-            ..Default::default()
-        };
-        if Process32FirstW(snap, &mut pe).is_ok() {
-            loop {
-                let len = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
-                let name = String::from_utf16_lossy(&pe.szExeFile[..len]).to_ascii_lowercase();
-                children.entry(pe.th32ParentProcessID).or_default().push((pe.th32ProcessID, name));
-                if Process32NextW(snap, &mut pe).is_err() {
-                    break;
-                }
-            }
-        }
-        let _ = CloseHandle(snap);
-
-        let mut queue = vec![std::process::id()];
-        let mut visited = HashSet::new();
-        visited.insert(std::process::id());
-        while let Some(pid) = queue.pop() {
-            if let Some(kids) = children.get(&pid) {
-                for (child_pid, child_name) in kids {
-                    if !visited.insert(*child_pid) {
-                        continue;
-                    }
-                    if child_name == "msedgewebview2.exe" {
-                        if let Ok(hp) = OpenProcess(
-                            PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION,
-                            false,
-                            *child_pid,
-                        ) {
-                            let _ = K32EmptyWorkingSet(hp);
-                            let _ = CloseHandle(hp);
-                        }
-                        queue.push(*child_pid);
-                    }
-                }
-            }
-        }
-    }
-}
-
 fn run_watchdog(parent_pid: u32) {
-    trim_process_working_set();
     unsafe {
+        let _ = windows::Win32::System::ProcessStatus::K32EmptyWorkingSet(
+            windows::Win32::System::Threading::GetCurrentProcess(),
+        );
         if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, parent_pid) {
             let wait = WaitForSingleObject(handle, INFINITE);
             let _ = CloseHandle(handle);
@@ -496,11 +464,56 @@ fn spawn_watchdog() {
 
 fn materialize_ui_assets() -> anyhow::Result<PathBuf> {
     let ui_dir = aurora_root_dir().join("cache").join("ui");
-    std::fs::create_dir_all(&ui_dir)?;
+    let shared_dir = ui_dir.join("shared");
+    std::fs::create_dir_all(&shared_dir)?;
     write_if_changed(&ui_dir.join("crown.html"), CROWN_HTML)?;
     write_if_changed(&ui_dir.join("dock.html"), DOCK_HTML)?;
     write_if_changed(&ui_dir.join("widgets.html"), WIDGETS_HTML)?;
+    write_if_changed(&shared_dir.join("tokens.css"), SHARED_TOKENS_CSS)?;
+    write_if_changed(&shared_dir.join("common.js"), SHARED_COMMON_JS)?;
+    write_if_changed(&shared_dir.join("omni.js"), SHARED_OMNI_JS)?;
     Ok(ui_dir)
+}
+
+unsafe extern "system" fn wake_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == aurora_win32::WM_AURORA_WAKE {
+        return LRESULT(0);
+    }
+    DefWindowProcW(hwnd, msg, wparam, lparam)
+}
+
+fn create_wake_message_hwnd() -> anyhow::Result<HWND> {
+    unsafe {
+        let hinst = GetModuleHandleW(None)?;
+        let cls = w!("ProjectAuroraWakeBusV1");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(wake_wnd_proc),
+            hInstance: hinst.into(),
+            lpszClassName: cls,
+            ..Default::default()
+        };
+        let _ = RegisterClassW(&wc);
+        let hwnd = CreateWindowExW(
+            Default::default(),
+            cls,
+            w!("AuroraWakeBus"),
+            Default::default(),
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            None,
+            hinst,
+            None,
+        )?;
+        Ok(hwnd)
+    }
 }
 
 fn write_if_changed(path: &Path, content: &str) -> anyhow::Result<()> {
@@ -689,15 +702,25 @@ fn run_shell_host(
     // 1. Write embedded 2026 HTML/CSS/JS UI templates into local cache for virtual host `https://aurora.local/`
     let ui_dir = materialize_ui_assets()?;
     let wv2_data_dir = aurora_root_dir().join("cache").join("wv2_rs");
-    let wv_env = create_shared_webview_env(&wv2_data_dir)?;
+    let mut wv_env = create_shared_webview_env(&wv2_data_dir)?;
+    let wake_bus_hwnd = create_wake_message_hwnd()?;
+    let wake_hwnd = wake_bus_hwnd.0 as isize;
 
     // 2. Event Channels & Win32 Services
     let (surf_tx, surf_rx) = unbounded::<SurfaceMessage>();
     let (hook_tx, hook_rx) = bounded::<ShellHookEvent>(192);
     let (key_tx, key_rx) = bounded::<LowLevelKeyEvent>(64);
     let (audio_ev_tx, audio_ev_rx) = bounded::<AudioNotifyEvent>(64);
-    let (bg_tx, bg_rx_cmd) = unbounded::<BgCommand>();
+    let (fast_tx, fast_rx) = unbounded::<BgCommand>();
+    let (slow_tx, slow_rx) = unbounded::<BgCommand>();
+    let bg_tx = BgSender { fast: fast_tx, slow: slow_tx };
     let (reply_tx, reply_rx) = unbounded::<BgReply>();
+    let weather_poll_enabled = Arc::new(AtomicBool::new(state.needs_weather_poll()));
+    let weather_loc = Arc::new(RwLock::new((
+        state.prefs.weather_city.clone(),
+        state.prefs.weather_lat,
+        state.prefs.weather_lon,
+    )));
 
     for w in &state.widgets {
         if let Some(ref p) = w.photo_path {
@@ -716,7 +739,6 @@ fn run_shell_host(
     }
     let mut appbar = NativeAppBarManager::new();
     let mut audio = CoreAudioController::new();
-    state.audio = audio.get_snapshot_opts(false, false);
     // Sample real laptop battery & AC power immediately so Frame 1 shows exact % (never stale 100%)
     state.metrics = MetricsSampler::new().sample(false);
     let brightness = Arc::new(BrightnessController::new());
@@ -743,10 +765,9 @@ fn run_shell_host(
         crown_bounds,
         primary_mon.descriptor.scale_factor() as f32,
         surf_tx.clone(),
-        None,
+        Some(wake_hwnd),
         false,
     )?;
-    let wake_hwnd = crown.hwnd.0 as isize;
     let mut docks = create_dock_surfaces(
         &wv_env,
         &ui_dir,
@@ -823,13 +844,19 @@ fn run_shell_host(
         state.dock_groups = groups;
     }
 
-    // 7. Spawn non-blocking background workers (app catalog, file search, folder stacks, telemetry, OCR/GIF)
+    // 7. Spawn non-blocking background workers (fast local ops, slow HTTP/disk/COM, telemetry)
     spawn_background_workers(
-        bg_rx_cmd,
+        fast_rx,
+        slow_rx,
         reply_tx,
         wake_hwnd,
         brightness.clone(),
+        weather_poll_enabled.clone(),
+        weather_loc.clone(),
     );
+    let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
+        include_sessions: false,
+    });
 
     let start_instant = Instant::now();
     let mut last_clock_sec = chrono::Local::now().timestamp();
@@ -848,6 +875,9 @@ fn run_shell_host(
     let mut last_omni_toggle_ms: u64 = 0;
     let mut crown_ready = false;
     let mut crown_nav_done = false;
+    let mut crown_ui_ready = false;
+    let mut crown_nav_started = Instant::now();
+    let mut crown_reload_attempts: u8 = 0;
     let mut dock_ready: HashSet<usize> = HashSet::new();
     let mut dock_ui_ready: HashSet<usize> = HashSet::new();
     let mut dock_nav_started: HashMap<usize, Instant> = HashMap::new();
@@ -864,15 +894,16 @@ fn run_shell_host(
     let mut last_audio_mixer_refresh = Instant::now() - Duration::from_secs(60);
     let mut last_day_night_check = Instant::now() - Duration::from_secs(120);
     let mut pending_audio_device_sync_at: Option<Instant> = None;
-    let mut post_display_trim_at: Option<Instant> = None;
+    let mut pending_icon_push_at: Option<Instant> = None;
+    let mut wv_crash_attempts: u32 = 0;
+    let mut wv_crash_window_start = Instant::now();
+    let mut pending_wv_recovery: Option<(String, Instant)> = None;
+    let mut sentinel_marked_healthy = false;
     let mut snap_mon_bounds = primary_mon.descriptor.bounds;
     let mut snap_mon_scale = primary_mon.descriptor.scale_factor() as f32;
     let mut snap_work_area = primary_mon.descriptor.work_area;
     let mut last_crown_json = String::new();
     let mut last_dock_json: HashMap<String, String> = HashMap::new();
-    let mut trimmed_boot_ws = false;
-    let mut trimmed_settled_ws = false;
-    let mut last_idle_trim = Instant::now();
     let mut pending_open_studio = open_studio;
     let mut pending_open_tour =
         !state.prefs.onboarding_completed && smoke_exit_secs.is_none() && !open_studio;
@@ -1000,8 +1031,10 @@ fn run_shell_host(
                     if now_ms.saturating_sub(last_omni_toggle_ms) >= 220 {
                         last_omni_toggle_ms = now_ms;
                         popup_opened_at_ms = now_ms;
+                        state.crown_interactive_open = true;
                         crown.focus_and_activate();
                         crown.post_json(r#"{"type":"toggleOmni"}"#);
+                        needs_state_push = true;
                     }
                 }
             }
@@ -1055,11 +1088,13 @@ fn run_shell_host(
                             crown.release_interactive();
                             crown.post_json(r#"{"type":"outsideDeactivate"}"#);
                             state.crown_stage_open = false;
+                            state.crown_interactive_open = false;
                             crown_ever_focused = false;
                             popup_opened_prev_fg = 0;
                             prev_crown_interactive = false;
-                        } else if state.crown_stage_open {
+                        } else if state.crown_stage_open || state.crown_interactive_open {
                             state.crown_stage_open = false;
+                            state.crown_interactive_open = false;
                             crown.post_json(r#"{"type":"outsideDeactivate"}"#);
                         }
                         if !state.dock_popover_open_mons.is_empty() {
@@ -1143,6 +1178,7 @@ fn run_shell_host(
                         }
                         crown.post_json(r#"{"type":"outsideDeactivate"}"#);
                         state.crown_stage_open = false;
+                        state.crown_interactive_open = false;
                         crown_ever_focused = false;
                         popup_opened_prev_fg = 0;
                         prev_crown_interactive = false;
@@ -1163,8 +1199,9 @@ fn run_shell_host(
             }
         }
 
-        // 5. Drain WebView2 Surface Messages (Ready, Bridge Actions, Hotkeys, Deactivated, DisplayChanged)
+        // 5. Drain WebView2 Surface Messages (Ready, ProcessFailed, Bridge Actions, Hotkeys, Deactivated, DisplayChanged)
         let mut coalesced_display_change = false;
+        let mut coalesced_taskbar_recreated = false;
         let mut coalesced_power_change = false;
         let mut coalesced_power_resume = false;
         while let Ok(smsg) = surf_rx.try_recv() {
@@ -1172,11 +1209,42 @@ fn run_shell_host(
                 SurfaceMessage::Diag { surface_id, detail } => {
                     logger.info("UI", "SURFACE_DIAG", &format!("surface={surface_id} {detail}"));
                 }
+                SurfaceMessage::ProcessFailed { surface_id, reason } => {
+                    logger.warn(
+                        "UI",
+                        "WEBVIEW_PROCESS_FAILED",
+                        &format!("surface={surface_id} reason={reason}"),
+                    );
+                    if wv_crash_window_start.elapsed() >= Duration::from_secs(60) {
+                        wv_crash_attempts = 0;
+                        wv_crash_window_start = Instant::now();
+                    }
+                    if pending_wv_recovery.is_none() {
+                        if wv_crash_attempts < 5 {
+                            let delay_ms = 250u64 << wv_crash_attempts.min(4);
+                            wv_crash_attempts += 1;
+                            pending_wv_recovery = Some((
+                                reason,
+                                Instant::now() + Duration::from_millis(delay_ms),
+                            ));
+                        } else {
+                            logger.error(
+                                "UI",
+                                "WEBVIEW_RECOVERY_CAPPED",
+                                "WebView2 ProcessFailed exceeded 5 retries in 60s; halting auto-recreate loop",
+                            );
+                        }
+                    }
+                }
                 SurfaceMessage::Ready { surface_id, source } => {
                     state.reset_surface_icon_cache(surface_id);
                     if surface_id == 0 {
                         if source == "nav" {
                             crown_nav_done = true;
+                        }
+                        if source == "uiReady" {
+                            crown_ui_ready = true;
+                            crown_reload_attempts = 0;
                         }
                         if !crown_ready {
                             logger.info("UI", "SURFACE_READY", &format!("crown ready via {source}"));
@@ -1196,13 +1264,17 @@ fn run_shell_host(
                         if pending_open_studio {
                             pending_open_studio = false;
                             popup_opened_at_ms = now_ms;
+                            state.crown_interactive_open = true;
                             crown.focus_and_activate();
                             crown.post_json(r#"{"type":"openSettings","section":"appearance"}"#);
+                            needs_state_push = true;
                         } else if pending_open_tour {
                             pending_open_tour = false;
                             popup_opened_at_ms = now_ms;
+                            state.crown_interactive_open = true;
                             crown.focus_and_activate();
                             crown.post_json(r#"{"type":"openTour","step":0}"#);
+                            needs_state_push = true;
                         }
                     } else if surface_id == WIDGETS_SURFACE_ID {
                         if source == "uiReady" {
@@ -1296,7 +1368,6 @@ fn run_shell_host(
                         logger: &logger,
                         appbar: &mut appbar,
                         audio: &mut audio,
-                        brightness: &brightness,
                         qr_server: &mut qr_server,
                         dwm_preview: &mut dwm_preview,
                         bg_tx: &bg_tx,
@@ -1318,14 +1389,18 @@ fn run_shell_host(
                         if now_ms.saturating_sub(last_omni_toggle_ms) >= 220 {
                             last_omni_toggle_ms = now_ms;
                             popup_opened_at_ms = now_ms;
+                            state.crown_interactive_open = true;
                             crown.focus_and_activate();
                             crown.post_json(r#"{"type":"toggleOmni"}"#);
+                            needs_state_push = true;
                         }
                     }
                     HOTKEY_CROWN_DECK => {
                         popup_opened_at_ms = now_ms;
+                        state.crown_interactive_open = true;
                         crown.focus_and_activate();
                         crown.post_json(r#"{"type":"toggleDeck","tab":"control"}"#);
+                        needs_state_push = true;
                     }
                     HOTKEY_OCR_SNIP => {
                         state.active_snip_mode = Some(SnipMode::Ocr);
@@ -1357,10 +1432,10 @@ fn run_shell_host(
                             crown.release_interactive();
                             crown.post_json(r#"{"type":"outsideDeactivate"}"#);
                             state.crown_stage_open = false;
+                            state.crown_interactive_open = false;
                             crown_ever_focused = false;
                             popup_opened_prev_fg = 0;
                             prev_crown_interactive = false;
-                            trim_process_working_set();
                         }
                     } else if surface_id == WIDGETS_SURFACE_ID {
                         if let Some(ws) = widgets_surface.as_mut() {
@@ -1423,8 +1498,11 @@ fn run_shell_host(
                 SurfaceMessage::ClipboardChanged => {
                     let _ = bg_tx.try_send(BgCommand::CheckClipboard);
                 }
-                SurfaceMessage::DisplayChanged | SurfaceMessage::TaskbarRecreated => {
+                SurfaceMessage::DisplayChanged => {
                     coalesced_display_change = true;
+                }
+                SurfaceMessage::TaskbarRecreated => {
+                    coalesced_taskbar_recreated = true;
                 }
             }
         }
@@ -1437,11 +1515,26 @@ fn run_shell_host(
         }
         if coalesced_power_resume {
             aurora_win32::set_awake_keep_alive(state.awake_mode != "off");
-            let fresh_audio = audio.get_snapshot_opts(false, false);
-            if state.audio != fresh_audio {
-                state.audio = fresh_audio;
+            let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot { include_sessions: false });
+            if state.needs_weather_poll() {
+                let _ = bg_tx.try_send(state.refresh_weather_cmd());
             }
-            let _ = bg_tx.try_send(BgCommand::RefreshWeather);
+        }
+        if coalesced_taskbar_recreated {
+            if state.prefs.hide_native_taskbar_while_active && peek_tray_until_ms == 0 {
+                let reserve = state.prefs.effective_reserve_dock_work_area()
+                    && state.prefs.effective_dock_mode() == "AlwaysVisible";
+                let _ = appbar.reattach_after_explorer_restart(
+                    state.prefs.effective_dock_edge(),
+                    state.prefs.dock_scale_percent,
+                    reserve,
+                    state.prefs.effective_dock_density(),
+                    state.prefs.effective_shell_architecture(),
+                );
+            }
+            needs_taskbar_sync = true;
+            needs_bounds_sync = true;
+            needs_state_push = true;
         }
         if coalesced_display_change {
             monitors = enumerate_monitors();
@@ -1458,12 +1551,87 @@ fn run_shell_host(
             if let Some(ws) = widgets_surface.as_mut() {
                 ws.force_resync_region();
             }
-            post_display_trim_at = Some(Instant::now() + Duration::from_secs(5));
             let _ = bg_tx.try_send(BgCommand::RefreshSlowHardware);
             needs_taskbar_sync = true;
             needs_bounds_sync = true;
             catalog_changed = true;
             needs_state_push = true;
+        }
+        if let Some((reason, due_at)) = pending_wv_recovery.as_ref().map(|(r, t)| (r.clone(), *t)) {
+            if Instant::now() >= due_at {
+                pending_wv_recovery = None;
+                logger.warn(
+                    "UI",
+                    "WEBVIEW_RECOVERING",
+                    &format!("Recreating WebView2 surfaces after ProcessFailed ({reason}), attempt {wv_crash_attempts}"),
+                );
+                if reason == "BrowserProcessExited" {
+                    if let Ok(fresh_env) = create_shared_webview_env(&wv2_data_dir) {
+                        wv_env = fresh_env;
+                    }
+                }
+                unregister_aurora_hotkeys(crown.hwnd);
+                docks.clear();
+                widgets_surface = None;
+                let c_bounds = compute_crown_bounds(&primary_mon);
+                match WebViewOverlaySurface::create(
+                    0,
+                    primary_mon.descriptor.device_id.clone(),
+                    true,
+                    &wv_env,
+                    &ui_dir,
+                    "crown.html",
+                    c_bounds,
+                    primary_mon.descriptor.scale_factor() as f32,
+                    surf_tx.clone(),
+                    Some(wake_hwnd),
+                    false,
+                ) {
+                    Ok(new_crown) => {
+                        crown = new_crown;
+                        hk_results = register_aurora_hotkeys(crown.hwnd, &state.prefs.omni_hotkey_preset);
+                        let omni_ok = hk_results.iter().any(|&(name, ok)| name == "OmniSearch" && ok);
+                        state.diag_hotkeys = hk_results.iter().map(|&(n, ok)| (n.to_string(), ok)).collect();
+                        key_hook.update_flags(
+                            state.prefs.hardware_osd_enabled,
+                            state.prefs.win_key_opens_omni_search,
+                            !omni_ok,
+                        );
+                    }
+                    Err(e) => {
+                        logger.error("UI", "CROWN_RECREATE_FAIL", &format!("{e}"));
+                    }
+                }
+                docks = create_dock_surfaces(
+                    &wv_env,
+                    &ui_dir,
+                    &monitors,
+                    state.prefs.effective_dock_edge(),
+                    appbar.is_native_taskbar_suppressed(),
+                    &surf_tx,
+                    wake_hwnd,
+                );
+                crown_ready = false;
+                crown_nav_done = false;
+                crown_ui_ready = false;
+                crown_nav_started = Instant::now();
+                crown_reload_attempts = 0;
+                dock_ready.clear();
+                dock_ui_ready.clear();
+                dock_nav_started.clear();
+                dock_reload_attempts.clear();
+                widgets_ready = false;
+                widgets_ui_ready = false;
+                widgets_nav_started = None;
+                widgets_reload_attempts = 0;
+                last_crown_json.clear();
+                last_dock_json.clear();
+                last_widgets_json.clear();
+                state.surface_icon_sent.clear();
+                state.catalog_sent_surfaces.clear();
+                needs_widgets_sync = true;
+                needs_state_push = true;
+            }
         }
 
         // 6. Drain Background Worker Replies
@@ -1500,6 +1668,27 @@ fn run_shell_host(
                 BgReply::Weather(w) => {
                     state.weather = w;
                     needs_state_push = true;
+                }
+                BgReply::WeatherCityResults { query, results } => {
+                    let dto: Vec<Value> = results
+                        .into_iter()
+                        .map(|c| {
+                            json!({
+                                "name": c.name,
+                                "country": c.country,
+                                "admin1": c.admin1,
+                                "lat": c.lat,
+                                "lon": c.lon,
+                            })
+                        })
+                        .collect();
+                    let j = json!({
+                        "type": "weatherCityResults",
+                        "query": query,
+                        "results": dto,
+                    })
+                    .to_string();
+                    crown.post_json(&j);
                 }
                 BgReply::AiQuota(snaps) => {
                     state.ai_snapshots = snaps;
@@ -1561,7 +1750,7 @@ fn run_shell_host(
                         || state.media.thumbnail_bytes.is_some() != m.thumbnail_bytes.is_some()
                         || timeline_changed
                     {
-                        state.media = m;
+                        state.set_media(m);
                         needs_state_push = true;
                     }
                 }
@@ -1597,7 +1786,7 @@ fn run_shell_host(
                     needs_state_push = true;
                 }
                 BgReply::WidgetPhotoLoaded { widget_id, path, data_uri } => {
-                    state.widget_photos.insert(widget_id.clone(), data_uri);
+                    state.set_widget_photo(&widget_id, data_uri);
                     if let Some(w) = state.widgets.iter_mut().find(|w| w.id == widget_id) {
                         if w.photo_path.as_deref() != Some(path.as_str()) {
                             w.photo_path = Some(path);
@@ -1660,20 +1849,9 @@ fn run_shell_host(
                         {
                             let aumid = if aurora_win32::is_windows_apps_sandbox_path(&t.executable_path) {
                                 state
-                                    .installed_apps
-                                    .iter()
-                                    .find(|a| {
-                                        let lt = a.launch_path.to_ascii_lowercase();
-                                        lt.starts_with("appsfolder:")
-                                            && (a.name.eq_ignore_ascii_case(&t.name)
-                                                || lt.contains(&stem))
-                                    })
-                                    .and_then(|a| {
-                                        a.launch_path
-                                            .strip_prefix("appsfolder:")
-                                            .or_else(|| a.launch_path.strip_prefix("APPSFOLDER:"))
-                                            .map(|s| s.to_string())
-                                    })
+                                    .installed_apps_index
+                                    .lookup_aumid(&t.name, &stem)
+                                    .map(|s| s.to_string())
                             } else {
                                 None
                             };
@@ -1927,7 +2105,6 @@ fn run_shell_host(
                             logger: &logger,
                             appbar: &mut appbar,
                             audio: &mut audio,
-                            brightness: &brightness,
                             qr_server: &mut qr_server,
                             dwm_preview: &mut dwm_preview,
                             bg_tx: &bg_tx,
@@ -1950,7 +2127,8 @@ fn run_shell_host(
                 }
                 BgReply::IconReady { key, b64 } => {
                     state.icon_png_b64.insert(key, b64);
-                    needs_state_push = true;
+                    state.icon_resolve_misses.clear();
+                    pending_icon_push_at.get_or_insert_with(|| Instant::now() + Duration::from_millis(80));
                 }
                 BgReply::OcrDone(text_opt) => match text_opt {
                     Some(txt) if !txt.trim().is_empty() => {
@@ -2071,7 +2249,6 @@ fn run_shell_host(
                             logger: &logger,
                             appbar: &mut appbar,
                             audio: &mut audio,
-                            brightness: &brightness,
                             qr_server: &mut qr_server,
                             dwm_preview: &mut dwm_preview,
                             bg_tx: &bg_tx,
@@ -2129,6 +2306,7 @@ fn run_shell_host(
                 crown.release_interactive();
                 crown.post_json(r#"{"type":"outsideDeactivate"}"#);
                 state.crown_stage_open = false;
+                state.crown_interactive_open = false;
                 crown_ever_focused = false;
                 popup_opened_prev_fg = 0;
                 prev_crown_interactive = false;
@@ -2191,7 +2369,12 @@ fn run_shell_host(
         if let Some(ov) = transient_overlay.as_mut() {
             let snip_active = state.active_snip_mode.is_some();
             if !snip_active && state.snap_overlay_active {
+                let prev_bounds = ov.win.bounds_px;
+                let prev_scale = ov.win.dpi_scale;
                 let _ = ov.win.set_bounds_px(&ov.gpu, snap_mon_bounds, snap_mon_scale);
+                if prev_bounds != ov.win.bounds_px || (prev_scale - ov.win.dpi_scale).abs() >= 0.01 {
+                    ov.needs_repaint = true;
+                }
             }
             ov.win.set_click_through(!snip_active);
             ov.win.set_allow_activate(snip_active);
@@ -2208,12 +2391,20 @@ fn run_shell_host(
             while let Ok(ev) = ov.rx.try_recv() {
                 match ev {
                     WindowEvent::MouseMove { dip_x, dip_y, .. } => {
-                        ov.snip_drag_cur = (dip_x, dip_y);
+                        if (ov.snip_drag_cur.0 - dip_x).abs() > 0.25
+                            || (ov.snip_drag_cur.1 - dip_y).abs() > 0.25
+                        {
+                            ov.snip_drag_cur = (dip_x, dip_y);
+                            ov.needs_repaint = true;
+                        }
                         if state.active_snip_mode == Some(SnipMode::Eyedropper) {
                             let px = origin.x + (dip_x * scale).round() as i32;
                             let py = origin.y + (dip_y * scale).round() as i32;
                             let (_, _, _, hex) = sample_screen_pixel_hex(px, py);
-                            ov.eyedropper_hex = hex;
+                            if ov.eyedropper_hex != hex {
+                                ov.eyedropper_hex = hex;
+                                ov.needs_repaint = true;
+                            }
                         }
                     }
                     WindowEvent::LeftDown { dip_x, dip_y, .. } => {
@@ -2227,11 +2418,12 @@ fn run_shell_host(
                         } else if state.active_snip_mode.is_some() {
                             ov.snip_drag_start = Some((dip_x, dip_y));
                             ov.snip_drag_cur = (dip_x, dip_y);
+                            ov.needs_repaint = true;
                         }
                     }
                     WindowEvent::LeftUp { dip_x, dip_y } => {
                         if let (Some(mode), Some((sx, sy))) =
-                            (state.active_snip_mode.clone(), ov.snip_drag_start.take())
+                            (state.active_snip_mode, ov.snip_drag_start.take())
                         {
                             let x0 = origin.x + (sx.min(dip_x) * scale).round() as i32;
                             let y0 = origin.y + (sy.min(dip_y) * scale).round() as i32;
@@ -2282,8 +2474,8 @@ fn run_shell_host(
                 transient_overlay = None;
             } else {
                 let (eff, _, _) = state.effective_theme();
-                ov.paint(
-                    state.active_snip_mode.clone(),
+                ov.paint_if_dirty(
+                    state.active_snip_mode,
                     state.prefs.effective_snap_preset(),
                     state.snap_overlay_active,
                     state.snap_hover_idx,
@@ -2604,29 +2796,9 @@ fn run_shell_host(
                     needs_state_push = true;
                 }
             }
-            if let Some(trim_t) = post_display_trim_at {
-                if Instant::now() >= trim_t {
-                    post_display_trim_at = None;
-                    trim_process_working_set();
-                }
-            }
-            if !trimmed_boot_ws && now_ms >= 5000 {
-                trimmed_boot_ws = true;
+            if !sentinel_marked_healthy && now_ms >= 45_000 {
+                sentinel_marked_healthy = true;
                 sentinel.mark_healthy();
-                trim_process_working_set();
-            } else if !trimmed_settled_ws && now_ms >= 35000 {
-                trimmed_settled_ws = true;
-                last_idle_trim = Instant::now();
-                trim_process_working_set();
-            } else if trimmed_settled_ws
-                && transient_overlay.is_none()
-                && !crown.is_interactive()
-                && !state.crown_stage_open
-                && state.dock_popover_open_mons.is_empty()
-                && last_idle_trim.elapsed() >= Duration::from_secs(1800)
-            {
-                last_idle_trim = Instant::now();
-                trim_process_working_set();
             }
         }
 
@@ -2697,7 +2869,22 @@ fn run_shell_host(
             needs_state_push = true;
         }
 
-        // 12b. Staged Sequential Dock Navigation + Self-Healing Hydration Watchdog (v5.0)!
+        // 12b. Crown Post-Boot Reload Recovery + Staged Sequential Dock Navigation (v5.0)!
+        if !crown_ui_ready
+            && crown_nav_started.elapsed() >= Duration::from_millis(4000)
+            && crown_reload_attempts < 3
+        {
+            crown_reload_attempts += 1;
+            crown_nav_started = Instant::now();
+            logger.warn(
+                "UI",
+                "CROWN_RECOVERY_RELOAD",
+                &format!(
+                    "crown surface=0 missed uiReady after 4000ms; re-navigating (attempt {crown_reload_attempts})"
+                ),
+            );
+            crown.navigate_to_page();
+        }
         // Wait for crown cold-parse to settle before launching multi-monitor docks sequentially so
         // the single shared `--process-per-site` renderer hydrates every monitor cleanly on attempt 0!
         if crown_ready || crown_nav_done || now_ms >= 900 {
@@ -2744,7 +2931,6 @@ fn run_shell_host(
             widgets_nav_started = None;
             widgets_reload_attempts = 0;
             last_widgets_json.clear();
-            trim_process_working_set();
         } else if want_widgets
             && widgets_surface.is_none()
             && !monitors.is_empty()
@@ -2789,7 +2975,27 @@ fn run_shell_host(
             }
         }
 
-        // 13. Change-Hashed State Push to Crown, Per-Monitor Docks & Desktop Widgets (zero redundant DOM churn!)
+        // 13. Change-Hashed State Push (with ~80ms IconReady batching + shared telemetry flags sync)
+        weather_poll_enabled.store(state.needs_weather_poll(), Ordering::Relaxed);
+        {
+            let mut wloc = weather_loc.write();
+            if wloc.0 != state.prefs.weather_city
+                || (wloc.1 - state.prefs.weather_lat).abs() > 1e-6
+                || (wloc.2 - state.prefs.weather_lon).abs() > 1e-6
+            {
+                *wloc = (
+                    state.prefs.weather_city.clone(),
+                    state.prefs.weather_lat,
+                    state.prefs.weather_lon,
+                );
+            }
+        }
+        if let Some(deadline) = pending_icon_push_at {
+            if needs_state_push || Instant::now() >= deadline {
+                needs_state_push = true;
+                pending_icon_push_at = None;
+            }
+        }
         if needs_catalog_push {
             if crown_ready {
                 crown.post_json(&state.build_catalog_json_for_surface(0));
@@ -2844,14 +3050,19 @@ fn run_shell_host(
         }
 
         // 14. Clock-Aligned Zero-CPU Kernel Wait until next Win32 message / WM_AURORA_WAKE / timer
-        let docks_hydrating = dock_ui_ready.len() < docks.len()
+        let docks_hydrating = !crown_ui_ready
+            || dock_ui_ready.len() < docks.len()
             || (widgets_surface.is_some() && !widgets_ui_ready);
         let fast_timer_active = state.prefs.show_clock_seconds
             || state.focus_running
             || state.gif_recording
             || state.awake_until_ms.is_some();
-        let wait_ms = if transient_overlay.is_some() {
+        let mut wait_ms = if transient_overlay.as_ref().is_some_and(|ov| ov.needs_repaint) {
             16
+        } else if state.snap_overlay_active {
+            100
+        } else if state.active_snip_mode.is_some() {
+            250
         } else if docks_hydrating || pending_audio_device_sync_at.is_some() {
             50
         } else if dock_mode == "AutoHide" || dock_mode == "SmartDodge" {
@@ -2862,6 +3073,14 @@ fn run_shell_host(
         } else {
             5000
         };
+        if let Some(deadline) = pending_icon_push_at {
+            let rem = deadline.saturating_duration_since(Instant::now()).as_millis() as u32;
+            wait_ms = wait_ms.min(rem.clamp(10, 80));
+        }
+        if let Some((_, due)) = pending_wv_recovery {
+            let rem = due.saturating_duration_since(Instant::now()).as_millis() as u32;
+            wait_ms = wait_ms.min(rem.clamp(10, 500));
+        }
         unsafe {
             let _ = MsgWaitForMultipleObjectsEx(None, wait_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         }
@@ -2880,6 +3099,9 @@ fn run_shell_host(
     drop(widgets_surface);
     drop(docks);
     drop(crown);
+    unsafe {
+        let _ = DestroyWindow(wake_bus_hwnd);
+    }
     appbar.restore_native_taskbar();
     let _ = std::fs::write(aurora_data_dir().join("clean_exit.flag"), b"ok");
     sentinel.mark_healthy();
@@ -2920,90 +3142,54 @@ fn post_osd_json(
     crown.post_json(&j);
 }
 
+struct ComApartmentGuard;
+impl ComApartmentGuard {
+    fn enter() -> Self {
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        Self
+    }
+}
+impl Drop for ComApartmentGuard {
+    fn drop(&mut self) {
+        unsafe { CoUninitialize() };
+    }
+}
+
+struct DialogFlightGuard(Arc<AtomicBool>);
+impl Drop for DialogFlightGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 fn spawn_background_workers(
-    cmd_rx: Receiver<BgCommand>,
+    fast_rx: Receiver<BgCommand>,
+    slow_rx: Receiver<BgCommand>,
     reply_tx: Sender<BgReply>,
     wake_hwnd: isize,
     brightness: Arc<BrightnessController>,
+    weather_poll_enabled: Arc<AtomicBool>,
+    weather_loc: Arc<RwLock<(String, f64, f64)>>,
 ) {
-    // Worker 1: On-Demand Command Processor (Fast Commands inline; Modal Dialogs, GIF, Updater & HTTP offloaded!)
-    let tx_cmd = reply_tx.clone();
-    let bri_cmd = brightness.clone();
+    // Worker 1A: Fast Local Command Processor (<50ms clipboard, icons, audio snapshot, brightness set, folder stack)
+    let tx_fast = reply_tx.clone();
+    let bri_fast = brightness.clone();
     std::thread::Builder::new()
-        .name("aurora-bg-cmd".into())
+        .name("aurora-bg-fast".into())
         .spawn(move || {
-            struct ComApartmentGuard;
-            impl ComApartmentGuard {
-                fn enter() -> Self {
-                    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-                    Self
-                }
-            }
-            impl Drop for ComApartmentGuard {
-                fn drop(&mut self) {
-                    unsafe { CoUninitialize() };
-                }
-            }
             let _com = ComApartmentGuard::enter();
-            let spawn_com_task = |name: &'static str, f: Box<dyn FnOnce() + Send>| {
-                let _ = std::thread::Builder::new().name(name.into()).spawn(move || {
-                    let _g = ComApartmentGuard::enter();
-                    f();
-                });
-            };
             let bg_audio = CoreAudioController::new();
-            let mut last_clip_text = get_clipboard_text().unwrap_or_default();
+            let mut last_clip_text = if clipboard_has_excluded_format() {
+                String::new()
+            } else {
+                get_clipboard_text().unwrap_or_default()
+            };
             let mut last_clip_img_len = 0usize;
-            while let Ok(cmd) = cmd_rx.recv() {
+            while let Ok(cmd) = fast_rx.recv() {
                 match cmd {
-                    BgCommand::PickDockFolder => {
-                        let tx = tx_cmd.clone();
-                        spawn_com_task(
-                            "aurora-pick-folder",
-                            Box::new(move || {
-                                if let Some(p) = pick_folder_dialog("Alt Dock'a Eklenecek Klasörü Seçin") {
-                                    let _ = tx.send(BgReply::DockFolderPicked(p));
-                                    post_wake_ui(wake_hwnd);
-                                }
-                            }),
-                        );
-                    }
-                    BgCommand::PickShelfFile { share_qr_after } => {
-                        let tx = tx_cmd.clone();
-                        spawn_com_task(
-                            "aurora-pick-shelf",
-                            Box::new(move || {
-                                if let Some(p) = pick_file_dialog("Süper Rafa Eklenecek Dosyayı Seçin") {
-                                    let _ = tx.send(BgReply::ShelfFilePicked {
-                                        path: p,
-                                        share_qr_after,
-                                    });
-                                    post_wake_ui(wake_hwnd);
-                                }
-                            }),
-                        );
-                    }
-                    BgCommand::PickWidgetPhoto { widget_id } => {
-                        let tx = tx_cmd.clone();
-                        spawn_com_task(
-                            "aurora-pick-photo",
-                            Box::new(move || {
-                                if let Some(p) = pick_file_dialog("Widget Fotoğrafı Seçin") {
-                                    if let Some(data_uri) = encode_widget_photo_data_uri(&p) {
-                                        let _ = tx.send(BgReply::WidgetPhotoLoaded {
-                                            widget_id,
-                                            path: p,
-                                            data_uri,
-                                        });
-                                        post_wake_ui(wake_hwnd);
-                                    }
-                                }
-                            }),
-                        );
-                    }
                     BgCommand::LoadWidgetPhoto { widget_id, path } => {
                         if let Some(data_uri) = encode_widget_photo_data_uri(&path) {
-                            let _ = tx_cmd.send(BgReply::WidgetPhotoLoaded {
+                            let _ = tx_fast.send(BgReply::WidgetPhotoLoaded {
                                 widget_id,
                                 path,
                                 data_uri,
@@ -3035,13 +3221,138 @@ fn spawn_background_workers(
                                 })
                             })
                             .collect();
-                        let _ = tx_cmd.send(BgReply::FolderStackReady {
+                        let _ = tx_fast.send(BgReply::FolderStackReady {
                             monitor_id,
                             name: friendly_folder_name(&path),
                             path,
                             items,
                         });
                         post_wake_ui(wake_hwnd);
+                    }
+                    BgCommand::ExtractIconPng { key, hwnd, exe_path, aumid } => {
+                        if let Some(b64) = extract_icon_png_base64(hwnd, &exe_path, aumid.as_deref()) {
+                            let _ = tx_fast.send(BgReply::IconReady { key, b64 });
+                            post_wake_ui(wake_hwnd);
+                        }
+                    }
+                    BgCommand::RefreshAudioSnapshot { include_sessions } => {
+                        let _ = tx_fast.send(BgReply::AudioSnapshot(
+                            bg_audio.get_snapshot_opts(include_sessions, false),
+                        ));
+                        post_wake_ui(wake_hwnd);
+                    }
+                    BgCommand::SetMonitorBrightness { id, pct } => {
+                        bri_fast.set_brightness(&id, pct);
+                    }
+                    BgCommand::CheckClipboard => {
+                        if clipboard_has_excluded_format() {
+                            continue;
+                        }
+                        if let Some(txt) = get_clipboard_text() {
+                            if !txt.is_empty() && txt != last_clip_text {
+                                last_clip_text = txt.clone();
+                                let _ = tx_fast.send(BgReply::ClipboardText { text: txt });
+                                post_wake_ui(wake_hwnd);
+                            }
+                        } else if let Some((w, h, png, thumb)) = try_get_clipboard_image_png() {
+                            if png.len() != last_clip_img_len {
+                                last_clip_img_len = png.len();
+                                let _ = tx_fast.send(BgReply::ClipboardImage {
+                                    width: w,
+                                    height: h,
+                                    png_bytes: png,
+                                    thumb_b64: thumb,
+                                });
+                                post_wake_ui(wake_hwnd);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .ok();
+
+    // Worker 1B: Slow Command Processor (HTTP weather/geocoding/market/AI quota, file search, OCR, GIF, dialogs, DDC/CI discover)
+    let tx_slow = reply_tx.clone();
+    let bri_slow = brightness.clone();
+    std::thread::Builder::new()
+        .name("aurora-bg-slow".into())
+        .spawn(move || {
+            let _com = ComApartmentGuard::enter();
+            let dialog_in_flight = Arc::new(AtomicBool::new(false));
+            let spawn_com_task = |name: &'static str, f: Box<dyn FnOnce() + Send>| {
+                let _ = std::thread::Builder::new().name(name.into()).spawn(move || {
+                    let _g = ComApartmentGuard::enter();
+                    f();
+                });
+            };
+            let try_spawn_dialog = |name: &'static str, f: Box<dyn FnOnce() + Send>| {
+                if dialog_in_flight
+                    .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_err()
+                {
+                    return;
+                }
+                let flag = dialog_in_flight.clone();
+                if std::thread::Builder::new()
+                    .name(name.into())
+                    .spawn(move || {
+                        let _flight = DialogFlightGuard(flag);
+                        let _g = ComApartmentGuard::enter();
+                        f();
+                    })
+                    .is_err()
+                {
+                    dialog_in_flight.store(false, Ordering::SeqCst);
+                }
+            };
+            while let Ok(cmd) = slow_rx.recv() {
+                match cmd {
+                    BgCommand::PickDockFolder => {
+                        let tx = tx_slow.clone();
+                        try_spawn_dialog(
+                            "aurora-pick-folder",
+                            Box::new(move || {
+                                if let Some(p) = pick_folder_dialog("Alt Dock'a Eklenecek Klasörü Seçin") {
+                                    let _ = tx.send(BgReply::DockFolderPicked(p));
+                                    post_wake_ui(wake_hwnd);
+                                }
+                            }),
+                        );
+                    }
+                    BgCommand::PickShelfFile { share_qr_after } => {
+                        let tx = tx_slow.clone();
+                        try_spawn_dialog(
+                            "aurora-pick-shelf",
+                            Box::new(move || {
+                                if let Some(p) = pick_file_dialog("Süper Rafa Eklenecek Dosyayı Seçin") {
+                                    let _ = tx.send(BgReply::ShelfFilePicked {
+                                        path: p,
+                                        share_qr_after,
+                                    });
+                                    post_wake_ui(wake_hwnd);
+                                }
+                            }),
+                        );
+                    }
+                    BgCommand::PickWidgetPhoto { widget_id } => {
+                        let tx = tx_slow.clone();
+                        try_spawn_dialog(
+                            "aurora-pick-photo",
+                            Box::new(move || {
+                                if let Some(p) = pick_file_dialog("Widget Fotoğrafı Seçin") {
+                                    if let Some(data_uri) = encode_widget_photo_data_uri(&p) {
+                                        let _ = tx.send(BgReply::WidgetPhotoLoaded {
+                                            widget_id,
+                                            path: p,
+                                            data_uri,
+                                        });
+                                        post_wake_ui(wake_hwnd);
+                                    }
+                                }
+                            }),
+                        );
                     }
                     BgCommand::SearchFiles { query, seq } => {
                         let hits = search_local_files(&query, 12);
@@ -3068,22 +3379,16 @@ fn spawn_background_workers(
                                 })
                             })
                             .collect();
-                        let _ = tx_cmd.send(BgReply::FileSearch { seq, query, files });
+                        let _ = tx_slow.send(BgReply::FileSearch { seq, query, files });
                         post_wake_ui(wake_hwnd);
-                    }
-                    BgCommand::ExtractIconPng { key, hwnd, exe_path, aumid } => {
-                        if let Some(b64) = extract_icon_png_base64(hwnd, &exe_path, aumid.as_deref()) {
-                            let _ = tx_cmd.send(BgReply::IconReady { key, b64 });
-                            post_wake_ui(wake_hwnd);
-                        }
                     }
                     BgCommand::RunOcr(rect) => {
                         let txt = recognize_screen_region_ocr(rect);
-                        let _ = tx_cmd.send(BgReply::OcrDone(txt));
+                        let _ = tx_slow.send(BgReply::OcrDone(txt));
                         post_wake_ui(wake_hwnd);
                     }
                     BgCommand::StartGifRecord { rect, stop_flag } => {
-                        let tx = tx_cmd.clone();
+                        let tx = tx_slow.clone();
                         spawn_com_task(
                             "aurora-gif-rec",
                             Box::new(move || {
@@ -3100,7 +3405,7 @@ fn spawn_background_workers(
                         );
                     }
                     BgCommand::CheckUpdates(cur) => {
-                        let tx = tx_cmd.clone();
+                        let tx = tx_slow.clone();
                         spawn_com_task(
                             "aurora-update-check",
                             Box::new(move || {
@@ -3111,7 +3416,7 @@ fn spawn_background_workers(
                         );
                     }
                     BgCommand::InstallUpdate(man) => {
-                        let tx = tx_cmd.clone();
+                        let tx = tx_slow.clone();
                         spawn_com_task(
                             "aurora-update-dl",
                             Box::new(move || {
@@ -3124,31 +3429,34 @@ fn spawn_background_workers(
                         );
                     }
                     BgCommand::RefreshSlowHardware => {
-                        let _ = tx_cmd.send(BgReply::Bluetooth(query_bluetooth_batteries()));
-                        let _ = tx_cmd.send(BgReply::Brightness(bri_cmd.discover()));
+                        let _ = tx_slow.send(BgReply::Bluetooth(query_bluetooth_batteries()));
+                        let _ = tx_slow.send(BgReply::Brightness(bri_slow.discover()));
                         post_wake_ui(wake_hwnd);
                     }
-                    BgCommand::RefreshAudioSnapshot { include_sessions } => {
-                        let _ = tx_cmd.send(BgReply::AudioSnapshot(
-                            bg_audio.get_snapshot_opts(include_sessions, false),
-                        ));
-                        post_wake_ui(wake_hwnd);
-                    }
-                    BgCommand::RefreshWeather => {
-                        let tx = tx_cmd.clone();
+                    BgCommand::RefreshWeather { city, lat, lon } => {
+                        let tx = tx_slow.clone();
                         spawn_com_task(
                             "aurora-weather-http",
                             Box::new(move || {
-                                let w = fetch_live_weather();
-                                if w.valid {
-                                    let _ = tx.send(BgReply::Weather(w));
-                                    post_wake_ui(wake_hwnd);
-                                }
+                                let w = fetch_live_weather(&city, lat, lon);
+                                let _ = tx.send(BgReply::Weather(w));
+                                post_wake_ui(wake_hwnd);
+                            }),
+                        );
+                    }
+                    BgCommand::SearchWeatherCity { query } => {
+                        let tx = tx_slow.clone();
+                        spawn_com_task(
+                            "aurora-weather-geo",
+                            Box::new(move || {
+                                let results = search_weather_city(&query).unwrap_or_default();
+                                let _ = tx.send(BgReply::WeatherCityResults { query, results });
+                                post_wake_ui(wake_hwnd);
                             }),
                         );
                     }
                     BgCommand::RefreshAiQuota(cfgs) => {
-                        let tx = tx_cmd.clone();
+                        let tx = tx_slow.clone();
                         spawn_com_task(
                             "aurora-ai-quota",
                             Box::new(move || {
@@ -3159,7 +3467,7 @@ fn spawn_background_workers(
                         );
                     }
                     BgCommand::RefreshMarket => {
-                        let tx = tx_cmd.clone();
+                        let tx = tx_slow.clone();
                         spawn_com_task(
                             "aurora-market-http",
                             Box::new(move || {
@@ -3173,36 +3481,16 @@ fn spawn_background_workers(
                     BgCommand::RefreshLocalAiAndDisks => {
                         let local_ai = query_local_ai_status();
                         let disks = query_disk_usages();
-                        let _ = tx_cmd.send(BgReply::LocalAiAndDisks { local_ai, disks });
+                        let _ = tx_slow.send(BgReply::LocalAiAndDisks { local_ai, disks });
                         post_wake_ui(wake_hwnd);
                     }
                     BgCommand::SyncWallpaperAccent(surface_hex) => {
                         let res = extract_wallpaper_accent_colors(&surface_hex);
-                        let _ = tx_cmd.send(BgReply::WallpaperAccent(res));
+                        let _ = tx_slow.send(BgReply::WallpaperAccent(res));
                         post_wake_ui(wake_hwnd);
                     }
-                    BgCommand::CheckClipboard => {
-                        if let Some(txt) = get_clipboard_text() {
-                            if !txt.is_empty() && txt != last_clip_text {
-                                last_clip_text = txt.clone();
-                                let _ = tx_cmd.send(BgReply::ClipboardText { text: txt });
-                                post_wake_ui(wake_hwnd);
-                            }
-                        } else if let Some((w, h, png, thumb)) = try_get_clipboard_image_png() {
-                            if png.len() != last_clip_img_len {
-                                last_clip_img_len = png.len();
-                                let _ = tx_cmd.send(BgReply::ClipboardImage {
-                                    width: w,
-                                    height: h,
-                                    png_bytes: png,
-                                    thumb_b64: thumb,
-                                });
-                                post_wake_ui(wake_hwnd);
-                            }
-                        }
-                    }
                     BgCommand::ConvertShelfFile { path } => {
-                        let tx = tx_cmd.clone();
+                        let tx = tx_slow.clone();
                         spawn_com_task(
                             "aurora-shelf-conv",
                             Box::new(move || {
@@ -3230,8 +3518,8 @@ fn spawn_background_workers(
                         );
                     }
                     BgCommand::ExportBackupDialog(bundle) => {
-                        let tx = tx_cmd.clone();
-                        spawn_com_task(
+                        let tx = tx_slow.clone();
+                        try_spawn_dialog(
                             "aurora-backup-export",
                             Box::new(move || {
                                 if let Some(path_str) = save_file_dialog(
@@ -3252,8 +3540,8 @@ fn spawn_background_workers(
                         );
                     }
                     BgCommand::ImportBackupDialog => {
-                        let tx = tx_cmd.clone();
-                        spawn_com_task(
+                        let tx = tx_slow.clone();
+                        try_spawn_dialog(
                             "aurora-backup-import",
                             Box::new(move || {
                                 if let Some(path_str) = pick_file_dialog("Aurora Yedeği Seçin (.json)") {
@@ -3264,6 +3552,7 @@ fn spawn_background_workers(
                             }),
                         );
                     }
+                    _ => {}
                 }
             }
         })
@@ -3273,7 +3562,7 @@ fn spawn_background_workers(
     std::thread::Builder::new()
         .name("aurora-telemetry".into())
         .spawn(move || {
-            let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+            let _com = ComApartmentGuard::enter();
 
             // Fast sub-50ms hardware, live media, WPN badges & tray boot scans FIRST (never block behind 300-app icon catalog!)
             let mut wpn = WpnNotificationBridge::new(None);
@@ -3305,10 +3594,13 @@ fn spawn_background_workers(
             let _ = reply_tx.send(BgReply::Brightness(brightness.discover()));
             post_wake_ui(wake_hwnd);
 
-            let w = fetch_live_weather();
-            if w.valid {
-                let _ = reply_tx.send(BgReply::Weather(w));
-                post_wake_ui(wake_hwnd);
+            if weather_poll_enabled.load(Ordering::Relaxed) {
+                let (city, lat, lon) = weather_loc.read().clone();
+                let w = fetch_live_weather(&city, lat, lon);
+                if w.valid {
+                    let _ = reply_tx.send(BgReply::Weather(w));
+                    post_wake_ui(wake_hwnd);
+                }
             }
 
             let mut metrics = MetricsSampler::new();
@@ -3316,12 +3608,10 @@ fn spawn_background_workers(
             let mut last_media_snap: MediaSessionSnapshot = init_media;
             let mut last_privacy_snap: Option<PrivacySnapshot> = None;
             let mut last_metrics_snap: Option<SystemMetricsSnapshot> = None;
-            let mut last_brightness_snap: Option<Vec<ExternalMonitorBrightness>> = None;
             let mut last_metrics_push = Instant::now() - Duration::from_secs(10);
             let mut last_privacy_tick = Instant::now() - Duration::from_secs(5);
             let mut last_tray_tick = Instant::now();
             let mut last_bt_tick = Instant::now();
-            let mut last_slow_hw_tick = Instant::now();
             let mut last_weather_tick = Instant::now();
 
             loop {
@@ -3404,24 +3694,16 @@ fn spawn_background_workers(
                     }
                 }
 
-                // 45s loop: External Monitor DDC/CI Brightness (change-filtered!)
-                if last_slow_hw_tick.elapsed() >= Duration::from_secs(45) {
-                    last_slow_hw_tick = Instant::now();
-                    let fresh_bri = brightness.discover();
-                    if last_brightness_snap.as_ref() != Some(&fresh_bri) {
-                        last_brightness_snap = Some(fresh_bri.clone());
-                        let _ = reply_tx.send(BgReply::Brightness(fresh_bri));
-                        should_wake = true;
-                    }
-                }
-
-                // 20m loop: Live Weather
+                // 20m loop: Live Weather (gated on active weather widget or glance-weather idle mode)
                 if last_weather_tick.elapsed() >= Duration::from_secs(1200) {
                     last_weather_tick = Instant::now();
-                    let w = fetch_live_weather();
-                    if w.valid {
-                        let _ = reply_tx.send(BgReply::Weather(w));
-                        should_wake = true;
+                    if weather_poll_enabled.load(Ordering::Relaxed) {
+                        let (city, lat, lon) = weather_loc.read().clone();
+                        let w = fetch_live_weather(&city, lat, lon);
+                        if w.valid {
+                            let _ = reply_tx.send(BgReply::Weather(w));
+                            should_wake = true;
+                        }
                     }
                 }
 
