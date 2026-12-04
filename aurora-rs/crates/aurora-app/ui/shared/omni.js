@@ -732,7 +732,7 @@
                 { id: 'set-appearance', badge: 'Ayarlar', title: 'Aurora Ayarlar: Görünüm & Tema Stüdyosu', sub: '14 tema, kabuk mimarisi ve renk özelleştirme', kw: 'aurora ayarlar gorunum tema studyo appearance', svgIcon: SVG.settings, run: function () { openSettingsSection('appearance'); } },
                 { id: 'set-taskbar', badge: 'Ayarlar', title: 'Aurora Ayarlar: Görev Çubuğu & Dock', sub: 'Konum, yoğunluk, kaçınma ve davranış ayarları', kw: 'ayarlar dock gorev cubugu taskbar kenar', svgIcon: SVG.sliders, run: function () { openSettingsSection('taskbar'); } },
                 { id: 'set-widgets', badge: 'Widget', title: 'Widget Stüdyosu (Dock & Masaüstü)', sub: 'Alt Dock widgetları ve Masaüstü Widget Galerisi', kw: 'widget studio galeri masaustu saat muzik ai kota', svgIcon: SVG.layers, run: function () { openSettingsSection('widgets'); } },
-                { id: 'set-profiles', badge: 'Ayarlar', title: 'Aurora Ayarlar: Çalışma Profilleri', sub: 'İş, Oyun, Odak profillerini yönet', kw: 'ayarlar profil profiles calisma modu', svgIcon: SVG.settings, run: function () { openSettingsSection('profiles'); } },
+                { id: 'set-profiles', badge: 'Ayarlar', title: 'Aurora Ayarlar: Çalışma Profilleri', sub: 'İş, Oyun, Odak profillerini yönet', kw: 'ayarlar profil profiles calisma modu', svgIcon: SVG.settings, run: function () { openSettingsSection('windows'); } },
                 { id: 'set-system', badge: 'Ayarlar', title: 'Aurora Ayarlar: Sistem & Tanılama', sub: 'Güncelleme, yedekleme, kısayollar ve onarım', kw: 'ayarlar sistem tanilama guncelleme yedek', svgIcon: SVG.settings, run: function () { openSettingsSection('system'); } },
 
                 // Tools (OCR / Renk / GIF / Shelf / Clipboard)
@@ -1029,11 +1029,22 @@
             // 5. Installed & Dock Applications
             if (filter === 'all' || filter === 'apps') {
                 const seenApps = new Set();
-                const pinnedSet = new Set(
-                    (Array.isArray(st.groups) ? st.groups : [])
-                        .filter(function (g) { return g && g.isPinned; })
-                        .map(function (g) { return String(g.executablePath || g.key || '').toLowerCase(); })
-                );
+                const pinnedSet = new Set();
+                for (const g of (Array.isArray(st.groups) ? st.groups : [])) {
+                    if (!g || !g.isPinned) continue;
+                    for (const k of [g.executablePath, g.aumid, g.key]) {
+                        if (k) pinnedSet.add(String(k).toLowerCase());
+                    }
+                }
+                for (const p of (Array.isArray(st.pinnedShortcuts) ? st.pinnedShortcuts : [])) {
+                    if (!p) continue;
+                    const rawPath = String(p.path || '').toLowerCase();
+                    if (rawPath) {
+                        pinnedSet.add(rawPath);
+                        if (rawPath.startsWith('appsfolder:')) pinnedSet.add(rawPath.slice('appsfolder:'.length));
+                    }
+                    if (p.iconKey) pinnedSet.add(String(p.iconKey).toLowerCase());
+                }
 
                 const combinedApps = [];
                 for (const a of installedApps) {
@@ -1053,6 +1064,18 @@
                         kind: 'app'
                     });
                 }
+                for (const p of (Array.isArray(st.pinnedShortcuts) ? st.pinnedShortcuts : [])) {
+                    if (!p || !p.name) continue;
+                    combinedApps.push({
+                        name: p.name,
+                        path: p.path || '',
+                        key: p.iconKey || '',
+                        iconKey: p.iconKey || '',
+                        icon: p.icon,
+                        isPinned: true,
+                        kind: 'app'
+                    });
+                }
 
                 const scoredApps = [];
                 for (const a of combinedApps) {
@@ -1062,7 +1085,13 @@
                     seenApps.add(dedupe);
 
                     const frec = Number(frecency[a.path] || 0);
-                    const isPinned = Boolean(a.isPinned || pinnedSet.has(dedupe));
+                    const isPinned = Boolean(
+                        a.isPinned
+                        || pinnedSet.has(dedupe)
+                        || (a.path && pinnedSet.has(String(a.path).toLowerCase()))
+                        || (a.aumid && pinnedSet.has(String(a.aumid).toLowerCase()))
+                        || (a.key && pinnedSet.has(String(a.key).toLowerCase()))
+                    );
                     const sc = nq
                         ? scoreMatch(name, a.category || '', a.keywords || '', nq, tokens, frec)
                         : (500 + (isPinned ? 60 : 0) + Math.min(280, frec * 35));

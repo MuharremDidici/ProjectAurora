@@ -43,12 +43,6 @@ html, body {
 /* ========== 2026 ARCHITECTURAL VISUAL STYLES (Distinct Silhouette, Material, Texture & Controls) ========== */
 
 /* 1. LIQUID GLASS 26 — Apple macOS Tahoe / iOS 26 Refractive Optical Crystal */
-body.style-liquid-glass {
-    --radius-shell: 24px;
-    --radius-card: 17px;
-    --radius-item: 13px;
-    --radius-btn: 999px;
-}
 body.style-liquid-glass .glass-shell {
     background:
         linear-gradient(180deg, rgba(255,255,255,0.13) 0%, rgba(255,255,255,0.03) 34%, transparent 66%),
@@ -64,12 +58,6 @@ body.style-liquid-glass .glass-shell {
 }
 
 /* 2. BENTO SILK — Scandinavian Tactile Porcelain & Layered Ceramic (Zero Neon Glow, Real Elevation!) */
-body.style-bento-silk {
-    --radius-shell: 22px;
-    --radius-card: 16px;
-    --radius-item: 13px;
-    --radius-btn: 11px;
-}
 body.style-bento-silk .glass-shell {
     background: linear-gradient(180deg, var(--bg-glass-1), var(--bg-glass-2));
     border: 1px solid rgba(20, 22, 26, 0.13);
@@ -113,12 +101,6 @@ body.style-bento-silk.mode-light .micro-btn:not(.active) {
 }
 
 /* 3. LINEAR SWISS — Raycast / Linear / Vercel Matte Carbon, Razor 1px Hairlines, Zero Glow */
-body.style-linear-precision {
-    --radius-shell: 10px;
-    --radius-card: 7px;
-    --radius-item: 7px;
-    --radius-btn: 6px;
-}
 body.style-linear-precision .glass-shell {
     background: var(--bg-glass-1);
     border: 1px solid var(--border-rim);
@@ -144,12 +126,6 @@ body.style-linear-precision .micro-btn {
 }
 
 /* 4. MONO MATRIX — Refined Architectural Obsidian & Micro-Grain Hardware */
-body.style-mono-matrix {
-    --radius-shell: 20px;
-    --radius-card: 14px;
-    --radius-item: 12px;
-    --radius-btn: 999px;
-}
 body.style-mono-matrix .glass-shell {
     background:
         radial-gradient(rgba(255, 255, 255, 0.032) 1px, transparent 1px),
@@ -205,12 +181,6 @@ body.style-mono-matrix .micro-btn:hover {
 }
 
 /* 5. SPATIAL VISION — Apple visionOS 26 Floating Spatial Capsules & Double Frosted Glass Rim */
-body.style-spatial-vision {
-    --radius-shell: 30px;
-    --radius-card: 22px;
-    --radius-item: 14px;
-    --radius-btn: 999px;
-}
 body.style-spatial-vision .glass-shell {
     background:
         radial-gradient(ellipse 84% 58% at 50% 0%, rgba(255, 255, 255, 0.16), transparent 64%),
@@ -255,12 +225,6 @@ body.style-spatial-vision .micro-btn:hover {
 }
 
 /* 6. CYBER HUD — Precision Sci-Fi Chamfered Tactical HUD, Blueprint Grid & Laser Rail */
-body.style-cyber-prism {
-    --radius-shell: 3px;
-    --radius-card: 3px;
-    --radius-item: 3px;
-    --radius-btn: 3px;
-}
 body.style-cyber-prism .glass-shell {
     background:
         linear-gradient(var(--accent-1), var(--accent-1)) 0 0 / 12px 2px no-repeat,
@@ -308,12 +272,6 @@ body.style-cyber-prism .micro-btn {
 }
 
 /* 7. HIGH CONTRAST — Zero blur, crisp WCAG AAA outlines */
-body.style-high-contrast {
-    --radius-shell: 6px;
-    --radius-card: 5px;
-    --radius-item: 5px;
-    --radius-btn: 5px;
-}
 body.style-high-contrast .glass-shell {
     background: var(--bg-glass-1);
     border: 2px solid var(--border-rim);
@@ -1958,6 +1916,207 @@ body.edge-right .dock-v-badge { display: inline-flex; }
 body.edge-left .radial-stem-pip,
 body.edge-right .radial-stem-pip { display: none; }
 
+/* Vertical Dock Compact Widget Stack */
+body.edge-left #dockBar .dw-zone,
+body.edge-right #dockBar .dw-zone {
+    flex-direction: column;
+    width: 100%;
+    align-items: center;
+    gap: 4px;
+}
+body.edge-left #dockBar .dw-add-btn,
+body.edge-right #dockBar .dw-add-btn {
+    margin: 2px auto;
+}
+body.edge-left #dockBar .dw-pill,
+body.edge-right #dockBar .dw-pill {
+    width: calc(var(--item-sz) * 1.12);
+    min-width: var(--item-sz);
+    max-width: calc(var(--item-sz) * 1.24);
+    height: auto;
+    min-height: calc(var(--item-sz) * 0.74);
+    padding: 4px 3px;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 2px;
+    text-align: center;
+    font-size: 9.5px;
+    line-height: 1.12;
+    overflow: hidden;
+}
+body.edge-left #dockBar .dw-pill .dock-clock-stack,
+body.edge-right #dockBar .dw-pill .dock-clock-stack,
+body.edge-left #dockBar .dw-pill .dw-ed-clock,
+body.edge-right #dockBar .dw-pill .dw-ed-clock,
+body.edge-left #dockBar .dw-pill .dw-stack-2,
+body.edge-right #dockBar .dw-pill .dw-stack-2 {
+    align-items: center;
+    text-align: center;
+}
+body.edge-left #dockBar .dw-pill .dock-clock-time,
+body.edge-right #dockBar .dw-pill .dock-clock-time,
+body.edge-left #dockBar .dw-pill .dw-ed-time,
+body.edge-right #dockBar .dw-pill .dw-ed-time {
+    font-size: 10.5px;
+}
+body.edge-left #dockBar .dw-pill .dock-clock-date,
+body.edge-right #dockBar .dw-pill .dock-clock-date,
+body.edge-left #dockBar .dw-pill .dw-ed-date,
+body.edge-right #dockBar .dw-pill .dw-ed-date,
+body.edge-left #dockBar .dw-pill .dw-st-bot,
+body.edge-right #dockBar .dw-pill .dw-st-bot {
+    font-size: 8.5px;
+}
+body.edge-left #dockBar .dw-pill .dw-st-top,
+body.edge-right #dockBar .dw-pill .dw-st-top {
+    font-size: 10px;
+}
+body.edge-left #dockBar .dw-pill .dw-flip-clock,
+body.edge-right #dockBar .dw-pill .dw-flip-clock {
+    gap: 1px;
+}
+body.edge-left #dockBar .dw-pill .dw-flip-card,
+body.edge-right #dockBar .dw-pill .dw-flip-card {
+    padding: 1px 3px;
+    font-size: 9.5px;
+    min-width: 14px;
+}
+body.edge-left #dockBar .dw-pill .dw-dot5x7,
+body.edge-right #dockBar .dw-pill .dw-dot5x7 {
+    transform: scale(0.76);
+}
+body.edge-left #dockBar .dw-pill .dw-analog-svg,
+body.edge-right #dockBar .dw-pill .dw-analog-svg {
+    width: 22px;
+    height: 22px;
+}
+body.edge-left #dockBar .dw-pill.dw-slider-pill,
+body.edge-right #dockBar .dw-pill.dw-slider-pill {
+    gap: 3px;
+    padding: 4px 3px;
+}
+body.edge-left #dockBar .dw-pill .dw-slider-track,
+body.edge-right #dockBar .dw-pill .dw-slider-track {
+    width: calc(var(--item-sz) * 0.88) !important;
+    height: 12px;
+}
+body.edge-left #dockBar .dw-pill .dw-slider-pct,
+body.edge-right #dockBar .dw-pill .dw-slider-pct {
+    min-width: 0;
+    text-align: center;
+    font-size: 9px;
+}
+body.edge-left #dockBar .dw-pill.dw-media-studio,
+body.edge-right #dockBar .dw-pill.dw-media-studio {
+    gap: 3px;
+    padding: 4px 3px;
+    height: auto;
+}
+body.edge-left #dockBar .dw-pill .dw-ms-art,
+body.edge-right #dockBar .dw-pill .dw-ms-art {
+    width: 24px;
+    height: 24px;
+}
+body.edge-left #dockBar .dw-pill .dw-ms-meta,
+body.edge-right #dockBar .dw-pill .dw-ms-meta {
+    max-width: 100%;
+    align-items: center;
+    text-align: center;
+}
+body.edge-left #dockBar .dw-pill .dw-ms-title,
+body.edge-right #dockBar .dw-pill .dw-ms-title {
+    font-size: 9px;
+    max-width: 44px;
+}
+body.edge-left #dockBar .dw-pill .dw-ms-artist,
+body.edge-right #dockBar .dw-pill .dw-ms-artist,
+body.edge-left #dockBar .dw-pill .dw-ms-timeline,
+body.edge-right #dockBar .dw-pill .dw-ms-timeline,
+body.edge-left #dockBar .dw-pill .dw-ms-vol,
+body.edge-right #dockBar .dw-pill .dw-ms-vol {
+    display: none;
+}
+body.edge-left #dockBar .dw-pill .dw-ms-ctrls,
+body.edge-right #dockBar .dw-pill .dw-ms-ctrls {
+    gap: 1px;
+}
+body.edge-left #dockBar .dw-pill .dw-ms-btn,
+body.edge-right #dockBar .dw-pill .dw-ms-btn {
+    width: 15px;
+    height: 17px;
+}
+body.edge-left #dockBar .dw-pill .dw-ms-btn.box,
+body.edge-right #dockBar .dw-pill .dw-ms-btn.box {
+    width: 17px;
+    height: 17px;
+}
+body.edge-left #dockBar .dw-pill .dw-media-txt,
+body.edge-right #dockBar .dw-pill .dw-media-txt {
+    max-width: 42px;
+    font-size: 9px;
+}
+body.edge-left #dockBar .dw-pill.dw-quick-tools,
+body.edge-right #dockBar .dw-pill.dw-quick-tools {
+    display: grid !important;
+    grid-template-columns: repeat(2, 1fr);
+    justify-items: center;
+    gap: 2px !important;
+    padding: 3px !important;
+}
+body.edge-left #dockBar .dw-pill .dw-qt-btn,
+body.edge-right #dockBar .dw-pill .dw-qt-btn {
+    width: 18px;
+    height: 18px;
+}
+body.edge-left #dockBar .dw-pill.dw-desk-wrap,
+body.edge-right #dockBar .dw-pill.dw-desk-wrap {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px;
+    padding: 3px !important;
+}
+body.edge-left #dockBar .dw-pill .dw-desk-btn,
+body.edge-right #dockBar .dw-pill .dw-desk-btn {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 3px;
+    font-size: 9px;
+}
+body.edge-left #dockBar .dw-pill .dw-ai-dots,
+body.edge-right #dockBar .dw-pill .dw-ai-dots {
+    flex-direction: column;
+    gap: 1px;
+    align-items: center;
+}
+body.edge-left #dockBar .dw-pill .dw-ai-rings,
+body.edge-right #dockBar .dw-pill .dw-ai-rings {
+    gap: 2px;
+}
+body.edge-left #dockBar .dw-pill .dw-ai-rings svg,
+body.edge-right #dockBar .dw-pill .dw-ai-rings svg {
+    width: 12px;
+    height: 12px;
+}
+body.edge-left #dockBar .dw-pill .dw-bat-bt,
+body.edge-right #dockBar .dw-pill .dw-bat-bt {
+    border-left: none;
+    padding-left: 0;
+    margin-left: 0;
+    font-size: 8.5px;
+}
+body.edge-left #dockBar .dw-pill .dw-spark-host,
+body.edge-right #dockBar .dw-pill .dw-spark-host {
+    width: 34px !important;
+}
+body.edge-left #dockBar .dw-pill .dw-net-rx,
+body.edge-right #dockBar .dw-pill .dw-net-rx,
+body.edge-left #dockBar .dw-pill .dw-net-tx,
+body.edge-right #dockBar .dw-pill .dw-net-tx {
+    font-size: 9px;
+}
+
 /* ========== 2026 ARCHITECTURAL DOCK STYLES (Distinct Silhouettes, Framing & Indicators) ========== */
 
 /* 1. LIQUID GLASS 26 — Optical specular refraction bar + luminous droplet pill */
@@ -2330,9 +2489,18 @@ body.style-cyber-prism #dockBar.tucked {
 }
 
 /* ========== v4.0 CORNER RADIUS PRESETS (Base tokens from shared/tokens.css) ========== */
-body.radius-capsule #dockBar:not(.pinned-bar):not(.tucked) { border-radius: 999px; }
-body.radius-capsule #dockBar.pinned-bar { border-radius: 0 !important; }
-body.radius-capsule .dock-pop { border-radius: 24px !important; }
+html body.radius-sharp #dockBar:not(.pinned-bar):not(.tucked) { border-radius: var(--radius-shell); }
+html body.radius-modern #dockBar:not(.pinned-bar):not(.tucked) { border-radius: var(--radius-shell); }
+html body.radius-capsule #dockBar:not(.pinned-bar):not(.tucked),
+html body.radius-soft #dockBar:not(.pinned-bar):not(.tucked) { border-radius: 999px; }
+html body.radius-sharp #dockBar.pinned-bar,
+html body.radius-modern #dockBar.pinned-bar,
+html body.radius-capsule #dockBar.pinned-bar,
+html body.radius-soft #dockBar.pinned-bar { border-radius: 0 !important; }
+html body.radius-sharp .dock-pop { border-radius: var(--radius-card) !important; }
+html body.radius-modern .dock-pop { border-radius: var(--radius-shell) !important; }
+html body.radius-capsule .dock-pop,
+html body.radius-soft .dock-pop { border-radius: 24px !important; }
 
 body.theme-oled-obsidian-dark .glass-shell {
     background: rgba(0, 0, 0, 0.96) !important;
@@ -5092,11 +5260,11 @@ function renderDock() {
     const unread = Number(state.unreadNotifCount || 0);
     const mirrorMode = state.notificationMode === 'aurora-mirror';
 
-    const zFarLeft = !isVert ? getWidgetsInZone(dockWidgets, 'far-left') : [];
-    const zBeforeApps = !isVert ? getWidgetsInZone(dockWidgets, 'before-apps') : [];
-    const zAfterApps = !isVert ? getWidgetsInZone(dockWidgets, 'after-apps') : [];
-    const zFarRight = !isVert ? getWidgetsInZone(dockWidgets, 'far-right') : [];
-    const hasEnabledClock = !isVert && dockWidgets.some(w => w.enabled && w.kind === 'clock');
+    const zFarLeft = getWidgetsInZone(dockWidgets, 'far-left');
+    const zBeforeApps = getWidgetsInZone(dockWidgets, 'before-apps');
+    const zAfterApps = getWidgetsInZone(dockWidgets, 'after-apps');
+    const zFarRight = getWidgetsInZone(dockWidgets, 'far-right');
+    const hasEnabledClock = dockWidgets.some(w => w.enabled && w.kind === 'clock');
 
     const zoneWidgetsMap = {
         'far-left': zFarLeft,
@@ -5348,79 +5516,77 @@ function renderDock() {
             }
         }
 
-        if (!isVert) {
-            for (const [zoneId, items] of Object.entries(zoneWidgetsMap)) {
-                items.forEach((w, idx) => {
-                    if (w.kind === 'clock') {
-                        const clkBtn = dock.querySelector('.dw-pill[data-dw-kind="clock"]');
-                        if (clkBtn) {
-                            clkBtn.classList.toggle('open', calNotifOpen);
-                            const badgeEl = clkBtn.querySelector('.dock-notif-badge');
-                            const curUnread = mirrorMode ? unread : 0;
-                            const badgeTxt = curUnread > 99 ? '99+' : String(curUnread);
-                            if ((curUnread > 0) !== Boolean(badgeEl)) {
-                                const wHtml = renderDockMicroWidgetHtml(w, zoneId, idx);
-                                lastDockZoneWidgetHtml[w.kind] = wHtml;
-                                const tmp = document.createElement('div');
-                                tmp.innerHTML = wHtml;
-                                if (tmp.firstElementChild) clkBtn.replaceWith(tmp.firstElementChild);
-                                layoutDirty = true;
-                            } else {
-                                if (badgeEl && badgeEl.textContent !== badgeTxt) {
-                                    badgeEl.textContent = badgeTxt;
-                                    layoutDirty = true;
-                                }
-                                updateDockClockDom(state.clock);
-                            }
-                        }
-                        return;
-                    }
-                    const existingEl = dock.querySelector(`.dw-pill[data-dw-kind="${CSS.escape(w.kind)}"]`);
-                    if (existingEl && patchDockWidgetInPlace(existingEl, w)) {
-                        return;
-                    }
-                    const wHtml = renderDockMicroWidgetHtml(w, zoneId, idx);
-                    if (wHtml !== lastDockZoneWidgetHtml[w.kind]) {
-                        lastDockZoneWidgetHtml[w.kind] = wHtml;
-                        if (existingEl && wHtml) {
+        for (const [zoneId, items] of Object.entries(zoneWidgetsMap)) {
+            items.forEach((w, idx) => {
+                if (w.kind === 'clock') {
+                    const clkBtn = dock.querySelector('.dw-pill[data-dw-kind="clock"]');
+                    if (clkBtn) {
+                        clkBtn.classList.toggle('open', calNotifOpen);
+                        const badgeEl = clkBtn.querySelector('.dock-notif-badge');
+                        const curUnread = mirrorMode ? unread : 0;
+                        const badgeTxt = curUnread > 99 ? '99+' : String(curUnread);
+                        if ((curUnread > 0) !== Boolean(badgeEl)) {
+                            const wHtml = renderDockMicroWidgetHtml(w, zoneId, idx);
+                            lastDockZoneWidgetHtml[w.kind] = wHtml;
                             const tmp = document.createElement('div');
                             tmp.innerHTML = wHtml;
-                            if (tmp.firstElementChild) existingEl.replaceWith(tmp.firstElementChild);
+                            if (tmp.firstElementChild) clkBtn.replaceWith(tmp.firstElementChild);
                             layoutDirty = true;
+                        } else {
+                            if (badgeEl && badgeEl.textContent !== badgeTxt) {
+                                badgeEl.textContent = badgeTxt;
+                                layoutDirty = true;
+                            }
+                            updateDockClockDom(state.clock);
                         }
                     }
-                });
+                    return;
+                }
+                const existingEl = dock.querySelector(`.dw-pill[data-dw-kind="${CSS.escape(w.kind)}"]`);
+                if (existingEl && patchDockWidgetInPlace(existingEl, w)) {
+                    return;
+                }
+                const wHtml = renderDockMicroWidgetHtml(w, zoneId, idx);
+                if (wHtml !== lastDockZoneWidgetHtml[w.kind]) {
+                    lastDockZoneWidgetHtml[w.kind] = wHtml;
+                    if (existingEl && wHtml) {
+                        const tmp = document.createElement('div');
+                        tmp.innerHTML = wHtml;
+                        if (tmp.firstElementChild) existingEl.replaceWith(tmp.firstElementChild);
+                        layoutDirty = true;
+                    }
+                }
+            });
+        }
+        if (showStatus) {
+            if (trayBtnHtml !== lastDockTrayHtml) {
+                lastDockTrayHtml = trayBtnHtml;
+                const oldT = dock.querySelector('.dock-tray-chevron');
+                if (oldT) {
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = trayBtnHtml.trim();
+                    if (tmp.firstElementChild) oldT.replaceWith(tmp.firstElementChild);
+                    layoutDirty = true;
+                }
             }
-            if (showStatus) {
-                if (trayBtnHtml !== lastDockTrayHtml) {
-                    lastDockTrayHtml = trayBtnHtml;
-                    const oldT = dock.querySelector('.dock-tray-chevron');
-                    if (oldT) {
-                        const tmp = document.createElement('div');
-                        tmp.innerHTML = trayBtnHtml.trim();
-                        if (tmp.firstElementChild) oldT.replaceWith(tmp.firstElementChild);
-                        layoutDirty = true;
-                    }
+            if (statusPillHtml !== lastDockStatusHtml) {
+                lastDockStatusHtml = statusPillHtml;
+                const oldS = dock.querySelector('.dock-status-pill');
+                if (oldS) {
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = statusPillHtml.trim();
+                    if (tmp.firstElementChild) oldS.replaceWith(tmp.firstElementChild);
+                    layoutDirty = true;
                 }
-                if (statusPillHtml !== lastDockStatusHtml) {
-                    lastDockStatusHtml = statusPillHtml;
-                    const oldS = dock.querySelector('.dock-status-pill');
-                    if (oldS) {
-                        const tmp = document.createElement('div');
-                        tmp.innerHTML = statusPillHtml.trim();
-                        if (tmp.firstElementChild) oldS.replaceWith(tmp.firstElementChild);
-                        layoutDirty = true;
-                    }
-                }
-                if (fallbackCalHtml !== lastDockFallbackCalHtml) {
-                    lastDockFallbackCalHtml = fallbackCalHtml;
-                    const oldC = dock.querySelector('.dock-clock-pill');
-                    if (oldC && fallbackCalHtml) {
-                        const tmp = document.createElement('div');
-                        tmp.innerHTML = fallbackCalHtml.trim();
-                        if (tmp.firstElementChild) oldC.replaceWith(tmp.firstElementChild);
-                        layoutDirty = true;
-                    }
+            }
+            if (fallbackCalHtml !== lastDockFallbackCalHtml) {
+                lastDockFallbackCalHtml = fallbackCalHtml;
+                const oldC = dock.querySelector('.dock-clock-pill');
+                if (oldC && fallbackCalHtml) {
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = fallbackCalHtml.trim();
+                    if (tmp.firstElementChild) oldC.replaceWith(tmp.firstElementChild);
+                    layoutDirty = true;
                 }
             }
         }
@@ -5445,7 +5611,6 @@ function renderDock() {
                </button>`;
 
         const renderZoneContainer = (zoneId, items) => {
-            if (isVert) return '';
             const rendered = items.map((w, idx) => {
                 const h = renderDockMicroWidgetHtml(w, zoneId, idx);
                 if (h) lastDockZoneWidgetHtml[w.kind] = h;
@@ -5458,9 +5623,7 @@ function renderDock() {
         const beforeAppsZoneHtml = renderZoneContainer('before-apps', zBeforeApps);
         const afterAppsZoneHtml = renderZoneContainer('after-apps', zAfterApps);
         const farRightZoneHtml = renderZoneContainer('far-right', zFarRight);
-        const addWidgetBtnHtml = !isVert
-            ? `<button class="dw-add-btn ${widgetPickerOpen ? 'open' : ''}" onclick="toggleDockWidgetPicker(event)" title="Alt Dock Widget Ekle / Özelleştir (${dockWidgets.length || Object.keys(DOCK_WIDGET_META).length} Widget)">${SVG.plus}</button>${editMode ? `<button class="dw-edit-done" onclick="send('setDockEditMode',{active:false})" title="Düzenleme Modunu Kapat (ESC)">✓ Bitti</button>` : ''}`
-            : '';
+        const addWidgetBtnHtml = `<button class="dw-add-btn ${widgetPickerOpen ? 'open' : ''}" onclick="toggleDockWidgetPicker(event)" title="Alt Dock Widget Ekle / Özelleştir (${dockWidgets.length || Object.keys(DOCK_WIDGET_META).length} Widget)">${SVG.plus}</button>${editMode ? `<button class="dw-edit-done" onclick="send('setDockEditMode',{active:false})" title="Düzenleme Modunu Kapat (ESC)">✓ Bitti</button>` : ''}`;
 
         let appsHtml = '';
         for (let i = 0; i < pinned.length; i++) {
@@ -5582,7 +5745,7 @@ function renderDock() {
                 <span class="hover-label">${escHtml(pinLabel)}</span>
             </button>
         `;
-        const utilsHtml = (!isVert) ? `${farRightZoneHtml}${overflowBtnHtml}${statusClusterHtml}` : statusClusterHtml;
+        const utilsHtml = `${farRightZoneHtml}${overflowBtnHtml}${statusClusterHtml}`;
 
         let html;
         if (!isVert) {
@@ -5836,6 +5999,47 @@ function renderClockInnerByVariant(variant) {
     `;
 }
 
+function getDockNetworkLabels(m) {
+    const metrics = m || {};
+    if (metrics.netDownMbps != null || metrics.netUpMbps != null) {
+        const down = Math.max(0, Number(metrics.netDownMbps ?? 0));
+        const up = Math.max(0, Number(metrics.netUpMbps ?? 0));
+        const fmtM = v => v >= 1 ? (v >= 10 ? v.toFixed(1) : v.toFixed(2)) + 'M' : Math.round(v * 1000) + 'K';
+        return {
+            rxTxt: `↓${fmtM(down)}`,
+            txTxt: `↑${fmtM(up)}`,
+            title: `Canlı Ağ Hızı · ↓ ${down.toFixed(2)} Mbps · ↑ ${up.toFixed(2)} Mbps`
+        };
+    }
+    const rx = Number(metrics.rxKbps || 0);
+    const tx = Number(metrics.txKbps || 0);
+    const fmtK = kb => kb >= 1000 ? (kb / 1024).toFixed(1) + 'M' : Math.round(kb) + 'K';
+    return {
+        rxTxt: `↓${fmtK(rx)}`,
+        txTxt: `↑${fmtK(tx)}`,
+        title: `Canlı Ağ Hızı · ↓ ${Math.round(rx)} KB/s · ↑ ${Math.round(tx)} KB/s`
+    };
+}
+
+function patchDockMediaTimelineDom(posSecs, durSecs, pctStr) {
+    const posTxt = formatDockMediaTime(posSecs);
+    document.querySelectorAll('.dw-media-pos').forEach(node => {
+        if (node.textContent !== posTxt) node.textContent = posTxt;
+    });
+    if (durSecs !== null && durSecs !== undefined) {
+        const durTxt = formatDockMediaTime(durSecs);
+        document.querySelectorAll('.dw-media-dur').forEach(node => {
+            if (node.textContent !== durTxt) node.textContent = durTxt;
+        });
+    }
+    document.querySelectorAll('.dw-media-fill').forEach(node => {
+        node.style.width = pctStr;
+    });
+    document.querySelectorAll('.dw-media-knob').forEach(node => {
+        node.style.left = pctStr;
+    });
+}
+
 function patchDockWidgetInPlace(el, w) {
     if (!el || !w || !state) return false;
     const v = w.variant || 'default';
@@ -5875,15 +6079,12 @@ function patchDockWidgetInPlace(el, w) {
         return true;
     }
     if (w.kind === 'network') {
-        const rx = Number(state.metrics?.rxKbps || 0);
-        const tx = Number(state.metrics?.txKbps || 0);
-        const fmt = kb => kb >= 1000 ? (kb / 1024).toFixed(1) + 'M' : Math.round(kb) + 'K';
+        const net = getDockNetworkLabels(state.metrics);
+        el.title = net.title;
         const rxEl = el.querySelector('.dw-net-rx');
         const txEl = el.querySelector('.dw-net-tx');
-        const rxTxt = `↓${fmt(rx)}`;
-        const txTxt = `↑${fmt(tx)}`;
-        if (rxEl && rxEl.textContent !== rxTxt) rxEl.textContent = rxTxt;
-        if (txEl && txEl.textContent !== txTxt) txEl.textContent = txTxt;
+        if (rxEl && rxEl.textContent !== net.rxTxt) rxEl.textContent = net.rxTxt;
+        if (txEl && txEl.textContent !== net.txTxt) txEl.textContent = net.txTxt;
         return Boolean(rxEl && txEl);
     }
     if (w.kind === 'pomodoro') {
@@ -5972,14 +6173,7 @@ function patchDockWidgetInPlace(el, w) {
             if (dur > 0 && !window.__dockMediaSeeking) {
                 const pos = getDockLiveMediaPosSecs(med);
                 const pct = Math.max(0, Math.min(100, (pos / dur) * 100)).toFixed(2) + '%';
-                const posEl = document.getElementById('dwMediaPos');
-                const durEl = document.getElementById('dwMediaDur');
-                const fillEl = document.getElementById('dwMediaFill');
-                const knobEl = document.getElementById('dwMediaKnob');
-                if (posEl) posEl.textContent = formatDockMediaTime(pos);
-                if (durEl) durEl.textContent = formatDockMediaTime(dur);
-                if (fillEl) fillEl.style.width = pct;
-                if (knobEl) knobEl.style.left = pct;
+                patchDockMediaTimelineDom(pos, dur, pct);
             }
         }
         return true;
@@ -6187,14 +6381,14 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         const pct = dur > 0 ? Math.max(0, Math.min(100, (pos / dur) * 100)) : 0;
         const timelineHtml = dur > 0 ? `
             <div class="dw-ms-timeline" onpointerdown="event.stopPropagation()">
-                <span class="dw-ms-time num" id="dwMediaPos">${formatDockMediaTime(pos)}</span>
+                <span class="dw-ms-time num dw-media-pos">${formatDockMediaTime(pos)}</span>
                 <div class="dw-seek-track" onpointerdown="startMediaSeek(event,this,${dur})" onclick="event.stopPropagation()" title="Zaman Çubuğu: Sürükle veya Tıkla">
                     <div class="dw-seek-rail">
-                        <div class="dw-seek-fill" id="dwMediaFill" style="width:${pct.toFixed(2)}%;"></div>
-                        <span class="dw-seek-knob" id="dwMediaKnob" style="left:${pct.toFixed(2)}%;"></span>
+                        <div class="dw-seek-fill dw-media-fill" style="width:${pct.toFixed(2)}%;"></div>
+                        <span class="dw-seek-knob dw-media-knob" style="left:${pct.toFixed(2)}%;"></span>
                     </div>
                 </div>
-                <span class="dw-ms-time end num" id="dwMediaDur">${formatDockMediaTime(dur)}</span>
+                <span class="dw-ms-time end num dw-media-dur">${formatDockMediaTime(dur)}</span>
             </div>
         ` : `<span class="dw-eq ${playing ? '' : 'paused'}" style="margin:0 2px;"><span></span><span></span><span></span></span>`;
         return `
@@ -6346,10 +6540,8 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         `;
     }
     if (w.kind === 'network') {
-        const rx = Number(state.metrics?.rxKbps || 0);
-        const tx = Number(state.metrics?.txKbps || 0);
-        const fmt = kb => kb >= 1000 ? (kb / 1024).toFixed(1) + 'M' : Math.round(kb) + 'K';
-        return `<button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}send('openToolsHub',{tab:'telemetry'})" title="Canlı Ağ Hızı"><span class="dw-net-rx">↓${fmt(rx)}</span><span class="dw-sub dw-net-tx">↑${fmt(tx)}</span></button>`;
+        const net = getDockNetworkLabels(state.metrics);
+        return `<button class="${baseCls} num" ${dwAttrs} onclick="${guardClick}send('openToolsHub',{tab:'telemetry'})" title="${escHtml(net.title)}"><span class="dw-net-rx">${escHtml(net.rxTxt)}</span><span class="dw-sub dw-net-tx">${escHtml(net.txTxt)}</span></button>`;
     }
     if (w.kind === 'quick-tools') {
         const isCompact = v === 'compact';
@@ -6780,8 +6972,10 @@ function renderDockAiPop() {
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;color:var(--text-2);">
                         <span>${escHtml(s.primaryLabel)}</span>
                         <span style="display:inline-flex;gap:4px;" data-provider="${escHtml(s.provider)}">
-                            <button class="dwp-mini" onclick="send('bumpAiManualUsage',{provider:this.parentElement.dataset.provider,delta:1})">+1</button>
-                            <button class="dwp-mini" onclick="send('resetAiManualUsage',{provider:this.parentElement.dataset.provider})">Sıfırla</button>
+                            ${s.sourceBadge === 'Sayaç' ? `
+                                <button class="dwp-mini" onclick="send('bumpAiManualUsage',{provider:this.parentElement.dataset.provider,delta:1})">+1</button>
+                                <button class="dwp-mini" onclick="send('resetAiManualUsage',{provider:this.parentElement.dataset.provider})">Sıfırla</button>
+                            ` : ''}
                             <button class="dwp-mini" onclick="openAiPortalByIdx(${idx})">Portal ↗</button>
                         </span>
                     </div>
@@ -8899,12 +9093,7 @@ function tickDockMediaTimeline() {
     if (!med || !med.isPlaying || dur <= 0) return;
     const pos = getDockLiveMediaPosSecs(med);
     const pct = Math.max(0, Math.min(100, (pos / dur) * 100)).toFixed(2) + '%';
-    const posEl = document.getElementById('dwMediaPos');
-    const fillEl = document.getElementById('dwMediaFill');
-    const knobEl = document.getElementById('dwMediaKnob');
-    if (posEl) posEl.textContent = formatDockMediaTime(pos);
-    if (fillEl) fillEl.style.width = pct;
-    if (knobEl) knobEl.style.left = pct;
+    patchDockMediaTimelineDom(pos, null, pct);
 }
 function startMediaSeek(e, trackEl, durSecs) {
     if (e.button !== 0 || state?.dockEditMode) return;
@@ -8920,12 +9109,7 @@ function startMediaSeek(e, trackEl, durSecs) {
         const ratio = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
         lastSec = Math.round(ratio * dur);
         const pct = (ratio * 100).toFixed(2) + '%';
-        const posEl = document.getElementById('dwMediaPos');
-        const fillEl = document.getElementById('dwMediaFill');
-        const knobEl = document.getElementById('dwMediaKnob');
-        if (posEl) posEl.textContent = formatDockMediaTime(lastSec);
-        if (fillEl) fillEl.style.width = pct;
-        if (knobEl) knobEl.style.left = pct;
+        patchDockMediaTimelineDom(lastSec, null, pct);
     };
     applyClientX(e.clientX);
     const onMove = (mv) => applyClientX(mv.clientX);
@@ -9526,6 +9710,11 @@ function stepParabolicWave() {
     if (hoverStyle === 'glow') {
         items.forEach(el => { el._magCur = 1.0; el.style.transform = ''; el.style.zIndex = ''; });
         return;
+    }
+    const curDockScale = liveScaleOverride !== null ? liveScaleOverride : (state?.dockScalePercent ?? 100);
+    if (window._lastWaveDockScale !== curDockScale) {
+        window._lastWaveDockScale = curDockScale;
+        items.forEach(el => { el._baseW = 0; el._baseH = 0; });
     }
     const magStrength = hoverStyle === 'lift' ? 0.24 : ((state?.dockMagnification ?? 48) / 100.0);
     const edge = getDockEdge();
