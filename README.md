@@ -35,8 +35,9 @@
 
 ## v8.3 Başlıca Yetenekler
 
-- **Evrensel Dock Bildirim Sayısı Rozetleri, Bildirim Geçmişi & Kabuk Dayanıklılığı (`v8.3.0`):**
+- **Evrensel Dock Bildirim & Canlı Durum Rozetleri, Bildirim Geçmişi & Kabuk Dayanıklılığı (`v8.3.0`–`v8.3.5`):**
   - WhatsApp, Microsoft Teams, Discord, Slack, Telegram, Antigravity, tarayıcılar ve tüm masaüstü uygulamaları için 4 katmanlı (`wpndatabase.db` canlı `badge`, pencere başlığı okunmamış sayacı, canlı oturum `toast` takibi, `HSHELL_FLASH`) çift sayımsız Dock bildirim rozeti.
+  - **Microsoft Teams Canlı Durum (Presence) Rozeti (`v8.3.5`):** Dock simgesi üzerinde 10 farklı durum için (`Çevrimiçi`, `Dışarıda`, `Meşgul`, `Toplantıda`, `Çağrıda`, `Sunum Yapıyor`, `Rahatsız Etmeyin`, `Hemen Dönecek`, `Ofis Dışında`, `Çevrimdışı`) modern durum mücevheri, toplantı/çağrıda nabız halkası, canlı hover durum hapı, önbellekli PID ile sıfır-boşta-yük takibi ve Ayarlar aç/kapa anahtarı.
   - **Uygulama Bazlı Bildirim Susturma & Kalıcı Bildirim Geçmişi (`NotificationHistory`):** Gürültülü uygulamaları genel Rahatsız Etmeyin modunu açmadan susturma, arama/uygulama filtresiyle kalıcı SQLite bildirim geçmişini görüntüleme ve tek tıkla temizleme.
   - **Çalışma Alanı Profilleri, Tam JSON Yedekleme & Tanılama:** Kalıcı SQLite `WorkspaceProfiles` yönetimi, dosya seçicili tam `AuroraBackupBundle` dışa/içe aktarımı, masaüstü widget'ları için ızgara yapışma (`Snap Grid`)/geri alma (`Undo`)/ekran içi hizalama (`Clamp`) ve yerleşik kabuk kendi kendini onarım (`Self-Heal`) araçları.
   - Windows 11 birleşik Bluetooth kulaklıklar için PnP `ContainerId` tabanlı HFP koruması & azaltılmış CoreAudio geri çağrım yenilemesi; üst bildirim kartlarında istenmeyen Dinamik Ada hover tetiklemesinin önlenmesi; sıkılaştırılmış HTTPS + SemVer + SHA-256 güncelleyici doğrulaması.
@@ -120,10 +121,10 @@
 
 ## Tek Tık Kurulum & Otomatik Yükseltme (Windows 11 x64 — ~3.7 MB)
 
-1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.3.4-x64.exe`** dosyasını indirin.
+1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.3.5-x64.exe`** dosyasını indirin.
 2. Çift tıklayıp **"Kurulumu Başlat"** butonuna basın — **Yönetici izni (UAC) veya .NET kurulumu gerekmez** (~2 saniyede kurulur).
 3. **Eski Sürümlerden (`v2.x` .NET ve `v3.x+` Rust) Yükseltme:**
-   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.3.4`'ü SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
+   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.3.5`'i SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
    - `%LOCALAPPDATA%\ProjectAurora\data\` içindeki tüm ayarlarınız, sabit uygulamalarınız, widget yerleşiminiz, pano kasası ve ajandanız **%100 korunur**.
 
 ---
@@ -152,7 +153,7 @@ cargo clippy --manifest-path .\aurora-rs\Cargo.toml --workspace --all-targets --
 cargo test --manifest-path .\aurora-rs\Cargo.toml --workspace
 
 # Tek dosya zstd-19 kurulum paketi ve SHA-256 manifesti (dist/)
-.\Build-Installer.ps1 -Version "8.3.4"
+.\Build-Installer.ps1 -Version "8.3.5"
 ```
 
 Diğer belgeler: [Sürüm Notları](RELEASE_NOTES.md) · [Mimari Özeti](docs/Architecture/Architecture_Overview.md) · [Kurulum & Dağıtım](docs/Product/Tek_Tik_Kurulum_ve_Dagitim_Kilavuzu.md) · [Kod İmzalama](docs/Kod-Imzalama-ve-Dagitim.md) · [Görev Çubuğu Kurtarma](docs/QA/Native_Taskbar_Recovery_Guide.md) · [ADR-013 Saf Rust](docs/ADR/ADR-013-Pure-Rust-Hybrid-Shell-Evolution.md)

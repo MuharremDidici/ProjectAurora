@@ -1,5 +1,17 @@
 # Project Aurora — Sürüm Notları
 
+## v8.3.5
+> Summary: Dock üzerinde Microsoft Teams ve desteklenen uygulamalar için canlı durum (presence) rozetleri eklendi; Çevrimiçi, Dışarıda, Meşgul, Toplantıda, Çağrıda, Sunum Yapıyor, Rahatsız Etmeyin, Hemen Dönecek, Ofis Dışında ve Çevrimdışı durumları sıfır-boşta-yük önbellekli PID motoruyla Dock simgesinde ve hover bilgisinde anlık gösterilir.
+
+### Yenilikler
+- **Çok Kaynaklı Canlı Durum (Presence) Motoru ([notifications.rs](aurora-rs/crates/aurora-win32/src/notifications.rs), [actions.rs](aurora-rs/crates/aurora-app/src/actions.rs)):**
+  - Yeni Teams (`MSTeams_*.log`: `UserDataCrossCloudModule`, `TaskbarModule: ShowBadge`, `cross_cloud::meetingstore`), Klasik Teams (`logs.txt`: `StatusIndicatorStateService`), Windows `wpndatabase.db` durum glifleri ve Windows mikrofon/kamera gizlilik sensörleri (`PrivacySnapshot`) birleştirilerek 10 durum (`Available`, `InMeeting`, `InCall`, `Presenting`, `DoNotDisturb`, `Busy`, `BeRightBack`, `Away`, `OutOfOffice`, `Offline`) Türkçe ve İngilizce olarak ayrıştırılır.
+  - Süreç canlılık doğrulaması (`is_pid_running_expected`) önbellekli PID + `OpenProcess`/`GetExitCodeProcess` hızlı yoluyla ~3 µs maliyetle çalışır; boşta disk okuma ve süreç taraması yapmaz, Teams kapandığında rozeti otomatik temizler.
+- **Modern Dock Durum Mücevheri, Canlı Hover Hapı & Ayarlar Anahtarı ([dock.html](aurora-rs/crates/aurora-app/ui/dock.html), [crown.html](aurora-rs/crates/aurora-app/ui/crown.html), [bridge.rs](aurora-rs/crates/aurora-app/src/bridge.rs), [models.rs](aurora-rs/crates/aurora-core/src/models.rs), [main.rs](aurora-rs/crates/aurora-app/src/main.rs)):**
+  - Dock simgesinin sağ alt köşesine katmanlı gradyan ve ince kenarlıklı `.presence-badge` mücevheri eklendi (`Toplantıda`/`Çağrıda`/`Sunum Yapıyor` durumlarında `prefers-reduced-motion` uyumlu GPU nabız halkası; açık/koyu/Yüksek Kontrast temaları, `compact`/`cozy` yoğunlukları ve çoklu pencere `.count-pill` çakışmasız yerleşim desteği).
+  - Simge üzerine gelindiğinde `#dockHoverTip` içinde uygulama adının yanında renkli durum noktası içeren canlı durum hapı (`.tip-presence`) gösterilir ve durum değiştikçe DOM yeniden oluşturulmadan yerinde güncellenir.
+  - **Görev Çubuğu Ayarları** bölümüne `Uygulama İkonunda Canlı Durum Rozeti (Teams)` (`dockPresenceBadges`) kalıcı aç/kapa anahtarı eklendi.
+
 ## v8.3.4
 > Summary: Üstte Tut (`toggle_always_on_top` / widget `pinnedTop`) Z-sırası ve UI durum senkronizasyonu düzeltildi; Dock'tan tıklandığında bazı pencerelerin ön tarafa gelmemesine yol açan asenkron yarışlar, Windows 11 Foreground Lock direnci ve örtülme algılama hataları giderildi.
 

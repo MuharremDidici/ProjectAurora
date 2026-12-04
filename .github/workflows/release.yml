@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.3.4)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.3.5)'
         required: true
-        default: '8.3.4'
+        default: '8.3.5'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.3.4: Üstte Tut senkronizasyon, UIPI uyarı ve Dock/Crown Z-sırası kararlılığı; senkron pencere öne getirme, menü-maskeli Foreground Lock açma ve 512 pencereye çıkarılmış gerçek örtülme algılaması eklendi.'
+        default: 'Project Aurora v8.3.5: Microsoft Teams ve desteklenen uygulamalar için 10 durumlu canlı Dock durum rozeti (Çevrimiçi, Dışarıda, Meşgul, Toplantıda, Çağrıda, Sunum Yapıyor, Rahatsız Etmeyin, Hemen Dönecek, Ofis Dışında, Çevrimdışı), sıfır-boşta-yük önbellekli PID takibi, gizlilik sensörü toplantı netleştirmesi, canlı hover durum hapı ve Ayarlar anahtarı eklendi.'
 
 permissions:
   contents: write
