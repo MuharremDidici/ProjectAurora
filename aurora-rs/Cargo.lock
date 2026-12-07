@@ -53,7 +53,7 @@ checksum = "d92bec98840b8f03a5ff5413de5293bfcd8bf96467cf5452609f939ec6f5de16"
 
 [[package]]
 name = "aurora-app"
-version = "8.4.0"
+version = "8.4.1"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-core"
-version = "8.4.0"
+version = "8.4.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -83,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-render"
-version = "8.4.0"
+version = "8.4.1"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -95,7 +95,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-setup"
-version = "8.4.0"
+version = "8.4.1"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -109,7 +109,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-storage"
-version = "8.4.0"
+version = "8.4.1"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -125,7 +125,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-win32"
-version = "8.4.0"
+version = "8.4.1"
 dependencies = [
  "anyhow",
  "aurora-core",

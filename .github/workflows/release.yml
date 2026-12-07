@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.0)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.1)'
         required: true
-        default: '8.4.0'
+        default: '8.4.1'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.4.0: 6-crate Saf Rust mimarisi, paylaşımlı UI temeli (tokens.css/common.js/omni.js), 14 WCAG AA+/AAA tema, 21 kabuk mimarisi (6 temel + 5 UX + 10 deneysel), 19 masaüstü & 15 Dock widgetı ve kapsamlı güvenlik/kararlılık sertleştirmesi.'
+        default: 'Project Aurora v8.4.1: Sıfır-gecikmeli birleşik OmniSearch yazma motoru (ön-indeksli Türkçe arama, rAF render birleştirme, IME koruması), sabit #omnibar geometrisi, idempotent Win32 odak yönetimi, 30 sn TTL önbellekli yerel dosya indeksi + ayrı arama workerı ve çalışma zamanı Güvenli Mod koruması.'
 
 permissions:
   contents: write

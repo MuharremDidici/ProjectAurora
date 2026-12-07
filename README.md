@@ -35,6 +35,8 @@
 
 ## v8.4 Başlıca Yetenekler
 
+- **Birleşik OmniSearch & Anlık Arama Kararlılığı (`v8.4.1`):**
+  - Ön-indeksli Türkçe arama, `rAF` render birleştirme, `toImageDataUri` önbelleği ve IME korumasıyla 0 gecikmeli yazma; sabit `#omnibar` geometrisi ve idempotent Win32 odak yönetimi; 30 sn TTL önbellekli yerel dosya indeksi + ayrı `aurora-bg-search` coalescing worker'ı.
 - **6-Crate Saf Rust Mimarisi & Paylaşımlı UI Temeli (`v8.4.0`):**
   - Motor **6 yalın crate** (`aurora-core`, `aurora-storage`, `aurora-render`, `aurora-win32`, `aurora-app`, `aurora-setup`) üzerine sadeleştirildi ve gereksiz eski yüzey/yerleşim katmanları temizlendi.
   - Crown, Dock ve Masaüstü Widget yüzeyleri ortak `ui/shared/{tokens.css,common.js,omni.js}` temeline taşındı; birleşik özyinelemeli-iniş (`AuroraOmni`) arama motoru ve katı **Content Security Policy (CSP)** etkinleştirildi.
@@ -132,10 +134,10 @@
 
 ## Tek Tık Kurulum & Otomatik Yükseltme (Windows 11 x64 — ~3.7 MB)
 
-1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.4.0-x64.exe`** dosyasını indirin.
+1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.4.1-x64.exe`** dosyasını indirin.
 2. Çift tıklayıp **"Kurulumu Başlat"** butonuna basın — **Yönetici izni (UAC) veya .NET kurulumu gerekmez** (~2 saniyede kurulur).
 3. **Eski Sürümlerden (`v2.x` .NET ve `v3.x+` Rust) Yükseltme:**
-   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.4.0`'ı SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
+   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.4.1`'i SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
    - `%LOCALAPPDATA%\ProjectAurora\data\` içindeki tüm ayarlarınız, sabit uygulamalarınız, widget yerleşiminiz, pano kasası ve ajandanız **%100 korunur**.
 
 ---
@@ -162,7 +164,7 @@ cargo clippy --manifest-path .\aurora-rs\Cargo.toml --workspace --all-targets --
 cargo test --manifest-path .\aurora-rs\Cargo.toml --workspace
 
 # Tek dosya zstd-19 kurulum paketi ve SHA-256 manifesti (dist/)
-.\Build-Installer.ps1 -Version "8.4.0"
+.\Build-Installer.ps1 -Version "8.4.1"
 ```
 
 Diğer belgeler: [Sürüm Notları](RELEASE_NOTES.md) · [Mimari Özeti](docs/Architecture/Architecture_Overview.md) · [Kurulum & Dağıtım](docs/Product/Tek_Tik_Kurulum_ve_Dagitim_Kilavuzu.md) · [Kod İmzalama](docs/Kod-Imzalama-ve-Dagitim.md) · [Görev Çubuğu Kurtarma](docs/QA/Native_Taskbar_Recovery_Guide.md) · [ADR-013 Saf Rust](docs/ADR/ADR-013-Pure-Rust-Hybrid-Shell-Evolution.md)
