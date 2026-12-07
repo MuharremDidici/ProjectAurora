@@ -15,6 +15,10 @@ pub const OFFICIAL_GITHUB_RAW_PREFIX: &str =
     "https://raw.githubusercontent.com/MuharremDidici/ProjectAurora/";
 pub const OFFICIAL_GITHUB_OBJECTS_PREFIX: &str =
     "https://objects.githubusercontent.com/";
+pub const OFFICIAL_GITHUB_RELEASE_ASSETS_PREFIX: &str =
+    "https://release-assets.githubusercontent.com/";
+pub const OFFICIAL_GITHUB_RELEASES_CDN_PREFIX: &str =
+    "https://github-releases.githubusercontent.com/";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuthenticodeStatus {
@@ -38,7 +42,9 @@ pub fn is_allowed_release_url(url: &str) -> bool {
     let allowed_prefix = lower.starts_with("https://github.com/muharremdidici/projectaurora/")
         || lower.starts_with("https://api.github.com/repos/muharremdidici/projectaurora/")
         || lower.starts_with("https://raw.githubusercontent.com/muharremdidici/projectaurora/")
-        || lower.starts_with("https://objects.githubusercontent.com/");
+        || lower.starts_with("https://objects.githubusercontent.com/")
+        || lower.starts_with("https://release-assets.githubusercontent.com/")
+        || lower.starts_with("https://github-releases.githubusercontent.com/");
     if !allowed_prefix {
         return false;
     }
@@ -289,6 +295,22 @@ pub fn extract_github_release_manifest_asset_url(body: &str) -> Option<String> {
     None
 }
 
+pub fn extract_github_asset_sha256(asset: &serde_json::Value) -> String {
+    let raw = asset
+        .get("digest")
+        .and_then(|x| x.as_str())
+        .unwrap_or_default()
+        .trim();
+    if raw.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("sha256:")) {
+        if let Some(hex) = raw.get(7..).map(str::trim) {
+            if is_valid_sha256_hex(hex) {
+                return hex.to_ascii_uppercase();
+            }
+        }
+    }
+    String::new()
+}
+
 pub fn parse_manifest_or_github_api(body: &str) -> Option<ReleaseManifest> {
     if let Ok(mut man) = serde_json::from_str::<ReleaseManifest>(body) {
         man.version = man.version.trim().to_string();
@@ -307,8 +329,8 @@ pub fn parse_manifest_or_github_api(body: &str) -> Option<ReleaseManifest> {
     }
 
     let assets = v.get("assets").and_then(|x| x.as_array())?;
-    let mut preferred: Option<String> = None;
-    let mut fallback: Option<String> = None;
+    let mut preferred: Option<(String, String)> = None;
+    let mut fallback: Option<(String, String)> = None;
     for asset in assets {
         let name = asset
             .get("name")
@@ -323,15 +345,16 @@ pub fn parse_manifest_or_github_api(body: &str) -> Option<ReleaseManifest> {
         if !is_allowed_release_url(url) || !name.ends_with(".exe") {
             continue;
         }
+        let sha256 = extract_github_asset_sha256(asset);
         if name.contains("aurora-kurulum") {
-            preferred = Some(url.to_string());
+            preferred = Some((url.to_string(), sha256));
             break;
         }
         if fallback.is_none() {
-            fallback = Some(url.to_string());
+            fallback = Some((url.to_string(), sha256));
         }
     }
-    let download_url = preferred.or(fallback)?;
+    let (download_url, sha256) = preferred.or(fallback)?;
     let published_at_utc = v
         .get("published_at")
         .and_then(|x| x.as_str())
@@ -348,7 +371,7 @@ pub fn parse_manifest_or_github_api(body: &str) -> Option<ReleaseManifest> {
         version,
         published_at_utc,
         download_url,
-        sha256: String::new(),
+        sha256,
         release_notes,
     })
 }
@@ -609,6 +632,41 @@ mod tests {
         assert_eq!(m2.published_at_utc, "2026-11-26T09:05:00Z");
         assert_eq!(m2.release_notes, "Aurora v7.2.0 release");
         assert!(m2.download_url.ends_with("Aurora-Kurulum-v7.2.0-x64.exe"));
+        assert!(m2.sha256.is_empty());
+    }
+
+    #[test]
+    fn github_release_api_fallback_extracts_sha256_digest_when_present() {
+        let digest_hex = "830a33d8fe552db0dde44429775fe4afdcb272d013d453b4024e3548293cf0d8";
+        let api_with_digest = format!(
+            r#"{{
+                "tag_name": "v8.4.2",
+                "assets": [
+                    {{
+                        "name": "Aurora-Kurulum-v8.4.2-x64.exe",
+                        "digest": "sha256:{digest_hex}",
+                        "browser_download_url": "https://github.com/MuharremDidici/ProjectAurora/releases/download/v8.4.2/Aurora-Kurulum-v8.4.2-x64.exe"
+                    }}
+                ]
+            }}"#
+        );
+        let parsed = parse_manifest_or_github_api(&api_with_digest).expect("api with digest");
+        assert_eq!(parsed.version, "8.4.2");
+        assert_eq!(parsed.sha256, digest_hex.to_ascii_uppercase());
+
+        // Malformed or non-sha256 digests are safely ignored (empty sha256)
+        let bad_digest_api = r#"{
+            "tag_name": "v8.4.2",
+            "assets": [
+                {
+                    "name": "Aurora-Kurulum-v8.4.2-x64.exe",
+                    "digest": "md5:1234",
+                    "browser_download_url": "https://github.com/MuharremDidici/ProjectAurora/releases/download/v8.4.2/Aurora-Kurulum-v8.4.2-x64.exe"
+                }
+            ]
+        }"#;
+        let parsed_bad = parse_manifest_or_github_api(bad_digest_api).expect("api with bad digest");
+        assert!(parsed_bad.sha256.is_empty());
     }
 
     #[test]
@@ -685,9 +743,21 @@ mod tests {
         assert!(is_allowed_release_url(
             "https://objects.githubusercontent.com/github-production-release-asset-2e65be/asset.exe"
         ));
+        assert!(is_allowed_release_url(
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1468393046/asset.exe?sp=r&jwt=a.b.c"
+        ));
+        assert!(is_allowed_release_url(
+            "https://github-releases.githubusercontent.com/1234/asset.exe"
+        ));
         assert!(!is_allowed_release_url("https://github.com/other/ProjectAurora/releases/latest"));
         assert!(!is_allowed_release_url("https://api.github.com/repos/other/ProjectAurora/releases/latest"));
         assert!(!is_allowed_release_url("https://raw.githubusercontent.com/other/ProjectAurora/main/release-manifest.json"));
+        assert!(!is_allowed_release_url(
+            "http://release-assets.githubusercontent.com/github-production-release-asset/1468393046/asset.exe"
+        ));
+        assert!(!is_allowed_release_url(
+            "https://release-assets.githubusercontent.com.evil.com/asset.exe"
+        ));
         assert!(!is_allowed_release_url(
             "https://github.com/MuharremDidici/ProjectAurora/releases/../../other/repo/setup.exe"
         ));
@@ -696,6 +766,9 @@ mod tests {
         ));
         assert!(!is_allowed_release_url(
             "https://objects.githubusercontent.com/bucket/../secret.exe"
+        ));
+        assert!(!is_allowed_release_url(
+            "https://release-assets.githubusercontent.com/bucket/../secret.exe"
         ));
 
         // 2. HTTP and untrusted HTTPS download URLs are rejected
