@@ -95,7 +95,11 @@
     }
 
     function normTr(str) {
-        return String(str ?? '')
+        const s = String(str ?? '');
+        if (!/[^\x00-\x7F]/.test(s)) {
+            return s.toLowerCase();
+        }
+        return s
             .replace(/[İIı]/g, 'i')
             .replace(/[Çç]/g, 'c')
             .replace(/[Ğğ]/g, 'g')
@@ -337,24 +341,45 @@
         return null;
     }
 
+    const DATA_URI_PNG_CACHE = new Map();
+    const DATA_URI_OTHER_CACHE = new Map();
+    const DATA_URI_CACHE_MAX = 512;
+
+    function getDataUriCache(defaultMime) {
+        return (!defaultMime || defaultMime === 'image/png') ? DATA_URI_PNG_CACHE : DATA_URI_OTHER_CACHE;
+    }
+
+    function cacheDataUri(cache, key, val) {
+        if (cache.size >= DATA_URI_CACHE_MAX) {
+            cache.delete(cache.keys().next().value);
+        }
+        cache.set(key, val);
+        return val;
+    }
+
     function toImageDataUri(raw, defaultMime) {
         if (typeof raw !== 'string') return '';
+        const cache = getDataUriCache(defaultMime);
+        const cacheKey = (!defaultMime || defaultMime === 'image/png') ? raw : `${defaultMime}|${raw}`;
+        const cached = cache.get(cacheKey);
+        if (cached !== undefined) return cached;
+
         const trimmed = raw.trim();
-        if (!trimmed) return '';
+        if (!trimmed) return cacheDataUri(cache, cacheKey, '');
         if (/^data:/i.test(trimmed)) {
             const m = /^data:image\/(png|jpeg|jpg|webp|gif|bmp|x-icon|vnd\.microsoft\.icon);base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
-            if (!m) return '';
+            if (!m) return cacheDataUri(cache, cacheKey, '');
             const b64 = m[2].replace(/\s+/g, '');
-            if (!b64 || b64.length % 4 === 1) return '';
-            return `data:image/${m[1].toLowerCase()};base64,${b64}`;
+            if (!b64 || b64.length % 4 === 1) return cacheDataUri(cache, cacheKey, '');
+            return cacheDataUri(cache, cacheKey, `data:image/${m[1].toLowerCase()};base64,${b64}`);
         }
         const clean = trimmed.replace(/\s+/g, '');
-        if (!/^[A-Za-z0-9+/=]+$/.test(clean) || clean.length % 4 === 1) return '';
+        if (!/^[A-Za-z0-9+/=]+$/.test(clean) || clean.length % 4 === 1) return cacheDataUri(cache, cacheKey, '');
         const mimeRaw = defaultMime || 'image/png';
         const mime = /^(jpeg|jpg|webp|png|gif|bmp)$/i.test(mimeRaw)
             ? `image/${mimeRaw.toLowerCase()}`
             : mimeRaw;
-        return `data:${mime};base64,${clean}`;
+        return cacheDataUri(cache, cacheKey, `data:${mime};base64,${clean}`);
     }
 
     function createHitRectReporter(postFn) {

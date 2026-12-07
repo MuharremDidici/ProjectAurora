@@ -74,12 +74,14 @@ pub enum BgCommand {
     ImportBackupDialog,
 }
 
-/// Routes background commands cleanly between `aurora-bg-fast` (<50ms local ops)
-/// and `aurora-bg-slow` (HTTP, disk search, OCR, GIF, COM dialogs, DDC/CI discovery).
+/// Routes background commands cleanly between `aurora-bg-fast` (<50ms local ops),
+/// `aurora-bg-slow` (HTTP, OCR, GIF, COM dialogs, DDC/CI discovery),
+/// and `aurora-bg-search` (coalescing local file search).
 #[derive(Clone)]
 pub struct BgSender {
     pub fast: Sender<BgCommand>,
     pub slow: Sender<BgCommand>,
+    pub search: Sender<BgCommand>,
 }
 
 impl BgSender {
@@ -91,6 +93,7 @@ impl BgSender {
             | BgCommand::SetMonitorBrightness { .. }
             | BgCommand::ReadFolderStack { .. }
             | BgCommand::LoadWidgetPhoto { .. } => self.fast.try_send(cmd),
+            BgCommand::SearchFiles { .. } => self.search.try_send(cmd),
             _ => self.slow.try_send(cmd),
         };
         res.map_err(Box::new)

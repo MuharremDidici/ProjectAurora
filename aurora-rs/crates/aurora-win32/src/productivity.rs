@@ -2,7 +2,8 @@ use std::io::BufReader;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use aurora_core::{InstalledAppEntry, LanQrShareInfo, PhysicalRect, WeatherHourEntry, WeatherSnapshot};
 use chrono::Timelike;
 use qrcode::QrCode;
@@ -107,44 +108,139 @@ fn scan_lnk_recursive(dir: &Path, depth: usize, seen: &mut std::collections::Has
     }
 }
 
-/// Fast local user file index (Desktop, Documents, Downloads, Pictures).
+struct IndexedLocalFile {
+    name: String,
+    norm_name: String,
+    path: String,
+    #[allow(dead_code)]
+    is_dir: bool,
+}
+
+struct LocalFileIndexCache {
+    built_at: Instant,
+    entries: Vec<IndexedLocalFile>,
+}
+
+static LOCAL_FILE_INDEX: OnceLock<Mutex<Option<LocalFileIndexCache>>> = OnceLock::new();
+const LOCAL_FILE_INDEX_TTL: Duration = Duration::from_secs(30);
+const LOCAL_FILE_INDEX_MAX: usize = 6000;
+
+fn is_ignored_search_dir(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "node_modules"
+            | ".git"
+            | "target"
+            | ".venv"
+            | "venv"
+            | "__pycache__"
+            | ".cache"
+            | ".cargo"
+            | ".vs"
+            | "obj"
+            | "bin"
+            | "$recycle.bin"
+            | "system volume information"
+            | ".next"
+            | "dist"
+            | "build"
+            | "appdata"
+    )
+}
+
+fn index_dir_entries(dir: &Path, depth: usize, out: &mut Vec<IndexedLocalFile>) {
+    if depth > 2 || out.len() >= LOCAL_FILE_INDEX_MAX {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        if out.len() >= LOCAL_FILE_INDEX_MAX {
+            break;
+        }
+        let p = e.path();
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let is_dir = e.file_type().map(|ft| ft.is_dir()).unwrap_or(false);
+        if is_dir && is_ignored_search_dir(name) {
+            continue;
+        }
+        out.push(IndexedLocalFile {
+            name: name.to_string(),
+            norm_name: aurora_core::normalize_tr(name),
+            path: p.to_string_lossy().to_string(),
+            is_dir,
+        });
+        if is_dir && depth < 2 {
+            index_dir_entries(&p, depth + 1, out);
+        }
+    }
+}
+
+fn query_local_file_entries(
+    entries: &[IndexedLocalFile],
+    query: &str,
+    max_results: usize,
+) -> Vec<(String, String)> {
+    let q = aurora_core::normalize_tr(query);
+    if q.len() < 2 || max_results == 0 {
+        return vec![];
+    }
+    let mut prefix_hits = Vec::new();
+    let mut contains_hits = Vec::new();
+    for entry in entries {
+        if entry.norm_name.starts_with(&q) {
+            prefix_hits.push((entry.name.clone(), entry.path.clone()));
+            if prefix_hits.len() >= max_results {
+                break;
+            }
+        } else if contains_hits.len() < max_results && entry.norm_name.contains(&q) {
+            contains_hits.push((entry.name.clone(), entry.path.clone()));
+        }
+    }
+    if prefix_hits.len() < max_results {
+        let need = max_results - prefix_hits.len();
+        prefix_hits.extend(contains_hits.into_iter().take(need));
+    }
+    prefix_hits
+}
+
+/// Fast local user file index (Desktop, Documents, Downloads, Pictures) with 30s TTL cache.
 pub fn search_local_files(query: &str, max_results: usize) -> Vec<(String, String)> {
     let q = aurora_core::normalize_tr(query);
-    if q.len() < 2 {
+    if q.len() < 2 || max_results == 0 {
         return vec![];
     }
     let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
         return vec![];
     };
-    let mut hits = Vec::new();
-    for folder in ["Desktop", "Documents", "Downloads", "Pictures"] {
-        collect_files_matching(&profile.join(folder), &q, 0, &mut hits, max_results);
-        if hits.len() >= max_results {
-            break;
-        }
-    }
-    hits
-}
-
-fn collect_files_matching(dir: &Path, q: &str, depth: usize, hits: &mut Vec<(String, String)>, max: usize) {
-    if depth > 2 || hits.len() >= max {
-        return;
-    }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
-    for e in rd.flatten() {
-        if hits.len() >= max {
-            break;
-        }
-        let p = e.path();
-        if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-            if !name.starts_with('.') && aurora_core::normalize_tr(name).contains(q) {
-                hits.push((name.to_string(), p.to_string_lossy().to_string()));
+    let lock = LOCAL_FILE_INDEX.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = lock.lock() {
+        if let Some(ref cached) = *guard {
+            if cached.built_at.elapsed() < LOCAL_FILE_INDEX_TTL {
+                return query_local_file_entries(&cached.entries, &q, max_results);
             }
         }
-        if p.is_dir() && depth < 2 {
-            collect_files_matching(&p, q, depth + 1, hits, max);
+    }
+
+    let mut entries = Vec::with_capacity(512);
+    for folder in ["Desktop", "Documents", "Downloads", "Pictures"] {
+        index_dir_entries(&profile.join(folder), 0, &mut entries);
+        if entries.len() >= LOCAL_FILE_INDEX_MAX {
+            break;
         }
     }
+    let hits = query_local_file_entries(&entries, &q, max_results);
+    if let Ok(mut guard) = lock.lock() {
+        *guard = Some(LocalFileIndexCache {
+            built_at: Instant::now(),
+            entries,
+        });
+    }
+    hits
 }
 
 /// Captures a screen rectangle directly as BGRA8 pixels via GDI `BitBlt`.
@@ -1076,6 +1172,38 @@ mod tests {
         )
         .expect("zip_shelf_files should succeed");
         assert!(bytes > 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_file_search_ignores_heavy_dirs_ranks_prefix_and_normalizes_turkish() {
+        let dir = std::env::temp_dir().join(format!("aurora_local_search_idx_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(dir.join("node_modules/pkg"));
+        let _ = std::fs::create_dir_all(dir.join("target/debug"));
+        let _ = std::fs::create_dir_all(dir.join("Projeler"));
+        std::fs::write(dir.join("node_modules/pkg/rapor_ignored.txt"), b"x").unwrap();
+        std::fs::write(dir.join("target/debug/rapor_target.txt"), b"x").unwrap();
+        std::fs::write(dir.join("eski_rapor.txt"), b"x").unwrap();
+        std::fs::write(dir.join("Projeler/Rapor_2026_Şubat.pdf"), b"x").unwrap();
+
+        let mut entries = Vec::new();
+        index_dir_entries(&dir, 0, &mut entries);
+
+        // Ignored folders must never be indexed
+        assert!(entries.iter().all(|e| !e.name.contains("ignored") && !e.name.contains("target")));
+
+        // Prefix match ("Rapor_2026_Şubat.pdf") must rank ahead of substring match ("eski_rapor.txt")
+        let hits = query_local_file_entries(&entries, "rapor", 10);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].0, "Rapor_2026_Şubat.pdf");
+        assert_eq!(hits[1].0, "eski_rapor.txt");
+
+        // Turkish normalization matches Ş/ü
+        let tr_hits = query_local_file_entries(&entries, "subat", 10);
+        assert_eq!(tr_hits.len(), 1);
+        assert_eq!(tr_hits[0].0, "Rapor_2026_Şubat.pdf");
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

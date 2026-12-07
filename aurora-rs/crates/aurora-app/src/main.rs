@@ -734,7 +734,8 @@ fn run_shell_host(
     let (audio_ev_tx, audio_ev_rx) = bounded::<AudioNotifyEvent>(64);
     let (fast_tx, fast_rx) = unbounded::<BgCommand>();
     let (slow_tx, slow_rx) = unbounded::<BgCommand>();
-    let bg_tx = BgSender { fast: fast_tx, slow: slow_tx };
+    let (search_tx, search_rx) = unbounded::<BgCommand>();
+    let bg_tx = BgSender { fast: fast_tx, slow: slow_tx, search: search_tx };
     let (reply_tx, reply_rx) = unbounded::<BgReply>();
     let weather_poll_enabled = Arc::new(AtomicBool::new(state.needs_weather_poll()));
     let weather_loc = Arc::new(RwLock::new((
@@ -866,10 +867,13 @@ fn run_shell_host(
         state.dock_groups = groups;
     }
 
-    // 7. Spawn non-blocking background workers (fast local ops, slow HTTP/disk/COM, telemetry)
+    // 7. Spawn non-blocking background workers (fast local ops, slow HTTP/disk/COM, search, telemetry)
     spawn_background_workers(
-        fast_rx,
-        slow_rx,
+        BgReceivers {
+            fast: fast_rx,
+            slow: slow_rx,
+            search: search_rx,
+        },
         reply_tx,
         wake_hwnd,
         brightness.clone(),
@@ -3258,15 +3262,25 @@ impl Drop for DialogFlightGuard {
     }
 }
 
+struct BgReceivers {
+    fast: Receiver<BgCommand>,
+    slow: Receiver<BgCommand>,
+    search: Receiver<BgCommand>,
+}
+
 fn spawn_background_workers(
-    fast_rx: Receiver<BgCommand>,
-    slow_rx: Receiver<BgCommand>,
+    receivers: BgReceivers,
     reply_tx: Sender<BgReply>,
     wake_hwnd: isize,
     brightness: Arc<BrightnessController>,
     weather_poll_enabled: Arc<AtomicBool>,
     weather_loc: Arc<RwLock<(String, f64, f64)>>,
 ) {
+    let BgReceivers {
+        fast: fast_rx,
+        slow: slow_rx,
+        search: search_rx,
+    } = receivers;
     // Worker 1A: Fast Local Command Processor (<50ms clipboard, icons, audio snapshot, brightness set, folder stack)
     let tx_fast = reply_tx.clone();
     let bri_fast = brightness.clone();
@@ -3369,7 +3383,7 @@ fn spawn_background_workers(
         })
         .ok();
 
-    // Worker 1B: Slow Command Processor (HTTP weather/geocoding/market/AI quota, file search, OCR, GIF, dialogs, DDC/CI discover)
+    // Worker 1B: Slow Command Processor (HTTP weather/geocoding/market/AI quota, OCR, GIF, dialogs, DDC/CI discover)
     let tx_slow = reply_tx.clone();
     let bri_slow = brightness.clone();
     std::thread::Builder::new()
@@ -3449,34 +3463,6 @@ fn spawn_background_workers(
                                 }
                             }),
                         );
-                    }
-                    BgCommand::SearchFiles { query, seq } => {
-                        let hits = search_local_files(&query, 12);
-                        let files: Vec<Value> = hits
-                            .into_iter()
-                            .enumerate()
-                            .map(|(idx, (name, path))| {
-                                let p = Path::new(&path);
-                                let is_dir = p.is_dir();
-                                let parent = p
-                                    .parent()
-                                    .and_then(|pr| pr.file_name())
-                                    .and_then(|n| n.to_str())
-                                    .unwrap_or("Yerel Disk");
-                                let icon = extract_shell_path_icon_base64(&path, 24);
-                                json!({
-                                    "name": name,
-                                    "path": path,
-                                    "subtitle": parent,
-                                    "isDir": is_dir,
-                                    "badge": if is_dir { "Klasör" } else { "Dosya" },
-                                    "score": 520i32.saturating_sub(idx as i32 * 18),
-                                    "icon": icon,
-                                })
-                            })
-                            .collect();
-                        let _ = tx_slow.send(BgReply::FileSearch { seq, query, files });
-                        post_wake_ui(wake_hwnd);
                     }
                     BgCommand::RunOcr(rect) => {
                         let txt = recognize_screen_region_ocr(rect);
@@ -3657,6 +3643,77 @@ fn spawn_background_workers(
                         );
                     }
                     _ => {}
+                }
+            }
+        })
+        .ok();
+
+    // Worker 1C: Dedicated Coalescing Local File Search Processor (never blocks on HTTP/COM/OCR, skips stale queries)
+    let tx_search = reply_tx.clone();
+    std::thread::Builder::new()
+        .name("aurora-bg-search".into())
+        .spawn(move || {
+            let _com = ComApartmentGuard::enter();
+            let mut icon_cache: HashMap<String, Option<String>> = HashMap::new();
+            while let Ok(mut cmd) = search_rx.recv() {
+                while let Ok(newer) = search_rx.try_recv() {
+                    cmd = newer;
+                }
+                if let BgCommand::SearchFiles { query, seq } = cmd {
+                    let hits = search_local_files(&query, 12);
+                    if !search_rx.is_empty() {
+                        continue;
+                    }
+                    let mut files = Vec::with_capacity(hits.len());
+                    let mut aborted = false;
+                    for (idx, (name, path)) in hits.into_iter().enumerate() {
+                        if !search_rx.is_empty() {
+                            aborted = true;
+                            break;
+                        }
+                        let p = Path::new(&path);
+                        let is_dir = p.is_dir();
+                        let parent = p
+                            .parent()
+                            .and_then(|pr| pr.file_name())
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("Yerel Disk");
+                        let ext = p
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .map(|e| e.to_ascii_lowercase())
+                            .unwrap_or_default();
+                        let cache_key = if is_dir {
+                            "__dir__".to_string()
+                        } else if matches!(ext.as_str(), "exe" | "lnk" | "ico" | "url" | "appref-ms") {
+                            path.to_ascii_lowercase()
+                        } else {
+                            format!("ext:{ext}")
+                        };
+                        let icon = if let Some(cached) = icon_cache.get(&cache_key) {
+                            cached.clone()
+                        } else {
+                            let extracted = extract_shell_path_icon_base64(&path, 24);
+                            if icon_cache.len() >= 256 {
+                                icon_cache.clear();
+                            }
+                            icon_cache.insert(cache_key, extracted.clone());
+                            extracted
+                        };
+                        files.push(json!({
+                            "name": name,
+                            "path": path,
+                            "subtitle": parent,
+                            "isDir": is_dir,
+                            "badge": if is_dir { "Klasör" } else { "Dosya" },
+                            "score": 520i32.saturating_sub(idx as i32 * 18),
+                            "icon": icon,
+                        }));
+                    }
+                    if !aborted && search_rx.is_empty() {
+                        let _ = tx_search.send(BgReply::FileSearch { seq, query, files });
+                        post_wake_ui(wake_hwnd);
+                    }
                 }
             }
         })

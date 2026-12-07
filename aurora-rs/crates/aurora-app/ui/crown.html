@@ -983,7 +983,9 @@ body.mode-light .cp-swatch { border-color: rgba(15,23,42,0.22); }
     pointer-events: auto;
     position: fixed; left: 50%; bottom: 62px; transform: translateX(-50%);
     margin-top: 0; width: min(740px, calc(100vw - 24px));
+    height: min(500px, calc(100vh - 110px));
     max-height: min(560px, calc(100vh - 110px)); overflow: hidden;
+    contain: layout style;
     border-radius: var(--radius-shell); padding: 15px;
     display: none; flex-direction: column; gap: 9px;
     z-index: 60;
@@ -3542,6 +3544,7 @@ function seekCrownMedia(e, trackEl, durSecs) {
 }
 function notifyMetricsVisible() { send('setMetricsActive', { active: Boolean(expanded && deckMode === 'tools' && activeTab === 'metrics') }); }
 let omniOpen = false;
+let crownInteractiveRequested = false;
 let trayOpen = false;
 let calOpen = false;
 let dropOpen = false;
@@ -3633,6 +3636,9 @@ function armTwoStepConfirm(key, onConfirmed) {
 function closeAllSubPopups() {
     microDeckOpen = false;
     omniOpen = false;
+    if (typeof omniCtrl !== 'undefined' && omniCtrl.isOpen()) {
+        omniCtrl.close({ silent: true });
+    }
     trayOpen = false;
     calOpen = false;
     dropOpen = false;
@@ -3650,8 +3656,13 @@ function isAnyPopupOpen() {
 }
 
 function syncFocusDemand() {
-    if (isAnyPopupOpen()) send('requestInteractiveFocus');
-    else send('releaseInteractiveFocus');
+    if (isAnyPopupOpen()) {
+        crownInteractiveRequested = true;
+        send('requestInteractiveFocus');
+    } else {
+        crownInteractiveRequested = false;
+        send('releaseInteractiveFocus');
+    }
 }
 
 let hitRectsRaf = 0;
@@ -4088,7 +4099,10 @@ const omniCtrl = window.AuroraOmni.createController({
         openToolsModal(tab || 'shelf');
     },
     onFocusInput: () => {
-        send('requestInteractiveFocus');
+        if (!crownInteractiveRequested) {
+            crownInteractiveRequested = true;
+            send('requestInteractiveFocus');
+        }
     },
     onReportHitRects: () => {
         scheduleHitRects();
@@ -7781,6 +7795,9 @@ document.addEventListener('DOMContentLoaded', () => {
         else if (e.key === 'ArrowLeft') { e.preventDefault(); stepTour(-1); }
     });
 
+    window.addEventListener('blur', () => {
+        crownInteractiveRequested = false;
+    });
     window.addEventListener('resize', scheduleHitRects);
     if (typeof ResizeObserver !== 'undefined') {
         const ro = new ResizeObserver(scheduleHitRects);
@@ -7860,7 +7877,7 @@ window.chrome.webview.addEventListener('message', e => {
         if (msg.frecency && typeof msg.frecency === 'object') searchFrecency = msg.frecency;
         if (omniCtrl?.isOpen?.()) omniCtrl.refresh();
     } else if (msg.type === 'fileSearchResults') {
-        omniCtrl?.onFileSearchResults?.(msg);
+        if (omniOpen && omniCtrl?.isOpen?.()) omniCtrl.onFileSearchResults(msg);
     } else if (msg.type === 'weatherCityResults') {
         weatherCitySearching = false;
         weatherCitySearched = true;
@@ -7957,6 +7974,7 @@ window.chrome.webview.addEventListener('message', e => {
     } else if (msg.type === 'openTour') {
         openOnboardingTour(msg.step || 0);
     } else if (msg.type === 'outsideDeactivate') {
+        crownInteractiveRequested = false;
         const hadStage = crownHovered || microDeckOpen;
         if (isAnyPopupOpen() || hadStage) {
             expanded = false;

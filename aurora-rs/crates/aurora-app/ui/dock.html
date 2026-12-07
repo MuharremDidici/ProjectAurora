@@ -3298,8 +3298,10 @@ body.mode-light .app-audio-badge {
     bottom: 64px;
     transform: translateX(-50%);
     width: min(700px, calc(100vw - 24px));
+    height: min(480px, calc(100vh - 82px));
     max-height: min(560px, calc(100vh - 82px));
     overflow: hidden;
+    contain: layout style;
     border-radius: var(--radius-shell);
     padding: 13px;
     display: none;
@@ -3314,6 +3316,7 @@ body.edge-right #omnibar {
     transform: none;
     animation: popRiseIn 0.17s var(--spring);
     width: min(640px, calc(100vw - 92px));
+    height: min(500px, calc(100vh - 28px));
     max-height: calc(100vh - 28px);
 }
 @keyframes omniPopIn {
@@ -8085,7 +8088,7 @@ function renderDock() {
     if (aiPopOpen) renderDockAiPop();
     if (ctxMenuOpen) renderCtxMenuPop();
     if (overflowPopOpen) renderDockOverflowPop();
-    if (omniOpen) positionOmniBar();
+    if (omniOpen && (edgeChanged || layoutDirty)) positionOmniBar();
     reportHitRects();
     if (edgeChanged) { setTimeout(() => reportHitRects(), 140); setTimeout(() => reportHitRects(), 320); }
 
@@ -9320,7 +9323,7 @@ function renderDockOverflowPop() {
     requestAnimationFrame(reportHitRects);
 }
 
-function closeAllDockPopovers(updateRects = true) {
+function closeAllDockPopovers(updateRects = true, keepFocus = false) {
     const hadAny = quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || Boolean(widgetInspectorKind) || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen;
     quickControlsOpen = false;
     calNotifOpen = false;
@@ -9333,13 +9336,13 @@ function closeAllDockPopovers(updateRects = true) {
     overflowPopOpen = false;
     omniOpen = false;
     if (typeof dockOmni !== 'undefined' && dockOmni.isOpen()) {
-        dockOmni.close();
+        dockOmni.close({ silent: true });
     }
     for (const id of ['dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockCtxMenu', 'dockOverflowPop', 'quickWheelPop']) {
         const el = document.getElementById(id);
         if (el) { el.classList.remove('open'); el.innerHTML = ''; }
     }
-    releaseDockInputFocus();
+    if (!keepFocus) releaseDockInputFocus();
     if (hadAny && updateRects) {
         renderDock();
     } else if (updateRects) {
@@ -12032,20 +12035,25 @@ function stepParabolicWave() {
 }
 
 // ========== BOTTOM OMNISEARCH (#omnibar — powered by shared AuroraOmni) ==========
+window.addEventListener('blur', () => {
+    dockFocusRequested = false;
+});
+
 function positionOmniBar() {
     const el = document.getElementById('omnibar');
     if (!el || !omniOpen) return;
     const dockR = document.getElementById('dockBar')?.getBoundingClientRect();
     if (isVerticalEdge()) {
-        el.style.transform = 'none';
-        positionDockPopover(el, { width: 640, height: 470, align: 'center' });
+        if (el.style.transform !== 'none') el.style.transform = 'none';
+        positionDockPopover(el, { width: 640, height: 500, align: 'center' });
     } else {
-        el.style.top = 'auto';
-        el.style.right = 'auto';
-        el.style.left = '50%';
-        el.style.transform = 'translateX(-50%)';
+        if (el.style.top !== 'auto') el.style.top = 'auto';
+        if (el.style.right !== 'auto') el.style.right = 'auto';
+        if (el.style.left !== '50%') el.style.left = '50%';
+        if (el.style.transform !== 'translateX(-50%)') el.style.transform = 'translateX(-50%)';
         const bottomPx = dockR ? Math.max(58, Math.round(window.innerHeight - dockR.top + 8)) : 64;
-        el.style.bottom = `${bottomPx}px`;
+        const bottomStr = `${bottomPx}px`;
+        if (el.style.bottom !== bottomStr) el.style.bottom = bottomStr;
     }
 }
 
@@ -12084,7 +12092,7 @@ function toggleDockOmni(ev) {
 function openDockOmni(initialQuery) {
     closeRadialHub(false);
     closeFolderStack(false);
-    closeAllDockPopovers(false);
+    closeAllDockPopovers(false, true);
     omniOpen = true;
     const startBtn = document.querySelector('#dockBar .start-btn');
     if (startBtn) startBtn.classList.add('active');

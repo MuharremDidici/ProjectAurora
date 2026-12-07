@@ -957,8 +957,20 @@ impl WebViewOverlaySurface {
         }
     }
 
+    fn is_foreground_owned(&self) -> bool {
+        unsafe {
+            let fg = GetForegroundWindow();
+            !fg.0.is_null() && is_window_owned_by(fg.0 as isize, self.hwnd)
+        }
+    }
+
     /// Enables keyboard input on a Dock popover or Desktop Sticky Note without breaking Z-order.
     pub fn focus_for_inline_input(&mut self) {
+        let already_allowed =
+            unsafe { !self.bridge_ptr.is_null() && (*self.bridge_ptr).allow_activate };
+        if already_allowed && self.is_foreground_owned() {
+            return;
+        }
         self.set_allow_activate(true);
         force_foreground_window(self.hwnd);
         unsafe {
@@ -1004,7 +1016,8 @@ impl WebViewOverlaySurface {
 
     /// Gives full reliable keyboard focus to OmniSearch / Bento Deck / Calendar / Tour!
     pub fn focus_and_activate(&mut self) {
-        if self.suppressed_fullscreen {
+        let was_suppressed = self.suppressed_fullscreen;
+        if was_suppressed {
             self.suppressed_fullscreen = false;
             unsafe {
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
@@ -1016,6 +1029,9 @@ impl WebViewOverlaySurface {
             hs.sync_rgn(self.hwnd);
         }
         self.set_allow_activate(true);
+        if !was_suppressed && self.is_foreground_owned() {
+            return;
+        }
         unsafe {
             let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
         }

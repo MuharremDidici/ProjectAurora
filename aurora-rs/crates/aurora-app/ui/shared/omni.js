@@ -555,21 +555,39 @@
             || tryEvalMath(trimmed);
     }
 
-    function scoreMatch(titleRaw, subRaw, kwRaw, qNorm, tokens, frecencyBoost) {
+    function prepareSearchMeta(titleRaw, subRaw, kwRaw) {
         const { normTr } = getCommon();
-        if (!qNorm) return frecencyBoost || 0;
         const normTitle = normTr(titleRaw);
         const normSub = normTr(subRaw);
         const normKw = normTr(kwRaw);
+        const words = normTitle ? normTitle.split(/[\s\-_./\\()]+/).filter(Boolean) : [];
+        let acronym = '';
+        for (let i = 0; i < words.length; i++) {
+            acronym += words[i][0];
+        }
+        return { normTitle, normSub, normKw, words, acronym };
+    }
+
+    function scorePrepared(meta, qNorm, tokens, frecencyBoost) {
+        if (!qNorm) return frecencyBoost || 0;
+        const normTitle = meta.normTitle;
+        const normSub = meta.normSub;
+        const normKw = meta.normKw;
 
         let base = 0;
         if (normTitle === qNorm) base = 1000;
         else if (normTitle.startsWith(qNorm)) base = 780;
         else {
-            const words = normTitle.split(/[\s\-_./\\()]+/).filter(Boolean);
-            const acronym = words.map(function (w) { return w[0]; }).join('');
-            if (words.some(function (w) { return w.startsWith(qNorm); })) base = 650;
-            else if (qNorm.length >= 2 && acronym.startsWith(qNorm)) base = 590;
+            const words = meta.words;
+            let wordPrefix = false;
+            for (let i = 0; i < words.length; i++) {
+                if (words[i].startsWith(qNorm)) {
+                    wordPrefix = true;
+                    break;
+                }
+            }
+            if (wordPrefix) base = 650;
+            else if (qNorm.length >= 2 && meta.acronym.startsWith(qNorm)) base = 590;
             else if (normTitle.includes(qNorm)) base = 440;
             else if (normKw && normKw.includes(qNorm)) base = 390;
             else if (normSub && normSub.includes(qNorm)) base = 310;
@@ -587,6 +605,11 @@
         }
         if (base === 0) return 0;
         return base + Math.min(280, (Number(frecencyBoost) || 0) * 35);
+    }
+
+    function scoreMatch(titleRaw, subRaw, kwRaw, qNorm, tokens, frecencyBoost) {
+        if (!qNorm) return frecencyBoost || 0;
+        return scorePrepared(prepareSearchMeta(titleRaw, subRaw, kwRaw), qNorm, tokens, frecencyBoost);
     }
 
     function cleanWindowTitle(title, appName) {
@@ -636,9 +659,61 @@
         let fileSearchSeq = 0;
         let fileSearchTimer = null;
         let latestFileHits = [];
-        let latestFileQuery = '';
+        let latestFileHitsQuery = '';
+        let pendingFileQuery = '';
         let armedPowerId = '';
         let armedPowerTimer = null;
+
+        let renderRafId = null;
+        let pendingResetScroll = false;
+        let isComposing = false;
+        let lastRenderSig = '';
+        let lastRefreshSig = '';
+        let activeSelEl = null;
+        let hasAppGrid = false;
+        let tabsRendered = false;
+        let footerRendered = false;
+        let lastRenderedFilter = '';
+        let lastPointerX = -1;
+        let lastPointerY = -1;
+        let suppressHoverUntil = 0;
+
+        let cachedInstalledRef = null;
+        let cachedInstalledLen = -1;
+        let cachedInstalledFirst = '';
+        let cachedInstalledLast = '';
+        let indexedSettingsTools = [];
+        let indexedApps = [];
+
+        let cachedQuickCmds = null;
+        let cachedQuickCmdsThemeCount = -1;
+
+        let cachedThemesRef = null;
+        let cachedThemesLen = -1;
+        let indexedThemes = [];
+
+        let cachedProfilesRef = null;
+        let cachedProfilesLen = -1;
+        let indexedProfiles = [];
+
+        function getTabsHtml() {
+            const { escHtml } = getCommon();
+            return OMNI_TABS.map(function (t) {
+                const active = filter === t.id ? ' active' : '';
+                return `<button type="button" class="omni-chip${active}" data-omni-filter="${escHtml(t.id)}">${escHtml(t.label)}</button>`;
+            }).join('');
+        }
+
+        function getFooterHtml() {
+            return `
+                <span style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <span><span class="omni-kbd">↑↓</span> Gezin</span>
+                    <span><span class="omni-kbd">Enter</span> Çalıştır</span>
+                    <span><span class="omni-kbd">Tab</span> Sekme</span>
+                </span>
+                <span>g · yt · gh · &gt; Tema · &gt; Kilit</span>
+            `;
+        }
 
         function ensureScaffold() {
             if (!containerEl) return;
@@ -662,6 +737,18 @@
             tabsEl = containerEl.querySelector('[data-omni-tabs]');
             listEl = containerEl.querySelector('[data-omni-list]');
             footerEl = containerEl.querySelector('[data-omni-footer]');
+
+            if (tabsEl) {
+                tabsEl.classList.add('omni-filters');
+                tabsEl.innerHTML = getTabsHtml();
+                tabsRendered = true;
+                lastRenderedFilter = filter;
+            }
+            if (footerEl) {
+                footerEl.classList.add('omni-foot');
+                footerEl.innerHTML = getFooterHtml();
+                footerRendered = true;
+            }
         }
 
         function getInstalledAppsList(st, cat) {
@@ -775,11 +862,114 @@
                             inputEl.focus({ preventScroll: true });
                             inputEl.setSelectionRange(query.length, query.length);
                         }
-                        render();
+                        scheduleRender(true);
                     }
                 });
             }
+            for (let i = 0; i < cmds.length; i++) {
+                cmds[i]._meta = prepareSearchMeta(cmds[i].title, cmds[i].sub, cmds[i].kw);
+            }
             return cmds;
+        }
+
+        function getIndexedQuickCommands(st, themeList) {
+            const tc = Array.isArray(themeList) ? themeList.length : 0;
+            if (!cachedQuickCmds || cachedQuickCmdsThemeCount !== tc) {
+                cachedQuickCmds = buildQuickCommands(st, themeList);
+                cachedQuickCmdsThemeCount = tc;
+            }
+            return cachedQuickCmds;
+        }
+
+        function ensureInstalledIndex(installedApps) {
+            const len = installedApps.length;
+            const firstKey = len > 0 && installedApps[0] ? String(installedApps[0].path || installedApps[0].name || '') : '';
+            const lastKey = len > 0 && installedApps[len - 1] ? String(installedApps[len - 1].path || installedApps[len - 1].name || '') : '';
+            if (
+                installedApps === cachedInstalledRef
+                && len === cachedInstalledLen
+                && firstKey === cachedInstalledFirst
+                && lastKey === cachedInstalledLast
+            ) {
+                return;
+            }
+            cachedInstalledRef = installedApps;
+            cachedInstalledLen = len;
+            cachedInstalledFirst = firstKey;
+            cachedInstalledLast = lastKey;
+
+            const nextSettings = [];
+            const nextApps = [];
+            for (let i = 0; i < len; i++) {
+                const a = installedApps[i];
+                if (!a) continue;
+                if (a.kind === 'setting' || a.kind === 'tool') {
+                    nextSettings.push({
+                        raw: a,
+                        title: a.name || a.path,
+                        subtitle: a.category || (a.kind === 'setting' ? 'Windows 11 Ayar Sayfası' : 'Windows Aracı'),
+                        path: a.path,
+                        kind: a.kind,
+                        meta: prepareSearchMeta(a.name || a.path, a.category || '', a.keywords || '')
+                    });
+                } else {
+                    const name = a.name || a.displayName || '';
+                    const dedupe = String(a.path || a.aumid || a.key || name).toLowerCase();
+                    if (!name || !dedupe) continue;
+                    nextApps.push({
+                        raw: a,
+                        name,
+                        badge: a.category || 'Uygulama',
+                        subtitle: a.category ? `${a.category} · Başlat` : 'Uygulamayı Başlat',
+                        path: a.path || '',
+                        aumid: a.aumid || '',
+                        key: a.key || '',
+                        dedupe,
+                        pathLow: a.path ? String(a.path).toLowerCase() : '',
+                        aumidLow: a.aumid ? String(a.aumid).toLowerCase() : '',
+                        keyLow: a.key ? String(a.key).toLowerCase() : '',
+                        isPinned: Boolean(a.isPinned),
+                        mono: name.slice(0, 1).toUpperCase(),
+                        meta: prepareSearchMeta(name, a.category || '', a.keywords || '')
+                    });
+                }
+            }
+            indexedSettingsTools = nextSettings;
+            indexedApps = nextApps;
+        }
+
+        function getIndexedThemes(themeList) {
+            if (themeList === cachedThemesRef && themeList.length === cachedThemesLen) {
+                return indexedThemes;
+            }
+            cachedThemesRef = themeList;
+            cachedThemesLen = themeList.length;
+            indexedThemes = themeList.map(function (th) {
+                const tName = th.name || th.displayName || th.id;
+                const tSub = [th.mode || (th.isLight ? 'Açık' : 'Koyu'), th.styleTag || th.visualStyle || '', 'Anında uygula · Enter'].filter(Boolean).join(' · ');
+                return {
+                    raw: th,
+                    tName,
+                    tSub,
+                    meta: prepareSearchMeta(tName, tSub, `${th.id || ''} ${th.desc || ''}`)
+                };
+            });
+            return indexedThemes;
+        }
+
+        function getIndexedProfiles(profiles) {
+            if (profiles === cachedProfilesRef && profiles.length === cachedProfilesLen) {
+                return indexedProfiles;
+            }
+            cachedProfilesRef = profiles;
+            cachedProfilesLen = profiles.length;
+            indexedProfiles = profiles.map(function (pr) {
+                return {
+                    raw: pr,
+                    meta: prepareSearchMeta(pr.name || pr.id, pr.description || '', pr.id || '')
+                };
+            });
+            return indexedProfiles;
         }
 
         function collectResults() {
@@ -790,12 +980,14 @@
             const raw = query || '';
             const trimmed = raw.trim();
             const nq = normTr(trimmed);
-            const tokens = nq.split(/\s+/).filter(Boolean);
+            const tokens = nq ? nq.split(/\s+/).filter(Boolean) : [];
             const cmdMode = trimmed.startsWith('>');
             const cmdTerm = cmdMode ? normTr(trimmed.slice(1).trim()) : nq;
+            const cmdTokens = cmdMode ? (cmdTerm ? cmdTerm.split(/\s+/).filter(Boolean) : []) : tokens;
             const frecency = getFrecencyMap(st, cat);
             const themeList = getThemesList(st, cat);
             const installedApps = getInstalledAppsList(st, cat);
+            ensureInstalledIndex(installedApps);
 
             const smart = (filter === 'all' && !cmdMode) ? buildSmartCard(trimmed, st) : null;
             const listItems = [];
@@ -803,11 +995,11 @@
 
             // 1. Command Mode (`> ...`) or `commands` tab or matching commands in `all`
             if (cmdMode || filter === 'commands' || (nq.length >= 2 && filter === 'all')) {
-                const quickCmds = buildQuickCommands(st, themeList);
+                const quickCmds = getIndexedQuickCommands(st, themeList);
                 for (const c of quickCmds) {
                     const sc = cmdMode
-                        ? (cmdTerm ? scoreMatch(c.title, c.sub, c.kw, cmdTerm, cmdTerm.split(/\s+/).filter(Boolean), 0) : 90)
-                        : (filter === 'commands' && !nq ? 90 : scoreMatch(c.title, c.sub, c.kw, nq, tokens, 0));
+                        ? (cmdTerm ? scorePrepared(c._meta, cmdTerm, cmdTokens, 0) : 90)
+                        : (filter === 'commands' && !nq ? 90 : scorePrepared(c._meta, nq, tokens, 0));
                     if (sc > 0) {
                         listItems.push({
                             kind: 'cmd',
@@ -830,19 +1022,19 @@
                     : (filter === 'commands' && (nq.includes('tema') || nq.includes('theme')));
                 if (wantsThemes && themeList.length > 0) {
                     const tq = cmdTerm.replace(/^(tema|theme)\s*/, '').trim();
-                    const tTokens = tq.split(/\s+/).filter(Boolean);
-                    for (const th of themeList) {
-                        const tName = th.name || th.displayName || th.id;
-                        const tSub = [th.mode || (th.isLight ? 'Açık' : 'Koyu'), th.styleTag || th.visualStyle || '', 'Anında uygula · Enter'].filter(Boolean).join(' · ');
-                        const tsc = tq ? scoreMatch(tName, tSub, `${th.id || ''} ${th.desc || ''}`, tq, tTokens, 0) : 72;
+                    const tTokens = tq ? tq.split(/\s+/).filter(Boolean) : [];
+                    const idxThemes = getIndexedThemes(themeList);
+                    for (const entry of idxThemes) {
+                        const th = entry.raw;
+                        const tsc = tq ? scorePrepared(entry.meta, tq, tTokens, 0) : 72;
                         if (tsc > 0) {
                             listItems.push({
                                 kind: 'theme',
                                 score: tsc + 55,
                                 badge: th.mode || (th.isLight ? 'Açık' : 'Koyu'),
                                 swatch: th.accent || th.colors?.accentPrimary || '',
-                                title: `Tema: ${tName}`,
-                                subtitle: tSub,
+                                title: `Tema: ${entry.tName}`,
+                                subtitle: entry.tSub,
                                 svgIcon: SVG.palette,
                                 run: function () { postAction('applyTheme', { id: th.id }); }
                             });
@@ -855,9 +1047,11 @@
                 const wantsProfiles = cmdMode && profiles.length > 0 && (cmdTerm === '' || cmdTerm.startsWith('profil') || cmdTerm.startsWith('profile'));
                 if (wantsProfiles) {
                     const pq = cmdTerm.replace(/^(profil|profile)\s*/, '').trim();
-                    const pTokens = pq.split(/\s+/).filter(Boolean);
-                    for (const pr of profiles) {
-                        const psc = pq ? scoreMatch(pr.name || pr.id, pr.description || '', pr.id || '', pq, pTokens, 0) : 68;
+                    const pTokens = pq ? pq.split(/\s+/).filter(Boolean) : [];
+                    const idxProfiles = getIndexedProfiles(profiles);
+                    for (const entry of idxProfiles) {
+                        const pr = entry.raw;
+                        const psc = pq ? scorePrepared(entry.meta, pq, pTokens, 0) : 68;
                         if (psc > 0) {
                             const isActive = pr.id === st.activeProfileId || pr.active;
                             listItems.push({
@@ -873,29 +1067,29 @@
                     }
                 }
 
-                // Built-in Windows Settings & System Tools from installedApps
+                // Built-in Windows Settings & System Tools from indexed installedApps
                 if (!cmdMode || cmdTerm.length >= 2) {
                     const termForSettings = cmdMode ? cmdTerm : nq;
-                    const termTokens = termForSettings.split(/\s+/).filter(Boolean);
-                    for (const a of installedApps) {
-                        if (!a || (a.kind !== 'setting' && a.kind !== 'tool')) continue;
-                        const frec = Number(frecency[a.path] || 0);
+                    const termTokens = cmdMode ? cmdTokens : tokens;
+                    for (const entry of indexedSettingsTools) {
+                        const frec = Number(frecency[entry.path] || 0);
                         const sc = termForSettings
-                            ? scoreMatch(a.name || a.path, a.category || '', a.keywords || '', termForSettings, termTokens, frec)
+                            ? scorePrepared(entry.meta, termForSettings, termTokens, frec)
                             : (filter === 'commands' ? 60 + frec * 6 : 0);
                         if (sc > 0) {
+                            const p = entry.path;
                             listItems.push({
                                 kind: 'setting',
                                 score: sc + 20,
-                                badge: a.kind === 'setting' ? 'Windows Ayarı' : 'Sistem Aracı',
-                                title: a.name || a.path,
-                                subtitle: a.category || (a.kind === 'setting' ? 'Windows 11 Ayar Sayfası' : 'Windows Aracı'),
-                                icon: resolveItemIcon(iconCache, a),
-                                svgIcon: a.kind === 'setting' ? SVG.settings : SVG.sliders,
-                                path: a.path,
+                                badge: entry.kind === 'setting' ? 'Windows Ayarı' : 'Sistem Aracı',
+                                title: entry.title,
+                                subtitle: entry.subtitle,
+                                _iconSource: entry.raw,
+                                svgIcon: entry.kind === 'setting' ? SVG.settings : SVG.sliders,
+                                path: p,
                                 run: function () {
-                                    bumpFrecency(a.path);
-                                    postAction('launchPath', { path: a.path });
+                                    bumpFrecency(p);
+                                    postAction('launchPath', { path: p });
                                 }
                             });
                         }
@@ -917,7 +1111,14 @@
                         });
                     }
                     listItems.sort(function (a, b) { return b.score - a.score; });
-                    return { smart: null, listItems: listItems.slice(0, 14), appCards: [] };
+                    const topCmds = listItems.slice(0, 14);
+                    for (const it of topCmds) {
+                        if (it._iconSource) {
+                            it.icon = resolveItemIcon(iconCache, it._iconSource);
+                            delete it._iconSource;
+                        }
+                    }
+                    return { smart: null, listItems: topCmds, appCards: [] };
                 }
             }
 
@@ -956,7 +1157,7 @@
                             hwnd: w.hwnd,
                             title: cleanT,
                             subtitle: `${appName} · Öne Getir`,
-                            icon: resolveItemIcon(iconCache, w),
+                            _iconSource: w,
                             svgIcon: SVG.desktop,
                             mono: appName.slice(0, 1).toUpperCase(),
                             run: function () { postAction('focusWindow', { hwnd: w.hwnd }); }
@@ -965,31 +1166,45 @@
                 }
             }
 
-            // 3. Local Files & Folders
-            if ((filter === 'all' || filter === 'files') && Array.isArray(latestFileHits) && latestFileHits.length > 0 && latestFileQuery === trimmed) {
-                for (const fh of latestFileHits.slice(0, 12)) {
-                    const p = fh.path || fh.fullPath || '';
-                    if (!p) continue;
-                    const name = fh.name || fh.title || p.split(/[\\/]/).pop() || p;
-                    const frec = Number(frecency[p] || 0);
-                    listItems.push({
-                        kind: 'file',
-                        score: (Number(fh.score) || 400) + Math.min(200, frec * 30),
-                        badge: fh.badge || (fh.isDir ? 'Klasör' : 'Dosya'),
-                        path: p,
-                        title: name,
-                        subtitle: fh.subtitle || p,
-                        icon: resolveItemIcon(iconCache, fh),
-                        svgIcon: fh.isDir ? SVG.folder : SVG.file,
-                        run: function () {
-                            bumpFrecency(p);
-                            postAction('launchPath', { path: p });
+            // 3. Local Files & Folders (exact query or live prefix-filtered cached hits to avoid flashing)
+            if ((filter === 'all' || filter === 'files') && Array.isArray(latestFileHits) && latestFileHits.length > 0 && latestFileHitsQuery) {
+                const exactHit = latestFileHitsQuery === trimmed;
+                const normHitQ = exactHit ? '' : normTr(latestFileHitsQuery);
+                const canPrefixFilter = exactHit || (nq && normHitQ && nq.startsWith(normHitQ));
+                if (canPrefixFilter) {
+                    let addedFiles = 0;
+                    for (const fh of latestFileHits) {
+                        if (addedFiles >= 12) break;
+                        const p = fh.path || fh.fullPath || '';
+                        if (!p) continue;
+                        const name = fh.name || fh.title || p.split(/[\\/]/).pop() || p;
+                        const frec = Number(frecency[p] || 0);
+                        let fScore = (Number(fh.score) || 400) + Math.min(200, frec * 30);
+                        if (!exactHit) {
+                            const normName = normTr(name);
+                            if (!tokens.every(function (t) { return normName.includes(t); })) continue;
+                            fScore = normName.startsWith(nq) ? Math.max(fScore, 520 + Math.min(200, frec * 30)) : fScore;
                         }
-                    });
+                        addedFiles++;
+                        listItems.push({
+                            kind: 'file',
+                            score: fScore,
+                            badge: fh.badge || (fh.isDir ? 'Klasör' : 'Dosya'),
+                            path: p,
+                            title: name,
+                            subtitle: fh.subtitle || p,
+                            _iconSource: fh,
+                            svgIcon: fh.isDir ? SVG.folder : SVG.file,
+                            run: function () {
+                                bumpFrecency(p);
+                                postAction('launchPath', { path: p });
+                            }
+                        });
+                    }
                 }
             }
 
-            // 4. Clipboard & System Tray matches (when searching in `all` or `files`)
+            // 4. Clipboard & System Tray matches (when searching in `all`)
             if (filter === 'all' && nq.length >= 2) {
                 for (const c of (st.clipboard || []).slice(0, 12)) {
                     const text = String(c.preview || c.text || '').trim();
@@ -1018,7 +1233,7 @@
                             badge: 'Sistem Tepsisi',
                             title: tr.name || tr.key,
                             subtitle: tr.subtitle || `${tr.memoryMb || 0} MB arka plan`,
-                            icon: resolveItemIcon(iconCache, tr),
+                            _iconSource: tr,
                             svgIcon: SVG.layers,
                             run: function () { postAction('openTrayAppByKey', { key: tr.key }); }
                         });
@@ -1046,88 +1261,113 @@
                     if (p.iconKey) pinnedSet.add(String(p.iconKey).toLowerCase());
                 }
 
-                const combinedApps = [];
-                for (const a of installedApps) {
-                    if (!a || a.kind === 'setting' || a.kind === 'tool') continue;
-                    combinedApps.push(a);
-                }
-                for (const g of (Array.isArray(st.groups) ? st.groups : [])) {
-                    if (!g) continue;
-                    combinedApps.push({
-                        name: g.displayName,
-                        path: g.executablePath || '',
-                        aumid: g.aumid || '',
-                        key: g.key || '',
-                        iconKey: g.iconKey,
-                        icon: g.icon,
-                        isPinned: g.isPinned,
-                        kind: 'app'
-                    });
-                }
-                for (const p of (Array.isArray(st.pinnedShortcuts) ? st.pinnedShortcuts : [])) {
-                    if (!p || !p.name) continue;
-                    combinedApps.push({
-                        name: p.name,
-                        path: p.path || '',
-                        key: p.iconKey || '',
-                        iconKey: p.iconKey || '',
-                        icon: p.icon,
-                        isPinned: true,
-                        kind: 'app'
-                    });
-                }
-
                 const scoredApps = [];
-                for (const a of combinedApps) {
-                    const name = a.name || a.displayName || '';
-                    const dedupe = String(a.path || a.aumid || a.key || name).toLowerCase();
-                    if (!name || !dedupe || seenApps.has(dedupe)) continue;
+                function evalAppCandidate(entry, isExtra) {
+                    const dedupe = entry.dedupe;
+                    if (!entry.name || !dedupe || seenApps.has(dedupe)) return;
                     seenApps.add(dedupe);
 
-                    const frec = Number(frecency[a.path] || 0);
+                    const frec = Number(frecency[entry.path] || 0);
                     const isPinned = Boolean(
-                        a.isPinned
+                        entry.isPinned
                         || pinnedSet.has(dedupe)
-                        || (a.path && pinnedSet.has(String(a.path).toLowerCase()))
-                        || (a.aumid && pinnedSet.has(String(a.aumid).toLowerCase()))
-                        || (a.key && pinnedSet.has(String(a.key).toLowerCase()))
+                        || (entry.pathLow && pinnedSet.has(entry.pathLow))
+                        || (entry.aumidLow && pinnedSet.has(entry.aumidLow))
+                        || (entry.keyLow && pinnedSet.has(entry.keyLow))
                     );
                     const sc = nq
-                        ? scoreMatch(name, a.category || '', a.keywords || '', nq, tokens, frec)
+                        ? (isExtra
+                            ? scoreMatch(entry.name, '', '', nq, tokens, frec)
+                            : scorePrepared(entry.meta, nq, tokens, frec))
                         : (500 + (isPinned ? 60 : 0) + Math.min(280, frec * 35));
-                    if (sc <= 0) continue;
+                    if (sc <= 0) return;
 
+                    const pathVal = entry.path;
+                    const keyVal = entry.key;
                     scoredApps.push({
                         kind: 'app',
                         score: sc + (isPinned ? 12 : 0),
-                        badge: a.category || 'Uygulama',
-                        name,
-                        title: name,
-                        subtitle: a.category ? `${a.category} · Başlat` : 'Uygulamayı Başlat',
-                        path: a.path || '',
-                        aumid: a.aumid || '',
-                        key: a.key || '',
+                        badge: entry.badge,
+                        name: entry.name,
+                        title: entry.name,
+                        subtitle: entry.subtitle,
+                        path: pathVal,
+                        aumid: entry.aumid,
+                        key: keyVal,
                         isPinned,
-                        icon: resolveItemIcon(iconCache, a),
-                        mono: name.slice(0, 1).toUpperCase(),
+                        _iconSource: entry.raw,
+                        mono: entry.mono,
                         run: function () {
-                            if (a.path) {
-                                bumpFrecency(a.path);
-                                postAction('launchPath', { path: a.path });
-                            } else if (a.key) {
-                                postAction('launchNewInstance', { key: a.key });
+                            if (pathVal) {
+                                bumpFrecency(pathVal);
+                                postAction('launchPath', { path: pathVal });
+                            } else if (keyVal) {
+                                postAction('launchNewInstance', { key: keyVal });
                             }
                         }
                     });
                 }
+
+                for (let i = 0; i < indexedApps.length; i++) {
+                    evalAppCandidate(indexedApps[i], false);
+                }
+                for (const g of (Array.isArray(st.groups) ? st.groups : [])) {
+                    if (!g || !g.displayName) continue;
+                    const path = g.executablePath || '';
+                    const aumid = g.aumid || '';
+                    const key = g.key || '';
+                    const dedupe = String(path || aumid || key || g.displayName).toLowerCase();
+                    evalAppCandidate({
+                        raw: g,
+                        name: g.displayName,
+                        badge: 'Uygulama',
+                        subtitle: 'Uygulamayı Başlat',
+                        path,
+                        aumid,
+                        key,
+                        dedupe,
+                        pathLow: path.toLowerCase(),
+                        aumidLow: aumid.toLowerCase(),
+                        keyLow: key.toLowerCase(),
+                        isPinned: Boolean(g.isPinned),
+                        mono: g.displayName.slice(0, 1).toUpperCase()
+                    }, true);
+                }
+                for (const p of (Array.isArray(st.pinnedShortcuts) ? st.pinnedShortcuts : [])) {
+                    if (!p || !p.name) continue;
+                    const path = p.path || '';
+                    const key = p.iconKey || '';
+                    const dedupe = String(path || key || p.name).toLowerCase();
+                    evalAppCandidate({
+                        raw: p,
+                        name: p.name,
+                        badge: 'Uygulama',
+                        subtitle: 'Uygulamayı Başlat',
+                        path,
+                        aumid: '',
+                        key,
+                        dedupe,
+                        pathLow: path.toLowerCase(),
+                        aumidLow: '',
+                        keyLow: key.toLowerCase(),
+                        isPinned: true,
+                        mono: p.name.slice(0, 1).toUpperCase()
+                    }, true);
+                }
+
                 scoredApps.sort(function (a, b) { return b.score - a.score; });
 
                 if (!nq) {
                     appCards = scoredApps.slice(0, filter === 'apps' ? 36 : 16);
-                } else if (filter === 'apps') {
-                    for (const ap of scoredApps.slice(0, 16)) listItems.push(ap);
+                    for (const ap of appCards) {
+                        if (ap._iconSource) {
+                            ap.icon = resolveItemIcon(iconCache, ap._iconSource);
+                            delete ap._iconSource;
+                        }
+                    }
                 } else {
-                    for (const ap of scoredApps.slice(0, 8)) listItems.push(ap);
+                    const topApps = scoredApps.slice(0, filter === 'apps' ? 16 : 8);
+                    for (const ap of topApps) listItems.push(ap);
                 }
             }
 
@@ -1147,9 +1387,16 @@
             }
 
             listItems.sort(function (a, b) { return b.score - a.score; });
+            const topList = listItems.slice(0, 12);
+            for (const it of topList) {
+                if (it._iconSource) {
+                    it.icon = resolveItemIcon(iconCache, it._iconSource);
+                    delete it._iconSource;
+                }
+            }
             return {
                 smart,
-                listItems: listItems.slice(0, 12),
+                listItems: topList,
                 appCards
             };
         }
@@ -1168,40 +1415,160 @@
 
         function renderTabs() {
             if (!tabsEl) return;
-            const { escHtml } = getCommon();
             tabsEl.classList.add('omni-filters');
-            tabsEl.innerHTML = OMNI_TABS.map(function (t) {
-                const active = filter === t.id ? ' active' : '';
-                return `<button type="button" class="omni-chip${active}" data-omni-filter="${escHtml(t.id)}">${escHtml(t.label)}</button>`;
-            }).join('');
+            if (!tabsRendered || tabsEl.children.length === 0) {
+                tabsEl.innerHTML = getTabsHtml();
+                tabsRendered = true;
+                lastRenderedFilter = filter;
+                return;
+            }
+            if (lastRenderedFilter !== filter) {
+                lastRenderedFilter = filter;
+                const btns = tabsEl.querySelectorAll('[data-omni-filter]');
+                for (let i = 0; i < btns.length; i++) {
+                    const b = btns[i];
+                    b.classList.toggle('active', b.getAttribute('data-omni-filter') === filter);
+                }
+            }
         }
 
         function renderFooter() {
-            if (!footerEl) return;
+            if (!footerEl || footerRendered) return;
             footerEl.classList.add('omni-foot');
-            footerEl.innerHTML = `
-                <span style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                    <span><span class="omni-kbd">↑↓</span> Gezin</span>
-                    <span><span class="omni-kbd">Enter</span> Çalıştır</span>
-                    <span><span class="omni-kbd">Tab</span> Sekme</span>
-                </span>
-                <span>g · yt · gh · &gt; Tema · &gt; Kilit</span>
-            `;
+            footerEl.innerHTML = getFooterHtml();
+            footerRendered = true;
         }
 
-        function render() {
+        function buildRenderSignature(smart, listItems, appCards, emptyTip) {
+            const parts = [filter, armedPowerId, emptyTip];
+            if (smart) {
+                parts.push('S', smart.badge || '', smart.title || '', smart.subtitle || '', smart.swatch || '', smart.copyText || '');
+            }
+            for (let i = 0; i < listItems.length; i++) {
+                const it = listItems[i];
+                parts.push(
+                    it.kind || '',
+                    it.id || '',
+                    it.badge || '',
+                    it.title || '',
+                    it.subtitle || '',
+                    it.isPinned ? '1' : '0',
+                    it.hwnd || '',
+                    it.path || '',
+                    it.icon ? '1' : '0'
+                );
+            }
+            for (let i = 0; i < appCards.length; i++) {
+                const ap = appCards[i];
+                parts.push(
+                    ap.name || '',
+                    ap.path || '',
+                    ap.isPinned ? '1' : '0',
+                    ap.icon ? '1' : '0'
+                );
+            }
+            return parts.join('\u0001');
+        }
+
+        function computeRefreshSignature() {
+            const st = getState() || {};
+            const cat = getCatalog() || {};
+            const apps = getInstalledAppsList(st, cat);
+            const themes = getThemesList(st, cat);
+            const frec = getFrecencyMap(st, cat);
+            const frecKeys = frec ? Object.keys(frec) : [];
+            let frecSum = 0;
+            for (let i = 0; i < frecKeys.length; i++) {
+                frecSum += Number(frec[frecKeys[i]] || 0);
+            }
+            const wins = Array.isArray(st.openWindows) ? st.openWindows : [];
+            const groups = Array.isArray(st.groups) ? st.groups : [];
+            const pinned = Array.isArray(st.pinnedShortcuts) ? st.pinnedShortcuts : [];
+            const clips = Array.isArray(st.clipboard) ? st.clipboard : [];
+            const trays = Array.isArray(st.trayApps) ? st.trayApps : [];
+            const profiles = Array.isArray(st.profiles) ? st.profiles : [];
+            const mk = st.market || {};
+
+            const parts = [
+                'A', apps.length,
+                apps.length > 0 && apps[0] ? (apps[0].id || apps[0].path || '') : '',
+                apps.length > 0 && apps[apps.length - 1] ? (apps[apps.length - 1].id || apps[apps.length - 1].path || '') : '',
+                'T', themes.length,
+                'F', frecKeys.length, frecSum,
+                'P', st.activeProfileId || '', profiles.length,
+                'M', mk.valid ? 1 : 0, mk.usdTry || 0, mk.eurTry || 0, mk.gbpTry || 0, mk.btcUsd || 0
+            ];
+            for (let i = 0; i < wins.length; i++) {
+                const w = wins[i];
+                if (w) parts.push('W', w.hwnd || 0, w.title || '', w.isActive ? 1 : 0);
+            }
+            for (let i = 0; i < groups.length; i++) {
+                const g = groups[i];
+                if (g) parts.push('G', g.key || '', g.isPinned ? 1 : 0, g.windows ? g.windows.length : 0, g.displayName || '', g.icon ? 1 : 0);
+            }
+            for (let i = 0; i < pinned.length; i++) {
+                const p = pinned[i];
+                if (p) parts.push('S', p.name || '', p.path || '', p.icon ? 1 : 0);
+            }
+            const clipLim = Math.min(12, clips.length);
+            for (let i = 0; i < clipLim; i++) {
+                const c = clips[i];
+                if (c) parts.push('C', c.id || 0, c.pinned ? 1 : 0);
+            }
+            for (let i = 0; i < trays.length; i++) {
+                const t = trays[i];
+                if (t) parts.push('R', t.key || '', t.name || '');
+            }
+            return parts.join('\u0001');
+        }
+
+        function scheduleRender(resetScroll) {
+            if (!open) return;
+            if (resetScroll) pendingResetScroll = true;
+            if (renderRafId !== null) return;
+            const raf = typeof requestAnimationFrame === 'function'
+                ? requestAnimationFrame
+                : function (fn) { return setTimeout(fn, 0); };
+            renderRafId = raf(function () {
+                renderRafId = null;
+                const shouldReset = pendingResetScroll;
+                pendingResetScroll = false;
+                if (open) renderNow(shouldReset);
+            });
+        }
+
+        function renderNow(resetScroll) {
             if (!open) return;
             ensureScaffold();
             const { escHtml, safeCssColor } = getCommon();
 
             if (clearBtnEl) {
-                clearBtnEl.style.display = query ? 'inline-flex' : 'none';
+                const wantDisplay = query ? 'inline-flex' : 'none';
+                if (clearBtnEl.style.display !== wantDisplay) {
+                    clearBtnEl.style.display = wantDisplay;
+                }
             }
             renderTabs();
             renderFooter();
 
             if (!listEl) return;
             const { smart, listItems, appCards } = collectResults();
+            hasAppGrid = appCards.length > 0;
+
+            const emptyTip = (!smart && listItems.length === 0 && appCards.length === 0)
+                ? (query.trim() || 'sorgu')
+                : '';
+            const nextSig = buildRenderSignature(smart, listItems, appCards, emptyTip);
+            if (nextSig === lastRenderSig) {
+                if (selIdx >= currentItems.length) {
+                    selIdx = Math.max(0, currentItems.length - 1);
+                }
+                syncSelectionVisual(false);
+                return;
+            }
+            lastRenderSig = nextSig;
+
+            const prevScrollTop = resetScroll ? 0 : (listEl.scrollTop || 0);
             currentItems = [];
             let html = '';
 
@@ -1293,31 +1660,50 @@
             }
 
             if (currentItems.length === 0) {
-                const qTip = query.trim() || 'sorgu';
-                html = `<div class="omni-empty">Eşleşen sonuç yok · Web araması için <span class="omni-kbd">g ${escHtml(qTip)}</span></div>`;
+                html = `<div class="omni-empty">Eşleşen sonuç yok · Web araması için <span class="omni-kbd">g ${escHtml(emptyTip)}</span></div>`;
             }
 
             if (selIdx >= currentItems.length) {
                 selIdx = Math.max(0, currentItems.length - 1);
             }
+            activeSelEl = null;
             listEl.innerHTML = html;
-            syncSelectionVisual();
-
-            if (typeof cfg.onReportHitRects === 'function') {
-                requestAnimationFrame(function () { cfg.onReportHitRects(); });
-            }
+            listEl.scrollTop = prevScrollTop;
+            syncSelectionVisual(false);
         }
 
-        function syncSelectionVisual() {
+        function syncSelectionVisual(scrollIntoView) {
             if (!listEl) return;
-            listEl.querySelectorAll('[data-omni-idx]').forEach(function (node) {
-                if (node.tagName === 'BUTTON') return;
-                const i = Number(node.getAttribute('data-omni-idx'));
-                node.classList.toggle('sel', i === selIdx);
-                if (i === selIdx && typeof node.scrollIntoView === 'function') {
-                    node.scrollIntoView({ block: 'nearest' });
+            if (activeSelEl && activeSelEl.isConnected) {
+                activeSelEl.classList.remove('sel');
+            }
+            const nextEl = currentItems.length > 0
+                ? listEl.querySelector(
+                    '.omni-smart-card[data-omni-idx="' + selIdx + '"], ' +
+                    '.omni-row[data-omni-idx="' + selIdx + '"], ' +
+                    '.omni-app-card[data-omni-idx="' + selIdx + '"]'
+                )
+                : null;
+            if (nextEl) {
+                nextEl.classList.add('sel');
+            }
+            activeSelEl = nextEl || null;
+
+            if (scrollIntoView === true && activeSelEl) {
+                const relTop = activeSelEl.offsetParent === listEl
+                    ? activeSelEl.offsetTop
+                    : Math.max(0, activeSelEl.offsetTop - listEl.offsetTop);
+                const elH = activeSelEl.offsetHeight || 0;
+                const viewTop = listEl.scrollTop || 0;
+                const viewH = listEl.clientHeight || 0;
+                if (viewH > 0) {
+                    if (relTop < viewTop) {
+                        listEl.scrollTop = relTop;
+                    } else if (relTop + elH > viewTop + viewH) {
+                        listEl.scrollTop = Math.max(0, relTop + elH - viewH);
+                    }
                 }
-            });
+            }
         }
 
         function scheduleLocalFileSearch(rawQ) {
@@ -1331,18 +1717,18 @@
                 && !trimmed.startsWith('>')
                 && !/^(g|yt|gh)\s+/i.test(trimmed);
             if (!allowFiles) {
-                if (!trimmed) {
-                    latestFileHits = [];
-                    latestFileQuery = '';
-                }
+                latestFileHits = [];
+                latestFileHitsQuery = '';
+                pendingFileQuery = '';
                 return;
             }
-            if (trimmed === latestFileQuery) return;
+            if (trimmed === latestFileHitsQuery || trimmed === pendingFileQuery) return;
             const seq = ++fileSearchSeq;
+            pendingFileQuery = trimmed;
             fileSearchTimer = setTimeout(function () {
-                latestFileQuery = trimmed;
+                fileSearchTimer = null;
                 postAction('searchLocalFiles', { query: trimmed, seq });
-            }, 85);
+            }, 150);
         }
 
         function executeItem(idx) {
@@ -1354,9 +1740,9 @@
                 clearTimeout(armedPowerTimer);
                 armedPowerTimer = setTimeout(function () {
                     armedPowerId = '';
-                    if (open) render();
+                    if (open) scheduleRender(false);
                 }, 4000);
-                render();
+                renderNow(false);
                 return;
             }
             armedPowerId = '';
@@ -1390,7 +1776,8 @@
                 if (st && Array.isArray(st.openWindows)) {
                     st.openWindows = st.openWindows.filter(function (w) { return w.hwnd !== it.hwnd; });
                 }
-                render();
+                lastRefreshSig = '';
+                renderNow(false);
             } else if (act === 'pin') {
                 postAction('togglePin', {
                     name: it.name || it.title || '',
@@ -1413,8 +1800,10 @@
             selIdx = 0;
             if (open) {
                 scheduleLocalFileSearch(query);
-                render();
-                if (inputEl) inputEl.focus({ preventScroll: true });
+                renderNow(true);
+                if (inputEl && document.activeElement !== inputEl) {
+                    inputEl.focus({ preventScroll: true });
+                }
             }
         }
 
@@ -1423,12 +1812,19 @@
             selIdx = 0;
             armedPowerId = '';
             if (inputEl && inputEl.value !== query) inputEl.value = query;
+            if (clearBtnEl) {
+                const wantDisplay = query ? 'inline-flex' : 'none';
+                if (clearBtnEl.style.display !== wantDisplay) {
+                    clearBtnEl.style.display = wantDisplay;
+                }
+            }
             scheduleLocalFileSearch(query);
-            if (open) render();
+            if (open) scheduleRender(true);
         }
 
         function handleKeydown(e) {
-            if (!open) return false;
+            if (!open || !e) return false;
+            if (e.isComposing || e.keyCode === 229) return false;
             const total = currentItems.length;
             if (e.key === 'Escape') {
                 e.preventDefault();
@@ -1445,18 +1841,30 @@
                 setFilter(next);
                 return true;
             }
-            if ((e.key === 'ArrowDown' || e.key === 'ArrowRight') && total > 0) {
-                if (e.key === 'ArrowRight' && inputEl && inputEl.selectionStart !== inputEl.value.length) return false;
+            if (e.key === 'ArrowDown' && total > 0) {
                 e.preventDefault();
+                suppressHoverUntil = (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 200;
                 selIdx = (selIdx + 1) % total;
-                syncSelectionVisual();
+                syncSelectionVisual(true);
                 return true;
             }
-            if ((e.key === 'ArrowUp' || e.key === 'ArrowLeft') && total > 0) {
-                if (e.key === 'ArrowLeft' && inputEl && inputEl.selectionStart !== 0) return false;
+            if (e.key === 'ArrowUp' && total > 0) {
                 e.preventDefault();
+                suppressHoverUntil = (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 200;
                 selIdx = (selIdx - 1 + total) % total;
-                syncSelectionVisual();
+                syncSelectionVisual(true);
+                return true;
+            }
+            if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && total > 0) {
+                if (!hasAppGrid || query.trim() || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) {
+                    return false;
+                }
+                e.preventDefault();
+                suppressHoverUntil = (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 200;
+                selIdx = e.key === 'ArrowRight'
+                    ? (selIdx + 1) % total
+                    : (selIdx - 1 + total) % total;
+                syncSelectionVisual(true);
                 return true;
             }
             if (e.key === 'Enter' && total > 0) {
@@ -1471,6 +1879,11 @@
             ensureScaffold();
             if (containerEl && !containerEl.dataset.omniBound) {
                 containerEl.dataset.omniBound = '1';
+                containerEl.addEventListener('mousedown', function (e) {
+                    if (e.target.closest('[data-omni-filter], [data-omni-clear], [data-omni-act]')) {
+                        e.preventDefault();
+                    }
+                });
                 containerEl.addEventListener('click', function (e) {
                     const tabBtn = e.target.closest('[data-omni-filter]');
                     if (tabBtn) {
@@ -1481,7 +1894,9 @@
                     if (e.target.closest('[data-omni-clear]')) {
                         e.stopPropagation();
                         setQuery('');
-                        if (inputEl) inputEl.focus({ preventScroll: true });
+                        if (inputEl && document.activeElement !== inputEl) {
+                            inputEl.focus({ preventScroll: true });
+                        }
                         return;
                     }
                     const actBtn = e.target.closest('[data-omni-act]');
@@ -1497,22 +1912,36 @@
                 });
 
                 containerEl.addEventListener('mousemove', function (e) {
+                    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+                    if (now < suppressHoverUntil) return;
+                    if (Math.abs(e.clientX - lastPointerX) < 2 && Math.abs(e.clientY - lastPointerY) < 2) return;
+                    lastPointerX = e.clientX;
+                    lastPointerY = e.clientY;
                     const row = e.target.closest('[data-omni-idx]');
                     if (!row || row.tagName === 'BUTTON') return;
                     const idx = Number(row.getAttribute('data-omni-idx'));
                     if (Number.isFinite(idx) && idx !== selIdx) {
                         selIdx = idx;
-                        syncSelectionVisual();
+                        syncSelectionVisual(false);
                     }
                 });
+
+                containerEl.addEventListener('keydown', handleKeydown);
             }
 
             if (inputEl && !inputEl.dataset.omniInputBound) {
                 inputEl.dataset.omniInputBound = '1';
-                inputEl.addEventListener('input', function () {
+                inputEl.addEventListener('compositionstart', function () {
+                    isComposing = true;
+                });
+                inputEl.addEventListener('compositionend', function () {
+                    isComposing = false;
                     setQuery(inputEl.value);
                 });
-                inputEl.addEventListener('keydown', handleKeydown);
+                inputEl.addEventListener('input', function () {
+                    if (isComposing) return;
+                    setQuery(inputEl.value);
+                });
                 inputEl.addEventListener('focus', function () {
                     if (typeof cfg.onFocusInput === 'function') cfg.onFocusInput();
                 });
@@ -1521,20 +1950,35 @@
 
         function openController(initialQuery) {
             bindEvents();
+            if (renderRafId !== null && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(renderRafId);
+                renderRafId = null;
+            }
+            pendingResetScroll = false;
             open = true;
             filter = 'all';
             selIdx = 0;
             armedPowerId = '';
+            isComposing = false;
             latestFileHits = [];
-            latestFileQuery = '';
+            latestFileHitsQuery = '';
+            pendingFileQuery = '';
+            lastRenderSig = '';
+            lastRefreshSig = '';
+            activeSelEl = null;
             query = typeof initialQuery === 'string' ? initialQuery : '';
 
             if (containerEl) containerEl.classList.add('open');
             if (inputEl) inputEl.value = query;
             if (typeof cfg.onFocusInput === 'function') cfg.onFocusInput();
 
-            render();
-            requestAnimationFrame(function () {
+            renderNow(true);
+            lastRefreshSig = computeRefreshSignature();
+            const raf = typeof requestAnimationFrame === 'function'
+                ? requestAnimationFrame
+                : function (fn) { return setTimeout(fn, 0); };
+            raf(function () {
+                if (!open) return;
                 if (inputEl) {
                     inputEl.focus({ preventScroll: true });
                     inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
@@ -1543,30 +1987,47 @@
             });
         }
 
-        function close() {
-            if (!open) return;
+        function close(opts) {
+            const silent = Boolean(opts && opts.silent);
+            if (!open && silent) return;
+            if (!open && !containerEl?.classList?.contains('open')) return;
             open = false;
             armedPowerId = '';
+            isComposing = false;
+            pendingResetScroll = false;
+            lastRenderSig = '';
+            lastRefreshSig = '';
+            activeSelEl = null;
             clearTimeout(armedPowerTimer);
+            if (renderRafId !== null && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(renderRafId);
+                renderRafId = null;
+            }
             if (fileSearchTimer) {
                 clearTimeout(fileSearchTimer);
                 fileSearchTimer = null;
             }
             if (containerEl) containerEl.classList.remove('open');
-            if (typeof cfg.close === 'function') cfg.close();
-            if (typeof cfg.onReportHitRects === 'function') cfg.onReportHitRects();
+            if (!silent) {
+                if (typeof cfg.close === 'function') cfg.close();
+                if (typeof cfg.onReportHitRects === 'function') cfg.onReportHitRects();
+            }
         }
 
         function onFileSearchResults(msg) {
-            if (!msg || !Array.isArray(msg.files)) return;
+            if (!open || !msg || !Array.isArray(msg.files)) return;
             if (typeof msg.seq === 'number' && msg.seq !== fileSearchSeq) return;
             latestFileHits = msg.files;
-            latestFileQuery = msg.query || '';
-            if (open) render();
+            latestFileHitsQuery = String(msg.query || '').trim();
+            scheduleRender(false);
         }
 
         function refresh() {
-            if (open) render();
+            if (!open) return;
+            const sig = computeRefreshSignature();
+            if (sig === lastRefreshSig) return;
+            lastRefreshSig = sig;
+            scheduleRender(false);
         }
 
         function isOpen() {
@@ -1576,6 +2037,10 @@
         function destroy() {
             clearTimeout(fileSearchTimer);
             clearTimeout(armedPowerTimer);
+            if (renderRafId !== null && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(renderRafId);
+                renderRafId = null;
+            }
             open = false;
         }
 
