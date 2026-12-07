@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.2)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.3)'
         required: true
-        default: '8.4.2'
+        default: '8.4.3'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.4.2: Tam ekran video ve oyunlarda Dock ile Crown anında gizlenir; ABN_FULLSCREENAPP AppBar SWP_HIDEWINDOW/work-area sıfırlama regresyonu kaldırıldı, refit_enum_proc tam ekran koruması eklendi ve 2 adımlı Chromium tam ekran geçişleri için anlık uyandırma sağlandı.'
+        default: 'Project Aurora v8.4.3: Uygulama içi otomatik güncelleyicide GitHub release-assets.githubusercontent.com / github-releases.githubusercontent.com CDN yönlendirmeleri kabul edilir ve GitHub Releases API assets[*].digest SHA-256 doğrulama yedeği eklendi.'
 
 permissions:
   contents: write

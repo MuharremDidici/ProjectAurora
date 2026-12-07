@@ -1,5 +1,12 @@
 # Project Aurora — Sürüm Notları
 
+## v8.4.3
+> Summary: Uygulama içi otomatik güncelleyicide GitHub'ın yeni `release-assets.githubusercontent.com` CDN yönlendirmelerinin reddedilmesine yol açan URL izin listesi düzeltildi ve GitHub Releases API yedeği için `assets[*].digest` SHA-256 çıkarımı eklendi.
+
+### Otomatik Güncelleyici İyileştirmeleri
+- **GitHub Release Asset CDN Desteği ([updater.rs](aurora-rs/crates/aurora-storage/src/updater.rs)):** `is_allowed_release_url` içine `OFFICIAL_GITHUB_RELEASE_ASSETS_PREFIX` (`https://release-assets.githubusercontent.com/`) ve `OFFICIAL_GITHUB_RELEASES_CDN_PREFIX` (`https://github-releases.githubusercontent.com/`) eklendi; böylece `release-manifest.json` ve kurulum `.exe` yönlendirmeleri engellenmeden indirilir.
+- **API Yedek SHA-256 Digest Desteği ([updater.rs](aurora-rs/crates/aurora-storage/src/updater.rs)):** `extract_github_asset_sha256` ve `parse_manifest_or_github_api` ile GitHub Releases API `/releases/latest` yanıtındaki `assets[*].digest` (`sha256:...`) alanı doğrulanıp büyük harf 64-hex SHA-256 özeti olarak otomatik kullanılmaya başlandı.
+
 ## v8.4.2
 > Summary: Tam ekran video ve oyunlarda Dock/Crown'ın ekranda kalmasına yol açan AppBar gizleme/work-area sıfırlama regresyonu giderildi; tam ekran pencerelerini küçültmeyen `refit` koruması, 2 adımlı Chromium geçişleri için anlık uyandırma ve stil/katman tabanlı tam ekran algılama sertleştirmesi eklendi.
 
