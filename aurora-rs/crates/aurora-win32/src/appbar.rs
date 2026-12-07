@@ -1,5 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use std::sync::Once;
 use aurora_core::{
     compute_appbar_strip_rect_for_arch, compute_dock_reserved_work_area_for_arch, PhysicalRect,
@@ -23,15 +24,18 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
     IsWindowVisible, IsZoomed, RegisterClassW, RegisterWindowMessageW, SendNotifyMessageW,
     SetLayeredWindowAttributes, SetWindowPos, ShowWindow, ShowWindowAsync, SystemParametersInfoW,
-    GWL_EXSTYLE, HWND_BOTTOM, HWND_BROADCAST, LWA_ALPHA, SPIF_SENDCHANGE, SPI_SETWORKAREA,
-    SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSENDCHANGING,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, WM_SETTINGCHANGE,
-    WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    GWL_EXSTYLE, GWL_STYLE, HWND_BOTTOM, HWND_BROADCAST, LWA_ALPHA, SET_WINDOW_POS_FLAGS,
+    SPIF_SENDCHANGE, SPI_SETWORKAREA, SWP_ASYNCWINDOWPOS, SWP_HIDEWINDOW, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSENDCHANGING, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW,
+    SW_SHOWNOACTIVATE, WM_SETTINGCHANGE, WNDCLASSW, WS_CAPTION, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP, WS_THICKFRAME,
 };
 
 use crate::monitors::enumerate_monitors;
 
 static APPBAR_CLASS_INIT: Once = Once::new();
+static APPBAR_WAKE_HWND: AtomicIsize = AtomicIsize::new(0);
+static APPBAR_FULLSCREEN_EVENT_SEQ: AtomicU64 = AtomicU64::new(0);
 const APPBAR_SLOT_CLASS: PCWSTR = w!("ProjectAurora_NativeAppBarSlot");
 
 struct DockAppBarSlot {
@@ -120,6 +124,14 @@ impl NativeAppBarManager {
 
     pub fn is_native_taskbar_suppressed(&self) -> bool {
         self.native_suppressed
+    }
+
+    pub fn set_wake_hwnd(&self, wake_hwnd: isize) {
+        APPBAR_WAKE_HWND.store(wake_hwnd, Ordering::Relaxed);
+    }
+
+    pub fn fullscreen_event_seq() -> u64 {
+        APPBAR_FULLSCREEN_EVENT_SEQ.load(Ordering::Relaxed)
     }
 
     pub fn hide_native_taskbar(&mut self) {
@@ -548,6 +560,11 @@ impl NativeAppBarManager {
             SHAppBarMessage(ABM_QUERYPOS, &mut abd);
             abd.rc = finalize_appbar_query_rect(abd.rc, strip, mon_bounds, u_edge);
             SHAppBarMessage(ABM_SETPOS, &mut abd);
+            let show_flag = if IsWindowVisible(slot.hwnd).as_bool() {
+                SET_WINDOW_POS_FLAGS(0)
+            } else {
+                SWP_SHOWWINDOW
+            };
             let _ = SetWindowPos(
                 slot.hwnd,
                 HWND_BOTTOM,
@@ -555,7 +572,7 @@ impl NativeAppBarManager {
                 abd.rc.top,
                 (abd.rc.right - abd.rc.left).max(1),
                 (abd.rc.bottom - abd.rc.top).max(1),
-                SWP_NOACTIVATE | SWP_NOSENDCHANGING,
+                SWP_NOACTIVATE | SWP_NOSENDCHANGING | show_flag,
             );
         }
         true
@@ -614,14 +631,17 @@ impl NativeAppBarManager {
     }
 
     /// One-shot post-transition check using DWMWA_EXTENDED_FRAME_BOUNDS so Electron/WhatsApp/Antigravity
-    /// windows snap cleanly ONCE above the Fixed Bar without ever oscillating!
-    pub fn refit_mismatched_maximized_windows_once(&self) {
+    /// windows snap cleanly ONCE above the Fixed Bar without ever oscillating or shrinking fullscreen apps!
+    pub fn refit_mismatched_maximized_windows_once(&self, skip_monitors: &HashSet<String>) {
         if !self.native_suppressed {
             return;
         }
+        let ctx = RefitCtx {
+            own_pid: std::process::id(),
+            skip_monitors,
+        };
         unsafe {
-            let own_pid = std::process::id();
-            let _ = EnumWindows(Some(refit_enum_proc), LPARAM(own_pid as isize));
+            let _ = EnumWindows(Some(refit_enum_proc), LPARAM(&ctx as *const RefitCtx<'_> as isize));
         }
     }
 }
@@ -636,14 +656,50 @@ impl Drop for NativeAppBarManager {
     }
 }
 
+struct RefitCtx<'a> {
+    own_pid: u32,
+    skip_monitors: &'a HashSet<String>,
+}
+
+/// Pure predicate deciding whether a zoomed window should be refit to `work_area`.
+/// Never refits already-aligned windows or borderless/captionless fullscreen windows.
+pub fn should_refit_maximized_window(
+    vis_rc: PhysicalRect,
+    mon_bounds: PhysicalRect,
+    work_area: PhysicalRect,
+    style: u32,
+    is_zoomed: bool,
+) -> bool {
+    if !is_zoomed {
+        return false;
+    }
+    let aligned = (vis_rc.x - work_area.x).abs() <= 4
+        && (vis_rc.y - work_area.y).abs() <= 4
+        && (vis_rc.right() - work_area.right()).abs() <= 4
+        && (vis_rc.bottom() - work_area.bottom()).abs() <= 4;
+    if aligned {
+        return false;
+    }
+    let has_caption = (style & WS_CAPTION.0) != 0;
+    let has_thickframe = (style & WS_THICKFRAME.0) != 0;
+    if !has_caption && !has_thickframe {
+        return false;
+    }
+    let covers_mon = vis_rc.x <= mon_bounds.x + 2
+        && vis_rc.y <= mon_bounds.y + 2
+        && vis_rc.right() >= mon_bounds.right() - 2
+        && vis_rc.bottom() >= mon_bounds.bottom() - 2;
+    !(covers_mon && !has_caption)
+}
+
 unsafe extern "system" fn refit_enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    let own_pid = lparam.0 as u32;
+    let ctx = &*(lparam.0 as *const RefitCtx<'_>);
     if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() || !IsZoomed(hwnd).as_bool() {
         return BOOL(1);
     }
     let mut pid = 0u32;
     GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    if pid == 0 || pid == own_pid || is_native_taskbar_window(hwnd) {
+    if pid == 0 || pid == ctx.own_pid || is_native_taskbar_window(hwnd) {
         return BOOL(1);
     }
     let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
@@ -655,9 +711,12 @@ unsafe extern "system" fn refit_enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
         return BOOL(1);
     }
     let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-    let Some(wa) = try_get_monitor_work_area(hmon) else {
+    let Some((dev_id, mon_rc, wa)) = try_get_monitor_info(hmon) else {
         return BOOL(1);
     };
+    if ctx.skip_monitors.iter().any(|m| m.eq_ignore_ascii_case(&dev_id)) {
+        return BOOL(1);
+    }
     let mut win_rc = RECT::default();
     if GetWindowRect(hwnd, &mut win_rc).is_err() {
         return BOOL(1);
@@ -674,11 +733,16 @@ unsafe extern "system" fn refit_enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
         && ext_rc.bottom > ext_rc.top;
     let vis = if has_dwm { ext_rc } else { win_rc };
 
-    let aligned = (vis.left - wa.left).abs() <= 4
-        && (vis.top - wa.top).abs() <= 4
-        && (vis.right - wa.right).abs() <= 4
-        && (vis.bottom - wa.bottom).abs() <= 4;
-    if aligned {
+    let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+    let vis_pr = PhysicalRect::new(vis.left, vis.top, vis.right - vis.left, vis.bottom - vis.top);
+    let mon_pr = PhysicalRect::new(
+        mon_rc.left,
+        mon_rc.top,
+        mon_rc.right - mon_rc.left,
+        mon_rc.bottom - mon_rc.top,
+    );
+    let wa_pr = PhysicalRect::new(wa.left, wa.top, wa.right - wa.left, wa.bottom - wa.top);
+    if !should_refit_maximized_window(vis_pr, mon_pr, wa_pr, style, true) {
         return BOOL(1);
     }
 
@@ -729,7 +793,7 @@ unsafe extern "system" fn appbar_slot_wndproc(hwnd: HWND, msg: u32, wparam: WPAR
                 return LRESULT(0);
             }
             ABN_FULLSCREENAPP => {
-                let entering_fullscreen = lparam.0 != 0;
+                APPBAR_FULLSCREEN_EVENT_SEQ.fetch_add(1, Ordering::Relaxed);
                 let _ = SetWindowPos(
                     hwnd,
                     HWND_BOTTOM,
@@ -737,16 +801,12 @@ unsafe extern "system" fn appbar_slot_wndproc(hwnd: HWND, msg: u32, wparam: WPAR
                     0,
                     0,
                     0,
-                    SWP_NOACTIVATE
-                        | SWP_NOMOVE
-                        | SWP_NOSIZE
-                        | SWP_ASYNCWINDOWPOS
-                        | if entering_fullscreen {
-                            SWP_HIDEWINDOW
-                        } else {
-                            SWP_SHOWWINDOW
-                        },
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS,
                 );
+                let wake = APPBAR_WAKE_HWND.load(Ordering::Relaxed);
+                if wake != 0 {
+                    crate::post_wake_ui(wake);
+                }
                 return LRESULT(0);
             }
             _ => {}
@@ -806,7 +866,7 @@ pub fn finalize_appbar_query_rect(
     }
 }
 
-fn try_get_monitor_work_area(hmon: HMONITOR) -> Option<RECT> {
+fn try_get_monitor_info(hmon: HMONITOR) -> Option<(String, RECT, RECT)> {
     if hmon.0.is_null() {
         return None;
     }
@@ -814,11 +874,21 @@ fn try_get_monitor_work_area(hmon: HMONITOR) -> Option<RECT> {
         let mut mi = MONITORINFOEXW::default();
         mi.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
         if GetMonitorInfoW(hmon, &mut mi.monitorInfo as *mut _ as *mut _).as_bool() {
-            Some(mi.monitorInfo.rcWork)
+            let nul_pos = mi
+                .szDevice
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(mi.szDevice.len());
+            let device_id = String::from_utf16_lossy(&mi.szDevice[..nul_pos]);
+            Some((device_id, mi.monitorInfo.rcMonitor, mi.monitorInfo.rcWork))
         } else {
             None
         }
     }
+}
+
+fn try_get_monitor_work_area(hmon: HMONITOR) -> Option<RECT> {
+    try_get_monitor_info(hmon).map(|(_, _, wa)| wa)
 }
 
 /// Enumerates primary and secondary Windows taskbar handles.
@@ -1065,5 +1135,25 @@ mod tests {
         let res_l = finalize_appbar_query_rect(queried_l, strip_left, mon, ABE_LEFT);
         assert_eq!(res_l.left, 30);
         assert_eq!(res_l.right, 30 + 58);
+    }
+
+    #[test]
+    fn should_refit_maximized_window_skips_borderless_fullscreen_and_aligned_windows() {
+        let mon = PhysicalRect::new(0, 0, 2560, 1440);
+        let wa = PhysicalRect::new(0, 0, 2560, 1384); // 56px Dock inset
+        let std_style = WS_CAPTION.0 | WS_THICKFRAME.0;
+
+        // Normal maximized window covering full monitor when Dock is reserved -> MUST refit
+        assert!(should_refit_maximized_window(mon, mon, wa, std_style, true));
+        // Normal maximized window already aligned with wa (within 4px) -> skip
+        assert!(!should_refit_maximized_window(wa, mon, wa, std_style, true));
+        let near_wa = PhysicalRect::new(0, 0, 2560, 1387);
+        assert!(!should_refit_maximized_window(near_wa, mon, wa, std_style, true));
+        // Non-zoomed window -> skip
+        assert!(!should_refit_maximized_window(mon, mon, wa, std_style, false));
+        // Borderless fullscreen (WS_POPUP, no WS_CAPTION, no WS_THICKFRAME) with lingering WS_MAXIMIZE -> skip
+        assert!(!should_refit_maximized_window(mon, mon, wa, WS_POPUP.0, true));
+        // Captionless fullscreen covering mon (WS_THICKFRAME only, no WS_CAPTION) -> skip
+        assert!(!should_refit_maximized_window(mon, mon, wa, WS_THICKFRAME.0, true));
     }
 }

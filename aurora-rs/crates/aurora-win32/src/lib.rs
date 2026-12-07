@@ -232,5 +232,9 @@ mod tests {
         assert!(is_window_fullscreen_on_monitor(mon, mon, work_reserved, true, false));
         // 6. D3D exclusive fullscreen game -> MUST hide Dock + Crown!
         assert!(is_window_fullscreen_on_monitor(mon, mon, mon, true, true));
+        // 7. Borderless fullscreen (no WS_CAPTION/WS_THICKFRAME) with lingering WS_MAXIMIZE when work_area == mon -> MUST hide Dock!
+        assert!(is_window_fullscreen_on_monitor_with_style(mon, mon, mon, true, false, true));
+        // 8. Normal maximized window (is_borderless_fullscreen == false) when work_area == mon -> MUST NOT hide Dock!
+        assert!(!is_window_fullscreen_on_monitor_with_style(mon, mon, mon, true, false, false));
     }
 }

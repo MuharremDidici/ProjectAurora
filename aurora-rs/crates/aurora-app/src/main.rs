@@ -621,7 +621,7 @@ fn sync_taskbar_and_appbar(
             false,
         );
         if changed {
-            appbar.refit_mismatched_maximized_windows_once();
+            appbar.refit_mismatched_maximized_windows_once(&state.fullscreen_monitors);
         }
     } else if appbar.is_native_taskbar_suppressed() {
         appbar.restore_native_taskbar();
@@ -760,6 +760,7 @@ fn run_shell_host(
         anyhow::bail!("No active displays detected");
     }
     let mut appbar = NativeAppBarManager::new();
+    appbar.set_wake_hwnd(wake_hwnd);
     let mut audio = CoreAudioController::new();
     // Sample real laptop battery & AC power immediately so Frame 1 shows exact % (never stale 100%)
     state.metrics = MetricsSampler::new().sample(false);
@@ -890,6 +891,8 @@ fn run_shell_host(
     let mut last_window_scan = Instant::now() - Duration::from_secs(10);
     let mut last_tb_guard = Instant::now();
     let mut last_edge_wake = Instant::now();
+    let mut last_appbar_fs_seq = NativeAppBarManager::fullscreen_event_seq();
+    let mut deferred_appbar_resync_after_fs = false;
     let mut gif_stop_flag: Option<Arc<AtomicBool>> = None;
     let mut transient_overlay: Option<TransientD2DOverlay> = None;
     let mut peek_tray_until_ms: u64 = 0;
@@ -2574,7 +2577,12 @@ fn run_shell_host(
             }
         }
 
-        // 8. Refresh Open Window Catalog & Fullscreen/SmartDodge State (on hook event or 3.2s fallback)
+        // 8. Refresh Open Window Catalog & Fullscreen/SmartDodge State (on hook event, ABN_FULLSCREENAPP, or 3.2s fallback)
+        let cur_appbar_fs_seq = NativeAppBarManager::fullscreen_event_seq();
+        if cur_appbar_fs_seq != last_appbar_fs_seq {
+            last_appbar_fs_seq = cur_appbar_fs_seq;
+            catalog_changed = true;
+        }
         if catalog_changed || last_window_scan.elapsed() >= Duration::from_millis(3200) {
             last_window_scan = Instant::now();
             let mut own_hwnds: HashSet<isize> = HashSet::new();
@@ -2697,6 +2705,7 @@ fn run_shell_host(
                 needs_state_push = true;
             }
 
+            let was_any_fs = !state.fullscreen_monitors.is_empty();
             if wins.len() != state.open_windows.len()
                 || wins.iter().zip(state.open_windows.iter()).any(|(a, b)| {
                     a.hwnd != b.hwnd
@@ -2714,6 +2723,18 @@ fn run_shell_host(
                 state.overlapped_monitors = ov_mons;
                 needs_state_push = true;
             }
+            if was_any_fs
+                && state.fullscreen_monitors.is_empty()
+                && deferred_appbar_resync_after_fs
+                && state.prefs.hide_native_taskbar_while_active
+                && peek_tray_until_ms == 0
+                && !state.diag_safe_mode
+            {
+                deferred_appbar_resync_after_fs = false;
+                sync_taskbar_and_appbar(&mut appbar, &state, false);
+            } else if state.fullscreen_monitors.is_empty() {
+                deferred_appbar_resync_after_fs = false;
+            }
         }
 
         // 9. Native Windows Taskbar Lockdown Guard (1.2s periodic sweep + Peek expiry!)
@@ -2728,8 +2749,12 @@ fn run_shell_host(
                 && !state.diag_safe_mode
             {
                 appbar.enforce_native_taskbar_suppressed(None);
-                // Re-verify AppBar WorkArea edge alignment every sweep (zero-cost no-op when healthy!)
-                sync_taskbar_and_appbar(&mut appbar, &state, false);
+                // Re-verify AppBar WorkArea edge alignment only when no monitor is in fullscreen!
+                if state.fullscreen_monitors.is_empty() {
+                    sync_taskbar_and_appbar(&mut appbar, &state, false);
+                } else {
+                    deferred_appbar_resync_after_fs = true;
+                }
             }
         }
 

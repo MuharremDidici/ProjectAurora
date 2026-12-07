@@ -414,19 +414,19 @@ unsafe extern "system" fn win_event_proc(
             }
             return;
         }
-        // Throttle BEFORE calling GetForegroundWindow() / GetWindowRect() so rapid animations never spam Win32 calls.
-        let prev = LAST_FG_LOC_TICK.load(Ordering::Relaxed);
-        if _time.wrapping_sub(prev) < 120 {
-            return;
-        }
+        // Filter non-foreground windows immediately, then bypass the 120ms throttle on sudden
+        // size jumps (>=120px width/height, e.g. Chromium SC_RESTORE -> fullscreen resize).
         if hwnd == GetForegroundWindow() {
             let mut rc = RECT::default();
             if GetWindowRect(hwnd, &mut rc).is_ok() {
                 let rect_arr = [rc.left, rc.top, rc.right, rc.bottom];
-                let changed = LAST_FG_LOC_RECT
+                let prev_tick = LAST_FG_LOC_TICK.load(Ordering::Relaxed);
+                let elapsed = _time.wrapping_sub(prev_tick);
+                let emit = LAST_FG_LOC_RECT
                     .try_lock()
                     .map(|mut guard| {
-                        if *guard != (h, rect_arr) {
+                        let (prev_hwnd, prev_rc) = *guard;
+                        if should_emit_fg_location_change(elapsed, prev_hwnd, prev_rc, h, rect_arr) {
                             *guard = (h, rect_arr);
                             true
                         } else {
@@ -434,7 +434,7 @@ unsafe extern "system" fn win_event_proc(
                         }
                     })
                     .unwrap_or(false);
-                if changed {
+                if emit {
                     LAST_FG_LOC_TICK.store(_time, Ordering::Relaxed);
                     if let Some(guard) = EVENT_TX.try_lock() {
                         if let Some(tx) = guard.as_ref() {
@@ -475,6 +475,29 @@ unsafe extern "system" fn win_event_proc(
         }
         _ => {}
     }
+}
+
+/// Decides whether a foreground `EVENT_OBJECT_LOCATIONCHANGE` should wake fullscreen/catalog scan.
+/// Smooth drags/moves are throttled to 120ms, while sudden size jumps (>=120px width or height,
+/// e.g. Chromium's `SC_RESTORE` -> `SetWindowPos(fullscreen)` 2-step transition) bypass the throttle.
+pub fn should_emit_fg_location_change(
+    elapsed_ms: u32,
+    prev_hwnd: isize,
+    prev_rc: [i32; 4],
+    hwnd: isize,
+    next_rc: [i32; 4],
+) -> bool {
+    if prev_hwnd == hwnd && prev_rc == next_rc {
+        return false;
+    }
+    if prev_hwnd != hwnd || elapsed_ms >= 120 {
+        return true;
+    }
+    let prev_w = prev_rc[2].saturating_sub(prev_rc[0]);
+    let prev_h = prev_rc[3].saturating_sub(prev_rc[1]);
+    let next_w = next_rc[2].saturating_sub(next_rc[0]);
+    let next_h = next_rc[3].saturating_sub(next_rc[1]);
+    (next_w - prev_w).abs() >= 120 || (next_h - prev_h).abs() >= 120
 }
 
 static SELF_ELEVATED: OnceLock<bool> = OnceLock::new();
@@ -1322,5 +1345,27 @@ mod tests {
         if !is_self_process_elevated() {
             assert!(!is_target_uipi_blocked_for_alt_drag(std::process::id()));
         }
+    }
+
+    #[test]
+    fn fg_location_change_bypasses_throttle_on_fullscreen_size_jump() {
+        let hwnd = 0x1234isize;
+        let restored = [100, 100, 1380, 820];
+        let moved = [110, 105, 1390, 825];
+        let fullscreen = [0, 0, 2560, 1440];
+        let shrunk = [0, 0, 2560, 1384]; // 56px delta (< 120px)
+
+        // Identical rect never emits
+        assert!(!should_emit_fg_location_change(500, hwnd, restored, hwnd, restored));
+        // Small move within 120ms window is throttled
+        assert!(!should_emit_fg_location_change(15, hwnd, restored, hwnd, moved));
+        // Small move after 120ms emits
+        assert!(should_emit_fg_location_change(125, hwnd, restored, hwnd, moved));
+        // Sudden size jump (Chromium SC_RESTORE -> fullscreen 5ms later) bypasses throttle
+        assert!(should_emit_fg_location_change(5, hwnd, restored, hwnd, fullscreen));
+        // Small resize within 120ms is still throttled
+        assert!(!should_emit_fg_location_change(5, hwnd, fullscreen, hwnd, shrunk));
+        // New foreground HWND bypasses throttle immediately
+        assert!(should_emit_fg_location_change(5, hwnd, restored, 0x5678, restored));
     }
 }

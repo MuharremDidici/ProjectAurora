@@ -16,13 +16,15 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyIcon, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetIconInfo,
-    GetLastActivePopup, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-    PostMessageW, SendMessageTimeoutW, SetWindowPos, ShowWindow, ShowWindowAsync, GA_ROOTOWNER,
-    GCLP_HICON, GCLP_HICONSM, GWL_EXSTYLE, GW_HWNDPREV, GW_OWNER, HICON, HWND_NOTOPMOST,
-    HWND_TOPMOST, ICON_BIG, ICON_SMALL, ICON_SMALL2, SMTO_ABORTIFHUNG, SWP_ASYNCWINDOWPOS,
+    GetLastActivePopup, GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+    IsZoomed, PostMessageW, SendMessageTimeoutW, SetWindowPos, ShowWindow, ShowWindowAsync,
+    GA_ROOTOWNER, GCLP_HICON, GCLP_HICONSM, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV, GW_OWNER, HICON,
+    HWND_NOTOPMOST, HWND_TOPMOST, ICON_BIG, ICON_SMALL, ICON_SMALL2,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, SMTO_ABORTIFHUNG, SWP_ASYNCWINDOWPOS,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
-    WM_CLOSE, WM_GETICON, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WM_CLOSE, WM_GETICON, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_THICKFRAME,
 };
 
 use crate::appbar::is_native_taskbar_window;
@@ -520,12 +522,13 @@ pub fn arrange_window(hwnd_raw: isize, mode: &str) {
 /// Pure, deterministic fullscreen predicate distinguishing true fullscreen videos/games
 /// (Chromium/Opera/Chrome/Edge/Firefox HTML5 & F11 fullscreen, VLC, UWP video, D3D/borderless games)
 /// from normal maximized apps across both Fixed-Bar (work-area reserved) and Floating/AutoHide modes!
-pub fn is_window_fullscreen_on_monitor(
+pub fn is_window_fullscreen_on_monitor_with_style(
     win_rect: PhysicalRect,
     mon_bounds: PhysicalRect,
     mon_work_area: PhysicalRect,
     is_zoomed: bool,
     d3d_exclusive_fs: bool,
+    is_borderless_fullscreen: bool,
 ) -> bool {
     let covers_mon = win_rect.x <= mon_bounds.x + 2
         && win_rect.y <= mon_bounds.y + 2
@@ -534,13 +537,33 @@ pub fn is_window_fullscreen_on_monitor(
     if !covers_mon {
         return false;
     }
+    if d3d_exclusive_fs || is_borderless_fullscreen || !is_zoomed {
+        return true;
+    }
     // When Dock or taskbar reserves work area (>=16px inset on any edge), a normal maximized window
     // stops at `mon_work_area` and NEVER covers 100% of `mon_bounds`.
-    let work_area_inset = (mon_work_area.x - mon_bounds.x) >= 16
+    (mon_work_area.x - mon_bounds.x) >= 16
         || (mon_work_area.y - mon_bounds.y) >= 16
         || (mon_bounds.right() - mon_work_area.right()) >= 16
-        || (mon_bounds.bottom() - mon_work_area.bottom()) >= 16;
-    d3d_exclusive_fs || !is_zoomed || work_area_inset
+        || (mon_bounds.bottom() - mon_work_area.bottom()) >= 16
+}
+
+/// Backward-compatible wrapper preserving callers that do not pass window style flags.
+pub fn is_window_fullscreen_on_monitor(
+    win_rect: PhysicalRect,
+    mon_bounds: PhysicalRect,
+    mon_work_area: PhysicalRect,
+    is_zoomed: bool,
+    d3d_exclusive_fs: bool,
+) -> bool {
+    is_window_fullscreen_on_monitor_with_style(
+        win_rect,
+        mon_bounds,
+        mon_work_area,
+        is_zoomed,
+        d3d_exclusive_fs,
+        false,
+    )
 }
 
 /// Detects per-monitor fullscreen videos/games (including Chrome/Opera/Edge/Firefox HTML5 & F11
@@ -630,21 +653,33 @@ pub fn analyze_fullscreen_and_dodge(
         {
             return BOOL(1);
         }
+        if (ex_style & WS_EX_LAYERED.0) != 0 {
+            let mut alpha = 255u8;
+            let mut lwa_flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
+            if GetLayeredWindowAttributes(hwnd, None, Some(&mut alpha), Some(&mut lwa_flags))
+                .is_ok()
+                && (lwa_flags.0 & LWA_ALPHA.0) != 0
+                && alpha == 0
+            {
+                return BOOL(1);
+            }
+        }
         let mut cloaked = 0i32;
         if DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4).is_ok() && cloaked != 0 {
             return BOOL(1);
         }
 
         let mut rc = RECT::default();
-        if DwmGetWindowAttribute(
+        let has_valid_ext = DwmGetWindowAttribute(
             hwnd,
             DWMWA_EXTENDED_FRAME_BOUNDS,
             &mut rc as *mut _ as *mut _,
             std::mem::size_of::<RECT>() as u32,
         )
-        .is_err()
-            && GetWindowRect(hwnd, &mut rc).is_err()
-        {
+        .is_ok()
+            && rc.right > rc.left
+            && rc.bottom > rc.top;
+        if !has_valid_ext && GetWindowRect(hwnd, &mut rc).is_err() {
             return BOOL(1);
         }
         let rw = rc.right - rc.left;
@@ -661,13 +696,32 @@ pub fn analyze_fullscreen_and_dodge(
         let mb = mon.bounds;
 
         // Per-monitor fullscreen check on the topmost normal user window on this monitor!
-        // Skip small WS_EX_TOPMOST overlays (PiP, widgets) so they never mask a fullscreen video/game behind them.
+        // Skip small WS_EX_TOPMOST overlays (PiP, widgets) and small owned popups so they never
+        // mask a fullscreen video/game behind them.
         let win_rect = PhysicalRect::new(rc.left, rc.top, rw, rh);
         let is_zoomed = IsZoomed(hwnd).as_bool();
         let is_d3d_fg = raw == ctx.fg_hwnd && ctx.d3d_exclusive_fs;
-        let is_fs = is_window_fullscreen_on_monitor(win_rect, mb, mon.work_area, is_zoomed, is_d3d_fg);
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        let is_borderless_fs = (style & WS_CAPTION.0) == 0 && (style & WS_THICKFRAME.0) == 0;
+        let is_fs = is_window_fullscreen_on_monitor_with_style(
+            win_rect,
+            mb,
+            mon.work_area,
+            is_zoomed,
+            is_d3d_fg,
+            is_borderless_fs,
+        );
+        let owner = GetWindow(hwnd, GW_OWNER).unwrap_or_default();
+        let is_small_owned_popup = !owner.0.is_null()
+            && !is_fs
+            && rw < (mb.width * 3) / 4
+            && rh < (mb.height * 3) / 4;
         let is_small_topmost_overlay = (ex_style & WS_EX_TOPMOST.0) != 0 && !is_fs;
-        if !is_small_topmost_overlay && ctx.seen_top_mon.insert(mon.device_id.clone()) && is_fs {
+        if !is_small_topmost_overlay
+            && !is_small_owned_popup
+            && ctx.seen_top_mon.insert(mon.device_id.clone())
+            && is_fs
+        {
             ctx.fs.insert(mon.device_id.clone());
         }
 
