@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "8.4.1"
+version = "8.4.2"
 edition = "2021"
 authors = ["Muharrem Didici • Project Aurora"]
 license = "MIT"

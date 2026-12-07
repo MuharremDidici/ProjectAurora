@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.1)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.2)'
         required: true
-        default: '8.4.1'
+        default: '8.4.2'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.4.1: Sıfır-gecikmeli birleşik OmniSearch yazma motoru (ön-indeksli Türkçe arama, rAF render birleştirme, IME koruması), sabit #omnibar geometrisi, idempotent Win32 odak yönetimi, 30 sn TTL önbellekli yerel dosya indeksi + ayrı arama workerı ve çalışma zamanı Güvenli Mod koruması.'
+        default: 'Project Aurora v8.4.2: Tam ekran video ve oyunlarda Dock ile Crown anında gizlenir; ABN_FULLSCREENAPP AppBar SWP_HIDEWINDOW/work-area sıfırlama regresyonu kaldırıldı, refit_enum_proc tam ekran koruması eklendi ve 2 adımlı Chromium tam ekran geçişleri için anlık uyandırma sağlandı.'
 
 permissions:
   contents: write

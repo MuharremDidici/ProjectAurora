@@ -1,5 +1,13 @@
 # Project Aurora — Sürüm Notları
 
+## v8.4.2
+> Summary: Tam ekran video ve oyunlarda Dock/Crown'ın ekranda kalmasına yol açan AppBar gizleme/work-area sıfırlama regresyonu giderildi; tam ekran pencerelerini küçültmeyen `refit` koruması, 2 adımlı Chromium geçişleri için anlık uyandırma ve stil/katman tabanlı tam ekran algılama sertleştirmesi eklendi.
+
+### Tam Ekran & AppBar Düzeltmeleri
+- **`ABN_FULLSCREENAPP` WorkArea Koruma ([appbar.rs](aurora-rs/crates/aurora-win32/src/appbar.rs)):** Görünmez AppBar slot penceresine `SWP_HIDEWINDOW` uygulanması kaldırılarak Explorer'ın tam ekran sırasında `rcWork` alanını sıfırlayıp ardından `ABM_SETPOS` + `refit` ile videoyu küçültmesi önlendi; slot görünürlük kendi-iyileştirmesi (`ensure_and_position_slot`) ve ana döngüye anlık `post_wake_ui` bildirimi eklendi.
+- **Tam Ekran Pencere Korumalı Refit & Süpürme Duraklatma ([appbar.rs](aurora-rs/crates/aurora-win32/src/appbar.rs), [main.rs](aurora-rs/crates/aurora-app/src/main.rs)):** `should_refit_maximized_window` ile başlık/çerçeve içermeyen tam ekran pencereler ve aktif tam ekran monitörleri (`skip_monitors`) `refit_mismatched_maximized_windows_once` dışında bırakıldı; `last_tb_guard` periyodik AppBar senkronizasyonu aktif tam ekran boyunca duraklatılıp çıkışta ertelenmiş olarak çalıştırılır (`deferred_appbar_resync_after_fs`).
+- **2 Adımlı Chromium Geçişi & Z-Order Sertleştirmesi ([hooks_and_overlays.rs](aurora-rs/crates/aurora-win32/src/hooks_and_overlays.rs), [windows_catalog.rs](aurora-rs/crates/aurora-win32/src/windows_catalog.rs), [lib.rs](aurora-rs/crates/aurora-win32/src/lib.rs)):** `should_emit_fg_location_change` ile en/boyu ≥ 120 px sıçrayan boyut değişimlerinde 120 ms throttle atlanarak Opera GX/Chrome/Edge tam ekran geçişleri anında algılanır; 0-alfa `WS_EX_LAYERED` hayalet pencereler, boş `DWMWA_EXTENDED_FRAME_BOUNDS` geri dönüşü ve sahip olunan küçük tarayıcı katmanları (`GW_OWNER`) tam ekran tespitini artık engelleyemez.
+
 ## v8.4.1
 > Summary: Birleşik OmniSearch için sıfır-gecikme yazma performansı (ön-indeksli Türkçe arama, rAF render birleştirme, `toImageDataUri` önbelleği, IME koruması), sabit `#omnibar` geometrisi, idempotent Win32 odak yönetimi, 30 sn TTL önbellekli yerel dosya indeksi + ayrı `aurora-bg-search` arama worker'ı ve çalışma zamanı Güvenli Mod iyileştirmeleri.
 
