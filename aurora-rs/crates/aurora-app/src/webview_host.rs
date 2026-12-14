@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -26,33 +26,50 @@ use webview2_com::{
     NavigationStartingEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler,
     WebMessageReceivedEventHandler,
 };
-use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::core::{w, Interface, GUID, HSTRING, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{BOOL, HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DwmEnableBlurBehindWindow, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
     DWMNCRP_DISABLED, DWMWA_BORDER_COLOR, DWMWA_NCRENDERING_POLICY, DWM_BB_BLURREGION,
     DWM_BB_ENABLE, DWM_BLURBEHIND,
 };
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, HRGN, RGN_OR,
+    BeginPaint, CombineRgn, CreateRectRgn, DeleteObject, EndPaint, FillRect, GetStockObject,
+    RedrawWindow, SetWindowRgn, BLACK_BRUSH, HBRUSH, HRGN, PAINTSTRUCT, RDW_ALLCHILDREN,
+    RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW, RGN_OR,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::DataExchange::{
     AddClipboardFormatListener, RemoveClipboardFormatListener,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Power::{
+    RegisterPowerSettingNotification, UnregisterPowerSettingNotification, HPOWERNOTIFY,
+    POWERBROADCAST_SETTING,
+};
+use windows::Win32::System::RemoteDesktop::{
+    WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
+};
 use windows::Win32::System::WinRT::EventRegistrationToken;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DeregisterShellHookWindow, DestroyWindow, GetForegroundWindow,
     GetWindowLongPtrW, IsIconic, IsWindow, IsWindowVisible, LoadCursorW, RegisterClassW,
     RegisterShellHookWindow, RegisterWindowMessageW, SetForegroundWindow, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, GWLP_USERDATA, GWL_EXSTYLE, HWND_BOTTOM, HWND_NOTOPMOST,
-    HWND_TOPMOST, IDC_ARROW, MA_NOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WA_INACTIVE, WINDOWPOS,
-    WM_ACTIVATE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_HOTKEY, WM_MOUSEACTIVATE,
-    WM_WINDOWPOSCHANGING, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    SetWindowPos, ShowWindow, DEVICE_NOTIFY_WINDOW_HANDLE, GWLP_USERDATA, GWL_EXSTYLE,
+    HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, MA_NOACTIVATE, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SW_HIDE,
+    SW_SHOWNOACTIVATE, WA_INACTIVE, WINDOWPOS, WM_ACTIVATE, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ERASEBKGND, WM_HOTKEY, WM_MOUSEACTIVATE, WM_PAINT, WM_WINDOWPOSCHANGING, WNDCLASSW,
+    WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
+
+const WM_THEMECHANGED: u32 = 0x031A;
+const WM_DWMCOMPOSITIONCHANGED: u32 = 0x031E;
+const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
+const PBT_POWERSETTINGCHANGE: usize = 0x8013;
+const GUID_CONSOLE_DISPLAY_STATE: GUID = GUID::from_u128(0x6fe69556_704a_47a0_8f24_c28d936fda47);
+const GUID_SESSION_DISPLAY_STATUS: GUID = GUID::from_u128(0x2b84c20e_ad23_4ddf_93db_05ffbd7efca5);
 
 #[derive(Debug, Clone)]
 pub enum SurfaceMessage {
@@ -85,6 +102,8 @@ pub enum SurfaceMessage {
     DisplayChanged,
     PowerChanged,
     PowerResumed,
+    SessionUnlocked,
+    CompositorReset,
     ClipboardChanged,
     TaskbarRecreated,
 }
@@ -248,10 +267,65 @@ struct HostBridge {
     pin_to_bottom: bool,
     taskbar_created_msg: u32,
     shell_hook_msg: u32,
+    display_power_state: Cell<u8>,
     tx: Sender<SurfaceMessage>,
     wake_hwnd: isize,
     hit_state: Option<Rc<RefCell<HitState>>>,
     controller: Option<ICoreWebView2Controller>,
+}
+
+fn is_power_resume_wparam(evt: usize) -> bool {
+    evt == 0x07 || evt == 0x12
+}
+
+fn is_session_resume_event(evt: usize) -> bool {
+    matches!(evt, 0x1 | 0x3 | 0x8)
+}
+
+fn is_display_power_wake(prev: Option<u8>, next: u8) -> bool {
+    next == 1 && matches!(prev, Some(0) | Some(2))
+}
+
+unsafe fn apply_dwm_transparency(hwnd: HWND, reset_frame: bool) {
+    let nc = DWMNCRP_DISABLED.0;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_NCRENDERING_POLICY,
+        &nc as *const _ as *const _,
+        std::mem::size_of_val(&nc) as u32,
+    );
+    let no_border: u32 = 0xFFFF_FFFE;
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_BORDER_COLOR,
+        &no_border as *const _ as *const _,
+        std::mem::size_of_val(&no_border) as u32,
+    );
+    if reset_frame {
+        let zero_margins = MARGINS {
+            cxLeftWidth: 0,
+            cxRightWidth: 0,
+            cyTopHeight: 0,
+            cyBottomHeight: 0,
+        };
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &zero_margins);
+    }
+    let margins = MARGINS {
+        cxLeftWidth: -1,
+        cxRightWidth: -1,
+        cyTopHeight: -1,
+        cyBottomHeight: -1,
+    };
+    let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
+    let empty_rgn = CreateRectRgn(0, 0, -1, -1);
+    let bb = DWM_BLURBEHIND {
+        dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+        fEnable: BOOL(1),
+        hRgnBlur: empty_rgn,
+        fTransitionOnMaximized: BOOL(0),
+    };
+    let _ = DwmEnableBlurBehindWindow(hwnd, &bb);
+    let _ = DeleteObject(empty_rgn);
 }
 
 fn is_allowed_webview_url(uri: &str) -> bool {
@@ -265,6 +339,7 @@ fn is_allowed_webview_url(uri: &str) -> bool {
 /// Chromium features so ALL monitors/surfaces share ONE single Chromium renderer process!
 pub fn create_shared_webview_env(user_data_dir: &Path) -> Result<ICoreWebView2Environment> {
     let _ = std::fs::create_dir_all(user_data_dir);
+    std::env::set_var("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "00000000");
     let data_dir_w = HSTRING::from(user_data_dir.to_string_lossy().as_ref());
 
     let opts = CoreWebView2EnvironmentOptions::default();
@@ -315,6 +390,8 @@ pub struct WebViewOverlaySurface {
     webview: ICoreWebView2,
     hit_state: Rc<RefCell<HitState>>,
     bridge_ptr: *mut HostBridge,
+    wts_registered: bool,
+    power_notify_handles: Vec<HPOWERNOTIFY>,
 }
 
 impl WebViewOverlaySurface {
@@ -407,6 +484,7 @@ impl WebViewOverlaySurface {
             pin_to_bottom: is_desktop_layer,
             taskbar_created_msg: tb_msg,
             shell_hook_msg,
+            display_power_state: Cell::new(u8::MAX),
             tx: tx.clone(),
             wake_hwnd,
             hit_state: None,
@@ -417,12 +495,20 @@ impl WebViewOverlaySurface {
             hwnd: HWND,
             surface_id: usize,
             bridge_ptr: *mut HostBridge,
+            wts_registered: bool,
+            power_notify_handles: Vec<HPOWERNOTIFY>,
             armed: bool,
         }
         impl Drop for PartialHostCleanup {
             fn drop(&mut self) {
                 if self.armed {
                     unsafe {
+                        for h in self.power_notify_handles.drain(..) {
+                            let _ = UnregisterPowerSettingNotification(h);
+                        }
+                        if self.wts_registered {
+                            let _ = WTSUnRegisterSessionNotification(self.hwnd);
+                        }
                         if self.surface_id == 0 {
                             let _ = RemoveClipboardFormatListener(self.hwnd);
                             let _ = DeregisterShellHookWindow(self.hwnd);
@@ -440,6 +526,8 @@ impl WebViewOverlaySurface {
             hwnd,
             surface_id,
             bridge_ptr,
+            wts_registered: false,
+            power_notify_handles: Vec::new(),
             armed: true,
         };
         unsafe {
@@ -448,6 +536,20 @@ impl WebViewOverlaySurface {
                 // Zero-polling OS clipboard change notifications (WM_CLIPBOARDUPDATE) & HSHELL_FLASH!
                 let _ = AddClipboardFormatListener(hwnd);
                 let _ = RegisterShellHookWindow(hwnd);
+                if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION).is_ok() {
+                    cleanup_guard.wts_registered = true;
+                }
+                for guid in [&GUID_CONSOLE_DISPLAY_STATE, &GUID_SESSION_DISPLAY_STATUS] {
+                    if let Ok(h) = RegisterPowerSettingNotification(
+                        HANDLE(hwnd.0),
+                        guid,
+                        DEVICE_NOTIFY_WINDOW_HANDLE,
+                    ) {
+                        if !h.is_invalid() {
+                            cleanup_guard.power_notify_handles.push(h);
+                        }
+                    }
+                }
             }
         }
 
@@ -792,6 +894,8 @@ impl WebViewOverlaySurface {
             }
 
             cleanup_guard.armed = false;
+            let wts_registered = cleanup_guard.wts_registered;
+            let power_notify_handles = std::mem::take(&mut cleanup_guard.power_notify_handles);
             Ok(Self {
                 surface_id,
                 monitor_id,
@@ -806,6 +910,8 @@ impl WebViewOverlaySurface {
                 webview,
                 hit_state,
                 bridge_ptr,
+                wts_registered,
+                power_notify_handles,
             })
         }
     }
@@ -824,9 +930,31 @@ impl WebViewOverlaySurface {
         }
     }
 
+    fn reapply_transparent_bg(&self, pulse_alpha: bool) {
+        unsafe {
+            if let Ok(ctrl2) = self.controller.cast::<ICoreWebView2Controller2>() {
+                if pulse_alpha {
+                    let _ = ctrl2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                        A: 255,
+                        R: 0,
+                        G: 0,
+                        B: 0,
+                    });
+                }
+                let _ = ctrl2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                    A: 0,
+                    R: 0,
+                    G: 0,
+                    B: 0,
+                });
+            }
+        }
+    }
+
     pub fn set_bounds_px(&mut self, new_bounds: PhysicalRect, dpi_scale: f32) {
         let scale = dpi_scale.max(1.0);
-        if self.bounds_px == new_bounds && (self.dpi_scale - scale).abs() < 0.01 {
+        let dpi_changed = (self.dpi_scale - scale).abs() >= 0.01;
+        if self.bounds_px == new_bounds && !dpi_changed {
             return;
         }
         self.bounds_px = new_bounds;
@@ -846,6 +974,10 @@ impl WebViewOverlaySurface {
                 new_bounds.height.max(4),
                 SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
+            if dpi_changed {
+                apply_dwm_transparency(self.hwnd, true);
+                self.reapply_transparent_bg(false);
+            }
             let rc = RECT {
                 left: 0,
                 top: 0,
@@ -942,6 +1074,8 @@ impl WebViewOverlaySurface {
             if suppressed {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
             } else {
+                apply_dwm_transparency(self.hwnd, false);
+                self.reapply_transparent_bg(false);
                 let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
                 let _ = SetWindowPos(
                     self.hwnd,
@@ -1057,25 +1191,58 @@ impl WebViewOverlaySurface {
         self.hit_state.borrow().force_interactive
     }
 
-    /// Forces immediate `SetWindowRgn` recomputation + Z-order restore + DOM layout sync (e.g. after monitor hot-plug or sleep resume).
-    pub fn force_resync_region(&mut self) {
+    /// Rebuilds DWM glass frame, Chromium transparent background, WebView2 composition tree,
+    /// `SetWindowRgn` clip shape, and Z-order after sleep/resume, unlock, DWM reset, or DPI change.
+    pub fn repair_transparency_and_compositor(&mut self) {
+        unsafe {
+            apply_dwm_transparency(self.hwnd, true);
+        }
+        self.reapply_transparent_bg(true);
+
         if !self.suppressed_fullscreen {
             let z_after = if self.is_desktop_layer && !self.desktop_elevated {
                 HWND_BOTTOM
             } else {
                 HWND_TOPMOST
             };
+            let w = self.bounds_px.width.max(4);
+            let h = self.bounds_px.height.max(4);
+            let interactive = self.is_interactive();
             unsafe {
                 let _ = SetWindowPos(
                     self.hwnd,
                     z_after,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    self.bounds_px.x,
+                    self.bounds_px.y,
+                    w,
+                    h,
+                    SWP_NOACTIVATE | SWP_FRAMECHANGED,
                 );
+                if !interactive {
+                    let _ = self.controller.SetIsVisible(false);
+                    let _ = self.controller.SetIsVisible(true);
+                }
+                let nudge_rc = RECT {
+                    left: 0,
+                    top: 0,
+                    right: w,
+                    bottom: (h - 1).max(4),
+                };
+                let full_rc = RECT {
+                    left: 0,
+                    top: 0,
+                    right: w,
+                    bottom: h,
+                };
+                let _ = self.controller.SetBounds(nudge_rc);
+                let _ = self.controller.SetBounds(full_rc);
                 let _ = self.controller.NotifyParentWindowPositionChanged();
+                let _ = RedrawWindow(
+                    self.hwnd,
+                    None,
+                    None,
+                    RDW_INVALIDATE | RDW_UPDATENOW | RDW_FRAME | RDW_ALLCHILDREN,
+                );
             }
         }
         {
@@ -1084,6 +1251,11 @@ impl WebViewOverlaySurface {
             hs.sync_rgn(self.hwnd);
         }
         self.post_json(r#"{"type":"syncLayout"}"#);
+    }
+
+    /// Forces immediate `SetWindowRgn` recomputation + Z-order restore + DOM layout sync (e.g. after monitor hot-plug or sleep resume).
+    pub fn force_resync_region(&mut self) {
+        self.repair_transparency_and_compositor();
     }
 
     fn set_allow_activate(&self, allow: bool) {
@@ -1119,6 +1291,12 @@ impl WebViewOverlaySurface {
 impl Drop for WebViewOverlaySurface {
     fn drop(&mut self) {
         unsafe {
+            for h in self.power_notify_handles.drain(..) {
+                let _ = UnregisterPowerSettingNotification(h);
+            }
+            if self.wts_registered {
+                let _ = WTSUnRegisterSessionNotification(self.hwnd);
+            }
             if self.surface_id == 0 {
                 let _ = DeregisterShellHookWindow(self.hwnd);
                 let _ = RemoveClipboardFormatListener(self.hwnd);
@@ -1156,7 +1334,7 @@ fn create_transparent_host_hwnd(bounds_px: PhysicalRect, is_desktop_layer: bool)
             ex_style,
             cls,
             w!("Project Aurora"),
-            WS_POPUP,
+            WS_POPUP | WS_CLIPCHILDREN,
             bounds_px.x,
             bounds_px.y,
             bounds_px.width.max(4),
@@ -1168,36 +1346,7 @@ fn create_transparent_host_hwnd(bounds_px: PhysicalRect, is_desktop_layer: bool)
         )?;
 
         // Exact DWM per-pixel transparency (zero border, zero white flash, crisp CSS alpha!)
-        let nc = DWMNCRP_DISABLED.0;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_NCRENDERING_POLICY,
-            &nc as *const _ as *const _,
-            std::mem::size_of_val(&nc) as u32,
-        );
-        let no_border: u32 = 0xFFFF_FFFE;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_BORDER_COLOR,
-            &no_border as *const _ as *const _,
-            std::mem::size_of_val(&no_border) as u32,
-        );
-        let margins = MARGINS {
-            cxLeftWidth: -1,
-            cxRightWidth: -1,
-            cyTopHeight: -1,
-            cyBottomHeight: -1,
-        };
-        let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
-        let empty_rgn = CreateRectRgn(0, 0, -1, -1);
-        let bb = DWM_BLURBEHIND {
-            dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
-            fEnable: BOOL(1),
-            hRgnBlur: empty_rgn,
-            fTransitionOnMaximized: BOOL(0),
-        };
-        let _ = DwmEnableBlurBehindWindow(hwnd, &bb);
-        let _ = DeleteObject(empty_rgn);
+        apply_dwm_transparency(hwnd, false);
 
         Ok(hwnd)
     }
@@ -1235,6 +1384,27 @@ unsafe extern "system" fn host_wnd_proc(
         match msg {
             WM_AURORA_WAKE => return LRESULT(0),
             WM_ERASEBKGND => return LRESULT(1),
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                if !hdc.is_invalid() {
+                    let _ = FillRect(hdc, &ps.rcPaint, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+                }
+                let _ = EndPaint(hwnd, &ps);
+                return LRESULT(0);
+            }
+            WM_DWMCOMPOSITIONCHANGED | WM_THEMECHANGED => {
+                apply_dwm_transparency(hwnd, true);
+                let _ = bridge.tx.try_send(SurfaceMessage::CompositorReset);
+                post_wake_ui(bridge.wake_hwnd);
+            }
+            WM_WTSSESSION_CHANGE => {
+                if is_session_resume_event(wparam.0) {
+                    apply_dwm_transparency(hwnd, true);
+                    let _ = bridge.tx.try_send(SurfaceMessage::SessionUnlocked);
+                    post_wake_ui(bridge.wake_hwnd);
+                }
+            }
             WM_WINDOWPOSCHANGING => {
                 if bridge.pin_to_bottom && lparam.0 != 0 {
                     let wp = &mut *(lparam.0 as *mut WINDOWPOS);
@@ -1281,6 +1451,7 @@ unsafe extern "system" fn host_wnd_proc(
                         h,
                         SWP_NOZORDER | SWP_NOACTIVATE,
                     );
+                    apply_dwm_transparency(hwnd, true);
                     if let Some(ref ctrl) = bridge.controller {
                         let rc = RECT { left: 0, top: 0, right: w, bottom: h };
                         let _ = ctrl.SetBounds(rc);
@@ -1316,9 +1487,29 @@ unsafe extern "system" fn host_wnd_proc(
                 if evt == 0x0A /* PBT_APMPOWERSTATUSCHANGE */ {
                     let _ = bridge.tx.try_send(SurfaceMessage::PowerChanged);
                     post_wake_ui(bridge.wake_hwnd);
-                } else if evt == 0x07 /* PBT_APMRESUMESUSPEND */ || evt == 0x12 /* PBT_APMRESUMEAUTOMATIC */ {
+                } else if is_power_resume_wparam(evt) {
+                    apply_dwm_transparency(hwnd, true);
                     let _ = bridge.tx.try_send(SurfaceMessage::PowerResumed);
                     post_wake_ui(bridge.wake_hwnd);
+                } else if evt == PBT_POWERSETTINGCHANGE && lparam.0 != 0 {
+                    let pbs = &*(lparam.0 as *const POWERBROADCAST_SETTING);
+                    if pbs.DataLength >= 1
+                        && (pbs.PowerSetting == GUID_CONSOLE_DISPLAY_STATE
+                            || pbs.PowerSetting == GUID_SESSION_DISPLAY_STATUS)
+                    {
+                        let next = pbs.Data[0];
+                        let prev_raw = bridge.display_power_state.replace(next);
+                        let prev = if prev_raw == u8::MAX {
+                            None
+                        } else {
+                            Some(prev_raw)
+                        };
+                        if is_display_power_wake(prev, next) {
+                            apply_dwm_transparency(hwnd, true);
+                            let _ = bridge.tx.try_send(SurfaceMessage::PowerResumed);
+                            post_wake_ui(bridge.wake_hwnd);
+                        }
+                    }
                 }
             }
             _ => {}
@@ -1416,5 +1607,27 @@ mod tests {
         assert_eq!(hs.compute_target_rgn(), RgnState::Empty);
         hs.full_canvas = true;
         assert_eq!(hs.compute_target_rgn(), RgnState::FullCanvas);
+    }
+
+    #[test]
+    fn display_power_wake_ignores_initial_registration_and_requires_off_or_dim_to_on() {
+        assert!(!is_display_power_wake(None, 1));
+        assert!(!is_display_power_wake(Some(1), 1));
+        assert!(!is_display_power_wake(Some(1), 0));
+        assert!(!is_display_power_wake(Some(1), 2));
+        assert!(is_display_power_wake(Some(0), 1));
+        assert!(is_display_power_wake(Some(2), 1));
+    }
+
+    #[test]
+    fn session_and_power_resume_predicates_match_expected_win32_events() {
+        assert!(is_power_resume_wparam(0x07));
+        assert!(is_power_resume_wparam(0x12));
+        assert!(!is_power_resume_wparam(0x0A));
+
+        assert!(is_session_resume_event(0x1));
+        assert!(is_session_resume_event(0x3));
+        assert!(is_session_resume_event(0x8));
+        assert!(!is_session_resume_event(0x7));
     }
 }

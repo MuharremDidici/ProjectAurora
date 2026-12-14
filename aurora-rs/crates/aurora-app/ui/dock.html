@@ -12150,6 +12150,7 @@ window.chrome.webview.addEventListener('message', e => {
         applyDockGeometryAndOffset();
         reportHitRects();
     } else if (msg.type === 'syncLayout') {
+        dockHitRectReporter.reset();
         fitDockZones();
         applyDockGeometryAndOffset();
         reportHitRects();

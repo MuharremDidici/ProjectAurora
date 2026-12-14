@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.3)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.4)'
         required: true
-        default: '8.4.3'
+        default: '8.4.4'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.4.3: Uygulama içi otomatik güncelleyicide GitHub release-assets.githubusercontent.com / github-releases.githubusercontent.com CDN yönlendirmeleri kabul edilir ve GitHub Releases API assets[*].digest SHA-256 doğrulama yedeği eklendi.'
+        default: 'Project Aurora v8.4.4: Uyku/Modern Standby uyanışı, oturum kilit açma, DWM kompozisyon sıfırlaması ve DPI değişimi sonrasında üst Dinamik Ada (Crown), Dock ve Widget yüzeylerinin etrafında kalabilen beyaz opak arka plan hatası giderildi.'
 
 permissions:
   contents: write

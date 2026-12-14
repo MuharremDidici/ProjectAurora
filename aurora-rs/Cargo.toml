@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "8.4.3"
+version = "8.4.4"
 edition = "2021"
 authors = ["Muharrem Didici • Project Aurora"]
 license = "MIT"
@@ -67,6 +67,7 @@ features = [
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_SystemInformation",
     "Win32_System_Power",
+    "Win32_System_RemoteDesktop",
     "Win32_System_Shutdown",
     "Win32_System_Registry",
     "Win32_System_DataExchange",

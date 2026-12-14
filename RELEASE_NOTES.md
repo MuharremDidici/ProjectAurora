@@ -1,5 +1,13 @@
 # Project Aurora — Sürüm Notları
 
+## v8.4.4
+> Summary: Uyku/Modern Standby uyanışı, oturum kilit açma, DWM kompozisyon sıfırlaması ve DPI değişimi sonrasında üst Dinamik Ada (Crown), Dock ve Widget yüzeylerinin etrafında kalabilen beyaz opak arka plan hatası giderildi.
+
+### Uyku Sonrası Şeffaflık & Kompozitör Kurtarma İyileştirmeleri
+- **DWM Cam Çerçeve & GDI Boyama Sertleştirmesi ([webview_host.rs](aurora-rs/crates/aurora-app/src/webview_host.rs)):** `create_shared_webview_env` başlangıcında `WEBVIEW2_DEFAULT_BACKGROUND_COLOR=00000000` tanımlandı; konak pencere `WS_CLIPCHILDREN` ile oluşturuldu, `WM_PAINT` içinde `BLACK_BRUSH` ile alfa-temiz boyama sağlandı ve yeniden kullanılabilir `apply_dwm_transparency` yardımcısı ile DWM sıfırlama/DPI/uyanış sonrası tam cam çerçevesi yeniden uygulanır hale getirildi.
+- **Modern Standby & Oturum Kilit Açma Algılaması ([webview_host.rs](aurora-rs/crates/aurora-app/src/webview_host.rs)):** `WTSRegisterSessionNotification` (`WM_WTSSESSION_CHANGE`: kilit açma/konsol bağlantısı), `RegisterPowerSettingNotification` (`GUID_CONSOLE_DISPLAY_STATE` / `GUID_SESSION_DISPLAY_STATUS` ekran uyanışı) ve `WM_DWMCOMPOSITIONCHANGED` / `WM_THEMECHANGED` olayları yakalanarak Modern Standby ve kilit ekranı dönüşlerinde anlık kurtarma tetiklenir.
+- **WebView2 Kompozitör & Aşamalı Yeniden Senkronizasyon ([webview_host.rs](aurora-rs/crates/aurora-app/src/webview_host.rs), [main.rs](aurora-rs/crates/aurora-app/src/main.rs), [crown.html](aurora-rs/crates/aurora-app/ui/crown.html), [dock.html](aurora-rs/crates/aurora-app/ui/dock.html)):** `repair_transparency_and_compositor` ile `SetDefaultBackgroundColor` alfa yenilemesi, controller görünürlük/sınır tazelemesi ve `SetWindowRgn` senkronizasyonu eklenip uyanış/kilit açma sonrası 650 ms ve 2200 ms aşamalı onarım geçişleri planlandı; `syncLayout` sırasında Crown ve Dock hit-rect tekilleştirme önbellekleri sıfırlanır.
+
 ## v8.4.3
 > Summary: Uygulama içi otomatik güncelleyicide GitHub'ın yeni `release-assets.githubusercontent.com` CDN yönlendirmelerinin reddedilmesine yol açan URL izin listesi düzeltildi ve GitHub Releases API yedeği için `assets[*].digest` SHA-256 çıkarımı eklendi.
 

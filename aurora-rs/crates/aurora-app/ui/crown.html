@@ -7935,6 +7935,7 @@ window.chrome.webview.addEventListener('message', e => {
             renderAll();
         }
     } else if (msg.type === 'syncLayout') {
+        hitRectReporter.reset();
         reportHitRects();
     } else if (msg.type === 'openSettings') {
         openSettingsModal(msg.section || 'appearance');

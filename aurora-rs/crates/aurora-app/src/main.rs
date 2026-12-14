@@ -543,6 +543,12 @@ fn select_widgets_monitor<'a>(
     monitors.first()
 }
 
+fn schedule_compositor_repairs(queue: &mut Vec<Instant>, now: Instant) {
+    queue.clear();
+    queue.push(now + Duration::from_millis(650));
+    queue.push(now + Duration::from_millis(2200));
+}
+
 fn compute_crown_bounds(mon: &LiveMonitorHandle) -> PhysicalRect {
     let b = mon.descriptor.bounds;
     let scale = mon.descriptor.scale_factor().max(1.0);
@@ -927,6 +933,7 @@ fn run_shell_host(
     let mut wv_crash_attempts: u32 = 0;
     let mut wv_crash_window_start = Instant::now();
     let mut pending_wv_recovery: Option<(String, Instant)> = None;
+    let mut pending_compositor_repairs: Vec<Instant> = Vec::new();
     let mut sentinel_marked_healthy = false;
     let mut snap_mon_bounds = primary_mon.descriptor.bounds;
     let mut snap_mon_scale = primary_mon.descriptor.scale_factor() as f32;
@@ -1238,6 +1245,8 @@ fn run_shell_host(
         let mut coalesced_taskbar_recreated = false;
         let mut coalesced_power_change = false;
         let mut coalesced_power_resume = false;
+        let mut coalesced_session_unlock = false;
+        let mut coalesced_compositor_reset = false;
         while let Ok(smsg) = surf_rx.try_recv() {
             match smsg {
                 SurfaceMessage::Diag { surface_id, detail } => {
@@ -1278,6 +1287,7 @@ fn run_shell_host(
                         if let Some(ws) = widgets_surface.as_mut() {
                             ws.force_resync_region();
                         }
+                        schedule_compositor_repairs(&mut pending_compositor_repairs, Instant::now());
                         needs_state_push = true;
                         continue;
                     }
@@ -1563,6 +1573,14 @@ fn run_shell_host(
                     coalesced_power_change = true;
                     coalesced_display_change = true;
                 }
+                SurfaceMessage::SessionUnlocked => {
+                    coalesced_session_unlock = true;
+                    coalesced_power_change = true;
+                    coalesced_display_change = true;
+                }
+                SurfaceMessage::CompositorReset => {
+                    coalesced_compositor_reset = true;
+                }
                 SurfaceMessage::ClipboardChanged => {
                     let _ = bg_tx.try_send(BgCommand::CheckClipboard);
                 }
@@ -1608,6 +1626,25 @@ fn run_shell_host(
             needs_bounds_sync = true;
             needs_state_push = true;
         }
+        if coalesced_power_resume || coalesced_session_unlock || coalesced_compositor_reset {
+            logger.info(
+                "UI",
+                "COMPOSITOR_REPAIR_SCHEDULED",
+                &format!(
+                    "power_resume={coalesced_power_resume} session_unlock={coalesced_session_unlock} dwm_reset={coalesced_compositor_reset}"
+                ),
+            );
+            schedule_compositor_repairs(&mut pending_compositor_repairs, Instant::now());
+            if coalesced_compositor_reset && !coalesced_display_change {
+                crown.repair_transparency_and_compositor();
+                for d in &mut docks {
+                    d.repair_transparency_and_compositor();
+                }
+                if let Some(ws) = widgets_surface.as_mut() {
+                    ws.repair_transparency_and_compositor();
+                }
+            }
+        }
         if coalesced_display_change {
             monitors = enumerate_monitors();
             state.monitors = monitors.iter().map(|m| m.descriptor.clone()).collect();
@@ -1624,11 +1661,46 @@ fn run_shell_host(
             if let Some(ws) = widgets_surface.as_mut() {
                 ws.force_resync_region();
             }
+            schedule_compositor_repairs(&mut pending_compositor_repairs, Instant::now());
             let _ = bg_tx.try_send(BgCommand::RefreshSlowHardware);
             needs_taskbar_sync = true;
             needs_bounds_sync = true;
             catalog_changed = true;
             needs_state_push = true;
+        }
+        {
+            let mut run_compositor_repair_pass = false;
+            let now_inst = Instant::now();
+            while pending_compositor_repairs.first().is_some_and(|&due| now_inst >= due) {
+                pending_compositor_repairs.remove(0);
+                run_compositor_repair_pass = true;
+            }
+            if run_compositor_repair_pass {
+                let fresh_monitors = enumerate_monitors();
+                if !fresh_monitors.is_empty() {
+                    let changed = fresh_monitors.len() != monitors.len()
+                        || fresh_monitors.iter().zip(monitors.iter()).any(|(a, b)| {
+                            !a.descriptor.device_id.eq_ignore_ascii_case(&b.descriptor.device_id)
+                                || a.descriptor.bounds != b.descriptor.bounds
+                                || a.descriptor.work_area != b.descriptor.work_area
+                                || (a.descriptor.scale_factor() - b.descriptor.scale_factor()).abs() >= 0.01
+                        });
+                    if changed {
+                        monitors = fresh_monitors;
+                        state.monitors = monitors.iter().map(|m| m.descriptor.clone()).collect();
+                        primary_mon = monitors[0].clone();
+                        needs_taskbar_sync = true;
+                        needs_bounds_sync = true;
+                    }
+                }
+                crown.repair_transparency_and_compositor();
+                for d in &mut docks {
+                    d.repair_transparency_and_compositor();
+                }
+                if let Some(ws) = widgets_surface.as_mut() {
+                    ws.repair_transparency_and_compositor();
+                }
+            }
         }
         if let Some((reason, due_at)) = pending_wv_recovery.as_ref().map(|(r, t)| (r.clone(), *t)) {
             if Instant::now() >= due_at {
@@ -2931,10 +3003,15 @@ fn run_shell_host(
         if needs_bounds_sync && !monitors.is_empty() {
             primary_mon = monitors[0].clone();
             let p_mon = &monitors[0];
+            let crown_mon_changed = !crown.monitor_id.eq_ignore_ascii_case(&p_mon.descriptor.device_id);
+            crown.monitor_id = p_mon.descriptor.device_id.clone();
             crown.set_bounds_px(
                 compute_crown_bounds(p_mon),
                 p_mon.descriptor.scale_factor() as f32,
             );
+            if crown_mon_changed {
+                crown.repair_transparency_and_compositor();
+            }
             let edge = state.prefs.effective_dock_edge();
             let tb_hidden = effective_tb_hidden(&appbar, &state);
             if docks.len() != monitors.len() {
@@ -3203,6 +3280,10 @@ fn run_shell_host(
             wait_ms = wait_ms.min(rem.clamp(10, 80));
         }
         if let Some((_, due)) = pending_wv_recovery {
+            let rem = due.saturating_duration_since(Instant::now()).as_millis() as u32;
+            wait_ms = wait_ms.min(rem.clamp(10, 500));
+        }
+        if let Some(&due) = pending_compositor_repairs.first() {
             let rem = due.saturating_duration_since(Instant::now()).as_millis() as u32;
             wait_ms = wait_ms.min(rem.clamp(10, 500));
         }
@@ -4008,5 +4089,21 @@ mod tests {
 
         let bat_drop = SystemMetricsSnapshot { battery_percent: 79, ..base.clone() };
         assert!(should_push_metrics(Some(&base), &bat_drop, Duration::from_millis(1500)));
+    }
+
+    #[test]
+    fn compositor_repair_schedule_coalesces_bursts_into_two_ordered_passes() {
+        let t0 = Instant::now();
+        let mut q = Vec::new();
+        schedule_compositor_repairs(&mut q, t0);
+        assert_eq!(q.len(), 2);
+        assert_eq!(q[0], t0 + Duration::from_millis(650));
+        assert_eq!(q[1], t0 + Duration::from_millis(2200));
+
+        let t1 = t0 + Duration::from_millis(200);
+        schedule_compositor_repairs(&mut q, t1);
+        assert_eq!(q.len(), 2);
+        assert_eq!(q[0], t1 + Duration::from_millis(650));
+        assert_eq!(q[1], t1 + Duration::from_millis(2200));
     }
 }
