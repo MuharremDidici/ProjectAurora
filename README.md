@@ -35,6 +35,8 @@
 
 ## v8.4 Başlıca Yetenekler
 
+- **Klavye Düzeni Dock Widget'ı (`v8.4.5`):**
+  - Alt Dock için TSF (`ITfInputProcessorProfileMgr`) + Win32 tabanlı `keyboard-layout` micro-widget'ı eklendi; Türkçe Q (`TRQ`), Türkçe F (`TRF`), English (`ENG`) ve yüklü tüm Windows klavyeleri arasında tek tık, ikili geçiş (`split`), fare tekerleği ve açılır seçiciyle anında geçiş yapılabilir.
 - **Uyku & Kilit Açma Sonrası Şeffaflık Kurtarma (`v8.4.4`):**
   - Uyku/Modern Standby uyanışı (`GUID_CONSOLE_DISPLAY_STATE` / `GUID_SESSION_DISPLAY_STATUS`), oturum kilit açma (`WM_WTSSESSION_CHANGE`), `WM_DWMCOMPOSITIONCHANGED` ve DPI değişimlerinde DWM cam çerçevesi + WebView2 `DefaultBackgroundColor` şeffaflığı ve `SetWindowRgn` bölgesi aşamalı olarak onarılarak üst Dinamik Ada (Crown) etrafında beyaz opak çerçeve kalması önlendi.
 - **Uygulama İçi Otomatik Güncelleyici CDN Desteği (`v8.4.3`):**
@@ -83,7 +85,7 @@
   - **Gerçek Windows 11 Sistem Tepsisi (`NotifyIconSettings`):** Arka plan tepsi uygulamaları gerçek ikonlarıyla listelenir; tıklandığında önce açık pencereye odaklanır, yoksa AUMID/EXE başlatır.
 - **19 Masaüstü Widget Türü & 15 4-Bölgeli Sürükle-Bırak Dock Widget'ı:**
   - `HWND_BOTTOM` arka plan widget motoru (19 küratörlü widget türü: `Saat`, `Medya Stüdyo`, `Hava Durumu (Open-Meteo şehir arama)`, `Pil & BT Çoklu Halka`, `Sistem Kokpiti`, `Uygulama Ses Mikseri`, `Masaüstü Pano & Dosya`, `Günlük Özet`, `Etkileşimli Aylık Takvim`, `Hızlı Not`, `Görev Listesi`, `Odak Zamanlayıcı`, `Hızlı Başlatıcı`, `Piyasa & Döviz`, `Widget Başına Geri Sayım`, `Sanat Fotoğraf Çerçevesi`, `Odak Aktivite Halkaları`, `Yerel AI Monitör`, `Dürüst 3 Katmanlı AI Kota (API / CLI Log / Sayaç, DPAPI şifreli)` — çoklu monitör masaüstü widget monitör seçicisi ve boş masaüstünde `%100` tıklama geçirgenliği).
-  - Yatay ve **dikey (`Sol` / `Sağ`) Dock** üzerinde `En Sol / Uyg. Solu / Uyg. Sağ / En Sağ` bölgelerine sürüklenebilen 15 Dock widget'ı (canlı `GetIfTable2` ağ Mbps hızı dahil) + 4 çoklu pencere dallanma stili (`Dendritic Küre`, `3D Yelpaze`, `Win11 Kartlar`, `Prism Arc`).
+  - Yatay ve **dikey (`Sol` / `Sağ`) Dock** üzerinde `En Sol / Uyg. Solu / Uyg. Sağ / En Sağ` bölgelerine sürüklenebilen 16 Dock widget'ı (canlı `GetIfTable2` ağ Mbps hızı ve anlık klavye düzeni dahil) + 4 çoklu pencere dallanma stili (`Dendritic Küre`, `3D Yelpaze`, `Win11 Kartlar`, `Prism Arc`).
 - **14 Küratörlü WCAG AA+/AAA Tema + Kesin Kontrast Mürekkep Seçimi:** Eski tema kimlikleri için geriye dönük uyumlu takma ad desteği, `pick_readable_ink` ile kesin WCAG kontrast seçimi, 2D HSV canlı özelleştirici ve duvar kağıdı vurgu rengi uyarlaması.
 - **Endüstriyel Odak & Tek Tık Dış Kapanma (`v7.2.0`):**
   - `Alt+Tab` sırasında `VK_MENU` koruması ve senkron `ShowWindow` blokajı olmadan anında odak geçişi; tam ekran video algılamasında `XamlExplorerHostIslandWindow` / `MultitaskingViewFrame` istisnası.
@@ -140,10 +142,10 @@
 
 ## Tek Tık Kurulum & Otomatik Yükseltme (Windows 11 x64 — ~3.7 MB)
 
-1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.4.4-x64.exe`** dosyasını indirin.
+1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.4.5-x64.exe`** dosyasını indirin.
 2. Çift tıklayıp **"Kurulumu Başlat"** butonuna basın — **Yönetici izni (UAC) veya .NET kurulumu gerekmez** (~2 saniyede kurulur).
 3. **Eski Sürümlerden (`v2.x` .NET ve `v3.x+` Rust) Yükseltme:**
-   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.4.4`'ü SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
+   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.4.5`'i SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
    - `%LOCALAPPDATA%\ProjectAurora\data\` içindeki tüm ayarlarınız, sabit uygulamalarınız, widget yerleşiminiz, pano kasası ve ajandanız **%100 korunur**.
 
 ---
@@ -152,7 +154,7 @@
 
 ```text
 aurora-rs/ (6 Crate — Rust Stable + Win32 Native + Direct2D/DirectComposition + Shared WebView2)
-├── crates/aurora-core/      # 21 kabuk mimarisi, 8 ada stili, 14 WCAG AA+/AAA tema + aliaslar, 19 masaüstü / 15 dock widget modeli, WorkArea fiziği, omni calc/DST/fuzzy
+├── crates/aurora-core/      # 21 kabuk mimarisi, 8 ada stili, 14 WCAG AA+/AAA tema + aliaslar, 19 masaüstü / 16 dock widget modeli, WorkArea fiziği, omni calc/DST/fuzzy
 ├── crates/aurora-storage/   # Atomik JSON, havuzlu WAL SQLite (aurora.db, clipboard_vault.db), ön-doğrulamalı HTTPS + SHA-256 güncelleyici
 ├── crates/aurora-render/    # Direct3D 11 / Direct2D 1.3 / DirectComposition motoru (OCR/GIF/Snap + ikon çıkarımı + aurora-setup)
 ├── crates/aurora-win32/     # Native AppBar (TaskbarCreated), CoreAudio, BrightnessController RAII Arc, Live BT, GSMTC, NotifyIconSettings, GetIfTable2 Mbps, DPAPI AI kota, pano gizliliği
@@ -170,7 +172,7 @@ cargo clippy --manifest-path .\aurora-rs\Cargo.toml --workspace --all-targets --
 cargo test --manifest-path .\aurora-rs\Cargo.toml --workspace
 
 # Tek dosya zstd-19 kurulum paketi ve SHA-256 manifesti (dist/)
-.\Build-Installer.ps1 -Version "8.4.4"
+.\Build-Installer.ps1 -Version "8.4.5"
 ```
 
 Diğer belgeler: [Sürüm Notları](RELEASE_NOTES.md) · [Mimari Özeti](docs/Architecture/Architecture_Overview.md) · [Kurulum & Dağıtım](docs/Product/Tek_Tik_Kurulum_ve_Dagitim_Kilavuzu.md) · [Kod İmzalama](docs/Kod-Imzalama-ve-Dagitim.md) · [Görev Çubuğu Kurtarma](docs/QA/Native_Taskbar_Recovery_Guide.md) · [ADR-013 Saf Rust](docs/ADR/ADR-013-Pure-Rust-Hybrid-Shell-Evolution.md)

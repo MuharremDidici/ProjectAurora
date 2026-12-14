@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use aurora_core::{
     built_in_themes, contrast_ratio, default_dock_widgets, default_starter_widgets,
@@ -10,11 +11,11 @@ use aurora_core::{
     AiProviderQuotaSnapshot, AppWindowEntry, AudioStateSnapshot, BackgroundTrayApp,
     BluetoothBatteryDevice, ClipboardVaultEntry, ColorMode, CountdownConfig, DesktopWidgetInstance,
     DiskUsageEntry, DockAppGroup, DockWidgetConfig, ExternalMonitorBrightness, InstalledAppEntry,
-    LanQrShareInfo, LocalAiStatusSnapshot, MarketSnapshot, MediaSessionSnapshot,
-    MonitorDescriptor, PhysicalRect, PinnedShortcut, PrivacySnapshot, ReleaseManifest,
-    ShellRuntimePreferences, SnipMode, SystemMetricsSnapshot, SystemToastNotification,
-    ThemeColorCustomization, ThemeTokens, TodoItem, WeatherSnapshot, WorkspaceProfile,
-    AURORA_VERSION,
+    KeyboardLayoutInfo, LanQrShareInfo, LocalAiStatusSnapshot, MarketSnapshot,
+    MediaSessionSnapshot, MonitorDescriptor, PhysicalRect, PinnedShortcut, PrivacySnapshot,
+    ReleaseManifest, ShellRuntimePreferences, SnipMode, SystemMetricsSnapshot,
+    SystemToastNotification, ThemeColorCustomization, ThemeTokens, TodoItem, WeatherSnapshot,
+    WorkspaceProfile, AURORA_VERSION,
 };
 use aurora_storage::{
     AuroraBackupBundle, AuroraDb, AuxiliaryStateStore, ClipboardVaultDb, PrivacySafeLogger,
@@ -22,14 +23,14 @@ use aurora_storage::{
 };
 use aurora_win32::{
     activate_notification, activate_or_toggle_window, arrange_window, close_window,
-    compute_next_volume_step, create_virtual_desktop, cycle_keyboard_layout,
+    compute_next_volume_step, create_virtual_desktop, cycle_keyboard_layout_delta,
     effective_dock_folders, enumerate_monitors, extract_title_progress_percent, focus_window,
     format_size, friendly_folder_name, is_safe_external_uri, is_startup_enabled, is_window_topmost,
-    is_windows_apps_sandbox_path, launch_target, launch_target_with_args, lock_workstation,
-    minimize_window, open_recycle_bin, open_task_view, open_windows_notification_center,
-    render_qr_svg, repair_corrupted_windows_path, reveal_local_path, run_quick_shell_command,
-    save_ai_api_key, seek_media_position_secs, send_ctrl_v_paste, send_media_command,
-    set_alt_drag_enabled, set_awake_keep_alive, set_clipboard_text, set_snap_zones_enabled,
+    is_windows_apps_sandbox_path, launch_target, launch_target_with_args, list_keyboard_layouts,
+    lock_workstation, minimize_window, open_recycle_bin, open_task_view,
+    open_windows_notification_center, render_qr_svg, repair_corrupted_windows_path,
+    reveal_local_path, run_quick_shell_command, save_ai_api_key, seek_media_position_secs,
+    select_keyboard_layout_by_hkl, send_ctrl_v_paste, send_media_command, set_alt_drag_enabled, set_awake_keep_alive, set_clipboard_text, set_snap_zones_enabled,
     set_startup_enabled, sleep_system, switch_virtual_desktop_to_index, terminate_user_process_safe,
     terminate_user_process_with_path, toggle_always_on_top, trigger_power_command,
     turn_off_monitors, zip_shelf_files, AppWpnBadge, AppWpnPresence, CoreAudioController,
@@ -257,6 +258,9 @@ pub struct RuntimeState {
     pub gif_elapsed_secs: u32,
     pub keyboard_code: String,
     pub keyboard_name: String,
+    pub keyboard_hkl: String,
+    pub keyboard_layouts: Vec<KeyboardLayoutInfo>,
+    pub keyboard_switch_grace_until: Option<Instant>,
     pub virtual_desktop_index: i32,
     pub virtual_desktop_count: i32,
     pub latest_update: Option<ReleaseManifest>,
@@ -394,8 +398,11 @@ impl RuntimeState {
             focus_preset_mins: 25,
             gif_recording: false,
             gif_elapsed_secs: 0,
-            keyboard_code: "TR".into(),
+            keyboard_code: "TRQ".into(),
             keyboard_name: "Türkçe Q".into(),
+            keyboard_hkl: "041F041F".into(),
+            keyboard_layouts: Vec::new(),
+            keyboard_switch_grace_until: None,
             virtual_desktop_index: 1,
             virtual_desktop_count: 2,
             latest_update: None,
@@ -1019,6 +1026,15 @@ impl RuntimeState {
         }
     }
 
+    pub fn build_keyboard_dto(&self) -> Value {
+        json!({
+            "code": self.keyboard_code,
+            "name": self.keyboard_name,
+            "hklHex": self.keyboard_hkl,
+            "layouts": self.keyboard_layouts,
+        })
+    }
+
     fn build_battery_dto(&self) -> Value {
         json!({
             "present": self.metrics.battery_present,
@@ -1455,6 +1471,7 @@ impl RuntimeState {
             "isPrimary": is_primary,
             "clock": clock_str,
             "shortDate": short_date,
+            "keyboard": self.build_keyboard_dto(),
             "showClockSeconds": self.prefs.show_clock_seconds,
             "dockAutoHide": mode == "AutoHide",
             "dockMode": mode,
@@ -1635,6 +1652,7 @@ impl RuntimeState {
             "cornerRadiusPreset": self.prefs.effective_corner_radius_preset(),
             "clock": clock_str,
             "shortDate": short_date,
+            "keyboard": self.build_keyboard_dto(),
             "showClockSeconds": self.prefs.show_clock_seconds,
             "media": media_dto,
             "battery": self.build_battery_dto(),
@@ -1966,7 +1984,7 @@ impl RuntimeState {
             "monitorCount": mon_count,
             "clock": clock_str,
             "shortDate": short_date,
-            "keyboard": { "code": self.keyboard_code, "name": self.keyboard_name },
+            "keyboard": self.build_keyboard_dto(),
             "virtualDesktop": {
                 "index": self.virtual_desktop_index,
                 "count": self.virtual_desktop_count,
@@ -5186,9 +5204,33 @@ pub fn handle_bridge_action(
             *env.needs_state_push = true;
         }
         "cycleKeyboard" => {
-            let (c, n) = cycle_keyboard_layout(env.state.last_external_hwnd);
-            env.state.keyboard_code = c;
-            env.state.keyboard_name = n;
+            let delta = i64_prop(msg, "delta", 1) as i32;
+            let info = cycle_keyboard_layout_delta(
+                env.state.last_external_hwnd,
+                if delta == 0 { 1 } else { delta },
+            );
+            env.state.keyboard_code = info.code;
+            env.state.keyboard_name = info.name;
+            env.state.keyboard_hkl = info.hkl_hex;
+            env.state.keyboard_layouts = list_keyboard_layouts();
+            env.state.keyboard_switch_grace_until =
+                Some(Instant::now() + Duration::from_millis(450));
+            *env.needs_state_push = true;
+        }
+        "selectKeyboardLayout" => {
+            let hkl_hex = str_prop(msg, "hklHex");
+            if let Some(info) = select_keyboard_layout_by_hkl(env.state.last_external_hwnd, hkl_hex) {
+                env.state.keyboard_code = info.code;
+                env.state.keyboard_name = info.name;
+                env.state.keyboard_hkl = info.hkl_hex;
+                env.state.keyboard_layouts = list_keyboard_layouts();
+                env.state.keyboard_switch_grace_until =
+                    Some(Instant::now() + Duration::from_millis(450));
+                *env.needs_state_push = true;
+            }
+        }
+        "refreshKeyboardLayouts" => {
+            env.state.keyboard_layouts = list_keyboard_layouts();
             *env.needs_state_push = true;
         }
         "switchVirtualDesktopDelta" => {
@@ -6567,6 +6609,14 @@ mod tests {
         assert!(p["themes"].is_array());
         assert_eq!(p["focus"]["totalSeconds"], 1500);
         assert_eq!(p["focus"]["durationSecs"], 1500);
+        assert_eq!(p["keyboard"]["code"], "TRQ");
+        assert_eq!(p["keyboard"]["hklHex"], "041F041F");
+        assert!(p["keyboard"]["layouts"].is_array());
+        assert!(p["dockWidgets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["kind"] == "keyboard-layout"));
     }
 
     #[test]

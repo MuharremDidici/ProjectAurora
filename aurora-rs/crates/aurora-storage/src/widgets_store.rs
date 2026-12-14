@@ -70,7 +70,7 @@ impl WidgetsLayoutStore {
                 doc.ai_configs.push(def);
             }
         }
-        // Ensure all 15 Pro bottom Dock micro-widgets exist and run one-time v2 polish migration
+        // Ensure all 16 Pro bottom Dock micro-widgets exist and run one-time v2 polish migration
         let mut upgraded = false;
         if doc.dock_widgets_schema_ver < CURRENT_DOCK_WIDGETS_SCHEMA_VER {
             doc.dock_widgets_schema_ver = CURRENT_DOCK_WIDGETS_SCHEMA_VER;
@@ -277,7 +277,7 @@ mod tests {
         let initial = store.load();
         assert_eq!(initial.widgets.len(), 2, "First run should seed 2 starter widgets");
         assert_eq!(initial.ai_configs.len(), 3, "All 3 AI providers (openai/gemini/claude) present");
-        assert_eq!(initial.dock_widgets.len(), 15, "All 15 Pro bottom Dock micro-widgets seeded");
+        assert_eq!(initial.dock_widgets.len(), 16, "All 16 Pro bottom Dock micro-widgets seeded");
         assert_eq!(initial.dock_widgets_schema_ver, CURRENT_DOCK_WIDGETS_SCHEMA_VER);
 
         let mut modified = initial.clone();

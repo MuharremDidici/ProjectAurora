@@ -37,9 +37,10 @@ use aurora_win32::{
     enumerate_monitors, enumerate_open_windows, extract_icon_png_base64,
     extract_shell_path_icon_base64, extract_wallpaper_accent_colors, fetch_live_weather,
     fetch_market_snapshot, force_foreground_window, format_size, friendly_folder_name,
-    get_clipboard_text, get_foreground_hwnd, get_keyboard_layout_code,
+    get_active_keyboard_layout, get_clipboard_text, get_foreground_hwnd,
     is_point_inside_window_or_owned, is_startup_enabled, is_window_owned_by,
-    launch_target_with_args, pick_file_dialog, pick_folder_dialog, post_wake_ui,
+    launch_target_with_args, list_keyboard_layouts, pick_file_dialog, pick_folder_dialog,
+    post_wake_ui,
     query_ai_quota_snapshots, query_background_tray_apps, query_bluetooth_batteries,
     query_disk_usages, query_local_ai_status, query_media_session, query_privacy_snapshot,
     query_process_image, read_folder_stack_entries_full, recognize_screen_region_ocr,
@@ -770,6 +771,11 @@ fn run_shell_host(
     let mut audio = CoreAudioController::new();
     // Sample real laptop battery & AC power immediately so Frame 1 shows exact % (never stale 100%)
     state.metrics = MetricsSampler::new().sample(false);
+    let init_kb = get_active_keyboard_layout(0);
+    state.keyboard_code = init_kb.code;
+    state.keyboard_name = init_kb.name;
+    state.keyboard_hkl = init_kb.hkl_hex;
+    state.keyboard_layouts = list_keyboard_layouts();
     let brightness = Arc::new(BrightnessController::new());
     let mut qr_server = LanQrShareServer::new();
     let mut dwm_preview = DwmLivePreviewWindow::create();
@@ -2770,11 +2776,20 @@ fn run_shell_host(
             } else {
                 get_foreground_hwnd()
             };
-            let (kb_code, kb_name) = get_keyboard_layout_code(fg);
-            if kb_code != state.keyboard_code {
-                state.keyboard_code = kb_code;
-                state.keyboard_name = kb_name;
+            let in_kb_grace = state
+                .keyboard_switch_grace_until
+                .is_some_and(|u| Instant::now() < u);
+            let kb = get_active_keyboard_layout(fg);
+            if !in_kb_grace
+                && (kb.hkl_hex != state.keyboard_hkl || kb.code != state.keyboard_code)
+            {
+                state.keyboard_code = kb.code;
+                state.keyboard_name = kb.name;
+                state.keyboard_hkl = kb.hkl_hex;
+                state.keyboard_layouts = list_keyboard_layouts();
                 needs_state_push = true;
+            } else if state.keyboard_layouts.is_empty() {
+                state.keyboard_layouts = list_keyboard_layouts();
             }
 
             let was_any_fs = !state.fullscreen_monitors.is_empty();

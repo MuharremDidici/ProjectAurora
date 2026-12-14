@@ -1,5 +1,13 @@
 # Project Aurora — Sürüm Notları
 
+## v8.4.5
+> Summary: Alt Dock için yeni Klavye Düzeni (`keyboard-layout`) micro-widget'ı ve TSF + Win32 tabanlı anlık klavye değiştirme motoru eklendi (Türkçe Q/F, İngilizce US/UK ve tüm yüklü Windows klavyeleri için 4 görünüm varyantı, tekerlek geçişi ve açılır seçici).
+
+### Klavye Düzeni Dock Widget'ı & TSF/Win32 Motoru
+- **TSF + Win32 Anlık Değiştirme Motoru ([privacy_and_metrics.rs](aurora-rs/crates/aurora-win32/src/privacy_and_metrics.rs)):** `describe_keyboard_hkl`, `list_keyboard_layouts`, `get_active_keyboard_layout`, `cycle_keyboard_layout_delta` ve `select_keyboard_layout_by_hkl` ile 64-bit HKL uyumlu Türkçe Q (`TRQ`), Türkçe F (`TRF`), English (`ENG`: US/UK/Intl/Dvorak) ve tüm yüklü diller çözülür; `ITfInputProcessorProfileMgr::ActivateProfile` (`TF_IPPMF_FORSESSION`), `ActivateKeyboardLayout` ve odak/üst pencereye `WM_INPUTLANGCHANGEREQUEST` gönderilerek oturum ve ön plan penceresi anında güncellenir.
+- **Şema & Köprü Desteği ([models.rs](aurora-rs/crates/aurora-core/src/models.rs), [widgets_store.rs](aurora-rs/crates/aurora-storage/src/widgets_store.rs), [bridge.rs](aurora-rs/crates/aurora-app/src/bridge.rs), [main.rs](aurora-rs/crates/aurora-app/src/main.rs)):** `KeyboardLayoutInfo` ve 16. Dock widget türü `"keyboard-layout"` eklendi; `cycleKeyboard`, `selectKeyboardLayout` ve `refreshKeyboardLayouts` köprü aksiyonları ile `450 ms` geçiş koruma penceresi bağlandı.
+- **4 Varyantlı Dock UI, Açılır Seçici & Stüdyo ([dock.html](aurora-rs/crates/aurora-app/ui/dock.html), [crown.html](aurora-rs/crates/aurora-app/ui/crown.html)):** `Kapsül` (`pill`), `İkili Geçiş` (`split`), `Stüdyo 2-Satır` (`studio`) ve `Kompakt` (`compact`) görünümleri, sol/sağ dikey Dock uyumu, fare tekerleği geçişi, tüm yüklü klavyeleri gösteren `#dockKeyboardPop` açılır menüsü ve Ayarlar Stüdyosu girişi eklendi.
+
 ## v8.4.4
 > Summary: Uyku/Modern Standby uyanışı, oturum kilit açma, DWM kompozisyon sıfırlaması ve DPI değişimi sonrasında üst Dinamik Ada (Crown), Dock ve Widget yüzeylerinin etrafında kalabilen beyaz opak arka plan hatası giderildi.
 

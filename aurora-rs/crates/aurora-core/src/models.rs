@@ -769,6 +769,17 @@ pub struct AiProviderQuotaSnapshot {
     pub updated_at_hhmm: String,
 }
 
+/// Live installed Windows keyboard layout descriptor (`HKL` + short badge + friendly name).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyboardLayoutInfo {
+    pub hkl_hex: String,
+    pub code: String,
+    pub lang_code: String,
+    pub variant: String,
+    pub name: String,
+}
+
 /// Modular Pro micro-widget embedded directly inside the bottom Dock (4 zones, free drag-reorder, 0 extra VRAM).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -776,6 +787,7 @@ pub struct DockWidgetConfig {
     pub id: String,
     /// "clock" | "media" | "ai-quota" | "battery" | "weather" | "system" | "network" | "pomodoro"
     /// | "market" | "clipboard" | "volume-slider" | "brightness-slider" | "mic-privacy" | "desktops"
+    /// | "quick-tools" | "keyboard-layout"
     pub kind: String,
     /// Legacy v4.1 compatibility ("left" | "right"); mirrored from `zone`.
     #[serde(default)]
@@ -818,9 +830,10 @@ pub const SUPPORTED_DOCK_WIDGET_KINDS: &[&str] = &[
     "market",
     "clipboard",
     "quick-tools",
+    "keyboard-layout",
 ];
 
-/// Returns `true` if `kind` is one of the 15 supported Dock micro-widget kinds.
+/// Returns `true` if `kind` is one of the 16 supported Dock micro-widget kinds.
 pub fn is_supported_dock_widget_kind(kind: &str) -> bool {
     let k = kind.trim().to_ascii_lowercase();
     SUPPORTED_DOCK_WIDGET_KINDS.contains(&k.as_str())
@@ -870,6 +883,7 @@ impl DockWidgetConfig {
                 "network" => "speed".into(),
                 "market" => "ticker".into(),
                 "clipboard" => "latest".into(),
+                "keyboard-layout" => "pill".into(),
                 _ => "default".into(),
             }
         } else {
@@ -897,7 +911,7 @@ impl DockWidgetConfig {
         let wa_norm = self.wheel_action.trim().to_ascii_lowercase();
         self.wheel_action = if matches!(
             wa_norm.as_str(),
-            "default" | "volume" | "brightness" | "desktop" | "media" | "none"
+            "default" | "volume" | "brightness" | "desktop" | "media" | "keyboard" | "none"
         ) {
             wa_norm
         } else {
@@ -939,6 +953,7 @@ pub fn default_dock_widgets() -> Vec<DockWidgetConfig> {
         mk_dw("dw-pomodoro", "pomodoro", "before-apps", 2, "ring", false),
         mk_dw("dw-market", "market", "after-apps", 3, "ticker", false),
         mk_dw("dw-clipboard", "clipboard", "before-apps", 3, "latest", false),
+        mk_dw("dw-keyboard", "keyboard-layout", "far-right", 3, "pill", false),
     ]
 }
 
@@ -1702,7 +1717,7 @@ mod tests {
     #[test]
     fn widget_id_validation_sanitization_and_curated_migration() {
         assert_eq!(SUPPORTED_DESKTOP_WIDGET_KINDS.len(), 19);
-        assert_eq!(SUPPORTED_DOCK_WIDGET_KINDS.len(), 15);
+        assert_eq!(SUPPORTED_DOCK_WIDGET_KINDS.len(), 16);
 
         assert!(validate_widget_id("w-clock-1"));
         assert!(validate_widget_id("A_Z_09-abc"));
@@ -1722,7 +1737,7 @@ mod tests {
         for dock_kind in [
             "clock", "media", "volume-slider", "brightness-slider", "mic-privacy",
             "desktops", "weather", "ai-quota", "battery", "system", "network",
-            "pomodoro", "market", "clipboard", "quick-tools",
+            "pomodoro", "market", "clipboard", "quick-tools", "keyboard-layout",
         ] {
             assert!(is_supported_dock_widget_kind(dock_kind));
         }
@@ -1879,6 +1894,25 @@ mod tests {
         clk.normalize();
         assert_eq!(clk.variant, "editorial-2line");
         assert!(default_dock_widgets().iter().any(|w| w.kind == "quick-tools"));
+        assert!(default_dock_widgets().iter().any(|w| w.kind == "keyboard-layout"));
+
+        let mut kb = DockWidgetConfig {
+            id: "dw-keyboard".into(),
+            kind: " Keyboard-Layout ".into(),
+            slot: String::new(),
+            zone: "far-right".into(),
+            order: 3,
+            variant: String::new(),
+            size: "normal".into(),
+            style_mode: "clean".into(),
+            wheel_action: " Keyboard ".into(),
+            enabled: true,
+        };
+        kb.normalize();
+        assert!(kb.is_supported_kind());
+        assert_eq!(kb.kind, "keyboard-layout");
+        assert_eq!(kb.variant, "pill");
+        assert_eq!(kb.wheel_action, "keyboard");
     }
 
     #[test]

@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
-use aurora_core::{BackgroundTrayApp, PrivacySnapshot, SystemMetricsSnapshot, TopProcessInfo};
-use windows::core::PCWSTR;
+use aurora_core::{BackgroundTrayApp, KeyboardLayoutInfo, PrivacySnapshot, SystemMetricsSnapshot, TopProcessInfo};
+use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, NO_ERROR, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, MIB_IF_TABLE2,
 };
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -26,11 +27,16 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ActivateKeyboardLayout, GetKeyboardLayout, GetKeyboardLayoutList, KLF_SETFORPROCESS,
+    ActivateKeyboardLayout, GetKeyboardLayout, GetKeyboardLayoutList, HKL, KLF_SETFORPROCESS,
+};
+use windows::Win32::UI::TextServices::{
+    CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr,
+    TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE, TF_IPPMF_ENABLEPROFILE, TF_IPPMF_FORSESSION,
+    TF_PROFILETYPE_KEYBOARDLAYOUT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowThreadProcessId, PostMessageW, SendNotifyMessageW, HWND_BROADCAST,
-    SC_MONITORPOWER, WM_CLOSE, WM_SYSCOMMAND,
+    EnumWindows, GetGUIThreadInfo, GetWindowThreadProcessId, IsWindow, PostMessageW,
+    SendNotifyMessageW, GUITHREADINFO, HWND_BROADCAST, SC_MONITORPOWER, WM_CLOSE, WM_SYSCOMMAND,
 };
 
 /// Ultra-lightweight Win32 `CreateToolhelp32Snapshot` process name set (replaces heavy .NET `Process.GetProcesses()`!).
@@ -854,51 +860,208 @@ fn query_process_ws_and_path(pid: u32) -> (u64, String) {
     }
 }
 
-pub fn get_keyboard_layout_code(fg_hwnd: isize) -> (String, String) {
-    unsafe {
-        let tid = if fg_hwnd != 0 {
-            GetWindowThreadProcessId(HWND(fg_hwnd as *mut _), None)
-        } else {
-            0
-        };
-        let hkl = GetKeyboardLayout(tid);
-        let lang_id = (hkl.0 as usize) & 0xFFFF;
-        match lang_id & 0x3FF {
-            0x1F => ("TR".into(), "Türkçe Q".into()),
-            0x09 => ("EN".into(), "English (US)".into()),
-            0x07 => ("DE".into(), "Deutsch".into()),
-            0x0C => ("FR".into(), "Français".into()),
-            0x19 => ("RU".into(), "Русский".into()),
-            _ => (format!("{:02X}", lang_id & 0xFF), "Klavye".into()),
+pub fn describe_keyboard_hkl(hkl_raw: usize) -> KeyboardLayoutInfo {
+    let hkl_u32 = hkl_raw as u32;
+    let hkl_hex = format!("{hkl_u32:08X}");
+    let lang_id = hkl_raw & 0xFFFF;
+    let primary = lang_id & 0x3FF;
+    let sublang = (lang_id >> 10) & 0x3F;
+    let device = (hkl_raw >> 16) & 0xFFFF;
+
+    let (code, lang_code, variant, name): (String, String, &str, &str) = match primary {
+        0x1F => {
+            if device == 0xF014 {
+                ("TRF".into(), "TR".into(), "F", "Türkçe F")
+            } else {
+                ("TRQ".into(), "TR".into(), "Q", "Türkçe Q")
+            }
         }
+        0x09 => {
+            if device == 0x0809 || sublang == 0x02 {
+                ("ENG".into(), "EN".into(), "UK", "English (UK)")
+            } else if device == 0xF002 {
+                ("ENG".into(), "EN".into(), "DV", "English (Dvorak)")
+            } else if device == 0xF001 {
+                ("ENG".into(), "EN".into(), "INTL", "English (US Intl)")
+            } else {
+                ("ENG".into(), "EN".into(), "US", "English (US)")
+            }
+        }
+        0x07 => ("DEU".into(), "DE".into(), "", "Deutsch"),
+        0x0C => ("FRA".into(), "FR".into(), "", "Français"),
+        0x19 => ("RUS".into(), "RU".into(), "", "Русский"),
+        0x0A => ("ESP".into(), "ES".into(), "", "Español"),
+        0x10 => ("ITA".into(), "IT".into(), "", "Italiano"),
+        0x01 => ("ARA".into(), "AR".into(), "", "العربية"),
+        0x2C => ("AZE".into(), "AZ".into(), "", "Azərbaycan"),
+        0x16 => ("POR".into(), "PT".into(), "", "Português"),
+        0x13 => ("NLD".into(), "NL".into(), "", "Nederlands"),
+        0x15 => ("POL".into(), "PL".into(), "", "Polski"),
+        0x08 => ("ELL".into(), "EL".into(), "", "Ελληνικά"),
+        0x22 => ("UKR".into(), "UK".into(), "", "Українська"),
+        0x11 => ("JPN".into(), "JA".into(), "", "日本語"),
+        0x12 => ("KOR".into(), "KO".into(), "", "한국어"),
+        0x04 => ("ZHO".into(), "ZH".into(), "", "中文"),
+        _ => {
+            let hex = format!("{:02X}", lang_id & 0xFF);
+            (hex.clone(), hex, "", "Klavye")
+        }
+    };
+
+    KeyboardLayoutInfo {
+        hkl_hex,
+        code,
+        lang_code,
+        variant: variant.into(),
+        name: name.into(),
     }
 }
 
-pub fn cycle_keyboard_layout(fg_hwnd: isize) -> (String, String) {
+fn raw_keyboard_layout_list() -> Vec<HKL> {
     unsafe {
-        let mut hkls = [windows::Win32::UI::Input::KeyboardAndMouse::HKL::default(); 8];
-        let count = GetKeyboardLayoutList(Some(&mut hkls)) as usize;
-        if count >= 2 {
-            let tid = if fg_hwnd != 0 {
-                GetWindowThreadProcessId(HWND(fg_hwnd as *mut _), None)
-            } else {
-                0
-            };
-            let cur = GetKeyboardLayout(tid);
-            let cur_idx = hkls[..count].iter().position(|&h| h == cur).unwrap_or(0);
-            let next = hkls[(cur_idx + 1) % count];
-            let _ = ActivateKeyboardLayout(next, KLF_SETFORPROCESS);
-            if fg_hwnd != 0 {
+        let mut hkls = [HKL::default(); 32];
+        let count = (GetKeyboardLayoutList(Some(&mut hkls)) as usize).min(hkls.len());
+        let mut out = Vec::with_capacity(count);
+        let mut seen = HashSet::with_capacity(count);
+        for &h in &hkls[..count] {
+            let key = h.0 as u32;
+            if key != 0 && seen.insert(key) {
+                out.push(h);
+            }
+        }
+        out
+    }
+}
+
+pub fn list_keyboard_layouts() -> Vec<KeyboardLayoutInfo> {
+    raw_keyboard_layout_list()
+        .into_iter()
+        .map(|h| describe_keyboard_hkl(h.0 as usize))
+        .collect()
+}
+
+fn active_keyboard_hkl(fg_hwnd: isize) -> HKL {
+    unsafe {
+        let mut hkl = HKL::default();
+        if fg_hwnd != 0 {
+            let hwnd = HWND(fg_hwnd as *mut _);
+            if IsWindow(hwnd).as_bool() {
+                let tid = GetWindowThreadProcessId(hwnd, None);
+                if tid != 0 {
+                    let mut gui = GUITHREADINFO {
+                        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                        ..Default::default()
+                    };
+                    if GetGUIThreadInfo(tid, &mut gui).is_ok() && !gui.hwndFocus.0.is_null() {
+                        let focus_tid = GetWindowThreadProcessId(gui.hwndFocus, None);
+                        if focus_tid != 0 {
+                            hkl = GetKeyboardLayout(focus_tid);
+                        }
+                    }
+                    if hkl.0.is_null() {
+                        hkl = GetKeyboardLayout(tid);
+                    }
+                }
+            }
+        }
+        if hkl.0.is_null() {
+            hkl = GetKeyboardLayout(0);
+        }
+        hkl
+    }
+}
+
+pub fn get_active_keyboard_layout(fg_hwnd: isize) -> KeyboardLayoutInfo {
+    describe_keyboard_hkl(active_keyboard_hkl(fg_hwnd).0 as usize)
+}
+
+pub fn get_keyboard_layout_code(fg_hwnd: isize) -> (String, String) {
+    let info = get_active_keyboard_layout(fg_hwnd);
+    (info.code, info.name)
+}
+
+fn apply_keyboard_layout_hkl(fg_hwnd: isize, target: HKL) {
+    unsafe {
+        if let Ok(mgr) = CoCreateInstance::<_, ITfInputProcessorProfileMgr>(
+            &CLSID_TF_InputProcessorProfiles,
+            None,
+            CLSCTX_INPROC_SERVER,
+        ) {
+            let lang_id = (target.0 as usize & 0xFFFF) as u16;
+            let _ = mgr.ActivateProfile(
+                TF_PROFILETYPE_KEYBOARDLAYOUT,
+                lang_id,
+                &GUID::zeroed(),
+                &GUID::zeroed(),
+                target,
+                TF_IPPMF_FORSESSION
+                    | TF_IPPMF_ENABLEPROFILE
+                    | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE,
+            );
+        }
+        let _ = ActivateKeyboardLayout(target, KLF_SETFORPROCESS);
+        if fg_hwnd != 0 {
+            let hwnd = HWND(fg_hwnd as *mut _);
+            if IsWindow(hwnd).as_bool() {
+                let tid = GetWindowThreadProcessId(hwnd, None);
+                if tid != 0 {
+                    let mut gui = GUITHREADINFO {
+                        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                        ..Default::default()
+                    };
+                    if GetGUIThreadInfo(tid, &mut gui).is_ok()
+                        && !gui.hwndFocus.0.is_null()
+                        && gui.hwndFocus != hwnd
+                    {
+                        let _ = PostMessageW(
+                            gui.hwndFocus,
+                            0x0050, // WM_INPUTLANGCHANGEREQUEST
+                            WPARAM(0),
+                            LPARAM(target.0 as isize),
+                        );
+                    }
+                }
                 let _ = PostMessageW(
-                    HWND(fg_hwnd as *mut _),
+                    hwnd,
                     0x0050, // WM_INPUTLANGCHANGEREQUEST
-                    windows::Win32::Foundation::WPARAM(0),
-                    windows::Win32::Foundation::LPARAM(next.0 as isize),
+                    WPARAM(0),
+                    LPARAM(target.0 as isize),
                 );
             }
         }
     }
-    get_keyboard_layout_code(fg_hwnd)
+}
+
+pub fn cycle_keyboard_layout_delta(fg_hwnd: isize, delta: i32) -> KeyboardLayoutInfo {
+    let hkls = raw_keyboard_layout_list();
+    if hkls.len() >= 2 {
+        let cur = active_keyboard_hkl(fg_hwnd);
+        let cur_u32 = cur.0 as u32;
+        let cur_idx = hkls
+            .iter()
+            .position(|&h| (h.0 as u32) == cur_u32)
+            .unwrap_or(0) as isize;
+        let step = if delta == 0 { 1 } else { delta as isize };
+        let next_idx = (cur_idx + step).rem_euclid(hkls.len() as isize) as usize;
+        let next = hkls[next_idx];
+        apply_keyboard_layout_hkl(fg_hwnd, next);
+        return describe_keyboard_hkl(next.0 as usize);
+    }
+    get_active_keyboard_layout(fg_hwnd)
+}
+
+pub fn cycle_keyboard_layout(fg_hwnd: isize) -> (String, String) {
+    let info = cycle_keyboard_layout_delta(fg_hwnd, 1);
+    (info.code, info.name)
+}
+
+pub fn select_keyboard_layout_by_hkl(fg_hwnd: isize, hkl_hex: &str) -> Option<KeyboardLayoutInfo> {
+    let target_u32 = u32::from_str_radix(hkl_hex.trim(), 16).ok()?;
+    let target = raw_keyboard_layout_list()
+        .into_iter()
+        .find(|&h| (h.0 as u32) == target_u32)?;
+    apply_keyboard_layout_hkl(fg_hwnd, target);
+    Some(describe_keyboard_hkl(target.0 as usize))
 }
 
 pub fn set_awake_keep_alive(active: bool) {
@@ -1034,5 +1197,62 @@ mod tests {
 
         // Down interface -> excluded
         assert!(!should_count_interface_row(false, IF_TYPE_ETHERNET_CSMACD, 0x01));
+    }
+
+    #[test]
+    fn keyboard_hkl_decoder_handles_turkish_q_f_english_and_64bit_sign_extension() {
+        let trq = describe_keyboard_hkl(0x041F_041F);
+        assert_eq!(trq.hkl_hex, "041F041F");
+        assert_eq!(trq.code, "TRQ");
+        assert_eq!(trq.lang_code, "TR");
+        assert_eq!(trq.variant, "Q");
+        assert_eq!(trq.name, "Türkçe Q");
+
+        let trf = describe_keyboard_hkl(0xF014_041F);
+        assert_eq!(trf.hkl_hex, "F014041F");
+        assert_eq!(trf.code, "TRF");
+        assert_eq!(trf.lang_code, "TR");
+        assert_eq!(trf.variant, "F");
+        assert_eq!(trf.name, "Türkçe F");
+
+        let trf_sign_ext = describe_keyboard_hkl(0xFFFF_FFFF_F014_041F_usize);
+        assert_eq!(trf_sign_ext, trf);
+
+        let en_us = describe_keyboard_hkl(0x0409_0409);
+        assert_eq!(en_us.code, "ENG");
+        assert_eq!(en_us.variant, "US");
+        assert_eq!(en_us.name, "English (US)");
+
+        let en_uk = describe_keyboard_hkl(0x0809_0809);
+        assert_eq!(en_uk.code, "ENG");
+        assert_eq!(en_uk.variant, "UK");
+        assert_eq!(en_uk.name, "English (UK)");
+
+        let deu = describe_keyboard_hkl(0x0407_0407);
+        assert_eq!(deu.code, "DEU");
+        assert_eq!(deu.name, "Deutsch");
+
+        let fra = describe_keyboard_hkl(0x040C_040C);
+        assert_eq!(fra.code, "FRA");
+        assert_eq!(fra.name, "Français");
+
+        let rus = describe_keyboard_hkl(0x0419_0419);
+        assert_eq!(rus.code, "RUS");
+        assert_eq!(rus.name, "Русский");
+
+        let unknown = describe_keyboard_hkl(0x0000_0499);
+        assert_eq!(unknown.code, "99");
+        assert_eq!(unknown.name, "Klavye");
+    }
+
+    #[test]
+    fn list_keyboard_layouts_returns_installed_layouts_on_windows() {
+        let layouts = list_keyboard_layouts();
+        assert!(!layouts.is_empty());
+        for l in &layouts {
+            assert_eq!(l.hkl_hex.len(), 8);
+            assert!(!l.code.is_empty());
+            assert!(!l.name.is_empty());
+        }
     }
 }

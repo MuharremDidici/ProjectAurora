@@ -2084,6 +2084,35 @@ body.edge-right #dockBar .dw-pill .dw-desk-btn {
     padding: 0 3px;
     font-size: 9px;
 }
+body.edge-left #dockBar .dw-pill.dw-kb-pill,
+body.edge-right #dockBar .dw-pill.dw-kb-pill {
+    padding: 0 4px !important;
+    gap: 2px;
+    min-width: 0;
+}
+body.edge-left #dockBar .dw-pill .dw-kb-code,
+body.edge-right #dockBar .dw-pill .dw-kb-code {
+    font-size: 10px;
+}
+body.edge-left #dockBar .dw-pill .dw-kb-chev,
+body.edge-right #dockBar .dw-pill .dw-kb-chev,
+body.edge-left #dockBar .dw-pill .dw-kb-ic,
+body.edge-right #dockBar .dw-pill .dw-kb-ic {
+    display: none;
+}
+body.edge-left #dockBar .dw-pill.dw-kb-split,
+body.edge-right #dockBar .dw-pill.dw-kb-split {
+    flex-direction: column;
+    gap: 2px;
+    padding: 3px !important;
+}
+body.edge-left #dockBar .dw-pill .dw-kb-chip,
+body.edge-right #dockBar .dw-pill .dw-kb-chip {
+    min-width: 24px;
+    height: 16px;
+    padding: 0 3px;
+    font-size: 9px;
+}
 body.edge-left #dockBar .dw-pill .dw-ai-dots,
 body.edge-right #dockBar .dw-pill .dw-ai-dots {
     flex-direction: column;
@@ -2958,6 +2987,29 @@ body.mode-light .dw-ms-vol:hover { background: rgba(15, 23, 42, 0.07); }
 
 #dockWidgetPicker { width: 356px; max-height: min(540px, calc(100vh - 78px)); overflow-y: auto; right: auto; left: 14px; transform-origin: bottom left; }
 #dockAiPop { width: 332px; max-height: min(500px, calc(100vh - 78px)); overflow-y: auto; right: 16px; transform-origin: bottom right; }
+#dockKeyboardPop { width: 256px; max-height: min(360px, calc(100vh - 78px)); overflow-y: auto; right: auto; left: 14px; }
+.kb-pop-item {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 9px; border-radius: 10px;
+    border: 1px solid var(--border-subtle); background: var(--bg-card);
+    color: var(--text-1); font-family: var(--font); font-size: 11.5px; font-weight: 650;
+    cursor: pointer; text-align: left;
+    transition: background 0.12s, border-color 0.12s, transform 0.10s;
+}
+.kb-pop-item:hover { background: var(--bg-card-hover); border-color: var(--border-rim); }
+.kb-pop-item.active { background: var(--accent-soft); border-color: var(--accent-ring); }
+.kb-pop-badge {
+    min-width: 34px; height: 22px; padding: 0 6px; border-radius: 7px;
+    background: var(--bg-inset); border: 1px solid var(--border-subtle);
+    color: var(--text-1); font-size: 10px; font-weight: 800; letter-spacing: 0.03em;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.kb-pop-item.active .kb-pop-badge {
+    background: var(--accent-1); color: var(--accent-ink); border-color: transparent;
+}
+.kb-pop-check {
+    color: var(--accent-1); display: inline-flex; align-items: center; flex-shrink: 0;
+}
 .dwp-row {
     display: flex; align-items: center; justify-content: space-between; gap: 7px; flex-shrink: 0;
     padding: 7px 9px; border-radius: 11px;
@@ -3762,6 +3814,32 @@ body.mode-light .dw-slider-rail { background: rgba(15, 23, 42, 0.18); }
     background: var(--accent-1); color: var(--accent-ink); border-color: transparent;
     box-shadow: 0 2px 8px -2px var(--accent-glow);
 }
+
+.dw-kb-pill { gap: 5px; padding: 0 6px 0 8px; }
+.dw-kb-ic { color: var(--accent-1); display: inline-flex; flex-shrink: 0; opacity: 0.92; }
+.dw-kb-code { font-size: 11px; font-weight: 800; letter-spacing: 0.03em; color: var(--text-1); }
+.dw-kb-split { display: inline-flex; align-items: center; gap: 3px; padding: 0 4px !important; }
+.dw-kb-chip {
+    min-width: 28px; height: 21px; padding: 0 6px; border-radius: 6px;
+    border: 1px solid transparent; background: transparent; color: var(--text-2);
+    font-family: var(--font); font-size: 10px; font-weight: 800; letter-spacing: 0.03em;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+.dw-kb-chip:hover { background: var(--bg-card-hover); color: var(--text-1); }
+.dw-kb-chip.active {
+    background: var(--accent-1); color: var(--accent-ink); border-color: transparent;
+    box-shadow: 0 2px 8px -2px var(--accent-glow);
+}
+.dw-kb-chev {
+    width: 18px; height: 22px; padding: 0; border-radius: 6px;
+    border: none; background: transparent; color: var(--text-2);
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+    transition: background 0.12s, color 0.12s, transform 0.14s var(--ease);
+}
+.dw-kb-chev:hover, .dw-kb-chev.open { background: var(--bg-card-hover); color: var(--text-1); }
+.dw-kb-chev.open svg { transform: rotate(180deg); }
+.dw-kb-chev svg { width: 11px; height: 11px; }
 
 /* Direct Drag-and-Drop Visual Feedback (Apps & Widgets) */
 .dock-item.dragging, .dw-pill.dragging {
@@ -6574,6 +6652,7 @@ body.arch-neon-monorail #omnibar {
             <div id="dockWidgetPicker" class="glass-shell dock-pop"></div>
             <div id="dockWidgetInspector" class="glass-shell dock-pop"></div>
             <div id="dockAiPop" class="glass-shell dock-pop"></div>
+            <div id="dockKeyboardPop" class="glass-shell dock-pop"></div>
             <div id="dockCtxMenu" class="glass-shell dock-pop"></div>
             <div id="dockOverflowPop" class="glass-shell dock-pop"></div>
             <div id="quickWheelPop" class="glass-shell"></div>
@@ -6861,6 +6940,8 @@ let widgetInspectorX = 0;
 let quickWheelOpen = false;
 let quickWheelX = 0;
 let aiPopOpen = false;
+let keyboardPopOpen = false;
+let keyboardPopX = 0;
 let ctxMenuOpen = false;
 let ctxMenuX = 0;
 let ctxMenuY = 0;
@@ -6893,7 +6974,8 @@ const DOCK_WIDGET_META = {
     'network':           { name: 'Ağ Hızı',          icon: SVG.activity, variants: [['speed','Canlı Hız']] },
     'pomodoro':          { name: 'Pomodoro',         icon: SVG.timer,    variants: [['ring','Halka Sayaç'], ['pill','Kapsül']] },
     'market':            { name: 'Döviz & BTC',      icon: SVG.market,   variants: [['ticker','Kayan Kur']] },
-    'clipboard':         { name: 'Son Pano',         icon: SVG.clip,     variants: [['latest','Özet']] }
+    'clipboard':         { name: 'Son Pano',         icon: SVG.clip,     variants: [['latest','Özet']] },
+    'keyboard-layout':   { name: 'Klavye Düzeni',    icon: SVG.keyboard, variants: [['pill','Kapsül'], ['split','İkili Geçiş'], ['studio','Stüdyo 2-Satır'], ['compact','Kompakt']] }
 };
 const DOCK_DESIGNS = [
     { id: 'tahoe-glass', name: 'Tahoe Cam', sub: 'Yüzen Kristal' },
@@ -7179,7 +7261,7 @@ function applyThemeVars(t) {
 }
 
 function isDockTuckedNow() {
-    if (radialGroupKey || openFolderPath || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen || state?.dockEditMode || autoHideRevealed || isDraggingFileOverDock)
+    if (radialGroupKey || openFolderPath || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen || state?.dockEditMode || autoHideRevealed || isDraggingFileOverDock)
         return false;
     if (manualTucked)
         return true;
@@ -7229,6 +7311,7 @@ function reportHitRectsNow() {
     const wpPop = document.getElementById('dockWidgetPicker');
     const wiPop = document.getElementById('dockWidgetInspector');
     const aiPop = document.getElementById('dockAiPop');
+    const kbPop = document.getElementById('dockKeyboardPop');
     const ctxPop = document.getElementById('dockCtxMenu');
     const ovPop = document.getElementById('dockOverflowPop');
     const qwPop = document.getElementById('quickWheelPop');
@@ -7324,7 +7407,7 @@ function reportHitRectsNow() {
         }
     }
 
-    for (const pop of [hub, fcard, qcPop, cnPop, trPop, wpPop, wiPop, aiPop, ctxPop, ovPop, qwPop, omniPop]) {
+    for (const pop of [hub, fcard, qcPop, cnPop, trPop, wpPop, wiPop, aiPop, kbPop, ctxPop, ovPop, qwPop, omniPop]) {
         if (pop && getComputedStyle(pop).display !== 'none') {
             const hr = pop.getBoundingClientRect();
             if (hr.width > 0 && hr.height > 0) {
@@ -8086,6 +8169,7 @@ function renderDock() {
     if (widgetInspectorKind) renderWidgetInspectorPop();
     if (quickWheelOpen) renderQuickWheelPop();
     if (aiPopOpen) renderDockAiPop();
+    if (keyboardPopOpen) renderDockKeyboardPop();
     if (ctxMenuOpen) renderCtxMenuPop();
     if (overflowPopOpen) renderDockOverflowPop();
     if (omniOpen && (edgeChanged || layoutDirty)) positionOmniBar();
@@ -8841,6 +8925,60 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         const prev = c ? String(c.preview || 'Görsel').slice(0, 14) : 'Pano boş';
         return `<button class="${baseCls}" ${dwAttrs} onclick="${guardClick}send('openToolsHub',{tab:'clipboard'})" title="Son Pano · Tıkla: Pano Kasası"><span style="color:var(--text-2);display:inline-flex;">${SVG.clip}</span><span class="dw-media-txt" style="max-width:74px;">${escHtml(prev)}</span></button>`;
     }
+    if (w.kind === 'keyboard-layout') {
+        const kb = state.keyboard || {};
+        const code = String(kb.code || 'TRQ');
+        const name = String(kb.name || 'Türkçe Q');
+        const curHkl = String(kb.hklHex || '').toUpperCase();
+        const layouts = Array.isArray(kb.layouts) ? kb.layouts : [];
+        const hasMultiple = layouts.length >= 2;
+        const curIdx = layouts.findIndex(l => String(l.hklHex || '').toUpperCase() === curHkl);
+        const nextLayout = hasMultiple ? layouts[(curIdx >= 0 ? curIdx + 1 : 1) % layouts.length] : null;
+        const tip = nextLayout
+            ? `${name} → ${nextLayout.name} · Tıkla: Değiştir · Tekerlek: Geçiş · Orta Tık: Liste · Sağ Tık: Özelleştir`
+            : `${name} · Tıkla: Yüklü Klavyeler · Sağ Tık: Özelleştir`;
+
+        if (v === 'split') {
+            if (!hasMultiple) {
+                return `<button class="${baseCls} dw-kb-pill" ${dwAttrs} onclick="${guardClick}toggleDockKeyboardPop(event)" title="${escHtml(tip)}"><span class="dw-kb-ic">${SVG.keyboard}</span><span class="dw-kb-code num">${escHtml(code)}</span></button>`;
+            }
+            const shown = layouts.slice(0, 3);
+            const chips = shown.map(l => {
+                const lhkl = String(l.hklHex || '').toUpperCase();
+                const isAct = curHkl ? (lhkl === curHkl) : (l.code === code);
+                const chipLbl = (l.langCode && l.variant && layouts.some(x => x !== l && x.langCode === l.langCode))
+                    ? `${l.langCode}-${l.variant}`
+                    : (l.code || l.langCode || '?');
+                return `<button class="dw-kb-chip num ${isAct ? 'active' : ''}" data-hkl="${escHtml(lhkl)}" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();send('selectKeyboardLayout',{hklHex:this.dataset.hkl});" title="${escHtml(l.name)}">${escHtml(chipLbl)}</button>`;
+            }).join('');
+            const moreBtn = layouts.length > 3
+                ? `<button class="dw-kb-chev ${keyboardPopOpen ? 'open' : ''}" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();toggleDockKeyboardPop(event);" title="Tüm Klavyeler (${layouts.length})">${SVG.chevD}</button>`
+                : '';
+            return `<div class="${baseCls} dw-kb-split" ${dwAttrs} title="${escHtml(tip)}">${chips}${moreBtn}</div>`;
+        }
+        if (v === 'compact') {
+            return `<button class="${baseCls} dw-kb-pill" ${dwAttrs} onclick="${guardClick}${hasMultiple ? "send('cycleKeyboard',{delta:1})" : 'toggleDockKeyboardPop(event)'}" onauxclick="if(event.button===1){event.stopPropagation();toggleDockKeyboardPop(event);}" title="${escHtml(tip)}"><span class="dw-kb-code num">${escHtml(code)}</span></button>`;
+        }
+        if (v === 'studio') {
+            return `
+                <div class="${baseCls} dw-kb-pill" ${dwAttrs} onclick="${guardClick}${hasMultiple ? "send('cycleKeyboard',{delta:1})" : 'toggleDockKeyboardPop(event)'}" onauxclick="if(event.button===1){event.stopPropagation();toggleDockKeyboardPop(event);}" title="${escHtml(tip)}">
+                    <span class="dw-kb-ic">${SVG.keyboard}</span>
+                    <span class="dw-stack-2">
+                        <span class="dw-st-top num">${escHtml(code)}</span>
+                        <span class="dw-st-bot">${escHtml(name)}</span>
+                    </span>
+                    <button class="dw-kb-chev ${keyboardPopOpen ? 'open' : ''}" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();toggleDockKeyboardPop(event);" title="Klavye Seç">${SVG.chevD}</button>
+                </div>
+            `;
+        }
+        return `
+            <div class="${baseCls} dw-kb-pill" ${dwAttrs} onclick="${guardClick}${hasMultiple ? "send('cycleKeyboard',{delta:1})" : 'toggleDockKeyboardPop(event)'}" onauxclick="if(event.button===1){event.stopPropagation();toggleDockKeyboardPop(event);}" title="${escHtml(tip)}">
+                <span class="dw-kb-ic">${SVG.keyboard}</span>
+                <span class="dw-kb-code num">${escHtml(code)}</span>
+                <button class="dw-kb-chev ${keyboardPopOpen ? 'open' : ''}" onpointerdown="event.stopPropagation();" onclick="event.stopPropagation();toggleDockKeyboardPop(event);" title="Klavye Seç">${SVG.chevD}</button>
+            </div>
+        `;
+    }
     return '';
 }
 
@@ -8852,6 +8990,7 @@ function handleDockWidgetWheel(e, kind) {
         else if (kind === 'brightness-slider') act = 'brightness';
         else if (kind === 'desktops') act = 'desktop';
         else if (kind === 'media') act = 'media';
+        else if (kind === 'keyboard-layout') act = 'keyboard';
         else act = 'none';
     }
     if (act === 'none') return;
@@ -8863,6 +9002,7 @@ function handleDockWidgetWheel(e, kind) {
     else if (act === 'brightness') send('adjustBrightnessDelta', { delta: up ? 5 : -5 });
     else if (act === 'desktop') send('switchVirtualDesktopDelta', { delta: up ? -1 : 1 });
     else if (act === 'media') send('mediaCmd', { cmd: up ? 'next' : 'prev' });
+    else if (act === 'keyboard') send('cycleKeyboard', { delta: up ? -1 : 1 });
 }
 
 function cycleDockWidgetZone(kind) {
@@ -8997,7 +9137,7 @@ function renderWidgetInspectorPop() {
         <div>
             <div class="dwi-lbl">Tekerlek Aksiyonu</div>
             <div class="dwi-seg c3">
-                ${[['default','Varsayılan'],['volume','Ses'],['brightness','Parlaklık'],['desktop','Masaüstü'],['media','Medya'],['none','Yok']].map(([k,l]) => `<button class="dwi-btn ${curWheel === k ? 'active' : ''}" data-dwi-act="wheel" data-dw-kind="${skHtml}" data-dwi-val="${escHtml(k)}">${escHtml(l)}</button>`).join('')}
+                ${[['default','Varsayılan'],['volume','Ses'],['brightness','Parlaklık'],['desktop','Masaüstü'],['media','Medya'],['keyboard','Klavye'],['none','Yok']].map(([k,l]) => `<button class="dwi-btn ${curWheel === k ? 'active' : ''}" data-dwi-act="wheel" data-dw-kind="${skHtml}" data-dwi-val="${escHtml(k)}">${escHtml(l)}</button>`).join('')}
             </div>
         </div>
         <div class="qc-foot">
@@ -9088,7 +9228,7 @@ const DOCK_WIDGET_CATEGORIES = [
     { id: 'all', label: 'Tümü', kinds: null },
     { id: 'time', label: 'Zaman & Odak', kinds: ['clock', 'pomodoro'] },
     { id: 'media', label: 'Medya & Ses', kinds: ['media', 'volume-slider', 'mic-privacy'] },
-    { id: 'sys', label: 'Sistem & Ekran', kinds: ['brightness-slider', 'desktops', 'system', 'network', 'battery'] },
+    { id: 'sys', label: 'Sistem & Ekran', kinds: ['brightness-slider', 'desktops', 'keyboard-layout', 'system', 'network', 'battery'] },
     { id: 'info', label: 'Bilgi & Araçlar', kinds: ['quick-tools', 'weather', 'ai-quota', 'market', 'clipboard'] }
 ];
 
@@ -9188,6 +9328,76 @@ function toggleDockAiPop(e) {
         renderDockAiPop();
     }
     renderDock();
+}
+
+function toggleDockKeyboardPop(e) {
+    if (e) e.stopPropagation();
+    const next = !keyboardPopOpen;
+    const anchorEl = e?.currentTarget?.closest('[data-dw-kind]') || e?.currentTarget;
+    const rect = anchorEl?.getBoundingClientRect?.();
+    const ax = rect && rect.width > 0 ? (rect.left + rect.width / 2) : (e?.clientX || window.innerWidth / 2);
+    closeRadialHub(false);
+    closeFolderStack(false);
+    closeAllDockPopovers(false);
+    keyboardPopOpen = next;
+    keyboardPopX = ax;
+    if (next) {
+        send('refreshKeyboardLayouts');
+        renderDockKeyboardPop();
+    }
+    renderDock();
+}
+
+function renderDockKeyboardPop() {
+    const el = document.getElementById('dockKeyboardPop');
+    if (!el || !state || !keyboardPopOpen) return;
+    positionDockPopover(el, { width: 256, height: 320, anchorX: keyboardPopX });
+
+    const kb = state.keyboard || {};
+    const curHkl = String(kb.hklHex || '').toUpperCase();
+    const curCode = String(kb.code || 'TRQ');
+    const curName = String(kb.name || 'Türkçe Q');
+    const rawLayouts = Array.isArray(kb.layouts) ? kb.layouts : [];
+    const layouts = rawLayouts.length > 0
+        ? rawLayouts
+        : [{ hklHex: curHkl, code: curCode, langCode: curCode.slice(0, 2), variant: '', name: curName }];
+
+    const rowsHtml = layouts.map(l => {
+        const lhkl = String(l.hklHex || '').toUpperCase();
+        const isAct = curHkl ? (lhkl === curHkl) : (l.code === curCode);
+        return `
+            <button class="kb-pop-item ${isAct ? 'active' : ''}" data-hkl="${escHtml(lhkl)}"
+                    onclick="send('selectKeyboardLayout',{hklHex:this.dataset.hkl});closeAllDockPopovers(true);">
+                <span style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
+                    <span class="kb-pop-badge num">${escHtml(l.code || l.langCode || 'KB')}</span>
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(l.name || 'Klavye')}</span>
+                </span>
+                ${isAct ? `<span class="kb-pop-check"><svg class="svg-ic sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></span>` : ''}
+            </button>
+        `;
+    }).join('');
+
+    el.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;">
+                ${SVG.keyboard}<span>Klavye Düzeni</span>
+            </span>
+            <span style="display:inline-flex;align-items:center;gap:4px;">
+                <span style="font-size:9.5px;font-weight:700;padding:2px 6px;border-radius:99px;background:var(--bg-inset);color:var(--text-2);">Win+Space</span>
+                <button class="micro-btn" onclick="closeAllDockPopovers(true)">${SVG.close}</button>
+            </span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:5px;">
+            ${rowsHtml}
+        </div>
+        ${layouts.length <= 1 ? `<div style="padding:8px 9px;border-radius:9px;background:var(--bg-inset);font-size:10px;line-height:1.45;color:var(--text-2);">Şu anda yalnızca 1 klavye düzeni yüklü. İkinci bir klavye (ör. İngilizce veya Türkçe F) eklemek için aşağıdaki Dil &amp; Klavye Ayarları'nı açın.</div>` : ''}
+        <div class="qc-foot">
+            <button class="pill-btn subtle" style="height:26px;font-size:10.5px;" onclick="closeAllDockPopovers(true);send('launchPath',{path:'ms-settings:regionlanguage'});">Dil &amp; Klavye Ayarları</button>
+            ${layouts.length >= 2 ? `<button class="pill-btn accent" style="height:26px;font-size:10.5px;" onclick="send('cycleKeyboard',{delta:1})">Sonraki ⇄</button>` : ''}
+        </div>
+    `;
+    el.classList.add('open');
+    requestAnimationFrame(reportHitRects);
 }
 
 function renderDockAiPop() {
@@ -9324,7 +9534,7 @@ function renderDockOverflowPop() {
 }
 
 function closeAllDockPopovers(updateRects = true, keepFocus = false) {
-    const hadAny = quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || Boolean(widgetInspectorKind) || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen;
+    const hadAny = quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || Boolean(widgetInspectorKind) || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen;
     quickControlsOpen = false;
     calNotifOpen = false;
     trayPopOpen = false;
@@ -9332,13 +9542,14 @@ function closeAllDockPopovers(updateRects = true, keepFocus = false) {
     widgetInspectorKind = null;
     quickWheelOpen = false;
     aiPopOpen = false;
+    keyboardPopOpen = false;
     ctxMenuOpen = false;
     overflowPopOpen = false;
     omniOpen = false;
     if (typeof dockOmni !== 'undefined' && dockOmni.isOpen()) {
         dockOmni.close({ silent: true });
     }
-    for (const id of ['dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockCtxMenu', 'dockOverflowPop', 'quickWheelPop']) {
+    for (const id of ['dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockKeyboardPop', 'dockCtxMenu', 'dockOverflowPop', 'quickWheelPop']) {
         const el = document.getElementById(id);
         if (el) { el.classList.remove('open'); el.innerHTML = ''; }
     }
@@ -11270,7 +11481,7 @@ function clearWidgetLongPress() {
 
 function startWidgetDrag(e, kind, startZone, startIdx) {
     if (e.button !== 0 || e.altKey) return;
-    if (!state?.dockEditMode && e.target.closest('.dw-slider-track, .dw-mini-act, .dw-desk-btn, .dw-ms-btn, .dw-ms-vol, .dw-seek-track, .dw-qt-btn')) return;
+    if (!state?.dockEditMode && e.target.closest('.dw-slider-track, .dw-mini-act, .dw-desk-btn, .dw-ms-btn, .dw-ms-vol, .dw-seek-track, .dw-qt-btn, .dw-kb-chip, .dw-kb-chev')) return;
     const el = e.currentTarget;
     clearWidgetLongPress();
     const initDrag = () => {
@@ -11772,7 +11983,7 @@ window.addEventListener('DOMContentLoaded', () => {
             }
         });
         dockEl.addEventListener('contextmenu', openDockCtxMenu);
-        const isEmptyDockArea = (t) => !t.closest('.dock-item,.dw-pill,.dw-slider-track,.dw-desk-btn,.dw-add-btn,.dw-edit-done,.folder-chip,.start-btn,.dock-status-pill,.dock-clock-pill,.dock-tray-chevron,.acc-bucket,button,input');
+        const isEmptyDockArea = (t) => !t.closest('.dock-item,.dw-pill,.dw-slider-track,.dw-desk-btn,.dw-kb-chip,.dw-kb-chev,.dw-add-btn,.dw-edit-done,.folder-chip,.start-btn,.dock-status-pill,.dock-clock-pill,.dock-tray-chevron,.acc-bucket,button,input');
         dockEl.addEventListener('wheel', e => {
             if (!state || isDockTuckedNow() || !isEmptyDockArea(e.target)) return;
             const act = state.dockEmptyWheelAction || 'volume';
@@ -11942,7 +12153,7 @@ if (typeof ResizeObserver !== 'undefined') {
         }
     });
     dockResizeObs.observe(document.documentElement);
-    for (const id of ['dockBar', 'omnibar', 'radialHub', 'folderStackCard', 'dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockCtxMenu', 'dockOverflowPop', 'quickWheelPop']) {
+    for (const id of ['dockBar', 'omnibar', 'radialHub', 'folderStackCard', 'dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockKeyboardPop', 'dockCtxMenu', 'dockOverflowPop', 'quickWheelPop']) {
         const el = document.getElementById(id);
         if (el) dockResizeObs.observe(el);
     }
@@ -12266,20 +12477,20 @@ window.chrome.webview.addEventListener('message', e => {
 document.addEventListener('pointerdown', (e) => {
     const anyOpen = radialGroupKey || branchCatId || openFolderPath || expandedAccordionCat
         || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen
-        || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen;
+        || widgetInspectorKind || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen;
     if (!anyOpen) return;
     if (e.target.closest(
         '#omnibar, #radialHub, #folderStackCard, #quickWheelPop, #dockCtxMenu, #dockOverflowPop, #dockTrayPop, ' +
-        '#dockQuickControls, #dockCalNotif, #dockWidgetPicker, #dockWidgetInspector, #dockAiPop, ' +
+        '#dockQuickControls, #dockCalNotif, #dockWidgetPicker, #dockWidgetInspector, #dockAiPop, #dockKeyboardPop, ' +
         '.dock-pop, .hub-shell-card, .fan3d-card, .win-card, .arc-node, .orb-node, ' +
-        '.start-btn, .dock-status-pill, .dock-clock-pill, .dock-tray-chevron, .dw-add-btn, .dw-overflow-btn, .folder-chip, .acc-head, [data-dw-kind="ai-quota"], [data-dw-kind="clock"]'
+        '.start-btn, .dock-status-pill, .dock-clock-pill, .dock-tray-chevron, .dw-add-btn, .dw-overflow-btn, .folder-chip, .acc-head, [data-dw-kind="ai-quota"], [data-dw-kind="clock"], [data-dw-kind="keyboard-layout"]'
     )) {
         return;
     }
     if (radialGroupKey || branchCatId) closeRadialHub(true);
     if (openFolderPath) closeFolderStack(true);
     if (omniOpen) closeDockOmni(false);
-    if (quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen) closeAllDockPopovers(true);
+    if (quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || overflowPopOpen) closeAllDockPopovers(true);
     else releaseDockInputFocus();
     if (expandedAccordionCat) {
         expandedAccordionCat = null;

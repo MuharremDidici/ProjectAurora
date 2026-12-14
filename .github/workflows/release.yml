@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.4)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.5)'
         required: true
-        default: '8.4.4'
+        default: '8.4.5'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.4.4: Uyku/Modern Standby uyanışı, oturum kilit açma, DWM kompozisyon sıfırlaması ve DPI değişimi sonrasında üst Dinamik Ada (Crown), Dock ve Widget yüzeylerinin etrafında kalabilen beyaz opak arka plan hatası giderildi.'
+        default: 'Project Aurora v8.4.5: Alt Dock için Klavye Düzeni (keyboard-layout) widget''ı eklendi; TSF + Win32 motoruyla Türkçe Q/F, İngilizce ve tüm yüklü klavyeler arası tek tık, ikili geçiş, fare tekerleği ve açılır seçiciyle anında geçiş sağlanır.'
 
 permissions:
   contents: write
