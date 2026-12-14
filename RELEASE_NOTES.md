@@ -1,5 +1,13 @@
 # Project Aurora — Sürüm Notları
 
+## v8.4.6
+> Summary: Alt Dock uygulama simgeleri ve pencere önizleme kartları için yerel Windows Jump List (`CustomDestinations` & `AutomaticDestinations` — Görevler, Sabitlenenler, Sık/Son Kullanılanlar) motoru ve tam Windows tarzı sağ tık uygulama menüsü (`#dockAppCtxPop`) eklendi.
+
+### Yerel Windows Jump List & Dock Uygulama Menüsü
+- **AUMID, KnownFolder & CRC-64 AppID Motoru ([jump_lists.rs](aurora-rs/crates/aurora-win32/src/jump_lists.rs), [models.rs](aurora-rs/crates/aurora-core/src/models.rs)):** Aktif pencere `PKEY_AppUserModel_ID`, MSIX/UWP `GetApplicationUserModelId`, Başlat Menüsü/Görev Çubuğu `.lnk` kısayolları ve KnownFolder GUID dönüşümlü `.exe` yollarından Windows AppID CRC-64 karması (`compute_windows_appid_hash`) hesaplanır; `.customDestinations-ms` (Edge *Yeni pencere*, *Yeni InPrivate penceresi*, Terminal profilleri, özel kategoriler) ve OLE bileşik `.automaticDestinations-ms` (`Sabitlenenler`, `Sık Kullanılanlar`, `Son Kullanılanlar`) `IShellLinkW` + `IPropertyStore` + `SHLoadIndirectString` ile yerelleştirilmiş adlar ve 24 px PNG ikonlarla okunur.
+- **Asenkron Yükleme & Sunucu Taraflı Güvenli Yürütme ([bridge.rs](aurora-rs/crates/aurora-app/src/bridge.rs), [main.rs](aurora-rs/crates/aurora-app/src/main.rs)):** `requestAppJumpList` arka plan `aurora-bg-slow` worker'ında çalıştırılıp sonucu `appJumpList` olarak isteyen Dock yüzeyine döner; `runJumpListItem` yalnızca sunucudaki `active_jump_list_items` önbelleğinden `itemId` doğrulamasıyla öğeleri yürütür, `runAppAsAdmin` (`ShellExecuteW` `"runas"`), `revealAppLocation` ve `launchAppNewWindow` aksiyonları tehlikeli şemaları ve sandbox yollarını engeller.
+- **Windows 11 Tarzı `#dockAppCtxPop` Menüsü ([dock.html](aurora-rs/crates/aurora-app/ui/dock.html)):** Dock simgelerine sağ tıklandığında veya Radial Hub başlığındaki **`⋯`** düğmesine basıldığında tüm 21 mimari, Açık/Koyu tema ve Alt/Sol/Sağ Dock ile uyumlu menü açılır; üstte Jump List öğeleri, altta ise yeni pencere açma, yönetici olarak çalıştırma, dosya konumunu açma, sabitleme, bildirim susturma ve pencere kapatma eylemleri sunulur.
+
 ## v8.4.5
 > Summary: Alt Dock için yeni Klavye Düzeni (`keyboard-layout`) micro-widget'ı ve TSF + Win32 tabanlı anlık klavye değiştirme motoru eklendi (Türkçe Q/F, İngilizce US/UK ve tüm yüklü Windows klavyeleri için 4 görünüm varyantı, tekerlek geçişi ve açılır seçici).
 

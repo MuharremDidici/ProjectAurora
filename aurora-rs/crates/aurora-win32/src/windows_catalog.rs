@@ -805,7 +805,7 @@ pub fn extract_icon_bgra(hwnd_opt: Option<isize>, exe_path: &str) -> Option<(u32
     }
 }
 
-unsafe fn hicon_to_premultiplied_bgra(hicon: HICON) -> Option<(u32, u32, Vec<u8>)> {
+pub(crate) unsafe fn hicon_to_premultiplied_bgra(hicon: HICON) -> Option<(u32, u32, Vec<u8>)> {
     use windows::Win32::Graphics::Gdi::{GetObjectW, BITMAP};
 
     let mut info = Default::default();

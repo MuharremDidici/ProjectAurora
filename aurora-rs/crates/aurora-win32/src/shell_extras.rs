@@ -391,7 +391,7 @@ fn scan_shortcut_dir(
     }
 }
 
-unsafe fn pwstr_to_string_and_free(pw: windows::core::PWSTR) -> Option<String> {
+pub(crate) unsafe fn pwstr_to_string_and_free(pw: windows::core::PWSTR) -> Option<String> {
     if pw.0.is_null() {
         return None;
     }
@@ -486,7 +486,7 @@ unsafe fn hbitmap_to_png_base64(hbm: HBITMAP) -> Option<String> {
     encode_bgra_to_png_base64(w as u32, h as u32, &bgra, false)
 }
 
-fn expand_env_vars(raw: &str) -> String {
+pub(crate) fn expand_env_vars(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
     while let Some(start) = rest.find('%') {
@@ -573,7 +573,7 @@ fn query_app_paths_registry(exe_name: &str) -> Option<String> {
 /// Resolves bare executable names (e.g. `msedge.exe`, `powershell.exe`, `wt.exe`, `notepad.exe`)
 /// to real filesystem paths using App Paths registry + Windows standard directories so icon extraction
 /// never falls back to generic monogram squares!
-fn resolve_executable_path(raw: &str) -> Option<String> {
+pub(crate) fn resolve_executable_path(raw: &str) -> Option<String> {
     let trimmed = raw.trim().trim_matches('"');
     if trimmed.is_empty() {
         return None;
@@ -1032,7 +1032,7 @@ pub fn reveal_local_path(raw_path: &str) -> Result<(), String> {
     }
 }
 
-fn looks_like_uri_scheme(target: &str) -> bool {
+pub(crate) fn looks_like_uri_scheme(target: &str) -> bool {
     let Some((prefix, _)) = target.split_once(':') else {
         return false;
     };

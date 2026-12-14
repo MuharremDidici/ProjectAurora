@@ -596,7 +596,7 @@ body.mode-light .orb-node.hovered .orb-cap {
     top: 4px;
     transform: translateX(-50%);
     height: 30px;
-    max-width: min(368px, calc(100vw - 24px));
+    max-width: min(404px, calc(100vw - 24px));
     padding: 0 6px 0 11px;
     border-radius: 999px !important;
     background: linear-gradient(168deg, rgba(20, 26, 40, 0.94), rgba(10, 14, 24, 0.98)) !important;
@@ -3542,6 +3542,184 @@ body.edge-right #omnibar {
     cursor: pointer; text-align: center;
 }
 .ctx-chip.active { background: var(--accent-soft); border-color: var(--accent-ring); color: var(--accent-1); }
+
+/* Windows-11-Grade App Jump List & Context Menu (#dockAppCtxPop) */
+#dockAppCtxPop {
+    width: 296px;
+    padding: 6px;
+    gap: 2px;
+    max-height: min(520px, calc(100vh - 78px));
+    overflow: hidden;
+    right: auto;
+    transform-origin: bottom center;
+    z-index: 62;
+}
+body.edge-left #dockAppCtxPop,
+body.edge-right #dockAppCtxPop {
+    max-height: min(520px, calc(100vh - 24px));
+}
+.app-ctx-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+    max-height: min(506px, calc(100vh - 92px));
+    padding-right: 1px;
+}
+body.edge-left #dockAppCtxPop .app-ctx-scroll,
+body.edge-right #dockAppCtxPop .app-ctx-scroll {
+    max-height: min(506px, calc(100vh - 38px));
+}
+.app-ctx-sec-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 9px 3px;
+    font-size: 10px;
+    font-weight: 800;
+    color: var(--text-2);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+.app-ctx-loading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    margin: 1px 2px 3px;
+    border-radius: 9px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+}
+.app-ctx-spinner {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 2px solid rgba(var(--a1-rgb), 0.24);
+    border-top-color: var(--accent-1);
+    animation: appCtxSpin 0.72s linear infinite;
+    flex-shrink: 0;
+}
+@keyframes appCtxSpin {
+    to { transform: rotate(360deg); }
+}
+.app-ctx-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    min-height: 31px;
+    padding: 5px 9px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-1);
+    font-family: var(--font);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.12s var(--ease), border-color 0.12s var(--ease), color 0.12s var(--ease);
+}
+.app-ctx-row:hover {
+    background: var(--bg-card-hover);
+    border-color: var(--border-subtle);
+}
+.app-ctx-row:active {
+    transform: scale(0.99);
+}
+.app-ctx-row.app-ctx-head-row {
+    font-weight: 700;
+    min-height: 34px;
+}
+.app-ctx-row.danger:hover {
+    background: rgba(251, 113, 133, 0.16);
+    border-color: rgba(251, 113, 133, 0.34);
+    color: var(--danger);
+}
+body.mode-light .app-ctx-row.danger:hover {
+    background: rgba(225, 29, 72, 0.11);
+    border-color: rgba(225, 29, 72, 0.28);
+    color: #BE123C;
+}
+.app-ctx-ic {
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--text-2);
+}
+.app-ctx-row:hover .app-ctx-ic {
+    color: var(--text-1);
+}
+.app-ctx-row.danger:hover .app-ctx-ic {
+    color: inherit;
+}
+.app-ctx-app-ic {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+.app-ctx-jl-ic {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+.app-ctx-mono {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+    color: var(--accent-ink);
+    font-size: 10px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.app-ctx-lbl {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.app-ctx-hint {
+    display: inline-flex;
+    align-items: center;
+    color: var(--text-2);
+    opacity: 0;
+    transition: opacity 0.12s ease;
+    flex-shrink: 0;
+}
+.app-ctx-row:hover .app-ctx-hint {
+    opacity: 0.78;
+}
+.app-ctx-sep {
+    height: 1px;
+    background: var(--border-subtle);
+    margin: 4px 6px;
+    flex-shrink: 0;
+}
+body.style-linear-precision #dockAppCtxPop .app-ctx-row {
+    border-radius: 6px;
+}
+body.style-cyber-prism #dockAppCtxPop .app-ctx-row {
+    border-radius: 4px;
+}
+body.style-high-contrast #dockAppCtxPop .app-ctx-row:hover {
+    border-color: var(--border-rim);
+}
 
 /* ========== v4.0 MULTI-STYLE DOCK HUBS (3D Fan Cards, Win11 Modern Cards, Prism Radial Arc) ========== */
 .hub-shell-card {
@@ -6654,6 +6832,7 @@ body.arch-neon-monorail #omnibar {
             <div id="dockAiPop" class="glass-shell dock-pop"></div>
             <div id="dockKeyboardPop" class="glass-shell dock-pop"></div>
             <div id="dockCtxMenu" class="glass-shell dock-pop"></div>
+            <div id="dockAppCtxPop" class="glass-shell dock-pop" role="menu" aria-label="Uygulama Menüsü"></div>
             <div id="dockOverflowPop" class="glass-shell dock-pop"></div>
             <div id="quickWheelPop" class="glass-shell"></div>
             <div id="omnibar" class="glass-shell aurora-omni" role="dialog" aria-label="OmniSearch"></div>
@@ -6742,7 +6921,11 @@ body.arch-neon-monorail #omnibar {
     market: '<svg class="svg-ic sm" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M16 7h5v5"/></svg>',
     openai: '<svg viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="1.8" stroke-linecap="round"><path d="M12 3.2a4.3 4.3 0 0 1 3.7 2.1l3.6 2.1a4.3 4.3 0 0 1 0 7.4l-3.6 2.1a4.3 4.3 0 0 1-7.4 0l-3.6-2.1a4.3 4.3 0 0 1 0-7.4l3.6-2.1A4.3 4.3 0 0 1 12 3.2z"/><circle cx="12" cy="12" r="2.5"/></svg>',
     gemini: '<svg viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2.5C13.2 8.2 15.8 10.8 21.5 12 15.8 13.2 13.2 15.8 12 21.5 10.8 15.8 8.2 13.2 2.5 12 8.2 10.8 10.8 8.2 12 2.5z" fill="rgba(56,189,248,0.18)"/></svg>',
-    claude: '<svg viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/><circle cx="12" cy="12" r="2.1" fill="#F59E0B"/></svg>'
+    claude: '<svg viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/><circle cx="12" cy="12" r="2.1" fill="#F59E0B"/></svg>',
+    moreHoriz: '<svg class="svg-ic sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.7" fill="currentColor" stroke="none"/></svg>',
+    shield: '<svg class="svg-ic sm" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
+    pinOff: '<svg class="svg-ic sm" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/></svg>',
+    fileItem: '<svg class="svg-ic sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>'
 };
 
         window.onerror = function(msg, src, line, col) {
@@ -6945,6 +7128,14 @@ let keyboardPopX = 0;
 let ctxMenuOpen = false;
 let ctxMenuX = 0;
 let ctxMenuY = 0;
+let appCtxGroupKey = null;
+let appCtxAnchorX = 0;
+let appCtxAnchorY = 0;
+let appCtxLoading = false;
+let appCtxData = null;
+let appCtxMeta = null;
+let appCtxSeq = 0;
+let lastAppCtxSig = '';
 let lastThemeIdApplied = '';
 
 const DOCK_ZONES = [
@@ -7261,7 +7452,7 @@ function applyThemeVars(t) {
 }
 
 function isDockTuckedNow() {
-    if (radialGroupKey || openFolderPath || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen || state?.dockEditMode || autoHideRevealed || isDraggingFileOverDock)
+    if (radialGroupKey || openFolderPath || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || appCtxGroupKey || overflowPopOpen || omniOpen || state?.dockEditMode || autoHideRevealed || isDraggingFileOverDock)
         return false;
     if (manualTucked)
         return true;
@@ -7313,6 +7504,7 @@ function reportHitRectsNow() {
     const aiPop = document.getElementById('dockAiPop');
     const kbPop = document.getElementById('dockKeyboardPop');
     const ctxPop = document.getElementById('dockCtxMenu');
+    const appCtxPop = document.getElementById('dockAppCtxPop');
     const ovPop = document.getElementById('dockOverflowPop');
     const qwPop = document.getElementById('quickWheelPop');
     const omniPop = document.getElementById('omnibar');
@@ -7407,7 +7599,7 @@ function reportHitRectsNow() {
         }
     }
 
-    for (const pop of [hub, fcard, qcPop, cnPop, trPop, wpPop, wiPop, aiPop, kbPop, ctxPop, ovPop, qwPop, omniPop]) {
+    for (const pop of [hub, fcard, qcPop, cnPop, trPop, wpPop, wiPop, aiPop, kbPop, ctxPop, appCtxPop, ovPop, qwPop, omniPop]) {
         if (pop && getComputedStyle(pop).display !== 'none') {
             const hr = pop.getBoundingClientRect();
             if (hr.width > 0 && hr.height > 0) {
@@ -7440,7 +7632,7 @@ function reportHitRectsNow() {
     const anyPopOpen = Boolean(
         radialGroupKey || branchCatId || openFolderPath || expandedAccordionCat
         || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen
-        || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen
+        || widgetInspectorKind || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || appCtxGroupKey || overflowPopOpen || omniOpen
     );
     if (anyPopOpen !== lastReportedDockPopOpen) {
         lastReportedDockPopOpen = anyPopOpen;
@@ -7681,7 +7873,7 @@ function renderDock() {
         for (const g of groups) {
             const itemEl = dock.querySelector(`.dock-item[data-group-key="${CSS.escape(g.key)}"]`);
             if (!itemEl) continue;
-            const isAnchored = (radialGroupKey === g.key);
+            const isAnchored = (radialGroupKey === g.key) || (appCtxGroupKey === g.key);
             const hasAttn = Boolean(g.hasAttention);
             itemEl.classList.toggle('active', Boolean(g.hasActive));
             itemEl.classList.toggle('running', !g.hasActive && g.windows.length > 0);
@@ -8171,6 +8363,7 @@ function renderDock() {
     if (aiPopOpen) renderDockAiPop();
     if (keyboardPopOpen) renderDockKeyboardPop();
     if (ctxMenuOpen) renderCtxMenuPop();
+    if (appCtxGroupKey) renderAppCtxPop();
     if (overflowPopOpen) renderDockOverflowPop();
     if (omniOpen && (edgeChanged || layoutDirty)) positionOmniBar();
     reportHitRects();
@@ -9473,7 +9666,7 @@ function scheduleDockAutoHide(delayMs = 440) {
         const shouldHide = (mode === 'AutoHide') ||
             (mode === 'SmartDodge' && ((liveDodgedOverride !== null) ? liveDodgedOverride : Boolean(state?.dockDodged)));
         const pointerOutside = isVerticalEdge() ? (mouseY === null) : (mouseX === null);
-        if (shouldHide && !pointerInRadial && !radialGroupKey && !pointerInFolder && !openFolderPath && !quickControlsOpen && !calNotifOpen && !trayPopOpen && !widgetPickerOpen && !widgetInspectorKind && !quickWheelOpen && !aiPopOpen && !ctxMenuOpen && !overflowPopOpen && !omniOpen && !state?.dockEditMode && !isDraggingFileOverDock && pointerOutside) {
+        if (shouldHide && !pointerInRadial && !radialGroupKey && !pointerInFolder && !openFolderPath && !quickControlsOpen && !calNotifOpen && !trayPopOpen && !widgetPickerOpen && !widgetInspectorKind && !quickWheelOpen && !aiPopOpen && !keyboardPopOpen && !ctxMenuOpen && !appCtxGroupKey && !overflowPopOpen && !omniOpen && !state?.dockEditMode && !isDraggingFileOverDock && pointerOutside) {
             autoHideRevealed = false;
             renderDock();
         }
@@ -9534,7 +9727,7 @@ function renderDockOverflowPop() {
 }
 
 function closeAllDockPopovers(updateRects = true, keepFocus = false) {
-    const hadAny = quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || Boolean(widgetInspectorKind) || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen;
+    const hadAny = quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || Boolean(widgetInspectorKind) || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || Boolean(appCtxGroupKey) || overflowPopOpen || omniOpen;
     quickControlsOpen = false;
     calNotifOpen = false;
     trayPopOpen = false;
@@ -9544,15 +9737,22 @@ function closeAllDockPopovers(updateRects = true, keepFocus = false) {
     aiPopOpen = false;
     keyboardPopOpen = false;
     ctxMenuOpen = false;
+    appCtxGroupKey = null;
+    appCtxLoading = false;
+    appCtxData = null;
+    appCtxMeta = null;
+    appCtxSeq += 1;
+    lastAppCtxSig = '';
     overflowPopOpen = false;
     omniOpen = false;
     if (typeof dockOmni !== 'undefined' && dockOmni.isOpen()) {
         dockOmni.close({ silent: true });
     }
-    for (const id of ['dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockKeyboardPop', 'dockCtxMenu', 'dockOverflowPop', 'quickWheelPop']) {
+    for (const id of ['dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockKeyboardPop', 'dockCtxMenu', 'dockAppCtxPop', 'dockOverflowPop', 'quickWheelPop']) {
         const el = document.getElementById(id);
         if (el) { el.classList.remove('open'); el.innerHTML = ''; }
     }
+    syncDockAnchorClasses();
     if (!keepFocus) releaseDockInputFocus();
     if (hadAny && updateRects) {
         renderDock();
@@ -10210,8 +10410,281 @@ function renderCtxMenuPop() {
     requestAnimationFrame(reportHitRects);
 }
 
+const JUMP_LIST_KIND_LABELS = {
+    tasks: 'Görevler',
+    pinned: 'Sabitlenenler',
+    frequent: 'Sık Kullanılanlar',
+    recent: 'Son Kullanılanlar',
+    custom: 'Özel'
+};
+
+function openAppCtxMenu(anchorEl, groupKey, ev, fallbackX, fallbackY) {
+    if (!state || !groupKey) return;
+    if (ev) {
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    }
+    let ax = typeof fallbackX === 'number' ? fallbackX : (window.innerWidth / 2);
+    let ay = typeof fallbackY === 'number' ? fallbackY : (window.innerHeight / 2);
+    if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
+        const r = anchorEl.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+            ax = r.left + r.width / 2;
+            ay = r.top + r.height / 2;
+        }
+    } else if (ev && typeof ev.clientX === 'number' && typeof ev.clientY === 'number' && (ev.clientX > 0 || ev.clientY > 0)) {
+        if (typeof fallbackX !== 'number') ax = ev.clientX;
+        if (typeof fallbackY !== 'number') ay = ev.clientY;
+    }
+
+    const g = (state.groups || []).find(x => x.key === groupKey) || null;
+    const snapshotMeta = g ? {
+        name: g.displayName || groupKey,
+        path: g.executablePath || '',
+        aumid: g.aumid || '',
+        icon: resolveItemIcon(g) || null,
+        isPinned: Boolean(g.isPinned),
+        windowCount: Array.isArray(g.windows) ? g.windows.length : 0
+    } : {
+        name: groupKey,
+        path: '',
+        aumid: '',
+        icon: null,
+        isPinned: false,
+        windowCount: 0
+    };
+
+    closeRadialHub(false);
+    closeFolderStack(false);
+    closeAllDockPopovers(false);
+
+    appCtxSeq += 1;
+    const mySeq = appCtxSeq;
+    appCtxGroupKey = groupKey;
+    appCtxAnchorX = ax;
+    appCtxAnchorY = ay;
+    appCtxLoading = true;
+    appCtxData = null;
+    appCtxMeta = snapshotMeta;
+    lastAppCtxSig = '';
+
+    send('requestAppJumpList', { groupKey });
+    setTimeout(() => {
+        if (appCtxSeq === mySeq && appCtxGroupKey === groupKey && appCtxLoading) {
+            appCtxLoading = false;
+            renderAppCtxPop();
+        }
+    }, 4000);
+
+    syncDockAnchorClasses();
+    renderAppCtxPop();
+    renderDock();
+}
+
+function openAppCtxFromHub(btnEl, groupKey, ev) {
+    if (!groupKey) return;
+    const dockEl = document.getElementById('dockBar');
+    const itemEl = dockEl ? dockEl.querySelector(`.dock-item[data-group-key="${CSS.escape(groupKey)}"]`) : null;
+    let anchorEl = null;
+    if (itemEl) {
+        const ir = itemEl.getBoundingClientRect();
+        if (ir.width > 0 && ir.height > 0) anchorEl = itemEl;
+    }
+    let fx = radialAnchorX;
+    let fy = radialAnchorY;
+    if (!anchorEl && (typeof fx !== 'number' || typeof fy !== 'number') && btnEl) {
+        const br = btnEl.getBoundingClientRect();
+        fx = br.left + br.width / 2;
+        fy = br.top + br.height / 2;
+    }
+    openAppCtxMenu(anchorEl, groupKey, ev, fx, fy);
+}
+
+function positionAppCtxPop(el) {
+    if (!el) return;
+    const measuredH = Math.min(520, Math.max(150, el.offsetHeight || 280));
+    positionDockPopover(el, {
+        width: 296,
+        height: measuredH,
+        anchorX: appCtxAnchorX,
+        anchorY: appCtxAnchorY,
+        gap: 8
+    });
+}
+
+function renderAppCtxPop() {
+    const el = document.getElementById('dockAppCtxPop');
+    if (!el || !state || !appCtxGroupKey) return;
+
+    const g = (state.groups || []).find(x => x.key === appCtxGroupKey) || null;
+    const d = appCtxData;
+    const appName = (d && d.appName) || g?.displayName || appCtxMeta?.name || appCtxGroupKey;
+    const rawIcon = resolveItemIcon(g) || appCtxMeta?.icon || null;
+    const appIconSrc = safeBase64ImgSrc(rawIcon);
+    const monogram = (appName || 'A').slice(0, 1).toUpperCase();
+
+    const isPinned = (d && typeof d.isPinned === 'boolean') ? d.isPinned : Boolean(g?.isPinned);
+    const rawPath = (g?.executablePath || appCtxMeta?.path || '').trim();
+    const rawAumid = (g?.aumid || appCtxMeta?.aumid || '').trim();
+    const canPin = (d && typeof d.canPin === 'boolean') ? d.canPin : Boolean(rawPath || rawAumid);
+    const isMuted = (d && typeof d.isMuted === 'boolean') ? d.isMuted : isGroupNotifMuted(appCtxGroupKey);
+    const windowCount = (d && typeof d.windowCount === 'number') ? d.windowCount : (g ? g.windows.length : 0);
+
+    const looksLocalFile = Boolean(rawPath) && !rawPath.toLowerCase().startsWith('appsfolder:');
+    const canRunAsAdmin = d ? Boolean(d.canRunAsAdmin) : looksLocalFile;
+    const canRevealLocation = d ? Boolean(d.canRevealLocation) : looksLocalFile;
+
+    const rawCats = (d && Array.isArray(d.categories)) ? d.categories : [];
+    const cats = rawCats.filter(c => c && Array.isArray(c.items) && c.items.length > 0);
+
+    const catsSig = cats.map(c => `${c.kind || ''}:${c.title || ''}:${c.items.map(i => `${i.id}:${i.title}:${i.icon ? 1 : 0}`).join(',')}`).join('|');
+    const sig = `${getDockEdge()}|${appCtxGroupKey}|${appName}|${appIconSrc ? 1 : 0}|${isPinned ? 1 : 0}|${canPin ? 1 : 0}|${isMuted ? 1 : 0}|${windowCount}|${canRunAsAdmin ? 1 : 0}|${canRevealLocation ? 1 : 0}|${appCtxLoading ? 1 : 0}|${catsSig}`;
+
+    if (sig === lastAppCtxSig && el.classList.contains('open')) {
+        positionAppCtxPop(el);
+        return;
+    }
+    lastAppCtxSig = sig;
+
+    const prevScroll = el.querySelector('.app-ctx-scroll')?.scrollTop || 0;
+    const safeKey = escHtml(appCtxGroupKey);
+
+    let jumpHtml = '';
+    if (cats.length > 0) {
+        jumpHtml = cats.map(cat => {
+            const kind = String(cat.kind || 'custom');
+            const catTitle = (cat.title && String(cat.title).trim()) || JUMP_LIST_KIND_LABELS[kind] || 'Görevler';
+            const rowsHtml = cat.items.map(it => {
+                const itId = escHtml(it.id ?? '');
+                const itTitle = escHtml(it.title ?? '');
+                const itIc = safeBase64ImgSrc(it.icon);
+                const fallbackIc = kind === 'tasks' ? SVG.bolt : (kind === 'pinned' ? SVG.pin : SVG.fileItem);
+                return `
+                    <button class="app-ctx-row" type="button" role="menuitem"
+                            data-app-ctx-action="runJumpListItem"
+                            data-group-key="${safeKey}"
+                            data-item-id="${itId}"
+                            title="${itTitle}">
+                        ${itIc ? `<img class="app-ctx-jl-ic" src="${itIc}"/>` : `<span class="app-ctx-ic">${fallbackIc}</span>`}
+                        <span class="app-ctx-lbl">${itTitle}</span>
+                    </button>
+                `;
+            }).join('');
+            return `
+                <div class="app-ctx-sec-hdr">${escHtml(catTitle)}</div>
+                ${rowsHtml}
+            `;
+        }).join('') + `<div class="app-ctx-sep"></div>`;
+    } else if (appCtxLoading) {
+        jumpHtml = `
+            <div class="app-ctx-loading" role="status">
+                <span class="app-ctx-spinner"></span>
+                <span>Görevler yükleniyor…</span>
+            </div>
+            <div class="app-ctx-sep"></div>
+        `;
+    }
+
+    const closeLabel = windowCount > 1 ? `Tüm pencereleri kapat (${windowCount})` : 'Pencereyi kapat';
+
+    el.innerHTML = `
+        <div class="app-ctx-scroll">
+            ${jumpHtml}
+            <button class="app-ctx-row app-ctx-head-row" type="button" role="menuitem"
+                    data-app-ctx-action="launchAppNewWindow"
+                    data-group-key="${safeKey}"
+                    title="${escHtml(appName + ' · Yeni pencere aç')}">
+                ${appIconSrc ? `<img class="app-ctx-app-ic" src="${appIconSrc}"/>` : `<span class="app-ctx-mono">${escHtml(monogram)}</span>`}
+                <span class="app-ctx-lbl">${escHtml(appName)}</span>
+                <span class="app-ctx-hint">${SVG.plus}</span>
+            </button>
+            ${canRunAsAdmin ? `
+                <button class="app-ctx-row" type="button" role="menuitem"
+                        data-app-ctx-action="runAppAsAdmin"
+                        data-group-key="${safeKey}">
+                    <span class="app-ctx-ic">${SVG.shield}</span>
+                    <span class="app-ctx-lbl">Yönetici olarak çalıştır</span>
+                </button>
+            ` : ''}
+            ${canRevealLocation ? `
+                <button class="app-ctx-row" type="button" role="menuitem"
+                        data-app-ctx-action="revealAppLocation"
+                        data-group-key="${safeKey}">
+                    <span class="app-ctx-ic">${SVG.folder}</span>
+                    <span class="app-ctx-lbl">Dosya konumunu aç</span>
+                </button>
+            ` : ''}
+            ${canPin ? `
+                <button class="app-ctx-row" type="button" role="menuitem"
+                        data-app-ctx-action="togglePin"
+                        data-group-key="${safeKey}">
+                    <span class="app-ctx-ic">${isPinned ? SVG.pinOff : SVG.pin}</span>
+                    <span class="app-ctx-lbl">${isPinned ? 'Sabitlemeyi kaldır' : 'Görev çubuğuna sabitle'}</span>
+                </button>
+            ` : ''}
+            <button class="app-ctx-row" type="button" role="menuitem"
+                    data-app-ctx-action="toggleMuteAppNotifications"
+                    data-group-key="${safeKey}">
+                <span class="app-ctx-ic">${isMuted ? SVG.bell : SVG.bellOff}</span>
+                <span class="app-ctx-lbl">${isMuted ? 'Bildirimleri aç' : 'Bildirimleri sustur'}</span>
+            </button>
+            ${windowCount > 0 ? `
+                <div class="app-ctx-sep"></div>
+                <button class="app-ctx-row danger" type="button" role="menuitem"
+                        data-app-ctx-action="closeAllGroupWindows"
+                        data-group-key="${safeKey}">
+                    <span class="app-ctx-ic">${windowCount > 1 ? SVG.trash : SVG.close}</span>
+                    <span class="app-ctx-lbl">${escHtml(closeLabel)}</span>
+                </button>
+            ` : ''}
+        </div>
+    `;
+
+    el.classList.add('open');
+    const scrollEl = el.querySelector('.app-ctx-scroll');
+    if (scrollEl && prevScroll > 0) scrollEl.scrollTop = prevScroll;
+    positionAppCtxPop(el);
+    requestAnimationFrame(reportHitRects);
+}
+
+function handleAppCtxAction(btn) {
+    const act = btn.dataset.appCtxAction || '';
+    const groupKey = btn.dataset.groupKey || appCtxGroupKey || '';
+    if (!act || !groupKey) return;
+
+    if (act === 'runJumpListItem') {
+        const itemId = btn.dataset.itemId || '';
+        if (itemId) send('runJumpListItem', { groupKey, itemId });
+        closeAllDockPopovers(true);
+    } else if (act === 'launchAppNewWindow') {
+        send('launchAppNewWindow', { groupKey });
+        closeAllDockPopovers(true);
+    } else if (act === 'runAppAsAdmin') {
+        send('runAppAsAdmin', { groupKey });
+        closeAllDockPopovers(true);
+    } else if (act === 'revealAppLocation') {
+        send('revealAppLocation', { groupKey });
+        closeAllDockPopovers(true);
+    } else if (act === 'togglePin') {
+        const g = (state?.groups || []).find(x => x.key === groupKey);
+        const name = g?.displayName || appCtxData?.appName || appCtxMeta?.name || groupKey;
+        const path = g?.executablePath || appCtxMeta?.path || '';
+        const aumid = g?.aumid || appCtxMeta?.aumid || '';
+        if (path || aumid) {
+            send('togglePin', { name, path, aumid });
+        }
+        closeAllDockPopovers(true);
+    } else if (act === 'toggleMuteAppNotifications') {
+        send('toggleMuteAppNotifications', { appKey: groupKey });
+        closeAllDockPopovers(true);
+    } else if (act === 'closeAllGroupWindows') {
+        send('closeAllGroupWindows', { key: groupKey });
+        closeAllDockPopovers(true);
+    }
+}
+
 function buildDockIconHtml(g, pinIndex, catId, runIndex = -1) {
-    const isAnchored = (radialGroupKey === g.key);
+    const isAnchored = (radialGroupKey === g.key) || (appCtxGroupKey === g.key);
     const hasAttn = Boolean(g.hasAttention);
     const notifCount = Number(g.notifCount || 0);
     const notifDot = Boolean(g.notifDot);
@@ -10287,7 +10760,7 @@ function buildDockIconHtml(g, pinIndex, catId, runIndex = -1) {
              onwheel="handleGroupWheel(event,this.dataset.groupKey)"
              onauxclick="if(event.button===1 && ${g.windows.length}>0){send('closeWindow',{hwnd:${Number(g.windows[0]?.hwnd || 0)}});}"
              onclick="handleGroupClick(event,this.dataset.groupKey)"
-             oncontextmenu="event.preventDefault();openRadialForElement(this,this.dataset.groupKey,this.dataset.catId||null,true);">
+             oncontextmenu="event.preventDefault();event.stopPropagation();openAppCtxMenu(this,this.dataset.groupKey,event);">
             ${progSvg}
             ${audioBadgeHtml}
             ${(hasAttn && !showAudioBadge && !hasNotifBadge) ? `<span class="attn-pip"></span>` : ''}
@@ -10470,6 +10943,7 @@ function scheduleAccordionOpen(catId) {
     clearTimeout(accCloseTimer);
     clearTimeout(accOpenTimer);
     clearTimeout(radialCloseTimer);
+    if (appCtxGroupKey || ctxMenuOpen) return;
     if (branchCatId === catId) return;
     const delay = (branchCatId || radialGroupKey) ? 75 : 120;
     accOpenTimer = setTimeout(() => openAccordionCat(catId), delay);
@@ -10530,6 +11004,7 @@ function handleCategoryWheel(e, catId) {
 function onDockItemEnter(el, key, winCount, catId) {
     clearTimeout(hoverRadialTimer);
     if (catId) clearTimeout(accCloseTimer);
+    if (appCtxGroupKey || ctxMenuOpen) return;
     if (radialGroupKey === key) {
         clearTimeout(radialCloseTimer);
         return;
@@ -10557,6 +11032,7 @@ function openRadialForElement(el, key, catId, isToggleIfSame) {
     clearTimeout(accOpenTimer);
     clearTimeout(accCloseTimer);
     closeFolderStack(false);
+    if (appCtxGroupKey || ctxMenuOpen) closeAllDockPopovers(false);
     if (isToggleIfSame && radialGroupKey === key && !branchCatId) {
         closeRadialHub(true);
         return;
@@ -10590,6 +11066,9 @@ function syncDockAnchorClasses() {
         if (cel) cel.classList.add('open');
     } else if (radialGroupKey) {
         const el = document.querySelector(`.dock-item[data-group-key="${CSS.escape(radialGroupKey)}"]`);
+        if (el) el.classList.add('radial-anchored');
+    } else if (appCtxGroupKey) {
+        const el = document.querySelector(`.dock-item[data-group-key="${CSS.escape(appCtxGroupKey)}"]`);
         if (el) el.classList.add('radial-anchored');
     }
 }
@@ -11182,6 +11661,7 @@ function renderAlternateHubStyle(hub, g, hubStyle, forceAnimate) {
                     <button class="orb-tbtn ${notifMuted ? 'danger' : ''}" title="${notifMuted ? 'Bildirim Rozetini Aç' : 'Bildirim Rozetini Sustur'}" onclick="event.stopPropagation();send('toggleMuteAppNotifications',{appKey:this.closest('[data-group-key]').dataset.groupKey});">${notifMuted ? SVG.bellOff : SVG.bell}</button>
                     <button class="orb-tbtn" title="Yeni Pencere" onclick="event.stopPropagation();send('launchNewInstance',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.plus}</button>
                     <button class="orb-tbtn ${g.isPinned ? 'active' : ''}" title="Sabitle" onclick="event.stopPropagation();togglePinRadial();">${SVG.pin}</button>
+                    <button class="orb-tbtn" title="Görevler &amp; Seçenekler" data-hub-ctx-key="${safeKeyHtml}" onclick="event.stopPropagation();openAppCtxFromHub(this,this.dataset.hubCtxKey,event);">${SVG.moreHoriz}</button>
                     <button class="orb-tbtn danger" title="Hepsini Kapat" onclick="event.stopPropagation();send('closeAllGroupWindows',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.trash}</button>
                 </span>
             </div>
@@ -11268,6 +11748,7 @@ function renderAlternateHubStyle(hub, g, hubStyle, forceAnimate) {
                     ${wins.length >= 2 ? `<button class="orb-tbtn-pill" onclick="event.stopPropagation();pairRadialGroupWindows(this.closest('[data-group-key]').dataset.groupKey);">${SVG.pair}<span>50/50</span></button>` : ''}
                     <button class="micro-btn" style="width:24px;height:24px;" title="Yeni Pencere" onclick="event.stopPropagation();send('launchNewInstance',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.plus}</button>
                     <button class="micro-btn ${g.isPinned ? 'active' : ''}" style="width:24px;height:24px;" title="${g.isPinned ? 'Sabiti Kaldır' : 'Sabitle'}" onclick="event.stopPropagation();togglePinRadial();">${SVG.pin}</button>
+                    <button class="micro-btn" style="width:24px;height:24px;" title="Görevler &amp; Seçenekler" data-hub-ctx-key="${safeKeyHtml}" onclick="event.stopPropagation();openAppCtxFromHub(this,this.dataset.hubCtxKey,event);">${SVG.moreHoriz}</button>
                     ${wins.length > 0 ? `<button class="micro-btn danger" style="width:24px;height:24px;" title="Tümünü Kapat" onclick="event.stopPropagation();send('closeAllGroupWindows',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.trash}</button>` : ''}
                 </span>
             </div>
@@ -11344,6 +11825,9 @@ function updateConstellationHoverVisuals() {
             const muteBtnHtml = grp
                 ? `<button class="orb-tbtn ${notifMuted ? 'danger' : ''}" title="${notifMuted ? 'Bildirim Rozetini Aç' : 'Bildirim Rozetini Sustur'}" onclick="event.stopPropagation();send('toggleMuteAppNotifications',{appKey:this.closest('[data-group-key]').dataset.groupKey});">${notifMuted ? SVG.bellOff : SVG.bell}</button>`
                 : '';
+            const moreBtnHtml = grp
+                ? `<button class="orb-tbtn" title="Görevler &amp; Seçenekler" data-hub-ctx-key="${safeKeyHtml}" onclick="event.stopPropagation();openAppCtxFromHub(this,this.dataset.hubCtxKey,event);">${SVG.moreHoriz}</button>`
+                : '';
             let actsHtml = '';
 
             if (cur.isLaunch && grp) {
@@ -11351,6 +11835,7 @@ function updateConstellationHoverVisuals() {
                     <button class="orb-tbtn-pill" title="Uygulamayı Başlat" onclick="event.stopPropagation();launchRadialGroup();">Başlat</button>
                     ${muteBtnHtml}
                     <button class="orb-tbtn ${grp.isPinned ? 'active' : ''}" title="${grp.isPinned ? 'Sabiti Kaldır' : 'Dock\'a Sabitle'}" onclick="event.stopPropagation();togglePinRadial();">${SVG.pin}</button>
+                    ${moreBtnHtml}
                 `;
             } else if (cur.isLeaf && cur.hwnd) {
                 actsHtml = `
@@ -11361,6 +11846,7 @@ function updateConstellationHoverVisuals() {
                     ${winCnt >= 2 ? `<button class="orb-tbtn-pill" title="2 Pencereyi 50/50 Yan Yana Diz" onclick="event.stopPropagation();pairRadialGroupWindows(this.closest('[data-group-key]').dataset.groupKey);">${SVG.pair}<span>50/50</span></button>` : ''}
                     <button class="orb-tbtn ${cur.isTopMost ? 'active' : ''}" title="Her Zaman Üstte" onclick="event.stopPropagation();execOrbWindowAction(${Number(cur.hwnd)},'top','',this);">${SVG.pin}</button>
                     ${grp ? `<button class="orb-tbtn" title="Yeni Pencere Aç" onclick="event.stopPropagation();send('launchNewInstance',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.plus}</button>` : ''}
+                    ${moreBtnHtml}
                     <button class="orb-tbtn danger" title="Pencereyi Kapat" onclick="event.stopPropagation();execOrbWindowAction(${Number(cur.hwnd)},'close','',this);">${SVG.close}</button>
                 `;
             } else if (cur.hasKids && grp) {
@@ -11368,6 +11854,7 @@ function updateConstellationHoverVisuals() {
                     ${muteBtnHtml}
                     <button class="orb-tbtn-pill" title="2 Pencereyi 50/50 Yan Yana Diz" onclick="event.stopPropagation();pairRadialGroupWindows(this.closest('[data-group-key]').dataset.groupKey);">${SVG.pair}<span>50/50</span></button>
                     <button class="orb-tbtn" title="Yeni Pencere Aç" onclick="event.stopPropagation();send('launchNewInstance',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.plus}</button>
+                    ${moreBtnHtml}
                     <button class="orb-tbtn danger" title="Tüm Pencereleri Kapat" onclick="event.stopPropagation();send('closeAllGroupWindows',{key:this.closest('[data-group-key]').dataset.groupKey});closeRadialHub(true);">${SVG.trash}</button>
                 `;
             }
@@ -11881,7 +12368,7 @@ function hideDockHoverTip() {
 function showDockHoverTipFor(ownerEl) {
     const tip = document.getElementById('dockHoverTip');
     if (!tip || !ownerEl) { hideDockHoverTip(); return; }
-    if (dragAppState || dragWidgetState || scrubState || omniOpen || ctxMenuOpen || overflowPopOpen || quickWheelOpen || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || aiPopOpen) {
+    if (dragAppState || dragWidgetState || scrubState || omniOpen || ctxMenuOpen || appCtxGroupKey || overflowPopOpen || quickWheelOpen || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || aiPopOpen) {
         hideDockHoverTip();
         return;
     }
@@ -11966,6 +12453,21 @@ window.addEventListener('DOMContentLoaded', () => {
             if (!pointerInFolder) closeFolderStack(true);
         }, 380);
     });
+
+    const appCtxEl = document.getElementById('dockAppCtxPop');
+    if (appCtxEl) {
+        appCtxEl.addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-app-ctx-action]');
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            handleAppCtxAction(btn);
+        });
+        appCtxEl.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+        });
+    }
 
     const dockEl = document.getElementById('dockBar');
     if (dockEl) {
@@ -12153,7 +12655,7 @@ if (typeof ResizeObserver !== 'undefined') {
         }
     });
     dockResizeObs.observe(document.documentElement);
-    for (const id of ['dockBar', 'omnibar', 'radialHub', 'folderStackCard', 'dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockKeyboardPop', 'dockCtxMenu', 'dockOverflowPop', 'quickWheelPop']) {
+    for (const id of ['dockBar', 'omnibar', 'radialHub', 'folderStackCard', 'dockQuickControls', 'dockCalNotif', 'dockTrayPop', 'dockWidgetPicker', 'dockWidgetInspector', 'dockAiPop', 'dockKeyboardPop', 'dockCtxMenu', 'dockAppCtxPop', 'dockOverflowPop', 'quickWheelPop']) {
         const el = document.getElementById(id);
         if (el) dockResizeObs.observe(el);
     }
@@ -12183,7 +12685,7 @@ function stepParabolicWave() {
     const magStrength = hoverStyle === 'lift' ? 0.24 : ((state?.dockMagnification ?? 48) / 100.0);
     const edge = getDockEdge();
     const isVert = isVerticalEdge();
-    const active = ((isVert ? mouseY !== null : mouseX !== null) && magStrength > 0.02 && !omniOpen && !pointerInRadial && !pointerInFolder && !quickControlsOpen && !calNotifOpen && !trayPopOpen && !widgetPickerOpen && !widgetInspectorKind && !quickWheelOpen && !aiPopOpen && !ctxMenuOpen && !overflowPopOpen && !dragAppState && !dragWidgetState);
+    const active = ((isVert ? mouseY !== null : mouseX !== null) && magStrength > 0.02 && !omniOpen && !pointerInRadial && !pointerInFolder && !quickControlsOpen && !calNotifOpen && !trayPopOpen && !widgetPickerOpen && !widgetInspectorKind && !quickWheelOpen && !aiPopOpen && !ctxMenuOpen && !appCtxGroupKey && !overflowPopOpen && !dragAppState && !dragWidgetState);
 
     let needsNextFrame = false;
     const targets = [];
@@ -12383,6 +12885,13 @@ window.chrome.webview.addEventListener('message', e => {
         liveDodgedOverride = Boolean(msg.dodged);
         if (!liveDodgedOverride) autoHideRevealed = false;
         renderDock();
+    } else if (msg.type === 'appJumpList') {
+        const msgKey = String(msg.groupKey || '');
+        if (appCtxGroupKey && msgKey.toLowerCase() === appCtxGroupKey.toLowerCase()) {
+            appCtxLoading = false;
+            appCtxData = msg;
+            renderAppCtxPop();
+        }
     } else if (msg.type === 'folderStackItems') {
         if (msg.path) {
             folderStackCache[msg.path.toLowerCase()] = { name: msg.name, items: msg.items || [] };
@@ -12464,7 +12973,7 @@ window.chrome.webview.addEventListener('message', e => {
         if (radialGroupKey || branchCatId) closeRadialHub(true);
         if (openFolderPath) closeFolderStack(true);
         if (omniOpen) closeDockOmni(false);
-        if (quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || ctxMenuOpen || overflowPopOpen) closeAllDockPopovers(true);
+        if (quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || appCtxGroupKey || overflowPopOpen) closeAllDockPopovers(true);
         else releaseDockInputFocus();
         if (expandedAccordionCat) {
             expandedAccordionCat = null;
@@ -12477,10 +12986,11 @@ window.chrome.webview.addEventListener('message', e => {
 document.addEventListener('pointerdown', (e) => {
     const anyOpen = radialGroupKey || branchCatId || openFolderPath || expandedAccordionCat
         || quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen
-        || widgetInspectorKind || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || overflowPopOpen || omniOpen;
+        || widgetInspectorKind || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || appCtxGroupKey || overflowPopOpen || omniOpen;
     if (!anyOpen) return;
+    if (e.button === 2 && e.target.closest('.dock-item')) return;
     if (e.target.closest(
-        '#omnibar, #radialHub, #folderStackCard, #quickWheelPop, #dockCtxMenu, #dockOverflowPop, #dockTrayPop, ' +
+        '#omnibar, #radialHub, #folderStackCard, #quickWheelPop, #dockCtxMenu, #dockAppCtxPop, #dockOverflowPop, #dockTrayPop, ' +
         '#dockQuickControls, #dockCalNotif, #dockWidgetPicker, #dockWidgetInspector, #dockAiPop, #dockKeyboardPop, ' +
         '.dock-pop, .hub-shell-card, .fan3d-card, .win-card, .arc-node, .orb-node, ' +
         '.start-btn, .dock-status-pill, .dock-clock-pill, .dock-tray-chevron, .dw-add-btn, .dw-overflow-btn, .folder-chip, .acc-head, [data-dw-kind="ai-quota"], [data-dw-kind="clock"], [data-dw-kind="keyboard-layout"]'
@@ -12490,7 +13000,7 @@ document.addEventListener('pointerdown', (e) => {
     if (radialGroupKey || branchCatId) closeRadialHub(true);
     if (openFolderPath) closeFolderStack(true);
     if (omniOpen) closeDockOmni(false);
-    if (quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || overflowPopOpen) closeAllDockPopovers(true);
+    if (quickControlsOpen || calNotifOpen || trayPopOpen || widgetPickerOpen || widgetInspectorKind || quickWheelOpen || aiPopOpen || keyboardPopOpen || ctxMenuOpen || appCtxGroupKey || overflowPopOpen) closeAllDockPopovers(true);
     else releaseDockInputFocus();
     if (expandedAccordionCat) {
         expandedAccordionCat = null;

@@ -15,7 +15,7 @@ use aurora_core::{
     MediaSessionSnapshot, MonitorDescriptor, PhysicalRect, PinnedShortcut, PrivacySnapshot,
     ReleaseManifest, ShellRuntimePreferences, SnipMode, SystemMetricsSnapshot,
     SystemToastNotification, ThemeColorCustomization, ThemeTokens, TodoItem, WeatherSnapshot,
-    WorkspaceProfile, AURORA_VERSION,
+    WorkspaceProfile, AppJumpListSnapshot, JumpListItem, AURORA_VERSION,
 };
 use aurora_storage::{
     AuroraBackupBundle, AuroraDb, AuxiliaryStateStore, ClipboardVaultDb, PrivacySafeLogger,
@@ -73,6 +73,20 @@ pub enum BgCommand {
     ConvertShelfFile { path: String },
     ExportBackupDialog(Box<AuroraBackupBundle>),
     ImportBackupDialog,
+    LoadAppJumpList {
+        surface_id: usize,
+        monitor_id: String,
+        group_key: String,
+        hwnd: Option<isize>,
+        exe_path: String,
+        aumid: Option<String>,
+        process_name: String,
+    },
+    ExecuteJumpListItem(JumpListItem),
+    LaunchAppAsAdmin {
+        target: String,
+        app_name: String,
+    },
 }
 
 /// Routes background commands cleanly between `aurora-bg-fast` (<50ms local ops),
@@ -300,6 +314,8 @@ pub struct RuntimeState {
     pub diag_dock_total_count: usize,
     pub diag_widgets_ready: bool,
     pub diag_logs_path: String,
+    pub active_jump_list_items: HashMap<String, JumpListItem>,
+    pub active_jump_list_group_key: Option<String>,
 }
 
 impl RuntimeState {
@@ -442,6 +458,8 @@ impl RuntimeState {
             diag_dock_total_count: 0,
             diag_widgets_ready: false,
             diag_logs_path: String::new(),
+            active_jump_list_items: HashMap::new(),
+            active_jump_list_group_key: None,
         }
     }
 
@@ -4085,6 +4103,159 @@ pub fn handle_bridge_action(
             }
             *env.needs_state_push = true;
         }
+        "requestAppJumpList" => {
+            let group_key = str_prop(msg, "groupKey").trim();
+            if !group_key.is_empty() {
+                if let Some(g) = env
+                    .state
+                    .dock_groups
+                    .iter()
+                    .find(|g| g.group_key.eq_ignore_ascii_case(group_key))
+                    .cloned()
+                {
+                    env.state.active_jump_list_items.clear();
+                    env.state.active_jump_list_group_key = Some(g.group_key.clone());
+                    let surface_id = env
+                        .docks
+                        .iter()
+                        .find(|d| d.monitor_id.eq_ignore_ascii_case(source_mon_id))
+                        .map(|d| d.surface_id)
+                        .unwrap_or(1);
+                    let hwnd = g.windows.first().map(|w| w.hwnd);
+                    let exe_path = if !g.executable_path.trim().is_empty() {
+                        g.executable_path.clone()
+                    } else {
+                        g.windows
+                            .first()
+                            .map(|w| w.executable_path.clone())
+                            .unwrap_or_default()
+                    };
+                    let aumid = g
+                        .aumid
+                        .clone()
+                        .or_else(|| g.windows.iter().find_map(|w| w.aumid.clone()));
+                    let process_name = g
+                        .windows
+                        .first()
+                        .map(|w| w.process_name.clone())
+                        .unwrap_or_default();
+                    let _ = env.bg_tx.try_send(BgCommand::LoadAppJumpList {
+                        surface_id,
+                        monitor_id: source_mon_id.to_string(),
+                        group_key: g.group_key,
+                        hwnd,
+                        exe_path,
+                        aumid,
+                        process_name,
+                    });
+                }
+            }
+        }
+        "runJumpListItem" => {
+            let group_key = str_prop(msg, "groupKey").trim();
+            let item_id = str_prop(msg, "itemId").trim();
+            if let Some(item) = resolve_jump_list_item_from_state(env.state, group_key, item_id) {
+                let _ = env.bg_tx.try_send(BgCommand::ExecuteJumpListItem(item));
+            } else if !item_id.is_empty() {
+                env.logger.warn(
+                    "JUMPLIST",
+                    "UNKNOWN_ITEM_ID",
+                    &format!("Rejected unknown/stale jump list itemId='{item_id}' group='{group_key}'"),
+                );
+            }
+        }
+        "runAppAsAdmin" => {
+            let group_key = str_prop(msg, "groupKey").trim();
+            if let Some(g) = env
+                .state
+                .dock_groups
+                .iter()
+                .find(|g| g.group_key.eq_ignore_ascii_case(group_key))
+                .cloned()
+            {
+                if let Some(target) = resolve_group_local_exe_path(env.state, &g) {
+                    let _ = env.bg_tx.try_send(BgCommand::LaunchAppAsAdmin {
+                        target,
+                        app_name: g.display_name,
+                    });
+                } else {
+                    env.logger.warn(
+                        "LAUNCH",
+                        "ADMIN_LAUNCH_UNSUPPORTED",
+                        &format!("Cannot elevate '{}' (sandboxed or missing local exe)", g.group_key),
+                    );
+                    env.post_toast(
+                        "Yönetici Başlatma Desteklenmiyor",
+                        &format!("{} doğrudan yönetici olarak başlatılamaz.", g.display_name),
+                        None,
+                    );
+                }
+            }
+        }
+        "revealAppLocation" => {
+            let group_key = str_prop(msg, "groupKey").trim();
+            if let Some(g) = env
+                .state
+                .dock_groups
+                .iter()
+                .find(|g| g.group_key.eq_ignore_ascii_case(group_key))
+                .cloned()
+            {
+                if let Some(target) = resolve_group_local_exe_path(env.state, &g) {
+                    match reveal_local_path(&target) {
+                        Ok(()) => {
+                            *env.state.frecency.entry(target).or_insert(0) += 1;
+                            env.aux_store.save_frecency(&env.state.frecency);
+                            let j = json!({ "type": "frecency", "frecency": env.state.frecency }).to_string();
+                            env.crown.post_json(&j);
+                        }
+                        Err(e) => {
+                            env.logger.warn(
+                                "BRIDGE",
+                                "REVEAL_APP_LOC_FAILED",
+                                &format!("group='{}' path='{target}' err={e}", g.group_key),
+                            );
+                            env.post_toast("Konum Açılamadı", "Uygulamanın dosya konumu bulunamadı.", None);
+                        }
+                    }
+                } else {
+                    env.post_toast(
+                        "Konum Açılamadı",
+                        &format!("{} için yerel dosya konumu bulunamadı.", g.display_name),
+                        None,
+                    );
+                }
+            }
+        }
+        "launchAppNewWindow" => {
+            let group_key = str_prop(msg, "groupKey").trim();
+            if !group_key.is_empty() {
+                let mut launched_target: Option<String> = None;
+                if let Some(g) = env
+                    .state
+                    .dock_groups
+                    .iter()
+                    .find(|g| g.group_key.eq_ignore_ascii_case(group_key))
+                    .cloned()
+                {
+                    launch_dock_group_reliably(env, &g);
+                    if !g.executable_path.is_empty() {
+                        launched_target = Some(g.executable_path);
+                    } else if let Some(au) = g.aumid {
+                        launched_target = Some(format!("appsfolder:{au}"));
+                    }
+                } else if let Some(resolved) = env.state.resolve_launch_fallback("", group_key, None) {
+                    launch_path_with_fallback(env, &resolved);
+                    launched_target = Some(resolved);
+                }
+                if let Some(target_p) = launched_target {
+                    *env.state.frecency.entry(target_p).or_insert(0) += 1;
+                    env.aux_store.save_frecency(&env.state.frecency);
+                    let j = json!({ "type": "frecency", "frecency": env.state.frecency }).to_string();
+                    env.crown.post_json(&j);
+                }
+            }
+        }
         "focusGroupForDrop" => {
             let key = str_prop(msg, "key");
             if let Some(g) = env.state.dock_groups.iter().find(|g| g.group_key == key) {
@@ -5696,6 +5867,204 @@ fn open_safe_web_url(raw: &str) -> bool {
 fn is_rejected_launch_path(raw: &str) -> bool {
     let low = raw.trim().to_ascii_lowercase();
     low.starts_with("cmdrun:")
+}
+
+fn looks_like_uri_or_unc(raw: &str) -> bool {
+    let trimmed = raw.trim().trim_matches('"');
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return true;
+    }
+    if let Some((prefix, _)) = trimmed.split_once(':') {
+        let bytes = prefix.as_bytes();
+        // Single ASCII letter before ':' is a Windows drive letter (e.g. C:\...)
+        if !(bytes.len() == 1 && bytes[0].is_ascii_alphabetic())
+            && !prefix.is_empty()
+            && !prefix.contains('\\')
+            && !prefix.contains('/')
+            && !prefix.contains(char::is_whitespace)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn sanitize_local_exe_candidate(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('"');
+    if trimmed.is_empty()
+        || trimmed.contains('\0')
+        || is_rejected_launch_path(trimmed)
+        || looks_like_uri_or_unc(trimmed)
+    {
+        return None;
+    }
+    let repaired = repair_corrupted_windows_path(trimmed).unwrap_or_else(|| trimmed.to_string());
+    if is_rejected_launch_path(&repaired)
+        || looks_like_uri_or_unc(&repaired)
+        || is_windows_apps_sandbox_path(&repaired)
+    {
+        return None;
+    }
+    Some(repaired)
+}
+
+/// Resolves a non-sandboxed local executable path for admin launch or Explorer reveal.
+pub fn resolve_group_local_exe_path(state: &RuntimeState, g: &DockAppGroup) -> Option<String> {
+    let raw = g.executable_path.trim().trim_matches('"');
+    if !raw.is_empty() {
+        if raw.contains('\0')
+            || is_rejected_launch_path(raw)
+            || looks_like_uri_or_unc(raw)
+            || is_windows_apps_sandbox_path(raw)
+        {
+            return None;
+        }
+        if let Some(p) = sanitize_local_exe_candidate(raw) {
+            return Some(p);
+        }
+    }
+    for w in &g.windows {
+        if let Some(p) = sanitize_local_exe_candidate(&w.executable_path) {
+            return Some(p);
+        }
+    }
+    if g.aumid.as_deref().is_some_and(|a| !a.trim().is_empty()) {
+        return None;
+    }
+    if let Some(fallback) =
+        state.resolve_launch_fallback(&g.executable_path, &g.display_name, g.aumid.as_deref())
+    {
+        if let Some(p) = sanitize_local_exe_candidate(&fallback) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Strictly resolves a Jump List item from server-side state by server-assigned `item_id`.
+/// Never trusts raw paths/arguments from JS and guards against stale cross-group clicks.
+pub fn resolve_jump_list_item_from_state(
+    state: &RuntimeState,
+    group_key: &str,
+    item_id: &str,
+) -> Option<JumpListItem> {
+    let id = item_id.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let req_gk = group_key.trim();
+    if let Some(active_gk) = state.active_jump_list_group_key.as_deref() {
+        if !req_gk.is_empty() && !active_gk.eq_ignore_ascii_case(req_gk) {
+            return None;
+        }
+    }
+    let item = state.active_jump_list_items.get(id)?.clone();
+    if item.is_separator {
+        return None;
+    }
+    Some(item)
+}
+
+fn normalize_jump_list_kind(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "tasks" => "tasks",
+        "pinned" => "pinned",
+        "recent" => "recent",
+        "frequent" => "frequent",
+        _ => "custom",
+    }
+}
+
+/// Stores resolved Jump List items in `state.active_jump_list_items` under fresh
+/// server-generated IDs (`jl-0`, `jl-1`, ...) and builds the `appJumpList` JSON message.
+pub fn populate_jump_list_items_and_build_json(
+    state: &mut RuntimeState,
+    group_key: &str,
+    snapshot: &AppJumpListSnapshot,
+) -> String {
+    const MAX_TOTAL_ITEMS: usize = 64;
+
+    state.active_jump_list_items.clear();
+    state.active_jump_list_group_key = Some(group_key.to_string());
+
+    let grp = state
+        .dock_groups
+        .iter()
+        .find(|g| g.group_key.eq_ignore_ascii_case(group_key))
+        .cloned();
+
+    let app_name = grp
+        .as_ref()
+        .map(|g| g.display_name.clone())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| group_key.to_string());
+    let is_pinned = grp.as_ref().is_some_and(|g| g.is_pinned);
+    let can_pin = grp.as_ref().is_some_and(|g| {
+        !g.executable_path.trim().is_empty()
+            || g.aumid.as_deref().is_some_and(|a| !a.trim().is_empty())
+            || state
+                .resolve_launch_fallback(&g.executable_path, &g.display_name, g.aumid.as_deref())
+                .is_some()
+    });
+    let is_muted = is_notification_app_muted(
+        &state.prefs.muted_notification_apps,
+        group_key,
+        grp.as_ref().and_then(|g| g.aumid.as_deref()).unwrap_or(""),
+    );
+    let window_count = grp.as_ref().map(|g| g.windows.len()).unwrap_or(0);
+    let local_exe = grp
+        .as_ref()
+        .and_then(|g| resolve_group_local_exe_path(state, g));
+    let can_run_as_admin = local_exe.is_some();
+    let can_reveal_location = local_exe.is_some();
+
+    let mut next_idx: usize = 0;
+    let mut categories_json: Vec<Value> = Vec::new();
+    for cat in &snapshot.categories {
+        if next_idx >= MAX_TOTAL_ITEMS {
+            break;
+        }
+        let mut items_json: Vec<Value> = Vec::new();
+        for item in &cat.items {
+            if next_idx >= MAX_TOTAL_ITEMS {
+                break;
+            }
+            if item.is_separator || item.title.trim().is_empty() {
+                continue;
+            }
+            let id = format!("jl-{next_idx}");
+            next_idx += 1;
+            let mut stored = item.clone();
+            stored.id = id.clone();
+            state.active_jump_list_items.insert(id.clone(), stored);
+            items_json.push(json!({
+                "id": id,
+                "title": item.title,
+                "icon": item.icon_b64,
+            }));
+        }
+        if !items_json.is_empty() {
+            categories_json.push(json!({
+                "title": cat.title,
+                "kind": normalize_jump_list_kind(&cat.kind),
+                "items": items_json,
+            }));
+        }
+    }
+
+    json!({
+        "type": "appJumpList",
+        "groupKey": group_key,
+        "appName": app_name,
+        "isPinned": is_pinned,
+        "canPin": can_pin,
+        "isMuted": is_muted,
+        "windowCount": window_count,
+        "canRunAsAdmin": can_run_as_admin,
+        "canRevealLocation": can_reveal_location,
+        "categories": categories_json,
+    })
+    .to_string()
 }
 
 fn move_dock_widget_in_list(
@@ -7504,5 +7873,208 @@ mod tests {
         assert_eq!(state.prefs.reserve_dock_work_area, Some(true));
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn app_jump_list_json_serialization_and_server_item_map() {
+        use aurora_core::JumpListCategory;
+
+        let mut state = mk_test_state();
+        state.prefs.muted_notification_apps = vec!["chrome".into()];
+        state.dock_groups[0].windows = vec![
+            AppWindowEntry {
+                hwnd: 101,
+                process_id: 4201,
+                process_name: "chrome".into(),
+                executable_path: r"C:\Apps\chrome.exe".into(),
+                title: "Tab 1".into(),
+                monitor_device_id: "MON1".into(),
+                is_active: true,
+                is_minimized: false,
+                is_top_most: false,
+                needs_attention: false,
+                progress_percent: None,
+                aumid: None,
+            },
+            AppWindowEntry {
+                hwnd: 102,
+                process_id: 4201,
+                process_name: "chrome".into(),
+                executable_path: r"C:\Apps\chrome.exe".into(),
+                title: "Tab 2".into(),
+                monitor_device_id: "MON1".into(),
+                is_active: false,
+                is_minimized: false,
+                is_top_most: false,
+                needs_attention: false,
+                progress_percent: None,
+                aumid: None,
+            },
+        ];
+
+        let snapshot = AppJumpListSnapshot {
+            app_id: "Chrome".into(),
+            categories: vec![
+                JumpListCategory {
+                    title: "Görevler".into(),
+                    kind: "tasks".into(),
+                    items: vec![
+                        JumpListItem {
+                            id: "raw-0".into(),
+                            title: "Yeni pencere".into(),
+                            target_path: r"C:\Apps\chrome.exe".into(),
+                            arguments: "--new-window".into(),
+                            working_dir: r"C:\Apps".into(),
+                            aumid: None,
+                            icon_b64: Some("BASE64ICON".into()),
+                            category_kind: "tasks".into(),
+                            is_separator: false,
+                        },
+                        JumpListItem {
+                            id: "sep".into(),
+                            title: String::new(),
+                            target_path: String::new(),
+                            arguments: String::new(),
+                            working_dir: String::new(),
+                            aumid: None,
+                            icon_b64: None,
+                            category_kind: "tasks".into(),
+                            is_separator: true,
+                        },
+                        JumpListItem {
+                            id: "raw-1".into(),
+                            title: "Yeni gizli pencere".into(),
+                            target_path: r"C:\Apps\chrome.exe".into(),
+                            arguments: "--incognito".into(),
+                            working_dir: String::new(),
+                            aumid: None,
+                            icon_b64: None,
+                            category_kind: "tasks".into(),
+                            is_separator: false,
+                        },
+                    ],
+                },
+                JumpListCategory {
+                    title: "Boş Kategori".into(),
+                    kind: "recent".into(),
+                    items: vec![],
+                },
+            ],
+        };
+
+        let json_str = populate_jump_list_items_and_build_json(&mut state, "chrome", &snapshot);
+        let v: Value = serde_json::from_str(&json_str).unwrap();
+
+        assert_eq!(v["type"], "appJumpList");
+        assert_eq!(v["groupKey"], "chrome");
+        assert_eq!(v["appName"], "Chrome");
+        assert_eq!(v["isPinned"], true);
+        assert_eq!(v["canPin"], true);
+        assert_eq!(v["isMuted"], true);
+        assert_eq!(v["windowCount"], 2);
+        assert_eq!(v["canRunAsAdmin"], true);
+        assert_eq!(v["canRevealLocation"], true);
+
+        let cats = v["categories"].as_array().unwrap();
+        assert_eq!(cats.len(), 1, "empty category must be omitted");
+        assert_eq!(cats[0]["title"], "Görevler");
+        assert_eq!(cats[0]["kind"], "tasks");
+
+        let items = cats[0]["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2, "separator item must be filtered out");
+        assert_eq!(items[0]["id"], "jl-0");
+        assert_eq!(items[0]["title"], "Yeni pencere");
+        assert_eq!(items[0]["icon"], "BASE64ICON");
+        assert!(items[0].get("targetPath").is_none());
+        assert!(items[0].get("arguments").is_none());
+        assert_eq!(items[1]["id"], "jl-1");
+        assert_eq!(items[1]["title"], "Yeni gizli pencere");
+        assert!(items[1]["icon"].is_null());
+
+        assert_eq!(state.active_jump_list_items.len(), 2);
+        assert_eq!(state.active_jump_list_items["jl-0"].arguments, "--new-window");
+        assert_eq!(state.active_jump_list_items["jl-1"].arguments, "--incognito");
+    }
+
+    #[test]
+    fn run_jump_list_item_lookup_security_and_local_exe_guards() {
+        use aurora_core::JumpListCategory;
+
+        let mut state = mk_test_state();
+        let snapshot = AppJumpListSnapshot {
+            app_id: "Chrome".into(),
+            categories: vec![JumpListCategory {
+                title: "Görevler".into(),
+                kind: "tasks".into(),
+                items: vec![JumpListItem {
+                    id: "ignored-id".into(),
+                    title: "Yeni pencere".into(),
+                    target_path: r"C:\Apps\chrome.exe".into(),
+                    arguments: "--new-window".into(),
+                    working_dir: String::new(),
+                    aumid: None,
+                    icon_b64: None,
+                    category_kind: "tasks".into(),
+                    is_separator: false,
+                }],
+            }],
+        };
+
+        let _ = populate_jump_list_items_and_build_json(&mut state, "chrome", &snapshot);
+
+        // Valid server-issued itemId for matching group resolves
+        let ok = resolve_jump_list_item_from_state(&state, "chrome", "jl-0").unwrap();
+        assert_eq!(ok.target_path, r"C:\Apps\chrome.exe");
+        assert_eq!(ok.arguments, "--new-window");
+
+        // Unknown / empty / forged raw commands are strictly rejected
+        assert!(resolve_jump_list_item_from_state(&state, "chrome", "jl-999").is_none());
+        assert!(resolve_jump_list_item_from_state(&state, "chrome", "").is_none());
+        assert!(resolve_jump_list_item_from_state(&state, "chrome", "cmdrun:calc.exe").is_none());
+
+        // Cross-group replay is rejected
+        assert!(resolve_jump_list_item_from_state(&state, "notepad", "jl-0").is_none());
+
+        // Separator cannot be executed even if somehow present in map
+        state.active_jump_list_items.insert(
+            "jl-sep".into(),
+            JumpListItem {
+                id: "jl-sep".into(),
+                title: String::new(),
+                target_path: r"C:\Windows\System32\calc.exe".into(),
+                arguments: String::new(),
+                working_dir: String::new(),
+                aumid: None,
+                icon_b64: None,
+                category_kind: "tasks".into(),
+                is_separator: true,
+            },
+        );
+        assert!(resolve_jump_list_item_from_state(&state, "chrome", "jl-sep").is_none());
+
+        // Switching active group clears previous items
+        let empty_snap = AppJumpListSnapshot {
+            app_id: "Notepad".into(),
+            categories: vec![],
+        };
+        let _ = populate_jump_list_items_and_build_json(&mut state, "notepad", &empty_snap);
+        assert!(state.active_jump_list_items.is_empty());
+        assert!(resolve_jump_list_item_from_state(&state, "notepad", "jl-0").is_none());
+
+        // Sandbox / UNC / cmdrun groups cannot be elevated or revealed as local exes
+        for bad_path in [
+            r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.0_x64__8wekyb3d8bbwe\wt.exe",
+            "appsfolder:Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+            "cmdrun:calc.exe",
+            r"\\evil-server\share\app.exe",
+        ] {
+            let mut g = state.dock_groups[0].clone();
+            g.executable_path = bad_path.into();
+            g.aumid = Some("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into());
+            assert!(
+                resolve_group_local_exe_path(&state, &g).is_none(),
+                "expected None for dangerous/sandbox path: {bad_path}"
+            );
+        }
     }
 }

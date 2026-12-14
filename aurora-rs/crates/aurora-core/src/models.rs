@@ -1635,6 +1635,47 @@ pub fn compute_appbar_strip_rect_for_arch(
     }
 }
 
+/// A single Windows Jump List action, pinned item, recent item, or separator.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JumpListItem {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub target_path: String,
+    #[serde(default)]
+    pub arguments: String,
+    #[serde(default)]
+    pub working_dir: String,
+    #[serde(default)]
+    pub aumid: Option<String>,
+    #[serde(default)]
+    pub icon_b64: Option<String>,
+    #[serde(default)]
+    pub category_kind: String,
+    #[serde(default)]
+    pub is_separator: bool,
+}
+
+/// A Windows Jump List category (`Tasks`, `Pinned`, `Recent`, `Frequent`, or app-defined custom).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JumpListCategory {
+    pub title: String,
+    pub kind: String,
+    #[serde(default)]
+    pub items: Vec<JumpListItem>,
+}
+
+/// Complete resolved Jump List snapshot for one Dock application.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppJumpListSnapshot {
+    pub app_id: String,
+    #[serde(default)]
+    pub categories: Vec<JumpListCategory>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2183,5 +2224,36 @@ mod tests {
                 73
             );
         }
+    }
+
+    #[test]
+    fn jump_list_models_serialize_in_camel_case_and_roundtrip() {
+        let snap = AppJumpListSnapshot {
+            app_id: "MSEdge".into(),
+            categories: vec![JumpListCategory {
+                title: "Görevler".into(),
+                kind: "tasks".into(),
+                items: vec![JumpListItem {
+                    id: "jl-0".into(),
+                    title: "Yeni pencere".into(),
+                    target_path: r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe".into(),
+                    arguments: "--new-window".into(),
+                    working_dir: String::new(),
+                    aumid: Some("MSEdge".into()),
+                    icon_b64: Some("iVBOR".into()),
+                    category_kind: "tasks".into(),
+                    is_separator: false,
+                }],
+            }],
+        };
+        let json = serde_json::to_string(&snap).unwrap();
+        assert!(json.contains("\"appId\":\"MSEdge\""));
+        assert!(json.contains("\"targetPath\""));
+        assert!(json.contains("\"workingDir\""));
+        assert!(json.contains("\"iconB64\""));
+        assert!(json.contains("\"categoryKind\""));
+        assert!(json.contains("\"isSeparator\":false"));
+        let roundtrip: AppJumpListSnapshot = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, snap);
     }
 }

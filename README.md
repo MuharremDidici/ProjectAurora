@@ -35,6 +35,8 @@
 
 ## v8.4 Başlıca Yetenekler
 
+- **Yerel Windows Jump List & Sağ Tık Uygulama Menüsü (`v8.4.6`):**
+  - Alt Dock uygulama simgelerine sağ tıklandığında veya pencere önizleme kartındaki **`⋯`** düğmesine basıldığında `.customDestinations-ms` / `.automaticDestinations-ms` üzerinden Windows **Görevler** (ör. Edge *Yeni pencere*, *Yeni InPrivate penceresi*, Terminal profilleri), **Sabitlenenler**, **Sık/Son Kullanılanlar**, **Yönetici olarak çalıştır**, **Dosya konumunu aç**, sabitleme, bildirim susturma ve pencere kapatma seçenekleri sunulur.
 - **Klavye Düzeni Dock Widget'ı (`v8.4.5`):**
   - Alt Dock için TSF (`ITfInputProcessorProfileMgr`) + Win32 tabanlı `keyboard-layout` micro-widget'ı eklendi; Türkçe Q (`TRQ`), Türkçe F (`TRF`), English (`ENG`) ve yüklü tüm Windows klavyeleri arasında tek tık, ikili geçiş (`split`), fare tekerleği ve açılır seçiciyle anında geçiş yapılabilir.
 - **Uyku & Kilit Açma Sonrası Şeffaflık Kurtarma (`v8.4.4`):**
@@ -142,10 +144,10 @@
 
 ## Tek Tık Kurulum & Otomatik Yükseltme (Windows 11 x64 — ~3.7 MB)
 
-1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.4.5-x64.exe`** dosyasını indirin.
+1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.4.6-x64.exe`** dosyasını indirin.
 2. Çift tıklayıp **"Kurulumu Başlat"** butonuna basın — **Yönetici izni (UAC) veya .NET kurulumu gerekmez** (~2 saniyede kurulur).
 3. **Eski Sürümlerden (`v2.x` .NET ve `v3.x+` Rust) Yükseltme:**
-   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.4.5`'i SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
+   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.4.6`'yı SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
    - `%LOCALAPPDATA%\ProjectAurora\data\` içindeki tüm ayarlarınız, sabit uygulamalarınız, widget yerleşiminiz, pano kasası ve ajandanız **%100 korunur**.
 
 ---
@@ -172,7 +174,7 @@ cargo clippy --manifest-path .\aurora-rs\Cargo.toml --workspace --all-targets --
 cargo test --manifest-path .\aurora-rs\Cargo.toml --workspace
 
 # Tek dosya zstd-19 kurulum paketi ve SHA-256 manifesti (dist/)
-.\Build-Installer.ps1 -Version "8.4.5"
+.\Build-Installer.ps1 -Version "8.4.6"
 ```
 
 Diğer belgeler: [Sürüm Notları](RELEASE_NOTES.md) · [Mimari Özeti](docs/Architecture/Architecture_Overview.md) · [Kurulum & Dağıtım](docs/Product/Tek_Tik_Kurulum_ve_Dagitim_Kilavuzu.md) · [Kod İmzalama](docs/Kod-Imzalama-ve-Dagitim.md) · [Görev Çubuğu Kurtarma](docs/QA/Native_Taskbar_Recovery_Guide.md) · [ADR-013 Saf Rust](docs/ADR/ADR-013-Pure-Rust-Hybrid-Shell-Evolution.md)

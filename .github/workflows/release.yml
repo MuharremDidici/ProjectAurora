@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.5)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.6)'
         required: true
-        default: '8.4.5'
+        default: '8.4.6'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.4.5: Alt Dock için Klavye Düzeni (keyboard-layout) widget''ı eklendi; TSF + Win32 motoruyla Türkçe Q/F, İngilizce ve tüm yüklü klavyeler arası tek tık, ikili geçiş, fare tekerleği ve açılır seçiciyle anında geçiş sağlanır.'
+        default: 'Project Aurora v8.4.6: Alt Dock uygulama simgeleri ve önizleme kartları için yerel Windows Jump List (Görevler, Sabitlenenler, Sık/Son Kullanılanlar — ör. Edge Yeni InPrivate penceresi, Gezgin klasörleri) ve tam Windows tarzı sağ tık uygulama menüsü (#dockAppCtxPop) eklendi.'
 
 permissions:
   contents: write

@@ -17,7 +17,8 @@ use actions::{
     resolve_best_group_key_for_primary_id, update_stable_orders, user_known_folder,
 };
 use aurora_core::{
-    theme_by_id, AiProviderQuotaSnapshot, AudioStateSnapshot, BackgroundTrayApp,
+    theme_by_id, AiProviderQuotaSnapshot, AppJumpListSnapshot, AudioStateSnapshot,
+    BackgroundTrayApp,
     BluetoothBatteryDevice, Color, DiskUsageEntry, ExternalMonitorBrightness, InstalledAppEntry,
     LocalAiStatusSnapshot, MarketSnapshot, MediaSessionSnapshot, MonitorDescriptor, PhysicalRect,
     PrivacySnapshot, SnipMode, SystemMetricsSnapshot, ThemeColorCustomization, WeatherSnapshot,
@@ -34,14 +35,14 @@ use aurora_storage::{
 use aurora_win32::{
     analyze_fullscreen_and_dodge, build_full_installed_app_catalog, clipboard_has_excluded_format,
     compute_next_volume_step, compute_snap_zones, convert_image_file, enable_per_monitor_dpi_v2,
-    enumerate_monitors, enumerate_open_windows, extract_icon_png_base64,
+    enumerate_monitors, enumerate_open_windows, execute_jump_list_item, extract_icon_png_base64,
     extract_shell_path_icon_base64, extract_wallpaper_accent_colors, fetch_live_weather,
     fetch_market_snapshot, force_foreground_window, format_size, friendly_folder_name,
     get_active_keyboard_layout, get_clipboard_text, get_foreground_hwnd,
     is_point_inside_window_or_owned, is_startup_enabled, is_window_owned_by,
-    launch_target_with_args, list_keyboard_layouts, pick_file_dialog, pick_folder_dialog,
+    launch_target_as_admin, launch_target_with_args, list_keyboard_layouts, pick_file_dialog, pick_folder_dialog,
     post_wake_ui,
-    query_ai_quota_snapshots, query_background_tray_apps, query_bluetooth_batteries,
+    query_ai_quota_snapshots, query_app_jump_list, query_background_tray_apps, query_bluetooth_batteries,
     query_disk_usages, query_local_ai_status, query_media_session, query_privacy_snapshot,
     query_process_image, read_folder_stack_entries_full, recognize_screen_region_ocr,
     record_gif_region, register_aurora_hotkeys, restore_taskbar_standalone, reveal_local_path,
@@ -55,8 +56,8 @@ use aurora_win32::{
     HOTKEY_EYEDROPPER, HOTKEY_GIF_RECORDER, HOTKEY_OCR_SNIP, HOTKEY_OMNI_SEARCH,
 };
 use bridge::{
-    apply_backup_bundle, handle_bridge_action, start_qr_for_path, BgCommand, BgSender, BridgeEnv,
-    RuntimeState,
+    apply_backup_bundle, handle_bridge_action, populate_jump_list_items_and_build_json,
+    start_qr_for_path, BgCommand, BgSender, BridgeEnv, RuntimeState,
 };
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 use parking_lot::RwLock;
@@ -157,6 +158,16 @@ enum BgReply {
     ConvertShelfDone(Result<(String, bool), String>),
     BackupExported(Result<PathBuf, String>),
     BackupImported(Box<Option<AuroraBackupBundle>>),
+    AppJumpListReady {
+        surface_id: usize,
+        monitor_id: String,
+        group_key: String,
+        snapshot: AppJumpListSnapshot,
+    },
+    JumpListExecFailed {
+        title: String,
+        err: String,
+    },
 }
 
 type OverlayPaintSig = (Option<SnipMode>, String, bool, Option<usize>, PhysicalRect, String);
@@ -2444,6 +2455,48 @@ fn run_shell_host(
                         );
                     }
                 }
+                BgReply::AppJumpListReady {
+                    surface_id,
+                    monitor_id,
+                    group_key,
+                    snapshot,
+                } => {
+                    let still_matches = state
+                        .active_jump_list_group_key
+                        .as_deref()
+                        .is_none_or(|gk| gk.eq_ignore_ascii_case(&group_key));
+                    if still_matches {
+                        let j = populate_jump_list_items_and_build_json(
+                            &mut state,
+                            &group_key,
+                            &snapshot,
+                        );
+                        let mut sent = false;
+                        for d in &docks {
+                            if d.surface_id == surface_id {
+                                d.post_json(&j);
+                                sent = true;
+                            }
+                        }
+                        if !sent {
+                            for d in &docks {
+                                if d.monitor_id.eq_ignore_ascii_case(&monitor_id) {
+                                    d.post_json(&j);
+                                    sent = true;
+                                }
+                            }
+                        }
+                        if !sent {
+                            for d in &docks {
+                                d.post_json(&j);
+                            }
+                        }
+                    }
+                }
+                BgReply::JumpListExecFailed { title, err } => {
+                    logger.warn("JUMPLIST", "EXEC_FAILED", &format!("{title}: {err}"));
+                    post_toast_json(&crown, &title, &err, "");
+                }
             }
         }
 
@@ -3758,6 +3811,65 @@ fn spawn_background_workers(
                                 if let Some(path_str) = pick_file_dialog("Aurora Yedeği Seçin (.json)") {
                                     let bundle = AuroraBackupBundle::import_from_file(Path::new(&path_str));
                                     let _ = tx.send(BgReply::BackupImported(Box::new(bundle)));
+                                    post_wake_ui(wake_hwnd);
+                                }
+                            }),
+                        );
+                    }
+                    BgCommand::LoadAppJumpList {
+                        surface_id,
+                        monitor_id,
+                        group_key,
+                        hwnd,
+                        exe_path,
+                        aumid,
+                        process_name,
+                    } => {
+                        let tx = tx_slow.clone();
+                        spawn_com_task(
+                            "aurora-jump-list",
+                            Box::new(move || {
+                                let snapshot = query_app_jump_list(
+                                    hwnd,
+                                    &exe_path,
+                                    aumid.as_deref(),
+                                    &process_name,
+                                );
+                                let _ = tx.send(BgReply::AppJumpListReady {
+                                    surface_id,
+                                    monitor_id,
+                                    group_key,
+                                    snapshot,
+                                });
+                                post_wake_ui(wake_hwnd);
+                            }),
+                        );
+                    }
+                    BgCommand::ExecuteJumpListItem(item) => {
+                        let tx = tx_slow.clone();
+                        spawn_com_task(
+                            "aurora-jump-exec",
+                            Box::new(move || {
+                                if let Err(err) = execute_jump_list_item(&item) {
+                                    let _ = tx.send(BgReply::JumpListExecFailed {
+                                        title: format!("Görev Çalıştırılamadı ({})", item.title),
+                                        err,
+                                    });
+                                    post_wake_ui(wake_hwnd);
+                                }
+                            }),
+                        );
+                    }
+                    BgCommand::LaunchAppAsAdmin { target, app_name } => {
+                        let tx = tx_slow.clone();
+                        spawn_com_task(
+                            "aurora-admin-launch",
+                            Box::new(move || {
+                                if let Err(err) = launch_target_as_admin(&target) {
+                                    let _ = tx.send(BgReply::JumpListExecFailed {
+                                        title: format!("Yönetici Başlatma Başarısız ({app_name})"),
+                                        err,
+                                    });
                                     post_wake_ui(wake_hwnd);
                                 }
                             }),
