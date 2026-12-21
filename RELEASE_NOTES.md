@@ -1,5 +1,13 @@
 # Project Aurora — Sürüm Notları
 
+## v8.4.8
+> Summary: Eski görev çubuğu ve `Win+B`/UIA hilesi tamamen kaldırılarak görünmez gerçek `Shell_TrayWnd` `WM_COPYDATA` proxy motoru, ~16–39 ms doğrudan `PostMessageW` hibrit `#32768` + `native_opened` geçişi, 120 sn sıcak önbellek ve 280 ms sessiz açılış kapısı eklendi.
+
+### Gerçek Shell_TrayWnd Proxy & Anında Sistem Tepsisi Menüleri
+- **Görünmez `WM_COPYDATA` Proxy & Doğrudan Callback Motoru ([tray_proxy.rs](aurora-rs/crates/aurora-win32/src/tray_proxy.rs), [tray_menu.rs](aurora-rs/crates/aurora-win32/src/tray_menu.rs), [appbar.rs](aurora-rs/crates/aurora-win32/src/appbar.rs), [privacy_and_metrics.rs](aurora-rs/crates/aurora-win32/src/privacy_and_metrics.rs)):** `Win+B` / `OverflowXamlIsland` UIA taraması tamamen silinerek `SHELLTRAYDATA` (`0x34753423`) yakalayan görünmez 0×0 `WS_EX_TOPMOST` `Shell_TrayWnd` proxy (`TrayNotifyWnd` dahil) ve kendi PID'ini atlayan `find_explorer_tray_wnd()` eklendi; canlı `HICON`/tooltip verileri birleştirilir, tüm `WM_COPYDATA` iletileri Explorer'a güvenli iletilir ve FortiClient gibi `#32768` menüler **~16–39 ms** içinde, özel iletişim kutuları (`#32770` vb.) ise doğrudan `native_opened` geçişiyle açılır.
+- **Akışlı IPC, 120 sn Önbellek & Yaşam Döngüsü ([bridge.rs](aurora-rs/crates/aurora-app/src/bridge.rs), [main.rs](aurora-rs/crates/aurora-app/src/main.rs)):** `start_tray_proxy` / `stop_tray_proxy`, `TaskbarRecreated` sonrası `ensure_tray_proxy_topmost` + `broadcast_taskbar_created`, `query_tray_app_menu_streaming` akışlı yanıtı, `120 sn` TTL (tooltip ve PID doğrulamalı, boş `fallback` ve `native_opened` önbelleğe alınmayan), `pending_tray_probes` eşzamanlı koruma sayacı, `activate_tray_icon_direct` öncelikli tıklama ve `TRAY_MENU_PROBE` (`elapsed_ms`, `diag`) günlüğü bağlandı.
+- **Sıfır Spinner Deneyimi & `native_opened` Geçişi ([dock.html](aurora-rs/crates/aurora-app/ui/dock.html), [crown.html](aurora-rs/crates/aurora-app/ui/crown.html)):** İstemci tarafında `120 sn` `trayCtxClientCache` ile `0 ms` anında açılış, soğuk açılışlarda `280 ms` sessiz açılış kapısı + ince 2 px üst ilerleme çizgisi, mevcut öğeleri silmeyen `↻` yenileme, her zaman erişilebilir **`Doğal Menü`** / **`Yeniden Dene`** düğmeleri ve `source: "native_opened"` geldiğinde odak çalmadan temiz kapanış eklendi.
+
 ## v8.4.7
 > Summary: Dock ve Crown sistem tepsisi uygulamaları için yerel sağ tık bağlam menüleri (`#dockTrayCtxPop` / `#crownTrayCtxPop`), canlı Win32 `#32768`/UIA menü yakalama ve çalıştırma motoru ile Jump List yedeği ve hızlı eylemler eklendi.
 

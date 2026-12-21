@@ -23,7 +23,8 @@ use aurora_storage::{
     ShellPreferencesStore, UserPreferencesRecord, WidgetsLayoutStore, WidgetsPersistenceDoc,
 };
 use aurora_win32::{
-    activate_notification, activate_or_toggle_window, arrange_window, close_window,
+    activate_notification, activate_or_toggle_window, activate_tray_icon_direct, arrange_window,
+    close_window,
     compute_next_volume_step, create_virtual_desktop, cycle_keyboard_layout_delta,
     effective_dock_folders, enumerate_monitors, extract_title_progress_percent, focus_window,
     format_size, friendly_folder_name, is_safe_external_uri, is_startup_enabled, is_window_topmost,
@@ -93,7 +94,6 @@ pub enum BgCommand {
         monitor_id: String,
         is_crown: bool,
         app: BackgroundTrayApp,
-        #[allow(dead_code)]
         force_refresh: bool,
     },
     ExecuteTrayMenuItem {
@@ -2318,6 +2318,8 @@ pub struct BridgeEnv<'a> {
     pub dock_ready: &'a HashSet<usize>,
     pub popup_opened_at_ms: &'a mut u64,
     pub peek_tray_until_ms: &'a mut u64,
+    pub tray_probe_guard_until_ms: &'a mut u64,
+    pub pending_tray_probes: &'a Arc<AtomicUsize>,
     pub now_ms: u64,
 }
 
@@ -5598,13 +5600,23 @@ pub fn handle_bridge_action(
                             }
                         }
                     } else {
-                        let _ = env.bg_tx.try_send(BgCommand::LoadTrayAppMenu {
-                            surface_id,
-                            monitor_id: source_mon_id.to_string(),
-                            is_crown,
-                            app,
-                            force_refresh,
-                        });
+                        env.pending_tray_probes.fetch_add(1, Ordering::AcqRel);
+                        if env
+                            .bg_tx
+                            .try_send(BgCommand::LoadTrayAppMenu {
+                                surface_id,
+                                monitor_id: source_mon_id.to_string(),
+                                is_crown,
+                                app,
+                                force_refresh,
+                            })
+                            .is_ok()
+                        {
+                            *env.tray_probe_guard_until_ms =
+                                (*env.tray_probe_guard_until_ms).max(env.now_ms + 1500);
+                        } else {
+                            env.pending_tray_probes.fetch_sub(1, Ordering::AcqRel);
+                        }
                     }
                 } else {
                     env.logger.warn(
@@ -5629,11 +5641,21 @@ pub fn handle_bridge_action(
                             .cloned()
                         {
                             env.state.tray_menu_cache.remove(&app.id.to_ascii_lowercase());
-                            let _ = env.bg_tx.try_send(BgCommand::ExecuteTrayMenuItem {
-                                app,
-                                item,
-                                source,
-                            });
+                            env.pending_tray_probes.fetch_add(1, Ordering::AcqRel);
+                            if env
+                                .bg_tx
+                                .try_send(BgCommand::ExecuteTrayMenuItem {
+                                    app,
+                                    item,
+                                    source,
+                                })
+                                .is_ok()
+                            {
+                                *env.tray_probe_guard_until_ms =
+                                    (*env.tray_probe_guard_until_ms).max(env.now_ms + 1500);
+                            } else {
+                                env.pending_tray_probes.fetch_sub(1, Ordering::AcqRel);
+                            }
                         } else {
                             env.logger.warn(
                                 "TRAY_MENU",
@@ -5673,7 +5695,17 @@ pub fn handle_bridge_action(
                         d.release_interactive();
                     }
                 }
-                let _ = env.bg_tx.try_send(BgCommand::OpenNativeTrayMenu { app });
+                env.pending_tray_probes.fetch_add(1, Ordering::AcqRel);
+                if env
+                    .bg_tx
+                    .try_send(BgCommand::OpenNativeTrayMenu { app })
+                    .is_ok()
+                {
+                    *env.tray_probe_guard_until_ms =
+                        (*env.tray_probe_guard_until_ms).max(env.now_ms + 1500);
+                } else {
+                    env.pending_tray_probes.fetch_sub(1, Ordering::AcqRel);
+                }
             }
         }
         "revealTrayAppLocation" => {
@@ -6439,7 +6471,7 @@ pub fn populate_jump_list_items_and_build_json(
     .to_string()
 }
 
-pub const TRAY_MENU_CACHE_TTL: Duration = Duration::from_millis(2500);
+pub const TRAY_MENU_CACHE_TTL: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone)]
 pub enum ResolvedTrayMenuAction {
@@ -6546,8 +6578,65 @@ fn clear_active_tray_menu_if_matches(state: &mut RuntimeState, key: &str) {
     }
 }
 
+/// Returns `true` if a tray menu probe produced actionable native items or fallback Jump List
+/// entries worth caching (empty `fallback` and pass-through `native_opened` snapshots must never be cached).
+pub fn is_cacheable_tray_menu(
+    snapshot: &TrayAppMenuSnapshot,
+    jump_snapshot: Option<&AppJumpListSnapshot>,
+) -> bool {
+    if snapshot.source.trim() == "native_opened" {
+        return false;
+    }
+    let has_native = snapshot
+        .items
+        .iter()
+        .any(|it| it.kind != "separator" && !it.label.trim().is_empty());
+    let has_jump = jump_snapshot.is_some_and(|js| {
+        js.categories.iter().any(|c| {
+            c.items
+                .iter()
+                .any(|it| !it.is_separator && !it.title.trim().is_empty())
+        })
+    });
+    has_native || has_jump
+}
+
+/// Stores a cacheable tray menu snapshot (pruning stale entries and bounding size to 32).
+/// If the snapshot is an empty `fallback`, clears any stale cache entry for `app_id` and returns `false`.
+pub fn store_cached_tray_menu(
+    state: &mut RuntimeState,
+    app_id: &str,
+    snapshot: &TrayAppMenuSnapshot,
+    jump_snapshot: Option<&AppJumpListSnapshot>,
+) -> bool {
+    let cache_key = app_id.to_ascii_lowercase();
+    if !is_cacheable_tray_menu(snapshot, jump_snapshot) {
+        state.tray_menu_cache.remove(&cache_key);
+        return false;
+    }
+    state
+        .tray_menu_cache
+        .retain(|_, (ts, _, _)| ts.elapsed() < Duration::from_secs(180));
+    if state.tray_menu_cache.len() >= 32 {
+        if let Some(oldest_key) = state
+            .tray_menu_cache
+            .iter()
+            .min_by_key(|(_, (ts, _, _))| *ts)
+            .map(|(k, _)| k.clone())
+        {
+            state.tray_menu_cache.remove(&oldest_key);
+        }
+    }
+    state.tray_menu_cache.insert(
+        cache_key,
+        (Instant::now(), snapshot.clone(), jump_snapshot.cloned()),
+    );
+    true
+}
+
 /// Returns a fresh cached `(TrayAppMenuSnapshot, Option<AppJumpListSnapshot>)` if within
-/// `TRAY_MENU_CACHE_TTL` and matching `app.process_id`, unless `force_refresh` is true.
+/// `TRAY_MENU_CACHE_TTL`, non-empty/cacheable, and matching `app.process_id` and `app.tooltip`,
+/// unless `force_refresh` is true.
 pub fn lookup_cached_tray_menu(
     state: &RuntimeState,
     app: &BackgroundTrayApp,
@@ -6558,7 +6647,11 @@ pub fn lookup_cached_tray_menu(
     }
     let cache_key = app.id.to_ascii_lowercase();
     let (cached_at, snap, jump_snap) = state.tray_menu_cache.get(&cache_key)?;
-    if cached_at.elapsed() < TRAY_MENU_CACHE_TTL && snap.process_id == app.process_id {
+    if cached_at.elapsed() < TRAY_MENU_CACHE_TTL
+        && snap.process_id == app.process_id
+        && snap.tooltip == app.tooltip
+        && is_cacheable_tray_menu(snap, jump_snap.as_ref())
+    {
         Some((snap.clone(), jump_snap.clone()))
     } else {
         None
@@ -6656,9 +6749,10 @@ pub fn populate_tray_menu_and_build_json(
         &mut state.active_tray_menu_items,
     );
     let has_actionable_native = !state.active_tray_menu_items.is_empty();
+    let is_native_opened = !has_actionable_native && snapshot.source.trim() == "native_opened";
 
     let mut jump_categories_json: Vec<Value> = Vec::new();
-    if !has_actionable_native {
+    if !has_actionable_native && !is_native_opened {
         if let Some(js) = jump_snapshot {
             let mut next_jl: usize = 0;
             for cat in &js.categories {
@@ -6700,6 +6794,8 @@ pub fn populate_tray_menu_and_build_json(
             "native_hmenu" | "native_uia" => snapshot.source.trim().to_string(),
             _ => "native_hmenu".to_string(),
         }
+    } else if is_native_opened {
+        "native_opened".to_string()
     } else if !jump_categories_json.is_empty() {
         "jump_list".to_string()
     } else {
@@ -7581,6 +7677,10 @@ fn activate_tray_app(state: &RuntimeState, app: &BackgroundTrayApp) {
             || (!app_low.is_empty() && w.title.to_ascii_lowercase().contains(&app_low))
     }) {
         focus_window(win.hwnd);
+        return;
+    }
+
+    if activate_tray_icon_direct(app) {
         return;
     }
 
@@ -9183,13 +9283,83 @@ mod tests {
         assert_eq!(fb_json["items"].as_array().unwrap().len(), 0);
         assert_eq!(fb_json["jumpCategories"].as_array().unwrap().len(), 0);
 
-        // Cache TTL hit, force_refresh bypass, and PID mismatch invalidation
+        // Empty fallback snapshots must never be stored in or returned from tray_menu_cache
+        assert!(!is_cacheable_tray_menu(&empty_snap, None));
+        assert!(!store_cached_tray_menu(&mut state, &app.id, &empty_snap, None));
+        assert!(state.tray_menu_cache.is_empty());
+        assert!(lookup_cached_tray_menu(&state, &app, false).is_none());
+
+        // Manually inserted empty fallback entries must also be rejected on lookup
         state.tray_menu_cache.insert(
             app.id.to_ascii_lowercase(),
-            (Instant::now(), native_snap.clone(), None),
+            (Instant::now(), empty_snap.clone(), None),
         );
+        assert!(lookup_cached_tray_menu(&state, &app, false).is_none());
+
+        // Separator-only native snapshot without jump items is also not cacheable
+        let sep_only_snap = TrayAppMenuSnapshot {
+            items: vec![TrayMenuItem {
+                id: "sep".into(),
+                kind: "separator".into(),
+                label: String::new(),
+                shortcut: String::new(),
+                command_id: 0,
+                menu_path: vec![0],
+                checked: false,
+                radio: false,
+                disabled: false,
+                is_default: false,
+                children: vec![],
+            }],
+            ..empty_snap.clone()
+        };
+        assert!(!store_cached_tray_menu(&mut state, &app.id, &sep_only_snap, None));
+        assert!(state.tray_menu_cache.is_empty());
+
+        // Non-empty Jump List fallback IS cacheable
+        assert!(store_cached_tray_menu(
+            &mut state,
+            &app.id,
+            &empty_snap,
+            Some(&jl_snap),
+        ));
+        assert!(lookup_cached_tray_menu(&state, &app, false).is_some());
+
+        // Subsequent empty fallback clears the stale cached entry rather than keeping it
+        assert!(!store_cached_tray_menu(&mut state, &app.id, &empty_snap, None));
+        assert!(lookup_cached_tray_menu(&state, &app, false).is_none());
+
+        // Pass-through native_opened snapshots must never be cached and must preserve source
+        let opened_snap = TrayAppMenuSnapshot {
+            source: "native_opened".into(),
+            has_native_popup: true,
+            ..empty_snap.clone()
+        };
+        assert!(!is_cacheable_tray_menu(&opened_snap, None));
+        assert!(!is_cacheable_tray_menu(&opened_snap, Some(&jl_snap)));
+        assert!(store_cached_tray_menu(&mut state, &app.id, &native_snap, None));
+        assert!(!store_cached_tray_menu(&mut state, &app.id, &opened_snap, Some(&jl_snap)));
+        assert!(lookup_cached_tray_menu(&state, &app, false).is_none());
+        let opened_json: Value = serde_json::from_str(&populate_tray_menu_and_build_json(
+            &mut state,
+            &app,
+            &opened_snap,
+            Some(&jl_snap),
+        ))
+        .unwrap();
+        assert_eq!(opened_json["source"], "native_opened");
+        assert_eq!(opened_json["hasNativePopup"], true);
+        assert_eq!(opened_json["items"].as_array().unwrap().len(), 0);
+        assert_eq!(opened_json["jumpCategories"].as_array().unwrap().len(), 0);
+
+        // Cache 120s TTL hit, force_refresh bypass, tooltip-change & PID mismatch invalidation
+        assert_eq!(TRAY_MENU_CACHE_TTL, Duration::from_secs(120));
+        assert!(store_cached_tray_menu(&mut state, &app.id, &native_snap, None));
         assert!(lookup_cached_tray_menu(&state, &app, false).is_some());
         assert!(lookup_cached_tray_menu(&state, &app, true).is_none());
+        let mut status_changed = app.clone();
+        status_changed.tooltip = "FortiClient - Disconnected".into();
+        assert!(lookup_cached_tray_menu(&state, &status_changed, false).is_none());
         let mut restarted = app.clone();
         restarted.process_id = 99999;
         assert!(lookup_cached_tray_menu(&state, &restarted, false).is_none());

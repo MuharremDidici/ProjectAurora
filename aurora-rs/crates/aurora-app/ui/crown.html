@@ -1255,35 +1255,41 @@ body.mode-light .tray-ctx-row.danger.is-kbd-focus {
 }
 .tray-ctx-chev { color: var(--text-2); display: inline-flex; align-items: center; flex-shrink: 0; }
 .tray-ctx-sep { height: 1px; background: var(--border-subtle); margin: 4px 6px; flex-shrink: 0; }
-.tray-ctx-skel-wrap { display: flex; flex-direction: column; gap: 4px; padding: 2px 2px 4px; }
-.tray-ctx-skel-row {
-    display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 7px;
-    border-radius: 8px; background: var(--bg-card);
+.tray-ctx-top-progress {
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: rgba(148, 163, 184, 0.14); overflow: hidden;
+    pointer-events: none; z-index: 4;
 }
-.tray-ctx-skel-ic, .tray-ctx-skel-bar {
-    border-radius: 6px;
-    background: linear-gradient(90deg, rgba(148, 163, 184, 0.14) 25%, rgba(148, 163, 184, 0.28) 50%, rgba(148, 163, 184, 0.14) 75%);
-    background-size: 200% 100%; animation: trayShimmer 1.25s ease-in-out infinite;
+.tray-ctx-top-progress-bar {
+    position: absolute; top: 0; bottom: 0; width: 38%; border-radius: 999px;
+    background: linear-gradient(90deg, transparent, var(--accent-1), transparent);
+    animation: trayHairlineSlide 1.05s var(--ease) infinite;
 }
-.tray-ctx-skel-ic { width: 15px; height: 15px; flex-shrink: 0; }
-.tray-ctx-skel-bar { height: 10px; }
-@keyframes trayShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-.tray-ctx-loading-note { font-size: 10.5px; font-weight: 600; color: var(--text-2); padding: 1px 8px 3px; }
+@keyframes trayHairlineSlide { 0% { left: -40%; } 100% { left: 102%; } }
 .tray-ctx-empty {
     display: flex; flex-direction: column; gap: 8px; padding: 11px 10px; margin: 2px;
     border-radius: 10px; background: var(--bg-inset); border: 1px solid var(--border-subtle);
     font-size: 11px; color: var(--text-2); line-height: 1.4;
 }
+.tray-ctx-empty-actions { display: flex; flex-direction: column; gap: 5px; }
 .tray-ctx-empty-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     height: 30px; padding: 0 11px; border-radius: 8px;
     border: 1px solid var(--accent-ring); background: var(--accent-soft); color: var(--accent-1);
     font-family: var(--font); font-size: 11px; font-weight: 700; cursor: pointer;
-    transition: background 0.13s var(--ease), border-color 0.13s var(--ease);
+    transition: background 0.13s var(--ease), border-color 0.13s var(--ease), color 0.13s var(--ease);
 }
 .tray-ctx-empty-btn:hover, .tray-ctx-empty-btn.is-kbd-focus {
     background: rgba(var(--a1-rgb), 0.24); border-color: var(--accent-1); outline: none;
 }
+.tray-ctx-empty-btn.subtle {
+    border-color: var(--border-subtle); background: var(--bg-card); color: var(--text-1);
+}
+.tray-ctx-empty-btn.subtle:hover, .tray-ctx-empty-btn.subtle.is-kbd-focus {
+    background: var(--bg-card-hover); border-color: var(--accent-ring); color: var(--accent-1);
+}
+body.mode-light .tray-ctx-empty-btn.subtle { background: rgba(255, 255, 255, 0.78); }
+body.mode-light .tray-ctx-empty-btn.subtle:hover { background: #FFFFFF; }
 .tray-ctx-footer { display: flex; flex-direction: column; gap: 4px; }
 .tray-ctx-primary-row { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .tray-ctx-primary-btn {
@@ -3907,9 +3913,15 @@ let trayCtxData = null;
 let trayCtxMeta = null;
 let trayCtxSeq = 0;
 let trayCtxTimeoutId = null;
+let trayCtxRevealTimerId = null;
+let trayCtxWaitingReveal = false;
+let trayCtxManualRefreshing = false;
 let trayCtxSubmenuStack = [];
 let trayCtxFocusIdx = -1;
 let lastTrayCtxSig = '';
+const TRAY_CTX_CLIENT_TTL_MS = 120_000;
+const TRAY_CTX_REVEAL_DELAY_MS = 280;
+const trayCtxClientCache = new Map();
 let calOpen = false;
 let dropOpen = false;
 let notifOpen = false;
@@ -7232,6 +7244,49 @@ function renderTrayPopup() {
     if (newGrid && prevScroll > 0) newGrid.scrollTop = prevScroll;
 }
 
+function isCacheableTrayPayload(msg) {
+    if (!msg || typeof msg !== 'object') return false;
+    if (msg.source === 'native_opened') return false;
+    const hasRealItems = Array.isArray(msg.items) && msg.items.some(i => i && i.kind !== 'separator');
+    const hasJumpItems = Array.isArray(msg.jumpCategories) && msg.jumpCategories.some(c => c && Array.isArray(c.items) && c.items.length > 0);
+    return hasRealItems || hasJumpItems;
+}
+
+function getCachedTrayPayload(key, tooltip) {
+    const k = String(key || '').toLowerCase();
+    if (!k) return null;
+    const hit = trayCtxClientCache.get(k);
+    if (!hit) return null;
+    if ((Date.now() - hit.ts) > TRAY_CTX_CLIENT_TTL_MS) {
+        trayCtxClientCache.delete(k);
+        return null;
+    }
+    if (String(hit.tooltip || '') !== String(tooltip || '')) {
+        trayCtxClientCache.delete(k);
+        return null;
+    }
+    if (!isCacheableTrayPayload(hit.data)) {
+        trayCtxClientCache.delete(k);
+        return null;
+    }
+    return hit.data;
+}
+
+function storeCachedTrayPayload(msg, fallbackTooltip) {
+    const k = String(msg?.key || '').toLowerCase();
+    if (!k) return;
+    if (!isCacheableTrayPayload(msg)) {
+        trayCtxClientCache.delete(k);
+        return;
+    }
+    const tip = (msg.tooltip !== undefined && msg.tooltip !== null) ? String(msg.tooltip) : String(fallbackTooltip || '');
+    trayCtxClientCache.set(k, { ts: Date.now(), tooltip: tip, data: msg });
+    if (trayCtxClientCache.size > 48) {
+        const oldestKey = trayCtxClientCache.keys().next().value;
+        if (oldestKey) trayCtxClientCache.delete(oldestKey);
+    }
+}
+
 function openTrayCtxMenu(anchorEl, trayKey, ev) {
     if (!state || !trayKey) return;
     if (ev) {
@@ -7252,17 +7307,20 @@ function openTrayCtxMenu(anchorEl, trayKey, ev) {
     }
 
     const t = (state.trayApps || []).find(x => x.key === trayKey) || null;
+    const cached = getCachedTrayPayload(trayKey, t?.tooltip || '');
     trayCtxSeq += 1;
     const mySeq = trayCtxSeq;
     clearTimeout(trayCtxTimeoutId);
+    clearTimeout(trayCtxRevealTimerId);
+    trayCtxTimeoutId = null;
+    trayCtxRevealTimerId = null;
     trayCtxKey = trayKey;
     trayCtxAnchorX = ax;
     trayCtxAnchorY = ay;
-    trayCtxLoading = true;
-    trayCtxData = null;
     trayCtxSubmenuStack = [];
     trayCtxFocusIdx = -1;
     lastTrayCtxSig = '';
+    trayCtxManualRefreshing = false;
     trayCtxMeta = t ? {
         name: t.name || trayKey,
         subtitle: t.subtitle || 'Arka Plan',
@@ -7293,26 +7351,59 @@ function openTrayCtxMenu(anchorEl, trayKey, ev) {
         isPromoted: false
     };
 
+    syncTrayPopupActiveCard();
+
+    if (cached) {
+        trayCtxLoading = false;
+        trayCtxWaitingReveal = false;
+        trayCtxData = cached;
+        renderTrayCtxPopup();
+        syncFocusDemand();
+        scheduleHitRects();
+        return;
+    }
+
+    trayCtxLoading = true;
+    trayCtxWaitingReveal = true;
+    trayCtxData = null;
+    const popEl = document.getElementById('crownTrayCtxPop');
+    if (popEl) {
+        popEl.classList.remove('open');
+        popEl.innerHTML = '';
+    }
+
     send('requestTrayAppMenu', { key: trayKey, surface: 'crown', forceRefresh: false });
+    trayCtxRevealTimerId = setTimeout(() => {
+        trayCtxRevealTimerId = null;
+        if (trayCtxSeq === mySeq && trayCtxKey === trayKey && trayCtxLoading && trayCtxWaitingReveal) {
+            trayCtxWaitingReveal = false;
+            renderTrayCtxPopup();
+        }
+    }, TRAY_CTX_REVEAL_DELAY_MS);
     trayCtxTimeoutId = setTimeout(() => {
+        trayCtxTimeoutId = null;
         if (trayCtxSeq === mySeq && trayCtxKey === trayKey && trayCtxLoading) {
             trayCtxLoading = false;
+            trayCtxWaitingReveal = false;
+            trayCtxManualRefreshing = false;
             renderTrayCtxPopup();
         }
     }, 5000);
 
-    syncTrayPopupActiveCard();
-    renderTrayCtxPopup();
     syncFocusDemand();
     scheduleHitRects();
 }
 
 function closeTrayCtxMenu(shouldSync = true) {
     clearTimeout(trayCtxTimeoutId);
+    clearTimeout(trayCtxRevealTimerId);
     trayCtxTimeoutId = null;
+    trayCtxRevealTimerId = null;
     const had = Boolean(trayCtxKey);
     trayCtxKey = null;
     trayCtxLoading = false;
+    trayCtxWaitingReveal = false;
+    trayCtxManualRefreshing = false;
     trayCtxData = null;
     trayCtxMeta = null;
     trayCtxSeq += 1;
@@ -7397,12 +7488,11 @@ function applyTrayCtxFocusRing(el) {
 function handleTrayCtxKeydown(e) {
     if (!trayCtxKey) return false;
     const el = document.getElementById('crownTrayCtxPop');
-    if (!el || !el.classList.contains('open')) return false;
 
     if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        if (trayCtxSubmenuStack.length > 0) {
+        if (trayCtxSubmenuStack.length > 0 && el && el.classList.contains('open')) {
             trayCtxSubmenuStack.pop();
             trayCtxFocusIdx = 0;
             lastTrayCtxSig = '';
@@ -7412,6 +7502,7 @@ function handleTrayCtxKeydown(e) {
         }
         return true;
     }
+    if (!el || !el.classList.contains('open')) return false;
     if ((e.key === 'ArrowLeft' || e.key === 'Backspace') && trayCtxSubmenuStack.length > 0) {
         e.preventDefault();
         trayCtxSubmenuStack.pop();
@@ -7447,7 +7538,7 @@ function handleTrayCtxKeydown(e) {
 
 function renderTrayCtxPopup() {
     const el = document.getElementById('crownTrayCtxPop');
-    if (!el || !state || !trayCtxKey) return;
+    if (!el || !state || !trayCtxKey || trayCtxWaitingReveal) return;
 
     const t = (state.trayApps || []).find(x => x.key === trayCtxKey) || null;
     const d = trayCtxData;
@@ -7459,6 +7550,7 @@ function renderTrayCtxPopup() {
     const hasNativePopup = (d && typeof d.hasNativePopup === 'boolean')
         ? d.hasNativePopup
         : (t ? t.hasNativeTrayIcon !== false : Boolean(trayCtxMeta?.hasNativePopup));
+    const canOpenNativeMenu = Boolean(hasNativePopup || t?.hasNativeTrayIcon !== false);
     const canQuit = (d && typeof d.canQuit === 'boolean')
         ? d.canQuit
         : Boolean(t?.canQuit ?? trayCtxMeta?.canQuit);
@@ -7471,12 +7563,12 @@ function renderTrayCtxPopup() {
     const canPin = (d && typeof d.canPin === 'boolean')
         ? d.canPin
         : Boolean(t?.canPin ?? trayCtxMeta?.canPin);
-    const isPinned = (d && typeof d.isPinned === 'boolean')
-        ? d.isPinned
-        : Boolean(t?.isPinned ?? trayCtxMeta?.isPinned);
-    const isMuted = (d && typeof d.isMuted === 'boolean')
-        ? d.isMuted
-        : Boolean(t?.isMuted ?? trayCtxMeta?.isMuted);
+    const isPinned = (t && typeof t.isPinned === 'boolean')
+        ? t.isPinned
+        : Boolean(d?.isPinned ?? trayCtxMeta?.isPinned);
+    const isMuted = (t && typeof t.isMuted === 'boolean')
+        ? t.isMuted
+        : Boolean(d?.isMuted ?? trayCtxMeta?.isMuted);
     const iconSrc = (t ? resolveItemIconUri(t) : '') || trayCtxMeta?.icon || '';
     const monogram = String(appName || 'T').slice(0, 1).toUpperCase();
     const source = (d && d.source) || 'fallback';
@@ -7488,7 +7580,8 @@ function renderTrayCtxPopup() {
     const activeSub = trayCtxSubmenuStack.length > 0 ? trayCtxSubmenuStack[trayCtxSubmenuStack.length - 1] : null;
     const shownItems = activeSub ? sanitizeTrayMenuItems(activeSub.children) : rootItems;
 
-    const sig = `${trayCtxKey}|${appName}|${subtitle}|${tooltip}|${memoryMb}|${iconSrc ? 1 : 0}|${source}|${trayCtxLoading ? 1 : 0}|${hasNativePopup ? 1 : 0}|${canQuit ? 1 : 0}|${canRunAsAdmin ? 1 : 0}|${canRevealLocation ? 1 : 0}|${canPin ? 1 : 0}|${isPinned ? 1 : 0}|${isMuted ? 1 : 0}|${trayCtxSubmenuStack.length}|${shownItems.map(i => `${i.id}:${i.kind}:${i.label}:${i.checked ? 1 : 0}:${i.radio ? 1 : 0}:${i.disabled ? 1 : 0}:${i.isDefault ? 1 : 0}`).join(',')}|${jumpCats.map(c => `${c.title}:${c.items.map(j => j.id).join('.')}`).join('|')}`;
+    const showTopProgress = Boolean(trayCtxLoading && !trayCtxManualRefreshing && rootItems.length === 0 && jumpCats.length === 0);
+    const sig = `${trayCtxKey}|${appName}|${subtitle}|${tooltip}|${memoryMb}|${iconSrc ? 1 : 0}|${source}|${trayCtxLoading ? 1 : 0}|${trayCtxManualRefreshing ? 1 : 0}|${hasNativePopup ? 1 : 0}|${canOpenNativeMenu ? 1 : 0}|${canQuit ? 1 : 0}|${canRunAsAdmin ? 1 : 0}|${canRevealLocation ? 1 : 0}|${canPin ? 1 : 0}|${isPinned ? 1 : 0}|${isMuted ? 1 : 0}|${trayCtxSubmenuStack.length}|${shownItems.map(i => `${i.id}:${i.kind}:${i.label}:${i.checked ? 1 : 0}:${i.radio ? 1 : 0}:${i.disabled ? 1 : 0}:${i.isDefault ? 1 : 0}`).join(',')}|${jumpCats.map(c => `${c.title}:${c.items.map(j => j.id).join('.')}`).join('|')}`;
     if (sig === lastTrayCtxSig && el.classList.contains('open')) {
         positionTrayCtxPopup(el);
         return;
@@ -7500,15 +7593,8 @@ function renderTrayCtxPopup() {
     let secLabel = 'UYGULAMA SEÇENEKLERİ';
     let srcBadge = '';
 
-    if (trayCtxLoading && rootItems.length === 0 && jumpCats.length === 0) {
-        bodyHtml = `
-            <div class="tray-ctx-skel-wrap" role="status" aria-live="polite">
-                <div class="tray-ctx-skel-row"><span class="tray-ctx-skel-ic"></span><span class="tray-ctx-skel-bar" style="width:74%;"></span></div>
-                <div class="tray-ctx-skel-row"><span class="tray-ctx-skel-ic"></span><span class="tray-ctx-skel-bar" style="width:54%;"></span></div>
-                <div class="tray-ctx-skel-row"><span class="tray-ctx-skel-ic"></span><span class="tray-ctx-skel-bar" style="width:68%;"></span></div>
-                <div class="tray-ctx-loading-note">Uygulama seçenekleri okunuyor…</div>
-            </div>
-        `;
+    if (showTopProgress) {
+        bodyHtml = '';
     } else if (rootItems.length > 0) {
         secLabel = activeSub ? 'ALT MENÜ' : 'TEPSİ MENÜSÜ';
         srcBadge = (source === 'native_hmenu' || source === 'native_uia') ? 'Canlı Menü' : '';
@@ -7582,14 +7668,22 @@ function renderTrayCtxPopup() {
         bodyHtml = `
             <div class="tray-ctx-empty">
                 <span>Bu uygulama standart tepsi menüsü yayınlamıyor.</span>
-                ${hasNativePopup ? `
-                    <button class="tray-ctx-empty-btn" type="button" role="menuitem"
-                            data-tray-ctx-action="openNativeTrayMenu"
+                <div class="tray-ctx-empty-actions">
+                    <button class="tray-ctx-empty-btn subtle" type="button" role="menuitem"
+                            data-tray-ctx-action="refreshTrayCtx"
                             data-tray-key="${safeKey}">
-                        <span class="tray-ctx-ic" style="color:inherit;">${TRAY_CTX_ICONS.nativeWin}</span>
-                        <span>Doğal Tepsi Menüsünü Aç</span>
+                        <span class="tray-ctx-ic" style="color:inherit;">${TRAY_CTX_ICONS.refresh}</span>
+                        <span>Yeniden Dene</span>
                     </button>
-                ` : ''}
+                    ${canOpenNativeMenu ? `
+                        <button class="tray-ctx-empty-btn" type="button" role="menuitem"
+                                data-tray-ctx-action="openNativeTrayMenu"
+                                data-tray-key="${safeKey}">
+                            <span class="tray-ctx-ic" style="color:inherit;">${TRAY_CTX_ICONS.nativeWin}</span>
+                            <span>Doğal Tepsi Menüsünü Aç</span>
+                        </button>
+                    ` : ''}
+                </div>
             </div>
         `;
     }
@@ -7607,6 +7701,7 @@ function renderTrayCtxPopup() {
     utilButtons.push(`<button class="tray-ctx-util-btn ${isMuted ? 'active' : ''}" type="button" data-tray-ctx-action="toggleMuteTrayApp" data-tray-key="${safeKey}" title="${isMuted ? 'Bildirimleri aç' : 'Bildirimleri sustur'}">${isMuted ? SVG.bell : SVG.bellOff}<span>${isMuted ? 'Aç' : 'Sustur'}</span></button>`);
 
     el.innerHTML = `
+        ${showTopProgress ? `<div class="tray-ctx-top-progress" role="progressbar" aria-label="Menü yükleniyor"><span class="tray-ctx-top-progress-bar"></span></div>` : ''}
         <div class="tray-ctx-header">
             <span class="tray-ctx-icon-well">
                 ${iconSrc ? `<img src="${escHtml(iconSrc)}"/>` : `<span class="tray-ctx-mono">${escHtml(monogram)}</span>`}
@@ -7619,15 +7714,17 @@ function renderTrayCtxPopup() {
                 </div>
                 <div class="tray-ctx-app-sub" title="${escHtml(displaySub)}">${escHtml(displaySub)}</div>
             </div>
-            <button class="tray-ctx-refresh ${trayCtxLoading ? 'spinning' : ''}" type="button" data-tray-ctx-action="refreshTrayCtx" data-tray-key="${safeKey}" title="Canlı menüyü yenile">${SVG.refresh}</button>
+            <button class="tray-ctx-refresh ${trayCtxManualRefreshing ? 'spinning' : ''}" type="button" data-tray-ctx-action="refreshTrayCtx" data-tray-key="${safeKey}" title="Canlı menüyü yenile">${SVG.refresh}</button>
         </div>
-        <div class="tray-ctx-sec-hdr">
-            <span>${secLabel}</span>
-            ${srcBadge ? `<span class="tray-ctx-src-pill">${srcBadge}</span>` : ''}
-        </div>
-        <div class="tray-ctx-scroll">
-            ${bodyHtml}
-        </div>
+        ${showTopProgress ? '' : `
+            <div class="tray-ctx-sec-hdr">
+                <span>${secLabel}</span>
+                ${srcBadge ? `<span class="tray-ctx-src-pill">${srcBadge}</span>` : ''}
+            </div>
+            <div class="tray-ctx-scroll">
+                ${bodyHtml}
+            </div>
+        `}
         <div class="tray-ctx-footer">
             <div class="tray-ctx-sep"></div>
             <div class="tray-ctx-sec-hdr" style="padding-top:1px;"><span>HIZLI İŞLEMLER</span></div>
@@ -7638,9 +7735,9 @@ function renderTrayCtxPopup() {
                     ${SVG.extLink}<span>Öne Getir / Aç</span>
                 </button>
                 <button class="tray-ctx-primary-btn" type="button" role="menuitem"
-                        ${!hasNativePopup && d ? 'disabled' : ''}
+                        ${!canOpenNativeMenu ? 'disabled' : ''}
                         data-tray-ctx-action="openNativeTrayMenu" data-tray-key="${safeKey}"
-                        title="${hasNativePopup || !d ? 'Uygulamanın kendi Windows tepsi menüsünü aç' : 'Doğal tepsi simgesi bulunamadı'}">
+                        title="${canOpenNativeMenu ? 'Uygulamanın kendi Windows tepsi menüsünü aç' : 'Doğal tepsi simgesi bulunamadı'}">
                     <span class="tray-ctx-ic" style="width:13px;height:13px;color:inherit;">${TRAY_CTX_ICONS.nativeWin}</span><span>Doğal Menü</span>
                 </button>
             </div>
@@ -7673,18 +7770,30 @@ function handleTrayCtxAction(btn) {
         trayCtxSeq += 1;
         const mySeq = trayCtxSeq;
         clearTimeout(trayCtxTimeoutId);
+        clearTimeout(trayCtxRevealTimerId);
+        trayCtxTimeoutId = null;
+        trayCtxRevealTimerId = null;
+        trayCtxClientCache.delete(key.toLowerCase());
         trayCtxLoading = true;
-        trayCtxSubmenuStack = [];
-        trayCtxFocusIdx = -1;
-        lastTrayCtxSig = '';
+        trayCtxWaitingReveal = false;
+        trayCtxManualRefreshing = true;
         send('requestTrayAppMenu', { key, surface: 'crown', forceRefresh: true });
         trayCtxTimeoutId = setTimeout(() => {
+            trayCtxTimeoutId = null;
             if (trayCtxSeq === mySeq && trayCtxKey === key && trayCtxLoading) {
                 trayCtxLoading = false;
+                trayCtxManualRefreshing = false;
                 renderTrayCtxPopup();
             }
         }, 5000);
-        renderTrayCtxPopup();
+        const popEl = document.getElementById('crownTrayCtxPop');
+        if (popEl && popEl.classList.contains('open')) {
+            const rfBtn = popEl.querySelector('.tray-ctx-refresh');
+            if (rfBtn) rfBtn.classList.add('spinning');
+        } else {
+            lastTrayCtxSig = '';
+            renderTrayCtxPopup();
+        }
         return;
     }
     if (act === 'openSubmenu') {
@@ -7718,9 +7827,11 @@ function handleTrayCtxAction(btn) {
     };
     if (act === 'executeTrayMenuItem') {
         const itemId = btn.dataset.itemId || '';
+        trayCtxClientCache.delete(key.toLowerCase());
         if (itemId) send('executeTrayMenuItem', { key, itemId });
         dismissAllTray();
     } else if (act === 'openNativeTrayMenu') {
+        trayCtxClientCache.delete(key.toLowerCase());
         send('openNativeTrayMenu', { key });
         dismissAllTray();
     } else if (act === 'openTrayAppByKey') {
@@ -7740,6 +7851,7 @@ function handleTrayCtxAction(btn) {
         dismissAllTray();
     } else if (act === 'quitTrayAppByKey') {
         handleTrayArmableAction(btn, 'Emin misiniz? Tekrar tıkla', () => {
+            trayCtxClientCache.delete(key.toLowerCase());
             send('quitTrayAppByKey', { key });
             dismissAllTray();
         });
@@ -8721,8 +8833,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const key = quitBtn.dataset.trayKey || '';
                 const idx = Number(quitBtn.dataset.trayIdx);
                 handleTrayArmableAction(quitBtn, '', () => {
-                    if (key) send('quitTrayAppByKey', { key });
-                    else if (Number.isFinite(idx)) send('quitTrayApp', { index: idx });
+                    if (key) {
+                        trayCtxClientCache.delete(key.toLowerCase());
+                        send('quitTrayAppByKey', { key });
+                    } else if (Number.isFinite(idx)) send('quitTrayApp', { index: idx });
                 });
                 return;
             }
@@ -9052,13 +9166,34 @@ window.chrome.webview.addEventListener('message', e => {
         toggleTrayPopup();
     } else if (msg.type === 'trayAppMenu') {
         const msgKey = String(msg.key || '');
-        if (trayCtxKey && msgKey.toLowerCase() === trayCtxKey.toLowerCase()) {
-            clearTimeout(trayCtxTimeoutId);
-            trayCtxTimeoutId = null;
-            trayCtxLoading = false;
-            trayCtxData = msg;
-            trayCtxSubmenuStack = [];
-            renderTrayCtxPopup();
+        if (msg.source === 'native_opened') {
+            if (msgKey) trayCtxClientCache.delete(msgKey.toLowerCase());
+            if (trayCtxKey && msgKey.toLowerCase() === trayCtxKey.toLowerCase()) {
+                clearTimeout(trayCtxTimeoutId);
+                clearTimeout(trayCtxRevealTimerId);
+                trayCtxTimeoutId = null;
+                trayCtxRevealTimerId = null;
+                closeAllSubPopups();
+                if (!crownPinned) crownHovered = false;
+                renderAll();
+                syncFocusDemand();
+            }
+        } else {
+            const matchApp = (state?.trayApps || []).find(x => String(x.key || '').toLowerCase() === msgKey.toLowerCase()) || null;
+            storeCachedTrayPayload(msg, matchApp?.tooltip || '');
+            if (trayCtxKey && msgKey.toLowerCase() === trayCtxKey.toLowerCase()) {
+                clearTimeout(trayCtxTimeoutId);
+                clearTimeout(trayCtxRevealTimerId);
+                trayCtxTimeoutId = null;
+                trayCtxRevealTimerId = null;
+                trayCtxLoading = false;
+                trayCtxWaitingReveal = false;
+                trayCtxManualRefreshing = false;
+                trayCtxData = msg;
+                trayCtxSubmenuStack = [];
+                lastTrayCtxSig = '';
+                renderTrayCtxPopup();
+            }
         }
     } else if (msg.type === 'toggleCalendar') {
         toggleCalendarPopup();

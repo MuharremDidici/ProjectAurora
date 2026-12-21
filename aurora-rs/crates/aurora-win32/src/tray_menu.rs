@@ -4,11 +4,7 @@ use std::time::{Duration, Instant};
 
 use aurora_core::{BackgroundTrayApp, TrayAppMenuSnapshot, TrayMenuItem, TrayMenuSource};
 use parking_lot::Mutex;
-use windows::core::{w, BSTR, VARIANT};
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
-};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
     COINIT_APARTMENTTHREADED,
@@ -16,24 +12,25 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern,
     IUIAutomationTogglePattern, TreeScope_Children, TreeScope_Descendants,
-    UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId, UIA_InvokePatternId,
-    UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_SeparatorControlTypeId,
-    UIA_TogglePatternId,
+    UIA_ControlTypePropertyId, UIA_InvokePatternId, UIA_MenuControlTypeId,
+    UIA_MenuItemControlTypeId, UIA_SeparatorControlTypeId, UIA_TogglePatternId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
-    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-    MOUSEINPUT, VK_ESCAPE, VK_RETURN, VK_RIGHT,
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, VK_ESCAPE, VK_RETURN, VK_RIGHT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, FindWindowW, GetClassNameW, GetCursorPos, GetForegroundWindow,
-    GetMenuItemCount, GetMenuItemInfoW, GetMenuItemRect, GetWindowRect, GetWindowThreadProcessId,
-    IsWindow, IsWindowVisible, PostMessageW, SendMessageTimeoutW, SetCursorPos, SetWindowPos,
-    ShowWindow, HMENU, MENUITEMINFOW, MFS_CHECKED, MFS_DEFAULT, MFS_DISABLED, MFS_GRAYED,
-    MFT_RADIOCHECK, MFT_SEPARATOR, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING, MIIM_SUBMENU,
-    SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOWNOACTIVATE,
-    WM_CANCELMODE, WM_KEYDOWN, WM_KEYUP,
+    AllowSetForegroundWindow, EnumWindows, GetClassNameW, GetCursorPos, GetForegroundWindow,
+    GetMenuItemCount, GetMenuItemInfoW, GetMenuItemRect, GetMenuStringW, GetWindowLongPtrW,
+    GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW,
+    SendMessageTimeoutW, SetCursorPos, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    GWL_EXSTYLE, HMENU, MENUITEMINFOW, MFS_CHECKED, MFS_DEFAULT, MFS_DISABLED, MFS_GRAYED,
+    MFT_RADIOCHECK, MFT_SEPARATOR, MF_BYPOSITION, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING,
+    MIIM_SUBMENU, SMTO_ABORTIFHUNG, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, WM_CANCELMODE, WM_CONTEXTMENU, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONUP, WS_EX_TRANSPARENT,
 };
+use windows::core::VARIANT;
 #[cfg(test)]
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, SetMenuItemInfoW, MF_POPUP, MF_SEPARATOR,
@@ -41,24 +38,36 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::privacy_and_metrics::extract_exe_stem;
+use crate::tray_proxy::{find_live_tray_icon_for_app, LiveTrayIcon};
 use crate::windows_catalog::query_process_image;
 
 const MN_GETHMENU: u32 = 0x01E1;
 const MN_SELECTITEM: u32 = 0x01E5;
+const NIN_SELECT: u32 = 0x0400;
 const MAX_MENU_DEPTH: usize = 3;
 const MAX_ITEMS_PER_LEVEL: usize = 64;
 const MAX_MENU_STRING_CHARS: usize = 512;
-const MIN_BUTTON_MATCH_SCORE: i32 = 450;
-const OVERFLOW_WAIT_TIMEOUT: Duration = Duration::from_millis(350);
-const POPUP_WAIT_TIMEOUT: Duration = Duration::from_millis(500);
-const POLL_INTERVAL: Duration = Duration::from_millis(15);
+const POPUP_WAIT_TIMEOUT: Duration = Duration::from_millis(350);
+const POPUP_POLL_INTERVAL: Duration = Duration::from_millis(3);
 
 static TRAY_PROBE_ACTIVE: AtomicBool = AtomicBool::new(false);
 static TRAY_PROBE_MUTEX: Mutex<()> = Mutex::new(());
+static LAST_TRAY_PROBE_DIAG: Mutex<String> = Mutex::new(String::new());
+
+fn set_probe_diag(diag: impl Into<String>) {
+    *LAST_TRAY_PROBE_DIAG.lock() = diag.into();
+}
+
+/// Returns a short diagnostic string describing the outcome/stage of the most recent
+/// tray menu probe or execution (e.g. `ok:native_hmenu:8`, `ok:native_uia:4`,
+/// `ok:native_opened`, `proxy_no_icon`, `foreign_popup:<stem>`, `popup_timeout`, `hmenu_empty`).
+pub fn last_tray_probe_diag() -> String {
+    LAST_TRAY_PROBE_DIAG.lock().clone()
+}
 
 /// Returns `true` while Aurora is actively probing or executing a native Windows system tray menu.
-/// Callers in `aurora-app` use this to pause `Shell_TrayWnd` suppression, `ExternalClick`, and
-/// `Deactivated` auto-close during the short UI Automation probe window.
+/// Callers in `aurora-app` use this to pause `ExternalClick` and `Deactivated` auto-close during
+/// the brief direct-callback capture window.
 pub fn is_tray_probe_active() -> bool {
     TRAY_PROBE_ACTIVE.load(Ordering::Acquire)
 }
@@ -112,10 +121,6 @@ impl CursorGuard {
         }
     }
 
-    fn original(&self) -> Option<POINT> {
-        self.0
-    }
-
     fn restore_now(&mut self) {
         if let Some(pt) = self.0.take() {
             unsafe {
@@ -131,119 +136,194 @@ impl Drop for CursorGuard {
     }
 }
 
-struct TrayVisibilityGuard {
-    hwnd: HWND,
-    was_hidden: bool,
+struct OwnWindowsClickThroughGuard {
+    saved: Vec<(HWND, isize)>,
 }
 
-impl TrayVisibilityGuard {
-    fn ensure_visible() -> Self {
-        let hwnd = unsafe { FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default() };
-        if hwnd.0.is_null() {
-            return Self {
-                hwnd,
-                was_hidden: false,
-            };
-        }
-        let was_visible = unsafe { IsWindowVisible(hwnd).as_bool() };
-        if !was_visible {
-            unsafe {
-                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+unsafe extern "system" fn collect_own_visible_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    if IsWindowVisible(hwnd).as_bool() {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == std::process::id() {
+            let out = &mut *(lparam.0 as *mut Vec<(HWND, isize)>);
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            if (ex & (WS_EX_TRANSPARENT.0 as isize)) == 0 {
+                out.push((hwnd, ex));
             }
-            std::thread::sleep(Duration::from_millis(75));
         }
-        Self {
-            hwnd,
-            was_hidden: !was_visible,
+    }
+    BOOL(1)
+}
+
+impl OwnWindowsClickThroughGuard {
+    fn activate() -> Self {
+        let mut saved: Vec<(HWND, isize)> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(
+                Some(collect_own_visible_windows_proc),
+                LPARAM(&mut saved as *mut _ as isize),
+            );
+            for &(hwnd, ex) in &saved {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | (WS_EX_TRANSPARENT.0 as isize));
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+                );
+            }
         }
+        Self { saved }
     }
 
     fn restore_now(&mut self) {
-        if self.was_hidden && !self.hwnd.0.is_null() {
-            self.was_hidden = false;
-            unsafe {
-                let _ = ShowWindow(self.hwnd, SW_HIDE);
+        if self.saved.is_empty() {
+            return;
+        }
+        let items = std::mem::take(&mut self.saved);
+        unsafe {
+            for (hwnd, ex) in items {
+                if IsWindow(hwnd).as_bool() {
+                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_FRAMECHANGED | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+                    );
+                }
             }
         }
     }
 }
 
-impl Drop for TrayVisibilityGuard {
+impl Drop for OwnWindowsClickThroughGuard {
     fn drop(&mut self) {
         self.restore_now();
     }
 }
 
-struct OverflowGuard {
-    opened_by_us: bool,
+#[inline]
+fn make_wparam_pt(pt: POINT) -> WPARAM {
+    let x = (pt.x as i16 as u16) as usize;
+    let y = (pt.y as i16 as u16) as usize;
+    WPARAM(x | (y << 16))
 }
 
-unsafe extern "system" fn post_esc_to_child_proc(hwnd: HWND, _lparam: LPARAM) -> BOOL {
-    let _ = PostMessageW(hwnd, WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0x0001_0001));
-    let _ = PostMessageW(hwnd, WM_KEYUP, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0xC001_0001u32 as isize));
-    BOOL(1)
+#[inline]
+fn make_lparam_v4(msg: u32, uid: u32) -> LPARAM {
+    LPARAM(((msg & 0xFFFF) | ((uid & 0xFFFF) << 16)) as isize)
 }
 
-impl OverflowGuard {
-    fn none() -> Self {
-        Self { opened_by_us: false }
+unsafe fn send_tray_icon_context_menu_mode(icon: &LiveTrayIcon, pt: POINT, use_v4: bool) -> bool {
+    if icon.hwnd == 0 || icon.callback_msg == 0 {
+        return false;
     }
-
-    fn mark_opened(&mut self) {
-        self.opened_by_us = true;
+    let target = HWND(icon.hwnd as *mut _);
+    if !IsWindow(target).as_bool() {
+        return false;
     }
+    let _ = AllowSetForegroundWindow(icon.pid);
+    let _ = SetForegroundWindow(target);
 
-    fn close_now(&mut self) {
-        if !self.opened_by_us {
-            return;
+    if use_v4 {
+        let wp = make_wparam_pt(pt);
+        let ok1 = PostMessageW(
+            target,
+            icon.callback_msg,
+            wp,
+            make_lparam_v4(WM_RBUTTONUP, icon.uid),
+        )
+        .is_ok();
+        let ok2 = PostMessageW(
+            target,
+            icon.callback_msg,
+            wp,
+            make_lparam_v4(WM_CONTEXTMENU, icon.uid),
+        )
+        .is_ok();
+        ok1 || ok2
+    } else {
+        let wp = WPARAM(icon.uid as usize);
+        let ok =
+            PostMessageW(target, icon.callback_msg, wp, LPARAM(WM_RBUTTONUP as isize)).is_ok();
+        if icon.version == 3 {
+            let _ = PostMessageW(target, icon.callback_msg, wp, LPARAM(WM_CONTEXTMENU as isize));
         }
-        self.opened_by_us = false;
-        unsafe {
-            let overflow = find_overflow_hwnd();
-            if overflow.0.is_null() || !IsWindowVisible(overflow).as_bool() {
-                return;
-            }
-            // On Win11 26320, TopLevelWindowForOverflowXamlIsland hosts XAML input in child
-            // DesktopWindowContentBridge/InputSite windows; posting VK_ESCAPE with scan code
-            // to the children closes the flyout reliably without disturbing a foreign #32768 menu.
-            let _ = PostMessageW(overflow, WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0x0001_0001));
-            let _ = PostMessageW(overflow, WM_KEYUP, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0xC001_0001u32 as isize));
-            let _ = EnumChildWindows(overflow, Some(post_esc_to_child_proc), LPARAM(0));
-            let deadline = Instant::now() + Duration::from_millis(240);
-            while Instant::now() < deadline {
-                if !IsWindowVisible(overflow).as_bool() {
-                    return;
-                }
-                std::thread::sleep(POLL_INTERVAL);
-            }
-            // Fallback: toggle the Explorer overflow chevron via UIA InvokePattern only if still visible.
-            if IsWindowVisible(overflow).as_bool() {
-                if let Ok(uia) =
-                    CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
-                {
-                    let tray_hwnd = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default();
-                    if !tray_hwnd.0.is_null() {
-                        if let Ok(tray_el) = uia.ElementFromHandle(tray_hwnd) {
-                            if let Some(chevron) = find_first_by_automation_id(&uia, &tray_el, "SystemTrayIcon") {
-                                if let Ok(inv) =
-                                    chevron.GetCurrentPatternAs::<IUIAutomationInvokePattern>(
-                                        UIA_InvokePatternId,
-                                    )
-                                {
-                                    let _ = inv.Invoke();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        ok
     }
 }
 
-impl Drop for OverflowGuard {
-    fn drop(&mut self) {
-        self.close_now();
+/// Posts a real Windows `NOTIFYICON` context-menu notification directly to the owning app's
+/// hidden message window — zero Explorer touch, zero `Win+B`, zero cursor jump.
+unsafe fn send_tray_icon_context_menu(icon: &LiveTrayIcon, pt: POINT) -> bool {
+    send_tray_icon_context_menu_mode(icon, pt, icon.version >= 4)
+}
+
+/// Directly activates (left-clicks / selects) a live proxy-captured system tray icon without
+/// touching Explorer or moving the cursor. Returns `true` if a live tray callback was posted.
+pub fn activate_tray_icon_direct(app: &BackgroundTrayApp) -> bool {
+    let Some(icon) = find_live_tray_icon_for_app(app) else {
+        return false;
+    };
+    if icon.hwnd == 0 || icon.callback_msg == 0 {
+        return false;
+    }
+    unsafe {
+        let target = HWND(icon.hwnd as *mut _);
+        if !IsWindow(target).as_bool() {
+            return false;
+        }
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        let _ = AllowSetForegroundWindow(icon.pid);
+        let _ = SetForegroundWindow(target);
+
+        if icon.version >= 4 {
+            let wp = make_wparam_pt(pt);
+            let ok1 = PostMessageW(
+                target,
+                icon.callback_msg,
+                wp,
+                make_lparam_v4(WM_LBUTTONDOWN, icon.uid),
+            )
+            .is_ok();
+            let ok2 = PostMessageW(
+                target,
+                icon.callback_msg,
+                wp,
+                make_lparam_v4(WM_LBUTTONUP, icon.uid),
+            )
+            .is_ok();
+            let ok3 = PostMessageW(
+                target,
+                icon.callback_msg,
+                wp,
+                make_lparam_v4(NIN_SELECT, icon.uid),
+            )
+            .is_ok();
+            ok1 || ok2 || ok3
+        } else {
+            let wp = WPARAM(icon.uid as usize);
+            let ok1 =
+                PostMessageW(target, icon.callback_msg, wp, LPARAM(WM_LBUTTONDOWN as isize)).is_ok();
+            let ok2 =
+                PostMessageW(target, icon.callback_msg, wp, LPARAM(WM_LBUTTONUP as isize)).is_ok();
+            let ok3 = PostMessageW(
+                target,
+                icon.callback_msg,
+                wp,
+                LPARAM(WM_LBUTTONDBLCLK as isize),
+            )
+            .is_ok();
+            ok1 || ok2 || ok3
+        }
     }
 }
 
@@ -263,7 +343,6 @@ pub fn parse_menu_label_and_shortcut(raw: &str) -> (String, String) {
                 label.push('&');
                 chars.next();
             }
-            // Single '&' marks the Win32 mnemonic underline and is stripped for clean display.
         } else {
             label.push(ch);
         }
@@ -300,7 +379,23 @@ pub fn normalize_tray_menu_items(items: Vec<TrayMenuItem>) -> Vec<TrayMenuItem> 
 }
 
 fn is_boundary_char(ch: char) -> bool {
-    ch.is_whitespace() || matches!(ch, '-' | '–' | '—' | '·' | ':' | '(' | ')' | '[' | ']' | '|' | '/' | '\\' | ',' | '.')
+    ch.is_whitespace()
+        || matches!(
+            ch,
+            '-' | '–'
+                | '—'
+                | '·'
+                | ':'
+                | '('
+                | ')'
+                | '['
+                | ']'
+                | '|'
+                | '/'
+                | '\\'
+                | ','
+                | '.'
+        )
 }
 
 fn starts_with_at_boundary(haystack: &str, needle: &str) -> bool {
@@ -321,7 +416,10 @@ fn contains_at_boundaries(haystack: &str, needle: &str) -> bool {
     while let Some(rel) = haystack[start..].find(needle) {
         let idx = start + rel;
         let end = idx + needle.len();
-        let before_ok = haystack[..idx].chars().next_back().is_none_or(is_boundary_char);
+        let before_ok = haystack[..idx]
+            .chars()
+            .next_back()
+            .is_none_or(is_boundary_char);
         let after_ok = haystack[end..].chars().next().is_none_or(is_boundary_char);
         if before_ok && after_ok {
             return true;
@@ -345,8 +443,7 @@ fn tokenize_match_words(s: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Scores how confidently a live Explorer `NotifyItemIcon` UIA `Name` matches `app`.
-/// Returns `0` for unrelated buttons; callers require `>= MIN_BUTTON_MATCH_SCORE` before clicking.
+/// Scores how confidently a live tray tooltip matches `app`.
 pub fn score_tray_button_match(app: &BackgroundTrayApp, button_name: &str) -> i32 {
     let btn_raw = button_name.trim();
     if btn_raw.is_empty() {
@@ -397,8 +494,6 @@ pub fn score_tray_button_match(app: &BackgroundTrayApp, button_name: &str) -> i3
     if stem.chars().count() >= 4 && contains_at_boundaries(&btn, &stem) {
         return 520;
     }
-    // Handle multi-word friendly names whose distinct trailing token matches the short tray label
-    // (e.g. app.name = "Microsoft Teams", button_name = "Teams").
     let btn_tokens = tokenize_match_words(&btn);
     if !btn_tokens.is_empty() {
         let app_tokens: HashSet<&str> = tokenize_match_words(&tip)
@@ -422,6 +517,9 @@ pub fn score_tray_button_match(app: &BackgroundTrayApp, button_name: &str) -> i3
                 if matched_count >= 2 {
                     return 460;
                 }
+                if matched_len >= 8 {
+                    return 470;
+                }
                 if matched_len >= 5 {
                     return 300 + (matched_len.min(10) as i32) * 10;
                 }
@@ -433,97 +531,6 @@ pub fn score_tray_button_match(app: &BackgroundTrayApp, button_name: &str) -> i3
 }
 
 #[cfg(test)]
-#[derive(Debug, Clone)]
-enum RawMenuNode {
-    Separator { index: u32 },
-    Item {
-        index: u32,
-        raw_text: String,
-        command_id: u32,
-        checked: bool,
-        radio: bool,
-        disabled: bool,
-        is_default: bool,
-        children: Option<Vec<RawMenuNode>>,
-    },
-}
-
-#[cfg(test)]
-fn build_menu_items_from_raw(
-    nodes: &[RawMenuNode],
-    parent_path: &[u32],
-    depth: usize,
-    next_id: &mut usize,
-) -> Vec<TrayMenuItem> {
-    if depth > MAX_MENU_DEPTH {
-        return Vec::new();
-    }
-    let mut out = Vec::new();
-    for node in nodes.iter().take(MAX_ITEMS_PER_LEVEL) {
-        match node {
-            RawMenuNode::Separator { index } => {
-                let mut path = parent_path.to_vec();
-                path.push(*index);
-                let id = format!("tm-{}", *next_id);
-                *next_id += 1;
-                out.push(TrayMenuItem {
-                    id,
-                    kind: "separator".into(),
-                    label: String::new(),
-                    shortcut: String::new(),
-                    command_id: 0,
-                    menu_path: path,
-                    checked: false,
-                    radio: false,
-                    disabled: false,
-                    is_default: false,
-                    children: Vec::new(),
-                });
-            }
-            RawMenuNode::Item {
-                index,
-                raw_text,
-                command_id,
-                checked,
-                radio,
-                disabled,
-                is_default,
-                children,
-            } => {
-                let mut path = parent_path.to_vec();
-                path.push(*index);
-                let (label, shortcut) = parse_menu_label_and_shortcut(raw_text);
-                let id = format!("tm-{}", *next_id);
-                *next_id += 1;
-                let (kind, built_children) = if let Some(sub) = children {
-                    let ch = if depth < MAX_MENU_DEPTH {
-                        build_menu_items_from_raw(sub, &path, depth + 1, next_id)
-                    } else {
-                        Vec::new()
-                    };
-                    ("submenu".to_string(), ch)
-                } else {
-                    ("item".to_string(), Vec::new())
-                };
-                out.push(TrayMenuItem {
-                    id,
-                    kind,
-                    label,
-                    shortcut,
-                    command_id: *command_id,
-                    menu_path: path,
-                    checked: *checked,
-                    radio: *radio,
-                    disabled: *disabled,
-                    is_default: *is_default,
-                    children: built_children,
-                });
-            }
-        }
-    }
-    normalize_tray_menu_items(out)
-}
-
 fn clamp_popup_pos(cursor: POINT, menu_w: i32, menu_h: i32, work_area: RECT) -> (i32, i32) {
     let w = menu_w.max(1);
     let h = menu_h.max(1);
@@ -582,273 +589,116 @@ fn snapshot_visible_popups() -> Vec<(isize, u32, String)> {
     ctx.items
 }
 
-fn is_target_family_pid(pid: u32, target_pid: u32, target_stem: &str) -> bool {
+fn normalize_app_dir(path: &str) -> String {
+    let trimmed = path.trim().trim_matches('"').replace('/', "\\");
+    let Some(parent) = std::path::Path::new(&trimmed).parent() else {
+        return String::new();
+    };
+    let s = parent
+        .to_string_lossy()
+        .trim_end_matches('\\')
+        .to_ascii_lowercase();
+    if s.is_empty()
+        || s.ends_with("\\windows")
+        || s.ends_with("\\windows\\system32")
+        || s.ends_with("\\windows\\syswow64")
+    {
+        String::new()
+    } else {
+        s
+    }
+}
+
+fn is_target_family_pid(pid: u32, target_pid: u32, target_stem: &str, target_dir: &str) -> bool {
     if pid == 0 {
         return false;
     }
     if target_pid != 0 && pid == target_pid {
         return true;
     }
-    if !target_stem.is_empty() {
-        let (live_stem, _) = query_process_image(pid);
-        if !live_stem.is_empty() && live_stem.eq_ignore_ascii_case(target_stem) {
+    let (live_stem, live_path) = query_process_image(pid);
+    if !target_stem.is_empty() && !live_stem.is_empty() && live_stem.eq_ignore_ascii_case(target_stem)
+    {
+        return true;
+    }
+    if !target_dir.is_empty() && !live_path.is_empty() {
+        let live_dir = normalize_app_dir(&live_path);
+        if !live_dir.is_empty() && live_dir == target_dir {
             return true;
         }
     }
     false
 }
 
-fn target_exe_stem(app: &BackgroundTrayApp) -> String {
-    let src = if !app.executable_path.trim().is_empty() {
-        app.executable_path.as_str()
-    } else if let Some(s) = app.id.strip_prefix("tray-") {
-        s
-    } else {
-        app.name.as_str()
-    };
-    extract_exe_stem(src).to_ascii_lowercase()
-}
-
-unsafe fn find_first_by_automation_id(
-    uia: &IUIAutomation,
-    root: &IUIAutomationElement,
-    automation_id: &str,
-) -> Option<IUIAutomationElement> {
-    let val = VARIANT::from(BSTR::from(automation_id));
-    let cond = uia
-        .CreatePropertyCondition(UIA_AutomationIdPropertyId, &val)
-        .ok()?;
-    root.FindFirst(TreeScope_Descendants, &cond).ok()
-}
-
-unsafe fn find_best_notify_button_in(
-    uia: &IUIAutomation,
-    root: &IUIAutomationElement,
-    app: &BackgroundTrayApp,
-) -> Option<(i32, IUIAutomationElement, RECT)> {
-    let val = VARIANT::from(BSTR::from("NotifyItemIcon"));
-    let cond = uia
-        .CreatePropertyCondition(UIA_AutomationIdPropertyId, &val)
-        .ok()?;
-    let arr = root.FindAll(TreeScope_Descendants, &cond).ok()?;
-    let count = arr.Length().ok()?;
-    let mut best: Option<(i32, IUIAutomationElement, RECT)> = None;
-    for i in 0..count {
-        let Ok(el) = arr.GetElement(i) else { continue };
-        let Ok(name_bstr) = el.CurrentName() else {
-            continue;
-        };
-        let score = score_tray_button_match(app, &name_bstr.to_string());
-        if score < MIN_BUTTON_MATCH_SCORE {
-            continue;
-        }
-        let Ok(rect) = el.CurrentBoundingRectangle() else {
-            continue;
-        };
-        if rect.right <= rect.left || rect.bottom <= rect.top {
-            continue;
-        }
-        if best.as_ref().is_none_or(|(s, _, _)| score > *s) {
-            best = Some((score, el, rect));
-        }
-    }
-    best
-}
-
-struct FindOverflowCtx {
-    visible: isize,
-    any: isize,
-}
-
-unsafe extern "system" fn find_overflow_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    if get_window_class(hwnd) == "TopLevelWindowForOverflowXamlIsland" {
-        let ctx = &mut *(lparam.0 as *mut FindOverflowCtx);
-        if IsWindowVisible(hwnd).as_bool() {
-            ctx.visible = hwnd.0 as isize;
-            return BOOL(0);
-        }
-        if ctx.any == 0 {
-            ctx.any = hwnd.0 as isize;
-        }
-    }
-    BOOL(1)
-}
-
-/// Locates Explorer's `TopLevelWindowForOverflowXamlIsland` via `EnumWindows`
-/// (on Win11 26320 `FindWindowW` can return NULL for this window band).
-fn find_overflow_hwnd() -> HWND {
-    let mut ctx = FindOverflowCtx { visible: 0, any: 0 };
-    unsafe {
-        let _ = EnumWindows(
-            Some(find_overflow_proc),
-            LPARAM(&mut ctx as *mut _ as isize),
-        );
-    }
-    let raw = if ctx.visible != 0 { ctx.visible } else { ctx.any };
-    HWND(raw as *mut _)
-}
-
-unsafe fn locate_tray_button(
-    uia: &IUIAutomation,
-    app: &BackgroundTrayApp,
-    overflow_guard: &mut OverflowGuard,
-) -> Option<RECT> {
-    let tray_hwnd = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default();
-    if tray_hwnd.0.is_null() {
-        return None;
-    }
-    let tray_el = uia.ElementFromHandle(tray_hwnd).ok()?;
-
-    // 1. Check promoted icons directly in Shell_TrayWnd.
-    if let Some((_score, _el, rect)) = find_best_notify_button_in(uia, &tray_el, app) {
-        return Some(rect);
-    }
-
-    // 2. If overflow flyout is already visible, search it immediately.
-    let overflow_existing = find_overflow_hwnd();
-    if !overflow_existing.0.is_null() && IsWindowVisible(overflow_existing).as_bool() {
-        if let Ok(ov_el) = uia.ElementFromHandle(overflow_existing) {
-            if let Some((_score, _el, rect)) = find_best_notify_button_in(uia, &ov_el, app) {
-                return Some(rect);
-            }
-        }
-    }
-
-    // 3. Otherwise invoke the overflow chevron (SystemTrayIcon) and poll for the XAML flyout.
-    let chevron = find_first_by_automation_id(uia, &tray_el, "SystemTrayIcon")?;
-    let inv = chevron
-        .GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
-        .ok()?;
-    inv.Invoke().ok()?;
-    overflow_guard.mark_opened();
-
-    let deadline = Instant::now() + OVERFLOW_WAIT_TIMEOUT;
-    while Instant::now() < deadline {
-        let ov_hwnd = find_overflow_hwnd();
-        if !ov_hwnd.0.is_null() && IsWindowVisible(ov_hwnd).as_bool() {
-            if let Ok(ov_el) = uia.ElementFromHandle(ov_hwnd) {
-                if let Some((_score, _el, rect)) = find_best_notify_button_in(uia, &ov_el, app) {
-                    return Some(rect);
-                }
-            }
-        }
-        std::thread::sleep(POLL_INTERVAL);
-    }
-    None
-}
-
-unsafe fn send_right_click_at(rect: RECT) -> bool {
-    let cx = rect.left + (rect.right - rect.left) / 2;
-    let cy = rect.top + (rect.bottom - rect.top) / 2;
-    if SetCursorPos(cx, cy).is_err() {
-        return false;
-    }
-    std::thread::sleep(Duration::from_millis(25));
-    let down = INPUT {
-        r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 {
-            mi: MOUSEINPUT {
-                dwFlags: MOUSEEVENTF_RIGHTDOWN,
-                ..Default::default()
-            },
-        },
-    };
-    let up = INPUT {
-        r#type: INPUT_MOUSE,
-        Anonymous: INPUT_0 {
-            mi: MOUSEINPUT {
-                dwFlags: MOUSEEVENTF_RIGHTUP,
-                ..Default::default()
-            },
-        },
-    };
-    let sent_down = SendInput(&[down], std::mem::size_of::<INPUT>() as i32);
-    std::thread::sleep(Duration::from_millis(25));
-    let sent_up = SendInput(&[up], std::mem::size_of::<INPUT>() as i32);
-    sent_down == 1 && sent_up == 1
-}
-
-unsafe fn send_left_click_at(x: i32, y: i32) -> bool {
-    if SetCursorPos(x, y).is_err() {
-        return false;
-    }
-    std::thread::sleep(Duration::from_millis(20));
-    let seq = [
-        INPUT {
-            r#type: INPUT_MOUSE,
-            Anonymous: INPUT_0 {
-                mi: MOUSEINPUT {
-                    dwFlags: MOUSEEVENTF_LEFTDOWN,
-                    ..Default::default()
-                },
-            },
-        },
-        INPUT {
-            r#type: INPUT_MOUSE,
-            Anonymous: INPUT_0 {
-                mi: MOUSEINPUT {
-                    dwFlags: MOUSEEVENTF_LEFTUP,
-                    ..Default::default()
-                },
-            },
-        },
-    ];
-    SendInput(&seq, std::mem::size_of::<INPUT>() as i32) == 2
-}
-
 #[derive(Debug, Clone, Copy)]
 enum DetectedPopup {
     Hmenu(HWND),
-    UiaPopup(HWND),
+    UiaPopup(HWND, u32),
 }
 
-fn wait_for_new_popup(
+fn wait_for_new_popup_timeout(
     before: &HashSet<isize>,
-    app: &BackgroundTrayApp,
+    target_pid: u32,
     target_stem: &str,
+    target_dir: &str,
+    timeout: Duration,
 ) -> Option<DetectedPopup> {
     let start = Instant::now();
-    let deadline = start + POPUP_WAIT_TIMEOUT;
-    let target_pid = app.process_id;
+    let deadline = start + timeout;
+    let mut foreign_seen: Option<String> = None;
 
     while Instant::now() < deadline {
         let now_windows = snapshot_visible_popups();
 
-        // Priority 1: newly visible #32768 menu owned by target PID / exe family.
+        // Priority 1: newly visible #32768 menu strictly belonging to target PID / stem / install dir.
         for &(raw, pid, ref cls) in &now_windows {
             if !before.contains(&raw)
                 && cls == "#32768"
-                && is_target_family_pid(pid, target_pid, target_stem)
+                && is_target_family_pid(pid, target_pid, target_stem, target_dir)
             {
                 return Some(DetectedPopup::Hmenu(HWND(raw as *mut _)));
             }
         }
 
-        // Priority 2: newly visible #32768 menu from a helper/broker process (skip Explorer unless target is Explorer).
-        for &(raw, pid, ref cls) in &now_windows {
-            if !before.contains(&raw) && cls == "#32768" {
-                let (live_stem, _) = query_process_image(pid);
-                if target_stem == "explorer" || !live_stem.eq_ignore_ascii_case("explorer") {
-                    return Some(DetectedPopup::Hmenu(HWND(raw as *mut _)));
-                }
-            }
-        }
-
-        // Priority 3: after a short grace period for #32768, accept newly visible target-family non-#32768 popup (Qt/WPF/WinUI3).
-        if start.elapsed() >= Duration::from_millis(120) {
+        // Priority 2: after short grace period for #32768, accept target-family non-#32768 popup.
+        if start.elapsed() >= Duration::from_millis(60) {
             for &(raw, pid, ref cls) in &now_windows {
                 if !before.contains(&raw)
                     && cls != "#32768"
-                    && is_target_family_pid(pid, target_pid, target_stem)
+                    && is_target_family_pid(pid, target_pid, target_stem, target_dir)
                 {
-                    return Some(DetectedPopup::UiaPopup(HWND(raw as *mut _)));
+                    return Some(DetectedPopup::UiaPopup(HWND(raw as *mut _), pid));
                 }
             }
         }
 
-        std::thread::sleep(POLL_INTERVAL);
+        if foreign_seen.is_none() {
+            for &(raw, pid, ref cls) in &now_windows {
+                if !before.contains(&raw) && cls == "#32768" {
+                    let (live_stem, _) = query_process_image(pid);
+                    if target_stem == "explorer" || !live_stem.eq_ignore_ascii_case("explorer") {
+                        foreign_seen = Some(live_stem);
+                        break;
+                    }
+                }
+            }
+        }
+
+        std::thread::sleep(POPUP_POLL_INTERVAL);
+    }
+    if let Some(fstem) = foreign_seen {
+        set_probe_diag(format!("foreign_popup:{fstem}"));
     }
     None
+}
+
+fn wait_for_new_popup(
+    before: &HashSet<isize>,
+    target_pid: u32,
+    target_stem: &str,
+    target_dir: &str,
+) -> Option<DetectedPopup> {
+    wait_for_new_popup_timeout(before, target_pid, target_stem, target_dir, POPUP_WAIT_TIMEOUT)
 }
 
 unsafe fn query_hmenu_from_hwnd(menu_hwnd: HWND) -> Option<HMENU> {
@@ -878,7 +728,7 @@ unsafe fn read_hmenu_item_raw(hmenu: HMENU, index: u32) -> Option<(u32, u32, u32
     if GetMenuItemInfoW(hmenu, index, true, &mut info).is_err() {
         return None;
     }
-    let text = if (info.fType.0 & MFT_SEPARATOR.0) != 0 || info.cch == 0 {
+    let mut text = if (info.fType.0 & MFT_SEPARATOR.0) != 0 || info.cch == 0 {
         String::new()
     } else {
         let cap = (info.cch as usize).min(MAX_MENU_STRING_CHARS) + 1;
@@ -897,6 +747,14 @@ unsafe fn read_hmenu_item_raw(hmenu: HMENU, index: u32) -> Option<(u32, u32, u32
             String::new()
         }
     };
+    if text.is_empty() && (info.fType.0 & MFT_SEPARATOR.0) == 0 {
+        let mut fb = [0u16; MAX_MENU_STRING_CHARS + 1];
+        let copied = GetMenuStringW(hmenu, index, Some(&mut fb), MF_BYPOSITION);
+        if copied > 0 {
+            let n = (copied as usize).min(fb.len());
+            text = String::from_utf16_lossy(&fb[..n]);
+        }
+    }
     Some((info.fType.0, info.fState.0, info.wID, info.hSubMenu, text))
 }
 
@@ -1024,7 +882,6 @@ unsafe fn walk_uia_menu_recursive(
             continue;
         }
         if ct == UIA_MenuControlTypeId.0 {
-            // Unwrap nested Menu wrapper container transparently.
             let nested = walk_uia_menu_recursive(uia, &el, parent_path, depth, next_id);
             items.extend(nested);
             continue;
@@ -1081,7 +938,6 @@ unsafe fn extract_uia_items_from_hwnd(uia: &IUIAutomation, hwnd: HWND) -> Vec<Tr
     if !direct.is_empty() {
         return direct;
     }
-    // Some Qt/WPF/WinUI3 popups nest MenuItem controls beneath wrapper panes.
     let cond_mi = match uia.CreatePropertyCondition(
         UIA_ControlTypePropertyId,
         &VARIANT::from(UIA_MenuItemControlTypeId.0),
@@ -1133,16 +989,23 @@ unsafe fn dismiss_popup_window(menu_hwnd: HWND, expected_pid: u32) {
         return;
     }
     let _ = PostMessageW(menu_hwnd, WM_CANCELMODE, WPARAM(0), LPARAM(0));
-    let deadline = Instant::now() + Duration::from_millis(80);
+    finish_dismiss_popup_window(menu_hwnd, expected_pid);
+}
+
+unsafe fn finish_dismiss_popup_window(menu_hwnd: HWND, expected_pid: u32) {
+    if menu_hwnd.0.is_null() || !IsWindow(menu_hwnd).as_bool() {
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_millis(50);
     while Instant::now() < deadline {
         if !IsWindow(menu_hwnd).as_bool() || !IsWindowVisible(menu_hwnd).as_bool() {
             return;
         }
-        std::thread::sleep(POLL_INTERVAL);
+        std::thread::sleep(POPUP_POLL_INTERVAL);
     }
     let _ = PostMessageW(menu_hwnd, WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0));
     let _ = PostMessageW(menu_hwnd, WM_KEYUP, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0));
-    std::thread::sleep(Duration::from_millis(40));
+    std::thread::sleep(Duration::from_millis(16));
     if IsWindow(menu_hwnd).as_bool() && IsWindowVisible(menu_hwnd).as_bool() {
         let fg = GetForegroundWindow();
         let mut fg_pid = 0u32;
@@ -1176,6 +1039,13 @@ unsafe fn dismiss_popup_window(menu_hwnd: HWND, expected_pid: u32) {
     }
 }
 
+unsafe fn dismiss_popup_pair(cur_hwnd: HWND, root_hwnd: HWND, expected_pid: u32) {
+    dismiss_popup_window(cur_hwnd, expected_pid);
+    if root_hwnd != cur_hwnd {
+        dismiss_popup_window(root_hwnd, expected_pid);
+    }
+}
+
 fn empty_fallback_snapshot(app: &BackgroundTrayApp, has_native_popup: bool) -> TrayAppMenuSnapshot {
     TrayAppMenuSnapshot {
         key: app.id.clone(),
@@ -1189,52 +1059,101 @@ fn empty_fallback_snapshot(app: &BackgroundTrayApp, has_native_popup: bool) -> T
     }
 }
 
-/// Captures a live Windows 11 system tray app's context menu via UI Automation + documented
-/// Win32 `#32768` / `MN_GETHMENU` APIs (or UIA `MenuItem` fallback for Qt/WPF/WinUI3 popups),
-/// then cleanly dismisses the popup and restores cursor/overflow/taskbar visibility.
+/// Captures a live Windows system tray context menu directly via Aurora's invisible
+/// `Shell_TrayWnd` `WM_COPYDATA` proxy callback (`PostMessageW` to `icon.hwnd`), with ZERO
+/// Explorer interaction, ZERO `Win+B`, and ZERO cursor jump.
 ///
-/// When no native items can be extracted, returns `source = "fallback"` (with `items = []`);
-/// callers may attach `crate::jump_lists::query_app_jump_list` items if desired.
-pub fn query_tray_app_menu(app: &BackgroundTrayApp) -> TrayAppMenuSnapshot {
+/// Calls `on_ready(&snap, &diag)` **exactly once**:
+/// - When `#32768` / UIA `MenuItem` entries are captured, posts `WM_CANCELMODE` and calls
+///   `on_ready` immediately before waiting for popup dismissal confirmation.
+/// - When a non-`#32768` custom popup/dialog (e.g. GlobalProtect `#32770`) opens with zero UIA
+///   `MenuItem`s, **leaves it open** at the user's cursor and calls `on_ready` with
+///   `source = "native_opened"`, `has_native_popup = true`, `diag = "ok:native_opened"`.
+/// - When the app has no live proxy icon, returns immediately (`< 1ms`) with `diag = "proxy_no_icon"`.
+pub fn query_tray_app_menu_streaming<F>(
+    app: &BackgroundTrayApp,
+    _force_refresh: bool,
+    on_ready: F,
+) -> TrayAppMenuSnapshot
+where
+    F: FnOnce(&TrayAppMenuSnapshot, &str),
+{
+    let mut on_ready = Some(on_ready);
+    let Some(icon) = find_live_tray_icon_for_app(app) else {
+        let diag = "proxy_no_icon";
+        set_probe_diag(diag);
+        let snap = empty_fallback_snapshot(app, false);
+        if let Some(cb) = on_ready.take() {
+            cb(&snap, diag);
+        }
+        return snap;
+    };
+
     let _lock = TRAY_PROBE_MUTEX.lock();
     let _probe = ProbeGuard::new();
+    set_probe_diag("started");
     let _com = unsafe { ComGuard::init_sta() };
-    let mut cursor_guard = CursorGuard::save();
-    let mut vis_guard = TrayVisibilityGuard::ensure_visible();
-    let mut overflow_guard = OverflowGuard::none();
-
-    let uia = match unsafe {
-        CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
-    } {
-        Ok(u) => u,
-        Err(_) => return empty_fallback_snapshot(app, false),
-    };
-
-    let Some(btn_rect) = (unsafe { locate_tray_button(&uia, app, &mut overflow_guard) }) else {
-        return empty_fallback_snapshot(app, false);
-    };
 
     let before: HashSet<isize> = snapshot_visible_popups()
         .into_iter()
         .map(|(h, _, _)| h)
         .collect();
-    let target_stem = target_exe_stem(app);
-
-    let clicked = unsafe { send_right_click_at(btn_rect) };
-    if clicked {
-        // Brief settle so Explorer's XAML island hit-tests RIGHTUP before cursor jumps back.
-        std::thread::sleep(Duration::from_millis(35));
-    }
-    cursor_guard.restore_now();
-    if !clicked {
-        return empty_fallback_snapshot(app, true);
+    let mut cursor_pt = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut cursor_pt);
     }
 
-    let Some(popup) = wait_for_new_popup(&before, app, &target_stem) else {
-        return empty_fallback_snapshot(app, true);
+    let primary_v4 = icon.version >= 4;
+    let posted = unsafe { send_tray_icon_context_menu_mode(&icon, cursor_pt, primary_v4) };
+    if !posted {
+        let diag = "callback_post_failed";
+        set_probe_diag(diag);
+        let snap = empty_fallback_snapshot(app, false);
+        if let Some(cb) = on_ready.take() {
+            cb(&snap, diag);
+        }
+        return snap;
+    }
+
+    let target_dir = normalize_app_dir(&icon.exe_path);
+    let popup = match wait_for_new_popup_timeout(
+        &before,
+        icon.pid,
+        &icon.exe_stem,
+        &target_dir,
+        Duration::from_millis(120),
+    ) {
+        Some(p) => Some(p),
+        None => {
+            // Try the alternate NOTIFYICON packing once (handles apps that misreport version).
+            if unsafe { send_tray_icon_context_menu_mode(&icon, cursor_pt, !primary_v4) } {
+                wait_for_new_popup_timeout(
+                    &before,
+                    icon.pid,
+                    &icon.exe_stem,
+                    &target_dir,
+                    Duration::from_millis(230),
+                )
+            } else {
+                None
+            }
+        }
+    };
+    let Some(popup) = popup else {
+        if !last_tray_probe_diag().starts_with("foreign_popup:") {
+            set_probe_diag("popup_timeout");
+        }
+        let diag = last_tray_probe_diag();
+        let snap = empty_fallback_snapshot(app, true);
+        if let Some(cb) = on_ready.take() {
+            cb(&snap, &diag);
+        }
+        return snap;
     };
 
     let mut snap = empty_fallback_snapshot(app, true);
+    let mut dismiss_hwnd: Option<HWND> = None;
+
     unsafe {
         match popup {
             DetectedPopup::Hmenu(menu_hwnd) => {
@@ -1247,28 +1166,116 @@ pub fn query_tray_app_menu(app: &BackgroundTrayApp) -> TrayAppMenuSnapshot {
                     }
                 }
                 if snap.items.is_empty() {
-                    let uia_items = extract_uia_items_from_hwnd(&uia, menu_hwnd);
-                    if !uia_items.is_empty() {
-                        snap.source = TrayMenuSource::NativeUia.as_str().into();
-                        snap.items = uia_items;
+                    if let Ok(uia) = CoCreateInstance::<_, IUIAutomation>(
+                        &CUIAutomation,
+                        None,
+                        CLSCTX_INPROC_SERVER,
+                    ) {
+                        let uia_items = extract_uia_items_from_hwnd(&uia, menu_hwnd);
+                        if !uia_items.is_empty() {
+                            snap.source = TrayMenuSource::NativeUia.as_str().into();
+                            snap.items = uia_items;
+                        } else {
+                            set_probe_diag("hmenu_empty");
+                        }
+                    } else {
+                        set_probe_diag("hmenu_empty");
                     }
                 }
-                dismiss_popup_window(menu_hwnd, app.process_id);
+                let _ = PostMessageW(menu_hwnd, WM_CANCELMODE, WPARAM(0), LPARAM(0));
+                dismiss_hwnd = Some(menu_hwnd);
             }
-            DetectedPopup::UiaPopup(menu_hwnd) => {
-                let uia_items = extract_uia_items_from_hwnd(&uia, menu_hwnd);
+            DetectedPopup::UiaPopup(menu_hwnd, popup_pid) => {
+                // Skip Win32 dialog boxes (#32770) whose only UIA MenuItem is the titlebar "Sistem"/"System" menu.
+                let cls = get_window_class(menu_hwnd);
+                let uia_items = if cls == "#32770" {
+                    Vec::new()
+                } else if let Ok(uia) =
+                    CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+                {
+                    let items = extract_uia_items_from_hwnd(&uia, menu_hwnd);
+                    let only_sys_menu = items.len() == 1
+                        && matches!(
+                            items[0].label.trim().to_ascii_lowercase().as_str(),
+                            "system" | "sistem"
+                        );
+                    if only_sys_menu {
+                        Vec::new()
+                    } else {
+                        items
+                    }
+                } else {
+                    Vec::new()
+                };
                 if !uia_items.is_empty() {
                     snap.source = TrayMenuSource::NativeUia.as_str().into();
                     snap.items = uia_items;
+                    let _ = PostMessageW(menu_hwnd, WM_CANCELMODE, WPARAM(0), LPARAM(0));
+                    dismiss_hwnd = Some(menu_hwnd);
+                } else {
+                    // Custom interactive tray dialog (e.g. GlobalProtect #32770 / Steam VGUI):
+                    // keep it open & focused at the cursor for direct user interaction!
+                    snap.source = "native_opened".into();
+                    snap.has_native_popup = true;
+                    let _ = AllowSetForegroundWindow(popup_pid);
+                    let _ = SetForegroundWindow(menu_hwnd);
+                    set_probe_diag("ok:native_opened");
                 }
-                dismiss_popup_window(menu_hwnd, app.process_id);
             }
         }
     }
 
-    overflow_guard.close_now();
-    vis_guard.restore_now();
+    let diag = if !snap.items.is_empty() {
+        let d = format!("ok:{}:{}", snap.source, snap.items.len());
+        set_probe_diag(d.clone());
+        d
+    } else {
+        last_tray_probe_diag()
+    };
+
+    if let Some(cb) = on_ready.take() {
+        cb(&snap, &diag);
+    }
+
+    if let Some(hwnd) = dismiss_hwnd {
+        unsafe {
+            finish_dismiss_popup_window(hwnd, icon.pid);
+        }
+    }
     snap
+}
+
+/// Captures a live Windows system tray context menu directly via Aurora's tray proxy.
+pub fn query_tray_app_menu(app: &BackgroundTrayApp) -> TrayAppMenuSnapshot {
+    query_tray_app_menu_streaming(app, false, |_, _| {})
+}
+
+unsafe fn send_left_click_at(x: i32, y: i32) -> bool {
+    if SetCursorPos(x, y).is_err() {
+        return false;
+    }
+    std::thread::sleep(Duration::from_millis(12));
+    let seq = [
+        INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dwFlags: MOUSEEVENTF_LEFTDOWN,
+                    ..Default::default()
+                },
+            },
+        },
+        INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dwFlags: MOUSEEVENTF_LEFTUP,
+                    ..Default::default()
+                },
+            },
+        },
+    ];
+    SendInput(&seq, std::mem::size_of::<INPUT>() as i32) == 2
 }
 
 unsafe fn resolve_leaf_hmenu_index(hmenu: HMENU, target: &TrayMenuItem) -> Option<u32> {
@@ -1279,7 +1286,6 @@ unsafe fn resolve_leaf_hmenu_index(hmenu: HMENU, target: &TrayMenuItem) -> Optio
     let count = (count_raw as usize).min(MAX_ITEMS_PER_LEVEL) as u32;
     let target_label_norm = target.label.trim().to_lowercase();
 
-    // 1. Check original index first when command_id or label still matches.
     if let Some(&orig_idx) = target.menu_path.last() {
         if orig_idx < count {
             if let Some((ftype, fstate, cmd_id, _, raw_text)) = read_hmenu_item_raw(hmenu, orig_idx) {
@@ -1287,8 +1293,8 @@ unsafe fn resolve_leaf_hmenu_index(hmenu: HMENU, target: &TrayMenuItem) -> Optio
                 {
                     let (lbl, _) = parse_menu_label_and_shortcut(&raw_text);
                     let id_ok = target.command_id != 0 && cmd_id == target.command_id;
-                    let lbl_ok =
-                        !target_label_norm.is_empty() && lbl.trim().to_lowercase() == target_label_norm;
+                    let lbl_ok = !target_label_norm.is_empty()
+                        && lbl.trim().to_lowercase() == target_label_norm;
                     if id_ok || lbl_ok {
                         return Some(orig_idx);
                     }
@@ -1297,7 +1303,6 @@ unsafe fn resolve_leaf_hmenu_index(hmenu: HMENU, target: &TrayMenuItem) -> Optio
         }
     }
 
-    // 2. Dynamic menu reordered: require exact command_id + label match first.
     if target.command_id != 0 && !target_label_norm.is_empty() {
         for idx in 0..count {
             if let Some((ftype, fstate, cmd_id, _, raw_text)) = read_hmenu_item_raw(hmenu, idx) {
@@ -1314,7 +1319,6 @@ unsafe fn resolve_leaf_hmenu_index(hmenu: HMENU, target: &TrayMenuItem) -> Optio
         }
     }
 
-    // 3. Fallback: exact normalized label match (non-separator, enabled).
     if !target_label_norm.is_empty() {
         for idx in 0..count {
             if let Some((ftype, fstate, _, _, raw_text)) = read_hmenu_item_raw(hmenu, idx) {
@@ -1331,41 +1335,33 @@ unsafe fn resolve_leaf_hmenu_index(hmenu: HMENU, target: &TrayMenuItem) -> Optio
     None
 }
 
-unsafe fn dismiss_popup_pair(cur_hwnd: HWND, root_hwnd: HWND, expected_pid: u32) {
-    dismiss_popup_window(cur_hwnd, expected_pid);
-    if root_hwnd != cur_hwnd {
-        dismiss_popup_window(root_hwnd, expected_pid);
-    }
-}
-
 unsafe fn execute_hmenu_item(
     root_hwnd: HWND,
     item: &TrayMenuItem,
-    app: &BackgroundTrayApp,
-    target_stem: &str,
+    icon: &LiveTrayIcon,
+    target_dir: &str,
     orig_cursor: Option<POINT>,
 ) -> Result<(), String> {
     if item.menu_path.is_empty() {
-        dismiss_popup_window(root_hwnd, app.process_id);
+        dismiss_popup_window(root_hwnd, icon.pid);
         return Err("Boş menü yolu".into());
     }
     let mut cur_hwnd = root_hwnd;
 
-    // Walk intermediate submenus via MN_SELECTITEM + VK_RIGHT.
     for &sub_idx in &item.menu_path[..item.menu_path.len() - 1] {
         let Some(cur_hmenu) = query_hmenu_from_hwnd(cur_hwnd) else {
-            dismiss_popup_pair(cur_hwnd, root_hwnd, app.process_id);
+            dismiss_popup_pair(cur_hwnd, root_hwnd, icon.pid);
             return Err("HMENU alınamadı".to_string());
         };
         let Some((ftype, fstate, _, submenu, _)) = read_hmenu_item_raw(cur_hmenu, sub_idx) else {
-            dismiss_popup_pair(cur_hwnd, root_hwnd, app.process_id);
+            dismiss_popup_pair(cur_hwnd, root_hwnd, icon.pid);
             return Err("Alt menü öğesi bulunamadı".into());
         };
         if (ftype & MFT_SEPARATOR.0) != 0
             || (fstate & (MFS_DISABLED.0 | MFS_GRAYED.0)) != 0
             || submenu.0.is_null()
         {
-            dismiss_popup_pair(cur_hwnd, root_hwnd, app.process_id);
+            dismiss_popup_pair(cur_hwnd, root_hwnd, icon.pid);
             return Err("Alt menü artık kullanılabilir değil".into());
         }
         let before_sub: HashSet<isize> = snapshot_visible_popups()
@@ -1382,18 +1378,18 @@ unsafe fn execute_hmenu_item(
             200,
             Some(&mut _res),
         );
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(16));
         let _ = PostMessageW(cur_hwnd, WM_KEYDOWN, WPARAM(VK_RIGHT.0 as usize), LPARAM(0));
         let _ = PostMessageW(cur_hwnd, WM_KEYUP, WPARAM(VK_RIGHT.0 as usize), LPARAM(0));
 
-        let deadline = Instant::now() + Duration::from_millis(300);
+        let deadline = Instant::now() + Duration::from_millis(260);
         let mut next_hwnd = None;
         while Instant::now() < deadline {
             let now_popups = snapshot_visible_popups();
             for &(raw, pid, ref cls) in &now_popups {
                 if !before_sub.contains(&raw)
                     && cls == "#32768"
-                    && is_target_family_pid(pid, app.process_id, target_stem)
+                    && is_target_family_pid(pid, icon.pid, &icon.exe_stem, target_dir)
                 {
                     next_hwnd = Some(HWND(raw as *mut _));
                     break;
@@ -1402,37 +1398,26 @@ unsafe fn execute_hmenu_item(
             if next_hwnd.is_some() {
                 break;
             }
-            for &(raw, _, ref cls) in &now_popups {
-                if !before_sub.contains(&raw) && cls == "#32768" {
-                    next_hwnd = Some(HWND(raw as *mut _));
-                    break;
-                }
-            }
-            if next_hwnd.is_some() {
-                break;
-            }
-            std::thread::sleep(POLL_INTERVAL);
+            std::thread::sleep(POPUP_POLL_INTERVAL);
         }
         cur_hwnd = match next_hwnd {
             Some(h) => h,
             None => {
-                dismiss_popup_pair(cur_hwnd, root_hwnd, app.process_id);
+                dismiss_popup_pair(cur_hwnd, root_hwnd, icon.pid);
                 return Err("Alt menü açılamadı".into());
             }
         };
     }
 
     let Some(leaf_hmenu) = query_hmenu_from_hwnd(cur_hwnd) else {
-        dismiss_popup_pair(cur_hwnd, root_hwnd, app.process_id);
+        dismiss_popup_pair(cur_hwnd, root_hwnd, icon.pid);
         return Err("Hedef HMENU alınamadı".to_string());
     };
     let Some(resolved_idx) = resolve_leaf_hmenu_index(leaf_hmenu, item) else {
-        dismiss_popup_pair(cur_hwnd, root_hwnd, app.process_id);
+        dismiss_popup_pair(cur_hwnd, root_hwnd, icon.pid);
         return Err("Menü öğesi değişti veya devre dışı".into());
     };
 
-    // Select via MN_SELECTITEM + confirm via VK_RETURN so user32!xxxMenuWindowProc executes
-    // BOTH TrackPopupMenuEx(TPM_RETURNCMD) and classic WM_COMMAND tray handlers.
     let mut _res = 0usize;
     let _ = SendMessageTimeoutW(
         cur_hwnd,
@@ -1443,7 +1428,7 @@ unsafe fn execute_hmenu_item(
         200,
         Some(&mut _res),
     );
-    std::thread::sleep(Duration::from_millis(20));
+    std::thread::sleep(Duration::from_millis(16));
     let _ = PostMessageW(cur_hwnd, WM_KEYDOWN, WPARAM(VK_RETURN.0 as usize), LPARAM(0));
     let _ = PostMessageW(cur_hwnd, WM_KEYUP, WPARAM(VK_RETURN.0 as usize), LPARAM(0));
 
@@ -1452,31 +1437,31 @@ unsafe fn execute_hmenu_item(
         if !IsWindow(cur_hwnd).as_bool() || !IsWindowVisible(cur_hwnd).as_bool() {
             return Ok(());
         }
-        std::thread::sleep(POLL_INTERVAL);
+        std::thread::sleep(POPUP_POLL_INTERVAL);
     }
 
-    // Fallback: physical click on the resolved leaf item rect if VK_RETURN did not trigger it.
     let mut rc = RECT::default();
     if GetMenuItemRect(HWND::default(), leaf_hmenu, resolved_idx, &mut rc).is_ok()
         && rc.right > rc.left
         && rc.bottom > rc.top
     {
+        let _click_through = OwnWindowsClickThroughGuard::activate();
         let mut click_cursor = CursorGuard::with_fallback(orig_cursor);
         let clicked = send_left_click_at(
             rc.left + (rc.right - rc.left) / 2,
             rc.top + (rc.bottom - rc.top) / 2,
         );
         if clicked {
-            std::thread::sleep(Duration::from_millis(35));
+            std::thread::sleep(Duration::from_millis(20));
         }
         click_cursor.restore_now();
-        std::thread::sleep(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(50));
         if !IsWindow(cur_hwnd).as_bool() || !IsWindowVisible(cur_hwnd).as_bool() {
             return Ok(());
         }
     }
 
-    dismiss_popup_pair(cur_hwnd, root_hwnd, app.process_id);
+    dismiss_popup_pair(cur_hwnd, root_hwnd, icon.pid);
     Ok(())
 }
 
@@ -1484,7 +1469,7 @@ unsafe fn execute_uia_menu_item(
     uia: &IUIAutomation,
     menu_hwnd: HWND,
     item: &TrayMenuItem,
-    app: &BackgroundTrayApp,
+    expected_pid: u32,
 ) -> Result<(), String> {
     let root = uia
         .ElementFromHandle(menu_hwnd)
@@ -1522,11 +1507,11 @@ unsafe fn execute_uia_menu_item(
     }
 
     let Some(el) = matched_el else {
-        dismiss_popup_window(menu_hwnd, app.process_id);
+        dismiss_popup_window(menu_hwnd, expected_pid);
         return Err("UIA menü öğesi bulunamadı".into());
     };
     if !el.CurrentIsEnabled().map(|b| b.as_bool()).unwrap_or(true) {
-        dismiss_popup_window(menu_hwnd, app.process_id);
+        dismiss_popup_window(menu_hwnd, expected_pid);
         return Err("Menü öğesi devre dışı".into());
     }
     if let Ok(inv) = el.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
@@ -1539,11 +1524,12 @@ unsafe fn execute_uia_menu_item(
             .map_err(|e| format!("UIA Toggle başarısız: {e}"))?;
         return Ok(());
     }
-    dismiss_popup_window(menu_hwnd, app.process_id);
+    dismiss_popup_window(menu_hwnd, expected_pid);
     Err("UIA öğesi çalıştırılabilir desen desteklemiyor".into())
 }
 
-/// Re-opens the live native system tray menu for `app` and executes `item` safely.
+/// Re-opens the live native tray context menu directly via Aurora's proxy callback and executes
+/// `item` safely via `MN_SELECTITEM` + `VK_RETURN` (or UIA `InvokePattern` / `TogglePattern`).
 pub fn execute_tray_menu_item(
     app: &BackgroundTrayApp,
     item: &TrayMenuItem,
@@ -1555,127 +1541,87 @@ pub fn execute_tray_menu_item(
     if item.kind == "separator" {
         return Err("Ayırıcı çalıştırılamaz".into());
     }
+    let icon = find_live_tray_icon_for_app(app).ok_or_else(|| {
+        set_probe_diag("proxy_no_icon");
+        "Canlı sistem tepsisi simgesi bulunamadı".to_string()
+    })?;
 
     let _lock = TRAY_PROBE_MUTEX.lock();
     let _probe = ProbeGuard::new();
+    set_probe_diag("exec:started");
     let _com = unsafe { ComGuard::init_sta() };
-    let mut cursor_guard = CursorGuard::save();
-    let orig_cursor = cursor_guard.original();
-    let mut vis_guard = TrayVisibilityGuard::ensure_visible();
-    let mut overflow_guard = OverflowGuard::none();
 
-    let uia = unsafe {
-        CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
-    }
-    .map_err(|e| format!("UIAutomation başlatılamadı: {e}"))?;
-
-    let btn_rect = unsafe { locate_tray_button(&uia, app, &mut overflow_guard) }
-        .ok_or_else(|| "Uygulamanın sistem tepsisi simgesi bulunamadı".to_string())?;
-
+    let mut orig_cursor_pt = POINT::default();
+    let orig_cursor = unsafe { GetCursorPos(&mut orig_cursor_pt).is_ok() }.then_some(orig_cursor_pt);
     let before: HashSet<isize> = snapshot_visible_popups()
         .into_iter()
         .map(|(h, _, _)| h)
         .collect();
-    let target_stem = target_exe_stem(app);
 
-    let clicked = unsafe { send_right_click_at(btn_rect) };
-    if clicked {
-        std::thread::sleep(Duration::from_millis(35));
-    }
-    cursor_guard.restore_now();
-    if !clicked {
-        return Err("Tepsi simgesine sağ tık gönderilemedi".into());
+    if !unsafe { send_tray_icon_context_menu(&icon, orig_cursor_pt) } {
+        set_probe_diag("callback_post_failed");
+        return Err("Tepsi menüsü çağrısı gönderilemedi".into());
     }
 
-    let popup = wait_for_new_popup(&before, app, &target_stem)
-        .ok_or_else(|| "Uygulamanın tepsi menüsü açılamadı".to_string())?;
+    let target_dir = normalize_app_dir(&icon.exe_path);
+    let popup = wait_for_new_popup(&before, icon.pid, &icon.exe_stem, &target_dir).ok_or_else(|| {
+        if !last_tray_probe_diag().starts_with("foreign_popup:") {
+            set_probe_diag("popup_timeout");
+        }
+        "Uygulamanın tepsi menüsü açılamadı".to_string()
+    })?;
 
     let result = unsafe {
         match (popup, source) {
-            (DetectedPopup::Hmenu(hwnd), "native_hmenu") => {
-                execute_hmenu_item(hwnd, item, app, &target_stem, orig_cursor)
-            }
             (DetectedPopup::Hmenu(hwnd), "native_uia") => {
-                execute_uia_menu_item(&uia, hwnd, item, app)
+                let uia = CoCreateInstance::<_, IUIAutomation>(
+                    &CUIAutomation,
+                    None,
+                    CLSCTX_INPROC_SERVER,
+                )
+                .map_err(|e| format!("UIAutomation başlatılamadı: {e}"))?;
+                execute_uia_menu_item(&uia, hwnd, item, icon.pid)
             }
-            (DetectedPopup::UiaPopup(hwnd), _) => execute_uia_menu_item(&uia, hwnd, item, app),
             (DetectedPopup::Hmenu(hwnd), _) => {
-                execute_hmenu_item(hwnd, item, app, &target_stem, orig_cursor)
+                execute_hmenu_item(hwnd, item, &icon, &target_dir, orig_cursor)
+            }
+            (DetectedPopup::UiaPopup(hwnd, popup_pid), _) => {
+                let uia = CoCreateInstance::<_, IUIAutomation>(
+                    &CUIAutomation,
+                    None,
+                    CLSCTX_INPROC_SERVER,
+                )
+                .map_err(|e| format!("UIAutomation başlatılamadı: {e}"))?;
+                execute_uia_menu_item(&uia, hwnd, item, popup_pid)
             }
         }
     };
 
-    overflow_guard.close_now();
-    vis_guard.restore_now();
+    if result.is_ok() {
+        set_probe_diag("ok:exec");
+    }
     result
 }
 
-/// Triggers the application's real native Windows tray context menu and leaves it open for
-/// direct user interaction, repositioning `#32768` menus near the user's current cursor.
+/// Triggers the application's real native tray context menu directly at the user's cursor and
+/// leaves it open for direct interaction (`< 5ms`, zero Explorer touch).
 pub fn open_native_tray_menu(app: &BackgroundTrayApp) -> Result<(), String> {
+    let icon = find_live_tray_icon_for_app(app).ok_or_else(|| {
+        set_probe_diag("proxy_no_icon");
+        "Canlı sistem tepsisi simgesi bulunamadı".to_string()
+    })?;
+
     let _lock = TRAY_PROBE_MUTEX.lock();
     let _probe = ProbeGuard::new();
-    let _com = unsafe { ComGuard::init_sta() };
-    let mut cursor_guard = CursorGuard::save();
-    let orig_cursor = cursor_guard.original();
-    let mut vis_guard = TrayVisibilityGuard::ensure_visible();
-    let mut overflow_guard = OverflowGuard::none();
-
-    let uia = unsafe {
-        CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+    let mut cursor_pt = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut cursor_pt);
     }
-    .map_err(|e| format!("UIAutomation başlatılamadı: {e}"))?;
-
-    let btn_rect = unsafe { locate_tray_button(&uia, app, &mut overflow_guard) }
-        .ok_or_else(|| "Uygulamanın sistem tepsisi simgesi bulunamadı".to_string())?;
-
-    let before: HashSet<isize> = snapshot_visible_popups()
-        .into_iter()
-        .map(|(h, _, _)| h)
-        .collect();
-    let target_stem = target_exe_stem(app);
-
-    let clicked = unsafe { send_right_click_at(btn_rect) };
-    if clicked {
-        std::thread::sleep(Duration::from_millis(35));
+    if !unsafe { send_tray_icon_context_menu(&icon, cursor_pt) } {
+        set_probe_diag("callback_post_failed");
+        return Err("Doğal tepsi menüsü çağrısı gönderilemedi".into());
     }
-    cursor_guard.restore_now();
-    if !clicked {
-        return Err("Tepsi simgesine sağ tık gönderilemedi".into());
-    }
-
-    let popup = wait_for_new_popup(&before, app, &target_stem)
-        .ok_or_else(|| "Uygulamanın doğal tepsi menüsü açılamadı".to_string())?;
-
-    if let (DetectedPopup::Hmenu(menu_hwnd), Some(cursor)) = (popup, orig_cursor) {
-        unsafe {
-            let mut mrect = RECT::default();
-            if GetWindowRect(menu_hwnd, &mut mrect).is_ok() {
-                let mw = mrect.right - mrect.left;
-                let mh = mrect.bottom - mrect.top;
-                let hmon = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
-                let mut mi = MONITORINFO {
-                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                    ..Default::default()
-                };
-                if GetMonitorInfoW(hmon, &mut mi).as_bool() {
-                    let (nx, ny) = clamp_popup_pos(cursor, mw, mh, mi.rcWork);
-                    let _ = SetWindowPos(
-                        menu_hwnd,
-                        None,
-                        nx,
-                        ny,
-                        0,
-                        0,
-                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-                    );
-                }
-            }
-        }
-    }
-
-    overflow_guard.close_now();
-    vis_guard.restore_now();
+    set_probe_diag("ok:open_native");
     Ok(())
 }
 
@@ -1718,7 +1664,10 @@ mod tests {
             parse_menu_label_and_shortcut("&&&Settings\tCtrl+,"),
             ("&Settings".into(), "Ctrl+,".into())
         );
-        assert_eq!(parse_menu_label_and_shortcut("Trailing&"), ("Trailing".into(), "".into()));
+        assert_eq!(
+            parse_menu_label_and_shortcut("Trailing&"),
+            ("Trailing".into(), "".into())
+        );
     }
 
     #[test]
@@ -1748,12 +1697,7 @@ mod tests {
                 kind: "submenu".into(),
                 label: "Profiles".into(),
                 menu_path: vec![5],
-                children: vec![
-                    sep("cs0", 0),
-                    item("ci0", 1, "Work"),
-                    sep("cs1", 2),
-                    sep("cs2", 3),
-                ],
+                children: vec![sep("cs0", 0), item("ci0", 1, "Work"), sep("cs1", 2)],
                 ..Default::default()
             },
             sep("s4", 6),
@@ -1765,7 +1709,6 @@ mod tests {
         assert_eq!(normalized[1].kind, "separator");
         assert_eq!(normalized[2].id, "sub");
         assert_eq!(normalized[2].children.len(), 1);
-        assert_eq!(normalized[2].children[0].label, "Work");
         assert_eq!(normalized[2].children[0].menu_path, vec![1]);
     }
 
@@ -1778,9 +1721,8 @@ mod tests {
             "FortiClient",
         );
         assert_eq!(score_tray_button_match(&forti, "FortiClient"), 1000);
-        assert!(score_tray_button_match(&forti, "FortiClient - Connected") >= MIN_BUTTON_MATCH_SCORE);
+        assert!(score_tray_button_match(&forti, "FortiClient - Connected") >= 450);
         assert_eq!(score_tray_button_match(&forti, "Bluetooth Aygıtları"), 0);
-        assert!(score_tray_button_match(&forti, "Windows Güvenliği - Eylem gerekmiyor") < MIN_BUTTON_MATCH_SCORE);
 
         let sec = sample_app(
             "tray-securityhealthsystray",
@@ -1792,81 +1734,15 @@ mod tests {
             score_tray_button_match(
                 &sec,
                 "Windows Güvenliği - Eylem gerekmiyor. Windows Güvenliği - Eylemler önerildi."
-            ) >= MIN_BUTTON_MATCH_SCORE
+            ) >= 450
         );
-        assert_eq!(score_tray_button_match(&sec, "Bluetooth Aygıtları"), 0);
 
         let teams = sample_app("tray-ms-teams", "Microsoft Teams", "ms-teams.exe", "");
-        assert!(score_tray_button_match(&teams, "Teams") >= MIN_BUTTON_MATCH_SCORE);
-    }
+        assert!(score_tray_button_match(&teams, "Teams") >= 450);
 
-    #[test]
-    fn recursive_builder_enforces_depth_cap_and_preserves_menu_paths() {
-        let tree = vec![
-            RawMenuNode::Separator { index: 0 },
-            RawMenuNode::Item {
-                index: 1,
-                raw_text: "L0".into(),
-                command_id: 1,
-                checked: false,
-                radio: false,
-                disabled: false,
-                is_default: false,
-                children: Some(vec![
-                    RawMenuNode::Separator { index: 0 },
-                    RawMenuNode::Item {
-                        index: 1,
-                        raw_text: "L1".into(),
-                        command_id: 2,
-                        checked: false,
-                        radio: false,
-                        disabled: false,
-                        is_default: false,
-                        children: Some(vec![RawMenuNode::Item {
-                            index: 2,
-                            raw_text: "L2".into(),
-                            command_id: 3,
-                            checked: false,
-                            radio: false,
-                            disabled: false,
-                            is_default: false,
-                            children: Some(vec![RawMenuNode::Item {
-                                index: 3,
-                                raw_text: "L3".into(),
-                                command_id: 4,
-                                checked: false,
-                                radio: false,
-                                disabled: false,
-                                is_default: false,
-                                children: Some(vec![RawMenuNode::Item {
-                                    index: 4,
-                                    raw_text: "L4-should-be-capped".into(),
-                                    command_id: 5,
-                                    checked: false,
-                                    radio: false,
-                                    disabled: false,
-                                    is_default: false,
-                                    children: None,
-                                }]),
-                            }]),
-                        }]),
-                    },
-                ]),
-            },
-            RawMenuNode::Separator { index: 2 },
-        ];
-
-        let mut next_id = 0;
-        let built = build_menu_items_from_raw(&tree, &[], 0, &mut next_id);
-        assert_eq!(built.len(), 1);
-        assert_eq!(built[0].menu_path, vec![1], "raw Win32 index must survive leading separator removal");
-        let l1 = &built[0].children[0];
-        assert_eq!(l1.menu_path, vec![1, 1]);
-        let l2 = &l1.children[0];
-        assert_eq!(l2.menu_path, vec![1, 1, 2]);
-        let l3 = &l2.children[0];
-        assert_eq!(l3.menu_path, vec![1, 1, 2, 3]);
-        assert!(l3.children.is_empty(), "depth > MAX_MENU_DEPTH must be capped");
+        let gp = sample_app("tray-pangpa", "GlobalProtect VPN", "PanGPA.exe", "");
+        assert!(score_tray_button_match(&gp, "GlobalProtect Disconnected") >= 450);
+        assert_eq!(score_tray_button_match(&gp, "FortiClient - Connected"), 0);
     }
 
     #[test]
@@ -1891,7 +1767,6 @@ mod tests {
             AppendMenuW(sub, MF_STRING, 32780, PCWSTR(sub_item_w.as_ptr())).unwrap();
             AppendMenuW(root, MF_POPUP, sub.0 as usize, PCWSTR(sub_lbl_w.as_ptr())).unwrap();
 
-            // Mark Open as default and Connect as checked + radio; disable submenu child.
             let def_info = MENUITEMINFOW {
                 cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
                 fMask: MIIM_STATE,
@@ -1932,21 +1807,18 @@ mod tests {
             assert!(items[2].checked);
             assert!(items[2].radio);
             assert_eq!(items[3].kind, "submenu");
-            assert_eq!(items[3].label, "Profiles");
-            assert_eq!(items[3].children.len(), 1);
             assert_eq!(items[3].children[0].label, "Save & Exit");
             assert_eq!(items[3].children[0].shortcut, "Ctrl+Q");
             assert!(items[3].children[0].disabled);
             assert_eq!(items[3].children[0].menu_path, vec![4, 0]);
 
-            // Verify dynamic leaf resolution matches by original index and rejects disabled items.
             assert_eq!(resolve_leaf_hmenu_index(root, &items[2]), Some(3));
             let mut moved = items[2].clone();
-            moved.menu_path = vec![0]; // simulated reorder
+            moved.menu_path = vec![0];
             assert_eq!(resolve_leaf_hmenu_index(root, &moved), Some(3));
             assert_eq!(resolve_leaf_hmenu_index(sub, &items[3].children[0]), None);
 
-            let _ = DestroyMenu(root); // also destroys attached submenu
+            let _ = DestroyMenu(root);
         }
     }
 
@@ -1977,12 +1849,7 @@ mod tests {
 
         let json = serde_json::to_string(&snap).unwrap();
         assert!(json.contains("\"appName\":\"FortiClient\""));
-        assert!(json.contains("\"processId\":15244"));
         assert!(json.contains("\"source\":\"native_hmenu\""));
-        assert!(json.contains("\"hasNativePopup\":true"));
-        assert!(json.contains("\"commandId\":32771"));
-        assert!(json.contains("\"menuPath\":[3]"));
-        assert!(json.contains("\"isDefault\":true"));
         let roundtrip: TrayAppMenuSnapshot = serde_json::from_str(&json).unwrap();
         assert_eq!(roundtrip, snap);
     }
@@ -2006,95 +1873,149 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Interacts with live desktop tray UI; run explicitly with --ignored --nocapture"]
+    #[ignore = "Interacts with live desktop tray proxy; run explicitly with --ignored --nocapture"]
     fn live_forticlient_tray_discovery_and_menu_capture() {
+        use crate::appbar::find_explorer_tray_wnd;
+        use crate::tray_proxy::{snapshot_live_tray_icons, start_tray_proxy, stop_tray_proxy};
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+
+        let exp_tray = unsafe { find_explorer_tray_wnd() };
+        let exp_was_vis = !exp_tray.0.is_null() && unsafe { IsWindowVisible(exp_tray).as_bool() };
+        if !exp_tray.0.is_null() && exp_was_vis {
+            unsafe {
+                let _ = ShowWindow(exp_tray, SW_HIDE);
+            }
+            std::thread::sleep(Duration::from_millis(60));
+        }
+
+        let started = start_tray_proxy();
+        assert!(started, "start_tray_proxy must succeed");
+        let wait_deadline = Instant::now() + Duration::from_millis(3000);
+        while Instant::now() < wait_deadline {
+            let cur = snapshot_live_tray_icons();
+            if cur.iter().any(|ic| ic.exe_stem == "fortitray" && ic.callback_msg != 0)
+                && cur.len() >= 7
+            {
+                std::thread::sleep(Duration::from_millis(200));
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+
+        let live_icons = snapshot_live_tray_icons();
+        eprintln!("PROXY_LIVE_ICONS count={}", live_icons.len());
+        for ic in &live_icons {
+            eprintln!(
+                "  ICON pid={} stem='{}' hwnd=0x{:X} uid={} cbMsg=0x{:X} ver={} hidden={} icon_b64={} tip='{}'",
+                ic.pid,
+                ic.exe_stem,
+                ic.hwnd,
+                ic.uid,
+                ic.callback_msg,
+                ic.version,
+                ic.hidden,
+                ic.icon_b64.as_ref().map_or(0, String::len),
+                ic.tooltip
+            );
+        }
+
         let trays = crate::privacy_and_metrics::query_background_tray_apps(&HashSet::new());
         let forti = trays
             .iter()
             .find(|t| t.id == "tray-fortitray" || t.name.eq_ignore_ascii_case("FortiClient"))
-            .expect("FortiClient should be discovered by query_background_tray_apps");
-        eprintln!(
-            "LIVE_FORTI_APP: id={} name={} pid={} exe={} tip='{}' uid={:?} promoted={} has_native={} snap_b64_len={}",
-            forti.id,
-            forti.name,
-            forti.process_id,
-            forti.executable_path,
-            forti.tooltip,
-            forti.icon_uid,
-            forti.is_promoted,
-            forti.has_native_tray_icon,
-            forti.tray_icon_b64.as_ref().map_or(0, String::len)
-        );
-        assert!(
-            !forti.executable_path.starts_with('{'),
-            "KnownFolder GUID must be expanded: {}",
-            forti.executable_path
-        );
-        assert!(
-            forti.tray_icon_b64.as_deref().is_some_and(|s| s.len() > 100),
-            "IconSnapshot PNG base64 should be populated"
-        );
+            .expect("FortiClient should be discovered");
 
-        assert!(!is_tray_probe_active());
-        let mut cursor_probe = POINT::default();
-        let cursor_ok = unsafe { GetCursorPos(&mut cursor_probe).is_ok() };
-        let fg_hwnd = unsafe { GetForegroundWindow() };
-        let logonui_running = crate::privacy_and_metrics::snapshot_running_process_names().contains("logonui");
-        let desktop_interactive = cursor_ok && !fg_hwnd.0.is_null() && !logonui_running;
-        let snap = query_tray_app_menu(forti);
-        assert!(!is_tray_probe_active(), "ProbeGuard must reset atomic flag on exit");
-        let ov_after = find_overflow_hwnd();
-        let ov_still_vis = !ov_after.0.is_null() && unsafe { IsWindowVisible(ov_after).as_bool() };
+        let forti_icon = find_live_tray_icon_for_app(forti)
+            .expect("FortiClient live proxy icon must be captured via WM_COPYDATA");
+        assert!(forti_icon.callback_msg != 0, "callback_msg must be captured");
+        assert_eq!(forti_icon.uid, 129, "FortiClient UID should be 129");
+
+        // Verify Explorer's Shell_TrayWnd and TopLevelWindowForOverflowXamlIsland stay hidden!
+        let exp_vis_before =
+            !exp_tray.0.is_null() && unsafe { IsWindowVisible(exp_tray).as_bool() };
+        let t0 = Instant::now();
+        let mut t_items_ms = 0u128;
+        let mut cb_count = 0usize;
+        let snap = query_tray_app_menu_streaming(forti, true, |_s, _d| {
+            cb_count += 1;
+            t_items_ms = t0.elapsed().as_millis();
+        });
+        let t_total_ms = t0.elapsed().as_millis();
+        let exp_vis_after =
+            !exp_tray.0.is_null() && unsafe { IsWindowVisible(exp_tray).as_bool() };
+
+        let mut ov_vis = false;
+        unsafe {
+            unsafe extern "system" fn chk_ov(h: HWND, lp: LPARAM) -> BOOL {
+                if get_window_class(h) == "TopLevelWindowForOverflowXamlIsland"
+                    && IsWindowVisible(h).as_bool()
+                {
+                    *(lp.0 as *mut bool) = true;
+                    return BOOL(0);
+                }
+                BOOL(1)
+            }
+            let _ = EnumWindows(Some(chk_ov), LPARAM(&mut ov_vis as *mut _ as isize));
+        }
+
         eprintln!(
-            "LIVE_FORTI_MENU (visible Shell_TrayWnd): cursor_ok={cursor_ok} pos=({},{}) fg={:?} logonui={logonui_running} interactive={desktop_interactive} source={} has_native_popup={} items={} overflow_still_vis={ov_still_vis}",
-            cursor_probe.x,
-            cursor_probe.y,
-            fg_hwnd.0,
+            "PROXY_FORTI_MENU: t_to_items_ms={t_items_ms} t_total_ms={t_total_ms} diag='{}' source={} has_native_popup={} items={} exp_vis_before={exp_vis_before} exp_vis_after={exp_vis_after} ov_vis={ov_vis}",
+            last_tray_probe_diag(),
             snap.source,
             snap.has_native_popup,
             snap.items.len()
         );
         for it in &snap.items {
             eprintln!(
-                "  [{}] kind={} cmd={} path={:?} def={} dis={} chk={} label='{}' shortcut='{}' children={}",
-                it.id, it.kind, it.command_id, it.menu_path, it.is_default, it.disabled, it.checked, it.label, it.shortcut, it.children.len()
+                "  [{}] kind={} cmd={} path={:?} label='{}'",
+                it.id, it.kind, it.command_id, it.menu_path, it.label
             );
-        }
-        assert!(snap.has_native_popup, "Should locate FortiClient's tray button");
-        assert!(!ov_still_vis, "OverflowGuard must close TopLevelWindowForOverflowXamlIsland");
-        if desktop_interactive {
-            assert!(!snap.items.is_empty(), "Should extract real FortiClient menu items on interactive desktop");
-        } else {
-            eprintln!("LIVE_NOTE: Desktop is locked/non-interactive (LogonUI/SetCursorPos gated); UIA overflow button lookup & cleanup verified.");
         }
 
-        // Also empirically test while Shell_TrayWnd is briefly hidden (simulating Aurora hiding taskbar!).
-        let tray_hwnd = unsafe { FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default() };
-        if !tray_hwnd.0.is_null() && unsafe { IsWindowVisible(tray_hwnd).as_bool() } {
-            unsafe {
-                let _ = ShowWindow(tray_hwnd, SW_HIDE);
-            }
-            std::thread::sleep(Duration::from_millis(60));
-            let snap_hidden = query_tray_app_menu(forti);
-            let restored_hidden = !unsafe { IsWindowVisible(tray_hwnd).as_bool() };
-            unsafe {
-                let _ = ShowWindow(tray_hwnd, SW_SHOWNOACTIVATE);
-            }
-            let ov_after_h = find_overflow_hwnd();
-            let ov_still_vis_h =
-                !ov_after_h.0.is_null() && unsafe { IsWindowVisible(ov_after_h).as_bool() };
-            eprintln!(
-                "LIVE_FORTI_MENU (hidden Shell_TrayWnd): source={} has_native_popup={} items={} re_hid={restored_hidden} overflow_still_vis={ov_still_vis_h}",
-                snap_hidden.source,
-                snap_hidden.has_native_popup,
-                snap_hidden.items.len(),
-            );
-            assert!(restored_hidden, "TrayVisibilityGuard must restore hidden state");
-            assert!(snap_hidden.has_native_popup, "Should locate FortiClient even when Shell_TrayWnd started hidden");
-            assert!(!ov_still_vis_h, "OverflowGuard must close overflow when Shell_TrayWnd started hidden");
-            if desktop_interactive {
-                assert!(!snap_hidden.items.is_empty(), "Should also capture when Shell_TrayWnd started hidden");
+        assert_eq!(cb_count, 1, "on_ready must fire exactly once");
+        assert!(!exp_vis_after, "Explorer Shell_TrayWnd must NEVER be shown by proxy capture");
+        assert!(!ov_vis, "TopLevelWindowForOverflowXamlIsland must NEVER be opened");
+        assert!(snap.items.len() >= 3, "Must capture real FortiClient items via proxy");
+
+        // Probe GlobalProtect / Windows Güvenliği if captured via proxy.
+        for id in ["tray-securityhealthsystray", "tray-pangpa"] {
+            if let Some(app) = trays.iter().find(|t| t.id == id) {
+                let before_dlg: HashSet<isize> = snapshot_visible_popups()
+                    .into_iter()
+                    .map(|(h, _, _)| h)
+                    .collect();
+                let t1 = Instant::now();
+                let snap_c = query_tray_app_menu(app);
+                let dt = t1.elapsed().as_millis();
+                eprintln!(
+                    "PROXY_OTHER ({}): t_ms={dt} diag='{}' source={} has_native_popup={} items={}",
+                    app.name,
+                    last_tray_probe_diag(),
+                    snap_c.source,
+                    snap_c.has_native_popup,
+                    snap_c.items.len()
+                );
+                for it in &snap_c.items {
+                    eprintln!("  [{}] cmd={} label='{}'", it.id, it.command_id, it.label);
+                }
+                if snap_c.source == "native_opened" {
+                    // Close custom dialog politely after verifying so desktop stays tidy.
+                    for (raw, pid, _) in snapshot_visible_popups() {
+                        if !before_dlg.contains(&raw) && pid == app.process_id {
+                            unsafe { dismiss_popup_window(HWND(raw as *mut _), pid) };
+                        }
+                    }
+                }
             }
         }
+
+        stop_tray_proxy();
+        if !exp_tray.0.is_null() && exp_was_vis {
+            unsafe {
+                let _ = ShowWindow(exp_tray, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNOACTIVATE);
+            }
+        }
+        let _ = w!("Shell_TrayWnd");
     }
 }

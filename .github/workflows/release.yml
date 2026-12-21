@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.7)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.8)'
         required: true
-        default: '8.4.7'
+        default: '8.4.8'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.4.7: Dock ve Crown sistem tepsisi uygulamaları için yerel sağ tık bağlam menüleri (#dockTrayCtxPop / #crownTrayCtxPop), canlı #32768/UIA menü yakalama ve çalıştırma (alt menü, kısayol, onay/radyo durumu, Jump List yedeği) ile hızlı eylemler eklendi.'
+        default: 'Project Aurora v8.4.8: Görünmez gerçek Shell_TrayWnd WM_COPYDATA proxy (eski görev çubuğu ve Win+B olmadan), ~16–39 ms doğrudan PostMessageW hibrit #32768 + native_opened menü yakalama, 120 sn sıcak önbellek ve 280 ms sessiz açılış eklendi.'
 
 permissions:
   contents: write

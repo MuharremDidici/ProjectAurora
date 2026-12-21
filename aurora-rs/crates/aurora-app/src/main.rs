@@ -8,7 +8,7 @@ mod window;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,26 +33,30 @@ use aurora_storage::{
     CURRENT_DOCK_WIDGETS_SCHEMA_VER,
 };
 use aurora_win32::{
-    analyze_fullscreen_and_dodge, build_full_installed_app_catalog, clipboard_has_excluded_format,
+    analyze_fullscreen_and_dodge, broadcast_taskbar_created, build_full_installed_app_catalog,
+    clipboard_has_excluded_format,
     compute_next_volume_step, compute_snap_zones, convert_image_file, enable_per_monitor_dpi_v2,
-    enumerate_monitors, enumerate_open_windows, execute_jump_list_item, execute_tray_menu_item,
+    ensure_tray_proxy_topmost, enumerate_monitors, enumerate_open_windows,
+    execute_jump_list_item, execute_tray_menu_item,
     extract_icon_png_base64,
     extract_shell_path_icon_base64, extract_wallpaper_accent_colors, fetch_live_weather,
     fetch_market_snapshot, force_foreground_window, format_size, friendly_folder_name,
     get_active_keyboard_layout, get_clipboard_text, get_foreground_hwnd,
     is_point_inside_window_or_owned, is_startup_enabled, is_tray_probe_active, is_window_owned_by,
-    launch_target_as_admin, launch_target_with_args, list_keyboard_layouts, open_native_tray_menu,
+    last_tray_probe_diag, launch_target_as_admin, launch_target_with_args, list_keyboard_layouts,
+    open_native_tray_menu,
     pick_file_dialog, pick_folder_dialog,
     post_wake_ui,
     query_ai_quota_snapshots, query_app_jump_list, query_background_tray_apps,
     query_bluetooth_batteries,
     query_disk_usages, query_local_ai_status, query_media_session, query_privacy_snapshot,
-    query_process_image, query_tray_app_menu, read_folder_stack_entries_full,
+    query_process_image, query_tray_app_menu_streaming, read_folder_stack_entries_full,
     recognize_screen_region_ocr,
     record_gif_region, register_aurora_hotkeys, restore_taskbar_standalone, reveal_local_path,
     sample_screen_pixel_hex, save_file_dialog, search_local_files, search_weather_city,
     set_alt_drag_enabled, set_clipboard_text, set_snap_zones_enabled, set_watch_external_clicks,
-    try_get_clipboard_image_png, try_suppress_win11_shell_overlay, unregister_aurora_hotkeys,
+    start_tray_proxy, stop_tray_proxy, try_get_clipboard_image_png,
+    try_suppress_win11_shell_overlay, unregister_aurora_hotkeys,
     zip_shelf_files, AudioNotifyEvent, BrightnessController, CoreAudioController,
     DwmLivePreviewWindow, LanQrShareServer, LiveMonitorHandle, LowLevelKeyEvent,
     LowLevelKeyboardHook, MetricsSampler, NativeAppBarManager, ShellEventHooks, ShellHookEvent,
@@ -61,8 +65,8 @@ use aurora_win32::{
 };
 use bridge::{
     apply_backup_bundle, handle_bridge_action, populate_jump_list_items_and_build_json,
-    populate_tray_menu_and_build_json, start_qr_for_path, BgCommand, BgSender, BridgeEnv,
-    RuntimeState,
+    populate_tray_menu_and_build_json, start_qr_for_path, store_cached_tray_menu, BgCommand,
+    BgSender, BridgeEnv, RuntimeState,
 };
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 use parking_lot::RwLock;
@@ -180,10 +184,13 @@ enum BgReply {
         app: Box<BackgroundTrayApp>,
         snapshot: Box<TrayAppMenuSnapshot>,
         jump_snapshot: Option<AppJumpListSnapshot>,
+        diag: String,
+        elapsed_ms: u64,
     },
     TrayMenuExecFailed {
         title: String,
         err: String,
+        diag: String,
     },
 }
 
@@ -659,7 +666,8 @@ fn sync_taskbar_and_appbar(
             appbar.refit_mismatched_maximized_windows_once(&state.fullscreen_monitors);
         }
     } else if appbar.is_native_taskbar_suppressed() {
-        appbar.restore_native_taskbar();
+        stop_tray_proxy();
+    appbar.restore_native_taskbar();
     }
 }
 
@@ -813,6 +821,8 @@ fn run_shell_host(
 
     // 3. Apply initial Windows taskbar lockdown & AppBar BEFORE positioning docks so work areas settle!
     sync_taskbar_and_appbar(&mut appbar, &state, false);
+    let tray_proxy_ok = start_tray_proxy();
+    logger.info("BOOT", "TRAY_PROXY", &format!("started={tray_proxy_ok}"));
     monitors = enumerate_monitors();
     state.monitors = monitors.iter().map(|m| m.descriptor.clone()).collect();
 
@@ -909,6 +919,7 @@ fn run_shell_host(
     }
 
     // 7. Spawn non-blocking background workers (fast local ops, slow HTTP/disk/COM, search, telemetry)
+    let pending_tray_probes = Arc::new(AtomicUsize::new(0));
     spawn_background_workers(
         BgReceivers {
             fast: fast_rx,
@@ -920,6 +931,7 @@ fn run_shell_host(
         brightness.clone(),
         weather_poll_enabled.clone(),
         weather_loc.clone(),
+        pending_tray_probes.clone(),
     );
     let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
         include_sessions: false,
@@ -1034,8 +1046,14 @@ fn run_shell_host(
 
         let tray_probe_active = is_tray_probe_active();
         if was_tray_probe_active && !tray_probe_active {
-            tray_probe_guard_until_ms = tray_probe_guard_until_ms.max(now_ms + 250);
-            if state.prefs.hide_native_taskbar_while_active
+            let no_more_queued = pending_tray_probes.load(Ordering::Acquire) == 0;
+            tray_probe_guard_until_ms = if no_more_queued {
+                now_ms + 250
+            } else {
+                tray_probe_guard_until_ms.max(now_ms + 250)
+            };
+            if no_more_queued
+                && state.prefs.hide_native_taskbar_while_active
                 && peek_tray_until_ms <= now_ms
                 && !state.diag_safe_mode
             {
@@ -1518,6 +1536,8 @@ fn run_shell_host(
                         dock_ready: &dock_ready,
                         popup_opened_at_ms: &mut popup_opened_at_ms,
                         peek_tray_until_ms: &mut peek_tray_until_ms,
+                        tray_probe_guard_until_ms: &mut tray_probe_guard_until_ms,
+                        pending_tray_probes: &pending_tray_probes,
                         now_ms,
                     };
                     handle_bridge_action(&mut env, &monitor_id, &payload, &dropped_files);
@@ -1688,6 +1708,8 @@ fn run_shell_host(
                     state.prefs.effective_shell_architecture(),
                 );
             }
+            ensure_tray_proxy_topmost();
+            broadcast_taskbar_created();
             needs_taskbar_sync = true;
             needs_bounds_sync = true;
             needs_state_push = true;
@@ -2351,6 +2373,8 @@ fn run_shell_host(
                             dock_ready: &dock_ready,
                             popup_opened_at_ms: &mut popup_opened_at_ms,
                             peek_tray_until_ms: &mut peek_tray_until_ms,
+                            tray_probe_guard_until_ms: &mut tray_probe_guard_until_ms,
+                            pending_tray_probes: &pending_tray_probes,
                             now_ms,
                         };
                         start_qr_for_path(&mut env, &path);
@@ -2505,6 +2529,8 @@ fn run_shell_host(
                             dock_ready: &dock_ready,
                             popup_opened_at_ms: &mut popup_opened_at_ms,
                             peek_tray_until_ms: &mut peek_tray_until_ms,
+                            tray_probe_guard_until_ms: &mut tray_probe_guard_until_ms,
+                            pending_tray_probes: &pending_tray_probes,
                             now_ms,
                         };
                         apply_backup_bundle(&mut env, bundle);
@@ -2567,27 +2593,37 @@ fn run_shell_host(
                     app,
                     snapshot,
                     jump_snapshot,
+                    diag,
+                    elapsed_ms,
                 } => {
                     let app = *app;
                     let snapshot = *snapshot;
                     let guard_now_ms = start_instant.elapsed().as_millis() as u64;
-                    tray_probe_guard_until_ms = tray_probe_guard_until_ms.max(guard_now_ms + 250);
-                    state
-                        .tray_menu_cache
-                        .retain(|_, (ts, _, _)| ts.elapsed() < Duration::from_secs(30));
-                    if state.tray_menu_cache.len() >= 32 {
-                        if let Some(oldest_key) = state
-                            .tray_menu_cache
-                            .iter()
-                            .min_by_key(|(_, (ts, _, _))| *ts)
-                            .map(|(k, _)| k.clone())
-                        {
-                            state.tray_menu_cache.remove(&oldest_key);
-                        }
+                    if !is_tray_probe_active() && pending_tray_probes.load(Ordering::Acquire) == 0 {
+                        tray_probe_guard_until_ms = guard_now_ms + 250;
                     }
-                    state.tray_menu_cache.insert(
-                        app.id.to_ascii_lowercase(),
-                        (Instant::now(), snapshot.clone(), jump_snapshot.clone()),
+                    let cached = store_cached_tray_menu(
+                        &mut state,
+                        &app.id,
+                        &snapshot,
+                        jump_snapshot.as_ref(),
+                    );
+                    let jump_cats = jump_snapshot.as_ref().map(|j| j.categories.len()).unwrap_or(0);
+                    logger.info(
+                        "TRAY",
+                        "TRAY_MENU_PROBE",
+                        &format!(
+                            "key={} pid={} source={} has_native={} items={} jump_cats={} cached={} elapsed_ms={} diag={}",
+                            app.id,
+                            app.process_id,
+                            snapshot.source,
+                            snapshot.has_native_popup,
+                            snapshot.items.len(),
+                            jump_cats,
+                            cached,
+                            elapsed_ms,
+                            diag
+                        ),
                     );
 
                     let still_matches = state
@@ -2601,18 +2637,36 @@ fn run_shell_host(
                             &snapshot,
                             jump_snapshot.as_ref(),
                         );
+                        let is_native_opened = snapshot.source.trim() == "native_opened";
+                        if is_native_opened {
+                            if crown.is_interactive() {
+                                crown.release_interactive();
+                                state.crown_interactive_open = false;
+                            }
+                            for d in &mut docks {
+                                if d.is_interactive() {
+                                    d.release_interactive();
+                                }
+                            }
+                        }
                         if is_crown {
-                            popup_opened_at_ms = guard_now_ms;
-                            state.crown_interactive_open = true;
                             crown.post_json(&j);
-                            crown.focus_and_activate();
+                            if !is_native_opened {
+                                popup_opened_at_ms = guard_now_ms;
+                                state.crown_interactive_open = true;
+                                crown.focus_and_activate();
+                            }
                         } else {
-                            state.dock_popover_opened_at_ms = guard_now_ms;
+                            if !is_native_opened {
+                                state.dock_popover_opened_at_ms = guard_now_ms;
+                            }
                             let mut sent = false;
                             for d in &mut docks {
                                 if d.surface_id == surface_id {
                                     d.post_json(&j);
-                                    d.focus_and_activate();
+                                    if !is_native_opened {
+                                        d.focus_and_activate();
+                                    }
                                     sent = true;
                                 }
                             }
@@ -2620,7 +2674,9 @@ fn run_shell_host(
                                 for d in &mut docks {
                                     if d.monitor_id.eq_ignore_ascii_case(&monitor_id) {
                                         d.post_json(&j);
-                                        d.focus_and_activate();
+                                        if !is_native_opened {
+                                            d.focus_and_activate();
+                                        }
                                         sent = true;
                                     }
                                 }
@@ -2628,13 +2684,24 @@ fn run_shell_host(
                             if !sent {
                                 if let Some(d) = docks.first_mut() {
                                     d.post_json(&j);
-                                    d.focus_and_activate();
+                                    if !is_native_opened {
+                                        d.focus_and_activate();
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                BgReply::TrayMenuExecFailed { title, err } => {
+                BgReply::TrayMenuExecFailed { title, err, diag } => {
+                    if !is_tray_probe_active() && pending_tray_probes.load(Ordering::Acquire) == 0 {
+                        let guard_now_ms = start_instant.elapsed().as_millis() as u64;
+                        tray_probe_guard_until_ms = guard_now_ms + 250;
+                    }
+                    logger.info(
+                        "TRAY",
+                        "TRAY_MENU_PROBE",
+                        &format!("exec_failed title={title} err={err} diag={diag}"),
+                    );
                     logger.warn("TRAY_MENU", "EXEC_FAILED", &format!("{title}: {err}"));
                     post_toast_json(&crown, &title, &err, "");
                 }
@@ -3520,6 +3587,7 @@ fn run_shell_host(
     unsafe {
         let _ = DestroyWindow(wake_bus_hwnd);
     }
+    stop_tray_proxy();
     appbar.restore_native_taskbar();
     let _ = std::fs::write(aurora_data_dir().join("clean_exit.flag"), b"ok");
     sentinel.mark_healthy();
@@ -3580,6 +3648,24 @@ impl Drop for DialogFlightGuard {
     }
 }
 
+struct PendingTrayProbeGuard(Arc<AtomicUsize>);
+impl Drop for PendingTrayProbeGuard {
+    fn drop(&mut self) {
+        let mut cur = self.0.load(Ordering::Acquire);
+        while cur > 0 {
+            match self.0.compare_exchange_weak(
+                cur,
+                cur - 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(next) => cur = next,
+            }
+        }
+    }
+}
+
 struct BgReceivers {
     fast: Receiver<BgCommand>,
     slow: Receiver<BgCommand>,
@@ -3593,6 +3679,7 @@ fn spawn_background_workers(
     brightness: Arc<BrightnessController>,
     weather_poll_enabled: Arc<AtomicBool>,
     weather_loc: Arc<RwLock<(String, f64, f64)>>,
+    pending_tray_probes: Arc<AtomicUsize>,
 ) {
     let BgReceivers {
         fast: fast_rx,
@@ -3704,6 +3791,7 @@ fn spawn_background_workers(
     // Worker 1B: Slow Command Processor (HTTP weather/geocoding/market/AI quota, OCR, GIF, dialogs, DDC/CI discover)
     let tx_slow = reply_tx.clone();
     let bri_slow = brightness.clone();
+    let pending_probes_slow = pending_tray_probes.clone();
     std::thread::Builder::new()
         .name("aurora-bg-slow".into())
         .spawn(move || {
@@ -4024,49 +4112,86 @@ fn spawn_background_workers(
                         monitor_id,
                         is_crown,
                         app,
-                        force_refresh: _,
+                        force_refresh,
                     } => {
                         let tx = tx_slow.clone();
+                        let probe_ticket = PendingTrayProbeGuard(pending_probes_slow.clone());
                         spawn_com_task(
                             "aurora-tray-menu",
                             Box::new(move || {
-                                let snapshot = query_tray_app_menu(&app);
-                                let has_real_items = snapshot
-                                    .items
-                                    .iter()
-                                    .any(|it| it.kind != "separator" && !it.label.trim().is_empty());
-                                let jump_snapshot = if !has_real_items {
-                                    let snap =
-                                        query_app_jump_list(None, &app.executable_path, None, &app.name);
-                                    if snap.categories.is_empty() {
-                                        None
+                                let _probe_ticket = probe_ticket;
+                                let started = Instant::now();
+                                let mut sent_streamed = false;
+                                let snapshot =
+                                    query_tray_app_menu_streaming(&app, force_refresh, |snap, diag| {
+                                        let has_real = snap.items.iter().any(|it| {
+                                            it.kind != "separator" && !it.label.trim().is_empty()
+                                        });
+                                        if has_real || snap.source.trim() == "native_opened" {
+                                            sent_streamed = true;
+                                            let _ = tx.send(BgReply::TrayAppMenuReady {
+                                                surface_id,
+                                                monitor_id: monitor_id.clone(),
+                                                is_crown,
+                                                app: Box::new(app.clone()),
+                                                snapshot: Box::new(snap.clone()),
+                                                jump_snapshot: None,
+                                                diag: diag.to_string(),
+                                                elapsed_ms: started.elapsed().as_millis() as u64,
+                                            });
+                                            post_wake_ui(wake_hwnd);
+                                        }
+                                    });
+                                if !sent_streamed {
+                                    let diag = last_tray_probe_diag();
+                                    let has_real_items = snapshot.items.iter().any(|it| {
+                                        it.kind != "separator" && !it.label.trim().is_empty()
+                                    });
+                                    let is_native_opened =
+                                        snapshot.source.trim() == "native_opened";
+                                    let jump_snapshot = if !has_real_items && !is_native_opened {
+                                        let snap = query_app_jump_list(
+                                            None,
+                                            &app.executable_path,
+                                            None,
+                                            &app.name,
+                                        );
+                                        if snap.categories.is_empty() {
+                                            None
+                                        } else {
+                                            Some(snap)
+                                        }
                                     } else {
-                                        Some(snap)
-                                    }
-                                } else {
-                                    None
-                                };
-                                let _ = tx.send(BgReply::TrayAppMenuReady {
-                                    surface_id,
-                                    monitor_id,
-                                    is_crown,
-                                    app: Box::new(app),
-                                    snapshot: Box::new(snapshot),
-                                    jump_snapshot,
-                                });
-                                post_wake_ui(wake_hwnd);
+                                        None
+                                    };
+                                    let _ = tx.send(BgReply::TrayAppMenuReady {
+                                        surface_id,
+                                        monitor_id,
+                                        is_crown,
+                                        app: Box::new(app),
+                                        snapshot: Box::new(snapshot),
+                                        jump_snapshot,
+                                        diag,
+                                        elapsed_ms: started.elapsed().as_millis() as u64,
+                                    });
+                                    post_wake_ui(wake_hwnd);
+                                }
                             }),
                         );
                     }
                     BgCommand::ExecuteTrayMenuItem { app, item, source } => {
                         let tx = tx_slow.clone();
+                        let probe_ticket = PendingTrayProbeGuard(pending_probes_slow.clone());
                         spawn_com_task(
                             "aurora-tray-exec",
                             Box::new(move || {
+                                let _probe_ticket = probe_ticket;
                                 if let Err(err) = execute_tray_menu_item(&app, &item, &source) {
+                                    let diag = last_tray_probe_diag();
                                     let _ = tx.send(BgReply::TrayMenuExecFailed {
                                         title: format!("Tepsi İşlemi Çalıştırılamadı ({})", item.label),
                                         err,
+                                        diag,
                                     });
                                 }
                                 post_wake_ui(wake_hwnd);
@@ -4075,13 +4200,17 @@ fn spawn_background_workers(
                     }
                     BgCommand::OpenNativeTrayMenu { app } => {
                         let tx = tx_slow.clone();
+                        let probe_ticket = PendingTrayProbeGuard(pending_probes_slow.clone());
                         spawn_com_task(
                             "aurora-tray-native",
                             Box::new(move || {
+                                let _probe_ticket = probe_ticket;
                                 if let Err(err) = open_native_tray_menu(&app) {
+                                    let diag = last_tray_probe_diag();
                                     let _ = tx.send(BgReply::TrayMenuExecFailed {
                                         title: format!("Doğal Tepsi Menüsü Açılamadı ({})", app.name),
                                         err,
+                                        diag,
                                     });
                                 }
                                 post_wake_ui(wake_hwnd);

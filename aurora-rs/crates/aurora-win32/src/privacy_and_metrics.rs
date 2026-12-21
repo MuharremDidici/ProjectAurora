@@ -1109,6 +1109,86 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
         let _ = CloseHandle(snap);
     }
 
+    // Merge live icon state captured directly from Aurora's Shell_TrayWnd WM_COPYDATA proxy.
+    for live in crate::tray_proxy::snapshot_live_tray_icons() {
+        let live_stem = live.exe_stem.to_ascii_lowercase();
+        let live_guid = live.guid.as_ref().map(crate::tray_proxy::format_guid_braced);
+        let matched = by_name.values_mut().find(|a| {
+            (live.pid != 0 && a.process_id == live.pid)
+                || (live_guid.is_some()
+                    && a.icon_guid
+                        .as_deref()
+                        .is_some_and(|g| g.eq_ignore_ascii_case(live_guid.as_deref().unwrap_or(""))))
+                || (!live_stem.is_empty() && a.id == format!("tray-{live_stem}"))
+        });
+        if let Some(entry) = matched {
+            entry.has_native_tray_icon = true;
+            entry.icon_uid = Some(live.uid);
+            if live_guid.is_some() {
+                entry.icon_guid = live_guid;
+            }
+            if !live.tooltip.trim().is_empty() {
+                entry.tooltip = live.tooltip.trim().to_string();
+            }
+            if live.icon_b64.is_some() {
+                entry.tray_icon_b64 = live.icon_b64;
+            }
+            if entry.executable_path.is_empty() && !live.exe_path.is_empty() {
+                entry.executable_path = live.exe_path;
+            }
+        } else if !live_stem.is_empty()
+            && !SKIP_NOISE_STEMS.contains(&live_stem.as_str())
+            && !(EDITOR_NOISE_STEMS.contains(&live_stem.as_str())
+                && visible_window_procs.contains(&live_stem))
+        {
+            let (friendly, sub) = if let Some(&(_, f, s)) = KNOWN_TRAY.iter().find(|&&(k, _, _)| k == live_stem) {
+                (f.to_string(), s.to_string())
+            } else {
+                let clean_tip = live
+                    .tooltip
+                    .split(['·', '\n', '\r'])
+                    .next()
+                    .unwrap_or("")
+                    .trim();
+                let f = if !is_generic_tray_tooltip(clean_tip)
+                    && clean_tip.len() >= 2
+                    && clean_tip.len() <= 36
+                {
+                    clean_tip.to_string()
+                } else {
+                    title_case_tray_stem(&live_stem)
+                };
+                let s = if visible_window_procs.contains(&live_stem) {
+                    "Tepside Aktif".to_string()
+                } else {
+                    "Arka Plan".to_string()
+                };
+                (f, s)
+            };
+            let key_low = friendly.to_ascii_lowercase();
+            let (mem_mb, live_path) = query_process_ws_and_path(live.pid);
+            let full_path = if !live_path.is_empty() {
+                live_path
+            } else {
+                live.exe_path
+            };
+            by_name.entry(key_low).or_insert(BackgroundTrayApp {
+                id: format!("tray-{live_stem}"),
+                name: friendly,
+                executable_path: full_path,
+                process_id: live.pid,
+                memory_mb: mem_mb,
+                subtitle: sub,
+                tooltip: live.tooltip,
+                icon_uid: Some(live.uid),
+                icon_guid: live_guid,
+                is_promoted: false,
+                has_native_tray_icon: true,
+                tray_icon_b64: live.icon_b64,
+            });
+        }
+    }
+
     let mut out: Vec<BackgroundTrayApp> = by_name.into_values().collect();
     out.sort_by_key(|a| a.name.to_ascii_lowercase());
     out

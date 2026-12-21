@@ -20,7 +20,7 @@ use windows::Win32::UI::Shell::{
     ABS_AUTOHIDE, APPBARDATA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, EnumWindows, FindWindowExW, FindWindowW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, EnumWindows, FindWindowExW,
     GetClassNameW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow,
     IsWindowVisible, IsZoomed, RegisterClassW, RegisterWindowMessageW, SendNotifyMessageW,
     SetLayeredWindowAttributes, SetWindowPos, ShowWindow, ShowWindowAsync, SystemParametersInfoW,
@@ -137,7 +137,7 @@ impl NativeAppBarManager {
     pub fn hide_native_taskbar(&mut self) {
         self.capture_original_work_areas_if_empty();
         unsafe {
-            let primary = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default();
+            let primary = find_explorer_tray_wnd();
             if !primary.0.is_null() {
                 if !self.native_suppressed {
                     let mut get_abd = APPBARDATA {
@@ -210,7 +210,7 @@ impl NativeAppBarManager {
                     SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
                 );
             }
-            let primary = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default();
+            let primary = find_explorer_tray_wnd();
             if !primary.0.is_null() {
                 let mut abd = APPBARDATA {
                     cbSize: std::mem::size_of::<APPBARDATA>() as u32,
@@ -244,7 +244,7 @@ impl NativeAppBarManager {
             return false;
         }
         unsafe {
-            let primary = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default();
+            let primary = find_explorer_tray_wnd();
             if !primary.0.is_null() {
                 let _ = EnableWindow(primary, true);
                 let mut abd = APPBARDATA {
@@ -893,14 +893,38 @@ fn try_get_monitor_work_area(hmon: HMONITOR) -> Option<RECT> {
 
 /// Enumerates primary and secondary Windows taskbar handles.
 ///
+/// Locates Explorer's real `Shell_TrayWnd`, strictly skipping any window owned by
+/// Aurora's own PID (so Aurora's invisible `WM_COPYDATA` tray proxy is never mistaken
+/// for Explorer's taskbar).
+///
 /// # Safety
-/// Calls Win32 window enumeration APIs (`FindWindowW`, `FindWindowExW`).
+/// Calls Win32 window enumeration APIs (`FindWindowExW`, `GetWindowThreadProcessId`).
+pub unsafe fn find_explorer_tray_wnd() -> HWND {
+    let self_pid = std::process::id();
+    let mut cur = HWND::default();
+    while let Ok(next) = FindWindowExW(HWND::default(), cur, w!("Shell_TrayWnd"), None) {
+        if next.0.is_null() {
+            break;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(next, Some(&mut pid));
+        if pid != 0 && pid != self_pid {
+            return next;
+        }
+        cur = next;
+    }
+    HWND::default()
+}
+
+/// Returns all Explorer-owned taskbar HWNDs (`Shell_TrayWnd` and `Shell_SecondaryTrayWnd`).
+///
+/// # Safety
+/// Calls Win32 window enumeration APIs (`FindWindowExW`, `GetWindowThreadProcessId`).
 pub unsafe fn enumerate_all_tray_windows() -> Vec<HWND> {
     let mut list = Vec::with_capacity(4);
-    if let Ok(primary) = FindWindowW(w!("Shell_TrayWnd"), None) {
-        if !primary.0.is_null() {
-            list.push(primary);
-        }
+    let primary = find_explorer_tray_wnd();
+    if !primary.0.is_null() {
+        list.push(primary);
     }
     let mut sec = HWND::default();
     while let Ok(next) = FindWindowExW(HWND::default(), sec, w!("Shell_SecondaryTrayWnd"), None) {
@@ -932,7 +956,12 @@ pub unsafe fn is_native_taskbar_window(hwnd: HWND) -> bool {
     let mut buf = [0u16; 64];
     let len = GetClassNameW(hwnd, &mut buf) as usize;
     let slice = &buf[..len.min(buf.len())];
-    slice == SHELL_TRAY_UTF16 || slice == SHELL_SEC_UTF16
+    if slice != SHELL_TRAY_UTF16 && slice != SHELL_SEC_UTF16 {
+        return false;
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    pid != std::process::id()
 }
 
 unsafe fn hide_tray_window(hwnd: HWND) {
@@ -1007,7 +1036,7 @@ pub fn restore_taskbar_standalone() {
 
     unsafe {
         // Wait up to 150ms (polling every 15ms) for Shell_TrayWnd to become visible after ShowWindowAsync.
-        let primary = FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default();
+        let primary = find_explorer_tray_wnd();
         if !primary.0.is_null() {
             for _ in 0..10 {
                 if IsWindowVisible(primary).as_bool() {
