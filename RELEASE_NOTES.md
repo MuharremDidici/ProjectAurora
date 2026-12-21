@@ -1,5 +1,13 @@
 # Project Aurora — Sürüm Notları
 
+## v8.4.7
+> Summary: Dock ve Crown sistem tepsisi uygulamaları için yerel sağ tık bağlam menüleri (`#dockTrayCtxPop` / `#crownTrayCtxPop`), canlı Win32 `#32768`/UIA menü yakalama ve çalıştırma motoru ile Jump List yedeği ve hızlı eylemler eklendi.
+
+### Yerel Sistem Tepsisi Sağ Tık Menüleri
+- **Win11 Tepsi Keşfi, `#32768`/UIA Yakalama & Çalıştırma ([tray_menu.rs](aurora-rs/crates/aurora-win32/src/tray_menu.rs), [privacy_and_metrics.rs](aurora-rs/crates/aurora-win32/src/privacy_and_metrics.rs), [models.rs](aurora-rs/crates/aurora-core/src/models.rs)):** `NotifyIconSettings` kayıtları KnownFolder `{GUID}` yol açılımı, `IconSnapshot` PNG doğrulaması ve `IsPromoted`/`UID` alanlarıyla zenginleştirildi; belgelenmiş Win32 + `IUIAutomation` API'leriyle (`Mutex`, `ProbeGuard`, RAII imleç/görünürlük/taşma temizliği) `#32768` (`MN_GETHMENU`, `MN_SELECTITEM` + `VK_RETURN`/`VK_RIGHT`) ve UIA menü okuma/çalıştırma eklendi.
+- **Asenkron STA COM Köprü & Odak/Görev Çubuğu Koruması ([bridge.rs](aurora-rs/crates/aurora-app/src/bridge.rs), [main.rs](aurora-rs/crates/aurora-app/src/main.rs)):** `requestTrayAppMenu`, `executeTrayMenuItem` (`tm-*` ve yedek `tjl-*` Jump List öğeleri), `openNativeTrayMenu`, `quitTrayAppByKey`, `revealTrayAppLocation`, `runTrayAppAsAdmin`, `togglePinTrayApp` ve `toggleMuteTrayApp` aksiyonları `spawn_com_task` üzerinde bloklamasız çalışır; `2.5 sn` TTL önbellek ve `is_tray_probe_active()` + `250 ms` koruma penceresi ile görev çubuğu bastırma ve otomatik kapanma çakışmaları önlenir.
+- **Glassmorphic `#dockTrayCtxPop` & `#crownTrayCtxPop` Arayüzü ([dock.html](aurora-rs/crates/aurora-app/ui/dock.html), [crown.html](aurora-rs/crates/aurora-app/ui/crown.html)):** Dock ve Crown tepsi listeleri sayı rozeti, durum noktası, **`⋯`** düğmesi ve tamamen `escHtml()`/`data-*` delegasyonlu (tırnaklı etiketlere güvenli) sağ tık menüsüyle yenilendi; kart içi alt menü geçişi, klavye gezintisi, çift onaylı kapatma, Açık/Koyu ve tüm kabuk stilleriyle tam uyum sağlandı.
+
 ## v8.4.6
 > Summary: Alt Dock uygulama simgeleri ve pencere önizleme kartları için yerel Windows Jump List (`CustomDestinations` & `AutomaticDestinations` — Görevler, Sabitlenenler, Sık/Son Kullanılanlar) motoru ve tam Windows tarzı sağ tık uygulama menüsü (`#dockAppCtxPop`) eklendi.
 

@@ -14,8 +14,9 @@ use aurora_core::{
     KeyboardLayoutInfo, LanQrShareInfo, LocalAiStatusSnapshot, MarketSnapshot,
     MediaSessionSnapshot, MonitorDescriptor, PhysicalRect, PinnedShortcut, PrivacySnapshot,
     ReleaseManifest, ShellRuntimePreferences, SnipMode, SystemMetricsSnapshot,
-    SystemToastNotification, ThemeColorCustomization, ThemeTokens, TodoItem, WeatherSnapshot,
-    WorkspaceProfile, AppJumpListSnapshot, JumpListItem, AURORA_VERSION,
+    SystemToastNotification, ThemeColorCustomization, ThemeTokens, TodoItem,
+    TrayAppMenuSnapshot, TrayMenuItem, WeatherSnapshot, WorkspaceProfile, AppJumpListSnapshot,
+    JumpListItem, AURORA_VERSION,
 };
 use aurora_storage::{
     AuroraBackupBundle, AuroraDb, AuxiliaryStateStore, ClipboardVaultDb, PrivacySafeLogger,
@@ -86,6 +87,22 @@ pub enum BgCommand {
     LaunchAppAsAdmin {
         target: String,
         app_name: String,
+    },
+    LoadTrayAppMenu {
+        surface_id: usize,
+        monitor_id: String,
+        is_crown: bool,
+        app: BackgroundTrayApp,
+        #[allow(dead_code)]
+        force_refresh: bool,
+    },
+    ExecuteTrayMenuItem {
+        app: BackgroundTrayApp,
+        item: TrayMenuItem,
+        source: String,
+    },
+    OpenNativeTrayMenu {
+        app: BackgroundTrayApp,
     },
 }
 
@@ -316,6 +333,11 @@ pub struct RuntimeState {
     pub diag_logs_path: String,
     pub active_jump_list_items: HashMap<String, JumpListItem>,
     pub active_jump_list_group_key: Option<String>,
+    pub active_tray_menu_key: Option<String>,
+    pub active_tray_menu_source: String,
+    pub active_tray_menu_items: HashMap<String, TrayMenuItem>,
+    pub active_tray_jump_items: HashMap<String, JumpListItem>,
+    pub tray_menu_cache: HashMap<String, (Instant, TrayAppMenuSnapshot, Option<AppJumpListSnapshot>)>,
 }
 
 impl RuntimeState {
@@ -460,6 +482,11 @@ impl RuntimeState {
             diag_logs_path: String::new(),
             active_jump_list_items: HashMap::new(),
             active_jump_list_group_key: None,
+            active_tray_menu_key: None,
+            active_tray_menu_source: String::new(),
+            active_tray_menu_items: HashMap::new(),
+            active_tray_jump_items: HashMap::new(),
+            tray_menu_cache: HashMap::new(),
         }
     }
 
@@ -1299,16 +1326,19 @@ impl RuntimeState {
                 } else {
                     None
                 };
-                let icon_raw = resolve_icon_from_indexed_cached(
-                    &self.icon_png_b64,
-                    &self.installed_apps,
-                    &self.installed_apps_index,
-                    &mut self.icon_resolve_misses,
-                    icon_key,
-                    &a.name,
-                    &a.executable_path,
-                    aumid,
-                );
+                let native_icon = a.tray_icon_b64.as_deref().filter(|s| !s.is_empty());
+                let icon_raw = native_icon.or_else(|| {
+                    resolve_icon_from_indexed_cached(
+                        &self.icon_png_b64,
+                        &self.installed_apps,
+                        &self.installed_apps_index,
+                        &mut self.icon_resolve_misses,
+                        icon_key,
+                        &a.name,
+                        &a.executable_path,
+                        aumid,
+                    )
+                });
                 let icon = emit_cached_icon(
                     &mut self.surface_icon_sent,
                     surface_id,
@@ -1316,14 +1346,36 @@ impl RuntimeState {
                     icon_raw,
                     icon_delta,
                 );
+                let local_exe = resolve_tray_local_exe_path(a);
+                let can_run_as_admin = local_exe.is_some();
+                let can_reveal_location = local_exe.is_some();
+                let pin_target = tray_app_pin_target_from_parts(&self.installed_apps, a);
+                let can_pin = pin_target.is_some();
+                let is_pinned = tray_app_is_pinned_from_parts(
+                    &self.pinned_shortcuts,
+                    a,
+                    pin_target.as_deref(),
+                );
+                let is_muted = tray_app_is_muted_from_slice(
+                    &self.prefs.muted_notification_apps,
+                    a,
+                );
                 json!({
                     "key": a.id,
                     "name": a.name,
                     "subtitle": if a.subtitle.is_empty() { "Arka Plan" } else { a.subtitle.as_str() },
+                    "tooltip": a.tooltip,
                     "memoryMb": a.memory_mb,
                     "canQuit": true,
+                    "isPromoted": a.is_promoted,
+                    "hasNativeTrayIcon": a.has_native_tray_icon,
                     "iconKey": icon_key,
                     "icon": icon,
+                    "canRunAsAdmin": can_run_as_admin,
+                    "canRevealLocation": can_reveal_location,
+                    "canPin": can_pin,
+                    "isPinned": is_pinned,
+                    "isMuted": is_muted,
                 })
             })
             .collect()
@@ -2526,6 +2578,15 @@ pub fn handle_bridge_action(
                     .insert(source_mon_id.to_string());
             } else {
                 env.state.dock_popover_open_mons.remove(source_mon_id);
+                if let Some(d) = env
+                    .docks
+                    .iter_mut()
+                    .find(|d| d.monitor_id.eq_ignore_ascii_case(source_mon_id))
+                {
+                    if d.is_interactive() {
+                        d.release_interactive();
+                    }
+                }
             }
         }
         "setCrownStageState" => {
@@ -5456,11 +5517,322 @@ pub fn handle_bridge_action(
             if let Some(app) = env.state.tray_apps.get(idx).cloned() {
                 if terminate_user_process_with_path(&app.name, &app.executable_path, app.process_id) {
                     env.state.tray_apps.retain(|a| a.process_id != app.process_id);
+                    env.state.tray_menu_cache.remove(&app.id.to_ascii_lowercase());
+                    clear_active_tray_menu_if_matches(env.state, &app.id);
                     env.post_toast("Kapatıldı", &format!("{} güvenli şekilde sonlandırıldı.", app.name), None);
                     *env.needs_state_push = true;
                 } else {
                     env.post_toast("Kapatılamadı", &format!("{} korunuyor veya kapatılamadı.", app.name), None);
                 }
+            }
+        }
+        "quitTrayAppByKey" => {
+            let key = str_prop(msg, "key").trim();
+            if let Some(app) = env
+                .state
+                .tray_apps
+                .iter()
+                .find(|a| a.id.eq_ignore_ascii_case(key))
+                .cloned()
+            {
+                if terminate_user_process_with_path(&app.name, &app.executable_path, app.process_id) {
+                    env.state.tray_apps.retain(|a| a.process_id != app.process_id);
+                    env.state.tray_menu_cache.remove(&app.id.to_ascii_lowercase());
+                    clear_active_tray_menu_if_matches(env.state, &app.id);
+                    env.post_toast("Kapatıldı", &format!("{} güvenli şekilde sonlandırıldı.", app.name), None);
+                    *env.needs_state_push = true;
+                } else {
+                    env.post_toast("Kapatılamadı", &format!("{} korunuyor veya kapatılamadı.", app.name), None);
+                }
+            }
+        }
+        "requestTrayAppMenu" => {
+            let key = str_prop(msg, "key").trim();
+            let surface = str_prop(msg, "surface").trim();
+            let force_refresh = bool_prop(msg, "forceRefresh");
+            if !key.is_empty() {
+                if let Some(app) = env
+                    .state
+                    .tray_apps
+                    .iter()
+                    .find(|a| a.id.eq_ignore_ascii_case(key))
+                    .cloned()
+                {
+                    let is_crown = surface.eq_ignore_ascii_case("crown");
+                    let surface_id = if is_crown {
+                        0
+                    } else {
+                        env.docks
+                            .iter()
+                            .find(|d| d.monitor_id.eq_ignore_ascii_case(source_mon_id))
+                            .map(|d| d.surface_id)
+                            .unwrap_or(1)
+                    };
+                    env.state.active_tray_menu_key = Some(app.id.clone());
+                    env.state.active_tray_menu_source.clear();
+                    env.state.active_tray_menu_items.clear();
+                    env.state.active_tray_jump_items.clear();
+
+                    if let Some((cached_snap, cached_jump)) =
+                        lookup_cached_tray_menu(env.state, &app, force_refresh)
+                    {
+                        let j = populate_tray_menu_and_build_json(
+                            env.state,
+                            &app,
+                            &cached_snap,
+                            cached_jump.as_ref(),
+                        );
+                        if is_crown {
+                            *env.popup_opened_at_ms = env.now_ms;
+                            env.state.crown_interactive_open = true;
+                            env.crown.post_json(&j);
+                            env.crown.focus_and_activate();
+                        } else {
+                            env.state.dock_popover_opened_at_ms = env.now_ms;
+                            if let Some(d) = env.docks.iter_mut().find(|d| d.surface_id == surface_id) {
+                                d.post_json(&j);
+                                d.focus_and_activate();
+                            } else if let Some(d) = env.docks.first_mut() {
+                                d.post_json(&j);
+                                d.focus_and_activate();
+                            }
+                        }
+                    } else {
+                        let _ = env.bg_tx.try_send(BgCommand::LoadTrayAppMenu {
+                            surface_id,
+                            monitor_id: source_mon_id.to_string(),
+                            is_crown,
+                            app,
+                            force_refresh,
+                        });
+                    }
+                } else {
+                    env.logger.warn(
+                        "TRAY_MENU",
+                        "UNKNOWN_TRAY_KEY",
+                        &format!("requestTrayAppMenu ignored unknown key='{key}'"),
+                    );
+                }
+            }
+        }
+        "executeTrayMenuItem" => {
+            let key = str_prop(msg, "key").trim();
+            let item_id = str_prop(msg, "itemId").trim();
+            if let Some(action) = resolve_tray_menu_action_from_state(env.state, key, item_id) {
+                match action {
+                    ResolvedTrayMenuAction::NativeItem { item, source } => {
+                        if let Some(app) = env
+                            .state
+                            .tray_apps
+                            .iter()
+                            .find(|a| a.id.eq_ignore_ascii_case(key))
+                            .cloned()
+                        {
+                            env.state.tray_menu_cache.remove(&app.id.to_ascii_lowercase());
+                            let _ = env.bg_tx.try_send(BgCommand::ExecuteTrayMenuItem {
+                                app,
+                                item,
+                                source,
+                            });
+                        } else {
+                            env.logger.warn(
+                                "TRAY_MENU",
+                                "MISSING_TRAY_APP",
+                                &format!("executeTrayMenuItem app disappeared key='{key}' itemId='{item_id}'"),
+                            );
+                        }
+                    }
+                    ResolvedTrayMenuAction::JumpListItem(item) => {
+                        let _ = env.bg_tx.try_send(BgCommand::ExecuteJumpListItem(item));
+                    }
+                }
+            } else if !item_id.is_empty() {
+                env.logger.warn(
+                    "TRAY_MENU",
+                    "UNKNOWN_ITEM_ID",
+                    &format!("Rejected unknown/stale tray menu itemId='{item_id}' key='{key}'"),
+                );
+            }
+        }
+        "openNativeTrayMenu" => {
+            let key = str_prop(msg, "key").trim();
+            if let Some(app) = env
+                .state
+                .tray_apps
+                .iter()
+                .find(|a| a.id.eq_ignore_ascii_case(key))
+                .cloned()
+            {
+                env.state.tray_menu_cache.remove(&app.id.to_ascii_lowercase());
+                if env.crown.is_interactive() {
+                    env.crown.release_interactive();
+                    env.state.crown_interactive_open = false;
+                }
+                for d in env.docks.iter_mut() {
+                    if d.is_interactive() {
+                        d.release_interactive();
+                    }
+                }
+                let _ = env.bg_tx.try_send(BgCommand::OpenNativeTrayMenu { app });
+            }
+        }
+        "revealTrayAppLocation" => {
+            let key = str_prop(msg, "key").trim();
+            if let Some(app) = env
+                .state
+                .tray_apps
+                .iter()
+                .find(|a| a.id.eq_ignore_ascii_case(key))
+                .cloned()
+            {
+                if let Some(target) = resolve_tray_local_exe_path(&app) {
+                    match reveal_local_path(&target) {
+                        Ok(()) => {
+                            *env.state.frecency.entry(target).or_insert(0) += 1;
+                            env.aux_store.save_frecency(&env.state.frecency);
+                            let j = json!({ "type": "frecency", "frecency": env.state.frecency }).to_string();
+                            env.crown.post_json(&j);
+                        }
+                        Err(e) => {
+                            env.logger.warn(
+                                "BRIDGE",
+                                "REVEAL_TRAY_LOC_FAILED",
+                                &format!("key='{}' path='{target}' err={e}", app.id),
+                            );
+                            env.post_toast("Konum Açılamadı", "Uygulamanın dosya konumu bulunamadı.", None);
+                        }
+                    }
+                } else {
+                    env.post_toast(
+                        "Konum Açılamadı",
+                        &format!("{} için yerel dosya konumu bulunamadı.", app.name),
+                        None,
+                    );
+                }
+            }
+        }
+        "runTrayAppAsAdmin" => {
+            let key = str_prop(msg, "key").trim();
+            if let Some(app) = env
+                .state
+                .tray_apps
+                .iter()
+                .find(|a| a.id.eq_ignore_ascii_case(key))
+                .cloned()
+            {
+                if let Some(target) = resolve_tray_local_exe_path(&app) {
+                    let _ = env.bg_tx.try_send(BgCommand::LaunchAppAsAdmin {
+                        target,
+                        app_name: app.name,
+                    });
+                } else {
+                    env.logger.warn(
+                        "LAUNCH",
+                        "TRAY_ADMIN_LAUNCH_UNSUPPORTED",
+                        &format!("Cannot elevate tray app '{}' (sandboxed or missing local exe)", app.id),
+                    );
+                    env.post_toast(
+                        "Yönetici Başlatma Desteklenmiyor",
+                        &format!("{} doğrudan yönetici olarak başlatılamaz.", app.name),
+                        None,
+                    );
+                }
+            }
+        }
+        "togglePinTrayApp" => {
+            let key = str_prop(msg, "key").trim();
+            if let Some(app) = env
+                .state
+                .tray_apps
+                .iter()
+                .find(|a| a.id.eq_ignore_ascii_case(key))
+                .cloned()
+            {
+                if let Some(path) = tray_app_pin_target_from_parts(&env.state.installed_apps, &app) {
+                    let norm = normalize_group_key(&path, &app.name);
+                    if let Some(pos) = env.state.pinned_shortcuts.iter().position(|p| {
+                        p.executable_path.eq_ignore_ascii_case(&path)
+                            || (!app.executable_path.is_empty()
+                                && p.executable_path.eq_ignore_ascii_case(&app.executable_path))
+                            || (!norm.is_empty()
+                                && normalize_group_key(&p.executable_path, &p.display_name) == norm)
+                    }) {
+                        let removed = env.state.pinned_shortcuts.remove(pos);
+                        env.post_toast(
+                            "Sabitleme Kaldırıldı",
+                            &format!("{} Dock'tan kaldırıldı.", removed.display_name),
+                            None,
+                        );
+                    } else {
+                        let disp = if app.name.trim().is_empty() {
+                            norm.clone()
+                        } else {
+                            app.name.clone()
+                        };
+                        let id = format!(
+                            "pin-{:x}",
+                            env.now_ms ^ (env.state.pinned_shortcuts.len() as u64 * 97)
+                        );
+                        env.state.pinned_shortcuts.push(PinnedShortcut {
+                            id,
+                            display_name: disp.clone(),
+                            executable_path: path,
+                            arguments: String::new(),
+                            icon_key: None,
+                        });
+                        env.post_toast("Dock'a Sabitlendi", &format!("{disp} alt çubuğa eklendi."), None);
+                    }
+                    env.aurora_db.save_pinned_shortcuts(&env.state.pinned_shortcuts);
+                    update_stable_orders(
+                        &env.state.open_windows,
+                        &env.state.pinned_shortcuts,
+                        &mut env.state.running_group_order,
+                        &mut env.state.window_seen_order,
+                    );
+                    env.state.dock_groups = build_dock_groups_ordered(
+                        &env.state.pinned_shortcuts,
+                        &env.state.open_windows,
+                        None,
+                        &env.state.running_group_order,
+                        &env.state.window_seen_order,
+                    );
+                    *env.needs_state_push = true;
+                } else {
+                    env.post_toast(
+                        "Sabitlenemedi",
+                        &format!("{} Dock'a sabitlenemez.", app.name),
+                        None,
+                    );
+                }
+            }
+        }
+        "toggleMuteTrayApp" => {
+            let key = str_prop(msg, "key").trim();
+            if let Some(app) = env
+                .state
+                .tray_apps
+                .iter()
+                .find(|a| a.id.eq_ignore_ascii_case(key))
+                .cloned()
+            {
+                let mute_key = tray_app_mute_key(&app);
+                if tray_app_is_muted_from_slice(&env.state.prefs.muted_notification_apps, &app) {
+                    env.state.prefs.muted_notification_apps.retain(|m| {
+                        let single = std::slice::from_ref(m);
+                        !tray_app_is_muted_from_slice(single, &app)
+                    });
+                    env.post_toast("Bildirim Sesi Açıldı", &app.name, None);
+                } else if !mute_key.is_empty() {
+                    env.state.prefs.muted_notification_apps.push(mute_key.clone());
+                    env.state.prefs.muted_notification_apps.truncate(64);
+                    let name_low = app.name.trim().to_ascii_lowercase();
+                    env.state.live_toast_unread.retain(|k, _| {
+                        !k.contains(&mute_key) && (name_low.is_empty() || !k.contains(&name_low))
+                    });
+                    env.post_toast("Uygulama Bildirimleri Susturuldu", &app.name, None);
+                }
+                env.save_prefs();
+                *env.needs_state_push = true;
             }
         }
         "peekNativeTray" => {
@@ -6065,6 +6437,366 @@ pub fn populate_jump_list_items_and_build_json(
         "categories": categories_json,
     })
     .to_string()
+}
+
+pub const TRAY_MENU_CACHE_TTL: Duration = Duration::from_millis(2500);
+
+#[derive(Debug, Clone)]
+pub enum ResolvedTrayMenuAction {
+    NativeItem {
+        item: TrayMenuItem,
+        source: String,
+    },
+    JumpListItem(JumpListItem),
+}
+
+/// Resolves a non-sandboxed local executable path for a tray app (admin launch / Explorer reveal).
+/// Reuses the exact same URI, UNC, `cmdrun:`, null-byte, and WindowsApps sandbox guards as Dock apps.
+pub fn resolve_tray_local_exe_path(app: &BackgroundTrayApp) -> Option<String> {
+    let raw = app.executable_path.trim().trim_matches('"');
+    if raw.is_empty()
+        || raw.contains('\0')
+        || is_rejected_launch_path(raw)
+        || looks_like_uri_or_unc(raw)
+        || is_windows_apps_sandbox_path(raw)
+    {
+        return None;
+    }
+    sanitize_local_exe_candidate(raw)
+}
+
+fn tray_app_pin_target_from_parts(
+    installed_apps: &[InstalledAppEntry],
+    app: &BackgroundTrayApp,
+) -> Option<String> {
+    if let Some(local) = resolve_tray_local_exe_path(app) {
+        return Some(local);
+    }
+    let raw = app.executable_path.trim().trim_matches('"');
+    if raw.contains('\0')
+        || is_rejected_launch_path(raw)
+        || raw.starts_with(r"\\")
+        || raw.starts_with("//")
+    {
+        return None;
+    }
+    if raw.to_ascii_lowercase().starts_with("appsfolder:") {
+        return Some(raw.to_string());
+    }
+    if raw.is_empty() || is_windows_apps_sandbox_path(raw) {
+        let stem = Path::new(raw)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        let name_low = app.name.trim().to_ascii_lowercase();
+        if let Some(inst) = installed_apps.iter().find(|a| {
+            let lt = a.launch_path.trim().to_ascii_lowercase();
+            lt.starts_with("appsfolder:")
+                && ((!name_low.is_empty() && a.name.trim().to_ascii_lowercase() == name_low)
+                    || (!stem.is_empty() && stem.len() >= 3 && lt.contains(&stem)))
+        }) {
+            return Some(inst.launch_path.trim().to_string());
+        }
+    }
+    None
+}
+
+fn tray_app_is_pinned_from_parts(
+    pinned_shortcuts: &[PinnedShortcut],
+    app: &BackgroundTrayApp,
+    pin_target: Option<&str>,
+) -> bool {
+    let norm = normalize_group_key(&app.executable_path, &app.name);
+    pinned_shortcuts.iter().any(|p| {
+        (!app.executable_path.is_empty()
+            && p.executable_path.eq_ignore_ascii_case(&app.executable_path))
+            || pin_target.is_some_and(|t| p.executable_path.eq_ignore_ascii_case(t))
+            || (!norm.is_empty()
+                && normalize_group_key(&p.executable_path, &p.display_name) == norm)
+    })
+}
+
+fn tray_app_mute_key(app: &BackgroundTrayApp) -> String {
+    let norm = normalize_group_key(&app.executable_path, &app.name);
+    if !norm.is_empty() {
+        norm
+    } else {
+        app.id.trim().to_ascii_lowercase()
+    }
+}
+
+fn tray_app_is_muted_from_slice(muted_apps: &[String], app: &BackgroundTrayApp) -> bool {
+    let mute_key = tray_app_mute_key(app);
+    is_notification_app_muted(muted_apps, &mute_key, "")
+        || is_notification_app_muted(muted_apps, &app.name, "")
+        || is_notification_app_muted(muted_apps, &app.id, "")
+}
+
+fn clear_active_tray_menu_if_matches(state: &mut RuntimeState, key: &str) {
+    if state
+        .active_tray_menu_key
+        .as_deref()
+        .is_some_and(|k| k.eq_ignore_ascii_case(key))
+    {
+        state.active_tray_menu_key = None;
+        state.active_tray_menu_source.clear();
+        state.active_tray_menu_items.clear();
+        state.active_tray_jump_items.clear();
+    }
+}
+
+/// Returns a fresh cached `(TrayAppMenuSnapshot, Option<AppJumpListSnapshot>)` if within
+/// `TRAY_MENU_CACHE_TTL` and matching `app.process_id`, unless `force_refresh` is true.
+pub fn lookup_cached_tray_menu(
+    state: &RuntimeState,
+    app: &BackgroundTrayApp,
+    force_refresh: bool,
+) -> Option<(TrayAppMenuSnapshot, Option<AppJumpListSnapshot>)> {
+    if force_refresh {
+        return None;
+    }
+    let cache_key = app.id.to_ascii_lowercase();
+    let (cached_at, snap, jump_snap) = state.tray_menu_cache.get(&cache_key)?;
+    if cached_at.elapsed() < TRAY_MENU_CACHE_TTL && snap.process_id == app.process_id {
+        Some((snap.clone(), jump_snap.clone()))
+    } else {
+        None
+    }
+}
+
+fn flatten_and_assign_tray_items(
+    items: &[TrayMenuItem],
+    depth: usize,
+    next_idx: &mut usize,
+    active_map: &mut HashMap<String, TrayMenuItem>,
+) -> Vec<Value> {
+    const MAX_DEPTH: usize = 4;
+    const MAX_ITEMS: usize = 256;
+    if depth > MAX_DEPTH || *next_idx >= MAX_ITEMS {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if *next_idx >= MAX_ITEMS {
+            break;
+        }
+        let kind = match item.kind.trim().to_ascii_lowercase().as_str() {
+            "separator" => "separator",
+            "submenu" => "submenu",
+            _ if !item.children.is_empty() => "submenu",
+            _ => "item",
+        };
+        if kind == "separator" {
+            let sep_id = format!("sep-{}", *next_idx);
+            *next_idx += 1;
+            out.push(json!({
+                "id": sep_id,
+                "kind": "separator",
+                "label": "",
+                "shortcut": "",
+                "commandId": 0,
+                "menuPath": item.menu_path,
+                "checked": false,
+                "radio": false,
+                "disabled": false,
+                "isDefault": false,
+                "children": [],
+            }));
+            continue;
+        }
+        let id = format!("tm-{}", *next_idx);
+        *next_idx += 1;
+        let children_json = if kind == "submenu" && !item.children.is_empty() {
+            flatten_and_assign_tray_items(&item.children, depth + 1, next_idx, active_map)
+        } else {
+            Vec::new()
+        };
+        let mut stored = item.clone();
+        stored.id = id.clone();
+        stored.kind = kind.to_string();
+        active_map.insert(id.clone(), stored);
+        out.push(json!({
+            "id": id,
+            "kind": kind,
+            "label": item.label,
+            "shortcut": item.shortcut,
+            "commandId": item.command_id,
+            "menuPath": item.menu_path,
+            "checked": item.checked,
+            "radio": item.radio,
+            "disabled": item.disabled,
+            "isDefault": item.is_default,
+            "children": children_json,
+        }));
+    }
+    out
+}
+
+/// Flattens native tray menu items (including submenu children) under fresh server-assigned
+/// `tm-*` IDs, attaches fallback `tjl-*` Jump List items when no native items exist, and
+/// serializes the shared `trayAppMenu` contract JSON.
+pub fn populate_tray_menu_and_build_json(
+    state: &mut RuntimeState,
+    app: &BackgroundTrayApp,
+    snapshot: &TrayAppMenuSnapshot,
+    jump_snapshot: Option<&AppJumpListSnapshot>,
+) -> String {
+    const MAX_JUMP_ITEMS: usize = 64;
+
+    state.active_tray_menu_key = Some(app.id.clone());
+    state.active_tray_menu_items.clear();
+    state.active_tray_jump_items.clear();
+
+    let mut next_idx: usize = 0;
+    let items_json = flatten_and_assign_tray_items(
+        &snapshot.items,
+        0,
+        &mut next_idx,
+        &mut state.active_tray_menu_items,
+    );
+    let has_actionable_native = !state.active_tray_menu_items.is_empty();
+
+    let mut jump_categories_json: Vec<Value> = Vec::new();
+    if !has_actionable_native {
+        if let Some(js) = jump_snapshot {
+            let mut next_jl: usize = 0;
+            for cat in &js.categories {
+                if next_jl >= MAX_JUMP_ITEMS {
+                    break;
+                }
+                let mut cat_items_json: Vec<Value> = Vec::new();
+                for item in &cat.items {
+                    if next_jl >= MAX_JUMP_ITEMS {
+                        break;
+                    }
+                    if item.is_separator || item.title.trim().is_empty() {
+                        continue;
+                    }
+                    let id = format!("tjl-{next_jl}");
+                    next_jl += 1;
+                    let mut stored = item.clone();
+                    stored.id = id.clone();
+                    state.active_tray_jump_items.insert(id.clone(), stored);
+                    cat_items_json.push(json!({
+                        "id": id,
+                        "title": item.title,
+                        "icon": item.icon_b64,
+                    }));
+                }
+                if !cat_items_json.is_empty() {
+                    jump_categories_json.push(json!({
+                        "title": cat.title,
+                        "kind": normalize_jump_list_kind(&cat.kind),
+                        "items": cat_items_json,
+                    }));
+                }
+            }
+        }
+    }
+
+    let effective_source = if has_actionable_native {
+        match snapshot.source.trim() {
+            "native_hmenu" | "native_uia" => snapshot.source.trim().to_string(),
+            _ => "native_hmenu".to_string(),
+        }
+    } else if !jump_categories_json.is_empty() {
+        "jump_list".to_string()
+    } else {
+        "fallback".to_string()
+    };
+    state.active_tray_menu_source = effective_source.clone();
+
+    let local_exe = resolve_tray_local_exe_path(app);
+    let can_run_as_admin = local_exe.is_some();
+    let can_reveal_location = local_exe.is_some();
+    let pin_target = tray_app_pin_target_from_parts(&state.installed_apps, app);
+    let can_pin = pin_target.is_some();
+    let is_pinned = tray_app_is_pinned_from_parts(
+        &state.pinned_shortcuts,
+        app,
+        pin_target.as_deref(),
+    );
+    let is_muted = tray_app_is_muted_from_slice(&state.prefs.muted_notification_apps, app);
+
+    let app_name = if !app.name.trim().is_empty() {
+        app.name.as_str()
+    } else if !snapshot.app_name.trim().is_empty() {
+        snapshot.app_name.as_str()
+    } else {
+        app.id.as_str()
+    };
+    let subtitle = if !app.subtitle.trim().is_empty() {
+        app.subtitle.as_str()
+    } else if !snapshot.subtitle.trim().is_empty() {
+        snapshot.subtitle.as_str()
+    } else {
+        "Arka Plan"
+    };
+    let tooltip = if !snapshot.tooltip.trim().is_empty() {
+        snapshot.tooltip.as_str()
+    } else {
+        app.tooltip.as_str()
+    };
+
+    json!({
+        "type": "trayAppMenu",
+        "key": app.id,
+        "appName": app_name,
+        "subtitle": subtitle,
+        "tooltip": tooltip,
+        "memoryMb": app.memory_mb,
+        "processId": app.process_id,
+        "source": effective_source,
+        "hasNativePopup": snapshot.has_native_popup,
+        "canQuit": true,
+        "canRunAsAdmin": can_run_as_admin,
+        "canRevealLocation": can_reveal_location,
+        "canPin": can_pin,
+        "isPinned": is_pinned,
+        "isMuted": is_muted,
+        "items": if has_actionable_native { items_json } else { Vec::new() },
+        "jumpCategories": jump_categories_json,
+    })
+    .to_string()
+}
+
+/// Strictly resolves a clicked tray menu item (`tm-*` native item or `tjl-*` fallback jump list
+/// item) from server-side state, rejecting stale cross-app replays, separators, submenus,
+/// disabled entries, and forged IDs.
+pub fn resolve_tray_menu_action_from_state(
+    state: &RuntimeState,
+    key: &str,
+    item_id: &str,
+) -> Option<ResolvedTrayMenuAction> {
+    let req_key = key.trim();
+    let id = item_id.trim();
+    if req_key.is_empty() || id.is_empty() {
+        return None;
+    }
+    if let Some(active_key) = state.active_tray_menu_key.as_deref() {
+        if !active_key.eq_ignore_ascii_case(req_key) {
+            return None;
+        }
+    }
+    if id.starts_with("tjl-") {
+        let item = state.active_tray_jump_items.get(id)?.clone();
+        if item.is_separator {
+            return None;
+        }
+        return Some(ResolvedTrayMenuAction::JumpListItem(item));
+    }
+    if id.starts_with("tm-") {
+        let item = state.active_tray_menu_items.get(id)?.clone();
+        if item.kind == "separator" || item.kind == "submenu" || item.disabled {
+            return None;
+        }
+        return Some(ResolvedTrayMenuAction::NativeItem {
+            item,
+            source: state.active_tray_menu_source.clone(),
+        });
+    }
+    None
 }
 
 fn move_dock_widget_in_list(
@@ -8071,10 +8803,395 @@ mod tests {
             let mut g = state.dock_groups[0].clone();
             g.executable_path = bad_path.into();
             g.aumid = Some("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App".into());
-            assert!(
-                resolve_group_local_exe_path(&state, &g).is_none(),
+        assert!(resolve_group_local_exe_path(&state, &g).is_none(),
                 "expected None for dangerous/sandbox path: {bad_path}"
             );
         }
+    }
+
+    fn mk_tray_app(id: &str, name: &str, exe: &str, pid: u32) -> BackgroundTrayApp {
+        BackgroundTrayApp {
+            id: id.into(),
+            name: name.into(),
+            executable_path: exe.into(),
+            process_id: pid,
+            memory_mb: 42,
+            subtitle: "VPN / Güvenlik".into(),
+            tooltip: "FortiClient".into(),
+            icon_uid: Some(129),
+            icon_guid: None,
+            is_promoted: false,
+            has_native_tray_icon: true,
+            tray_icon_b64: Some("TRAY_NATIVE_PNG_B64".into()),
+        }
+    }
+
+    #[test]
+    fn tray_app_menu_dto_serializes_nested_submenus_separators_and_quotes() {
+        let mut state = mk_test_state();
+        state.pinned_shortcuts.push(PinnedShortcut {
+            id: "pin-forti".into(),
+            display_name: "FortiClient".into(),
+            executable_path: r"C:\Program Files\Fortinet\FortiClient\FortiTray.exe".into(),
+            arguments: String::new(),
+            icon_key: None,
+        });
+        state.prefs.muted_notification_apps = vec!["fortitray".into()];
+
+        let app = mk_tray_app(
+            "tray-fortitray",
+            "FortiClient",
+            r"C:\Program Files\Fortinet\FortiClient\FortiTray.exe",
+            15244,
+        );
+        let snapshot = TrayAppMenuSnapshot {
+            key: app.id.clone(),
+            app_name: app.name.clone(),
+            subtitle: app.subtitle.clone(),
+            tooltip: "FortiClient - Connected".into(),
+            process_id: app.process_id,
+            source: "native_hmenu".into(),
+            has_native_popup: true,
+            items: vec![
+                TrayMenuItem {
+                    id: "raw-0".into(),
+                    kind: "item".into(),
+                    label: "Open FortiClient Console".into(),
+                    shortcut: "Ctrl+O".into(),
+                    command_id: 32771,
+                    menu_path: vec![0],
+                    checked: false,
+                    radio: false,
+                    disabled: false,
+                    is_default: true,
+                    children: vec![],
+                },
+                TrayMenuItem {
+                    id: "raw-sep".into(),
+                    kind: "separator".into(),
+                    label: String::new(),
+                    shortcut: String::new(),
+                    command_id: 0,
+                    menu_path: vec![1],
+                    checked: false,
+                    radio: false,
+                    disabled: false,
+                    is_default: false,
+                    children: vec![],
+                },
+                TrayMenuItem {
+                    id: "raw-vpn".into(),
+                    kind: "submenu".into(),
+                    label: "Connect to \"CarrefourSA\"".into(),
+                    shortcut: String::new(),
+                    command_id: 0,
+                    menu_path: vec![2],
+                    checked: false,
+                    radio: false,
+                    disabled: false,
+                    is_default: false,
+                    children: vec![
+                        TrayMenuItem {
+                            id: "raw-child-0".into(),
+                            kind: "item".into(),
+                            label: "SSL-VPN \"HQ\"".into(),
+                            shortcut: String::new(),
+                            command_id: 32801,
+                            menu_path: vec![2, 0],
+                            checked: true,
+                            radio: true,
+                            disabled: false,
+                            is_default: false,
+                            children: vec![],
+                        },
+                        TrayMenuItem {
+                            id: "raw-child-1".into(),
+                            kind: "item".into(),
+                            label: "Disconnected Profile".into(),
+                            shortcut: String::new(),
+                            command_id: 32802,
+                            menu_path: vec![2, 1],
+                            checked: false,
+                            radio: false,
+                            disabled: true,
+                            is_default: false,
+                            children: vec![],
+                        },
+                    ],
+                },
+            ],
+        };
+
+        let json_str = populate_tray_menu_and_build_json(&mut state, &app, &snapshot, None);
+        let v: Value = serde_json::from_str(&json_str).unwrap();
+
+        assert_eq!(v["type"], "trayAppMenu");
+        assert_eq!(v["key"], "tray-fortitray");
+        assert_eq!(v["appName"], "FortiClient");
+        assert_eq!(v["subtitle"], "VPN / Güvenlik");
+        assert_eq!(v["tooltip"], "FortiClient - Connected");
+        assert_eq!(v["memoryMb"], 42);
+        assert_eq!(v["processId"], 15244);
+        assert_eq!(v["source"], "native_hmenu");
+        assert_eq!(v["hasNativePopup"], true);
+        assert_eq!(v["canQuit"], true);
+        assert_eq!(v["canRunAsAdmin"], true);
+        assert_eq!(v["canRevealLocation"], true);
+        assert_eq!(v["canPin"], true);
+        assert_eq!(v["isPinned"], true);
+        assert_eq!(v["isMuted"], true);
+        assert_eq!(v["jumpCategories"].as_array().unwrap().len(), 0);
+
+        let items = v["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0]["id"], "tm-0");
+        assert_eq!(items[0]["kind"], "item");
+        assert_eq!(items[0]["label"], "Open FortiClient Console");
+        assert_eq!(items[0]["shortcut"], "Ctrl+O");
+        assert_eq!(items[0]["commandId"], 32771);
+        assert_eq!(items[0]["menuPath"], json!([0]));
+        assert_eq!(items[0]["isDefault"], true);
+        assert_eq!(items[1]["kind"], "separator");
+        assert_eq!(items[2]["id"], "tm-2");
+        assert_eq!(items[2]["kind"], "submenu");
+        assert_eq!(items[2]["label"], "Connect to \"CarrefourSA\"");
+        let children = items[2]["children"].as_array().unwrap();
+        assert_eq!(children.len(), 2);
+        assert_eq!(children[0]["id"], "tm-3");
+        assert_eq!(children[0]["label"], "SSL-VPN \"HQ\"");
+        assert_eq!(children[0]["checked"], true);
+        assert_eq!(children[0]["radio"], true);
+        assert_eq!(children[0]["menuPath"], json!([2, 0]));
+        assert_eq!(children[1]["id"], "tm-4");
+        assert_eq!(children[1]["disabled"], true);
+
+        // Flattened map includes top-level AND submenu children, never separators
+        assert_eq!(state.active_tray_menu_items.len(), 4);
+        assert!(state.active_tray_menu_items.contains_key("tm-0"));
+        assert!(state.active_tray_menu_items.contains_key("tm-2"));
+        assert!(state.active_tray_menu_items.contains_key("tm-3"));
+        assert!(state.active_tray_menu_items.contains_key("tm-4"));
+        assert_eq!(state.active_tray_menu_items["tm-3"].command_id, 32801);
+        assert_eq!(state.active_tray_menu_source, "native_hmenu");
+    }
+
+    #[test]
+    fn build_trays_dto_emits_all_contract_fields_and_prefers_tray_icon_b64() {
+        let mut state = mk_test_state();
+        state.icon_png_b64.insert("fortitray".into(), "FALLBACK_EXE_ICON".into());
+        state.prefs.muted_notification_apps = vec!["fortitray".into()];
+        state.pinned_shortcuts.push(PinnedShortcut {
+            id: "pin-1".into(),
+            display_name: "FortiClient".into(),
+            executable_path: r"C:\Program Files\Fortinet\FortiClient\FortiTray.exe".into(),
+            arguments: String::new(),
+            icon_key: None,
+        });
+        let safe_app = mk_tray_app(
+            "tray-fortitray",
+            "FortiClient",
+            r"C:\Program Files\Fortinet\FortiClient\FortiTray.exe",
+            15244,
+        );
+        let mut sandbox_app = mk_tray_app(
+            "tray-storeapp",
+            "StoreApp",
+            r"C:\Program Files\WindowsApps\Vendor.App_1.0_x64__abc\app.exe",
+            9911,
+        );
+        sandbox_app.is_promoted = true;
+        sandbox_app.has_native_tray_icon = false;
+        sandbox_app.tray_icon_b64 = None;
+        state.tray_apps = vec![safe_app, sandbox_app];
+
+        let mut delta = serde_json::Map::new();
+        let dto = state.build_trays_dto_for_surface(1, 32, &mut delta);
+        assert_eq!(dto.len(), 2);
+
+        let f = &dto[0];
+        assert_eq!(f["key"], "tray-fortitray");
+        assert_eq!(f["name"], "FortiClient");
+        assert_eq!(f["subtitle"], "VPN / Güvenlik");
+        assert_eq!(f["tooltip"], "FortiClient");
+        assert_eq!(f["memoryMb"], 42);
+        assert_eq!(f["canQuit"], true);
+        assert_eq!(f["isPromoted"], false);
+        assert_eq!(f["hasNativeTrayIcon"], true);
+        assert_eq!(f["iconKey"], "fortitray");
+        assert_eq!(f["canRunAsAdmin"], true);
+        assert_eq!(f["canRevealLocation"], true);
+        assert_eq!(f["canPin"], true);
+        assert_eq!(f["isPinned"], true);
+        assert_eq!(f["isMuted"], true);
+        assert_eq!(
+            delta.get("fortitray").and_then(Value::as_str),
+            Some("TRAY_NATIVE_PNG_B64"),
+            "native tray_icon_b64 must be preferred over exe icon cache"
+        );
+
+        let s = &dto[1];
+        assert_eq!(s["key"], "tray-storeapp");
+        assert_eq!(s["isPromoted"], true);
+        assert_eq!(s["hasNativeTrayIcon"], false);
+        assert_eq!(s["canRunAsAdmin"], false);
+        assert_eq!(s["canRevealLocation"], false);
+        assert_eq!(s["canPin"], false);
+        assert_eq!(s["isPinned"], false);
+        assert_eq!(s["isMuted"], false);
+
+        // UNC and cmdrun paths must also be blocked from local exe actions
+        let unc = mk_tray_app("tray-unc", "Unc", r"\\evil\share\a.exe", 10);
+        let cmdrun = mk_tray_app("tray-cmd", "Cmd", "cmdrun:calc.exe", 11);
+        assert!(resolve_tray_local_exe_path(&unc).is_none());
+        assert!(resolve_tray_local_exe_path(&cmdrun).is_none());
+    }
+
+    #[test]
+    fn resolve_tray_menu_action_handles_tm_tjl_guards_and_cache() {
+        use aurora_core::JumpListCategory;
+
+        let mut state = mk_test_state();
+        let app = mk_tray_app(
+            "tray-fortitray",
+            "FortiClient",
+            r"C:\Program Files\Fortinet\FortiClient\FortiTray.exe",
+            15244,
+        );
+        let native_snap = TrayAppMenuSnapshot {
+            key: app.id.clone(),
+            app_name: app.name.clone(),
+            subtitle: app.subtitle.clone(),
+            tooltip: app.tooltip.clone(),
+            process_id: app.process_id,
+            source: "native_uia".into(),
+            has_native_popup: true,
+            items: vec![TrayMenuItem {
+                id: "raw-sub".into(),
+                kind: "submenu".into(),
+                label: "Profiles".into(),
+                shortcut: String::new(),
+                command_id: 0,
+                menu_path: vec![0],
+                checked: false,
+                radio: false,
+                disabled: false,
+                is_default: false,
+                children: vec![
+                    TrayMenuItem {
+                        id: "raw-leaf".into(),
+                        kind: "item".into(),
+                        label: "Connect to \"CarrefourSA\"".into(),
+                        shortcut: String::new(),
+                        command_id: 42,
+                        menu_path: vec![0, 0],
+                        checked: false,
+                        radio: false,
+                        disabled: false,
+                        is_default: false,
+                        children: vec![],
+                    },
+                    TrayMenuItem {
+                        id: "raw-disabled".into(),
+                        kind: "item".into(),
+                        label: "Disabled".into(),
+                        shortcut: String::new(),
+                        command_id: 43,
+                        menu_path: vec![0, 1],
+                        checked: false,
+                        radio: false,
+                        disabled: true,
+                        is_default: false,
+                        children: vec![],
+                    },
+                ],
+            }],
+        };
+        let _ = populate_tray_menu_and_build_json(&mut state, &app, &native_snap, None);
+
+        // Nested submenu leaf resolves with exact native source
+        match resolve_tray_menu_action_from_state(&state, "tray-fortitray", "tm-1").unwrap() {
+            ResolvedTrayMenuAction::NativeItem { item, source } => {
+                assert_eq!(source, "native_uia");
+                assert_eq!(item.command_id, 42);
+                assert_eq!(item.menu_path, vec![0, 0]);
+            }
+            other => panic!("expected NativeItem, got {other:?}"),
+        }
+        // Submenu parent, disabled leaf, cross-app replay, forged IDs all rejected
+        assert!(resolve_tray_menu_action_from_state(&state, "tray-fortitray", "tm-0").is_none());
+        assert!(resolve_tray_menu_action_from_state(&state, "tray-fortitray", "tm-2").is_none());
+        assert!(resolve_tray_menu_action_from_state(&state, "tray-other", "tm-1").is_none());
+        assert!(resolve_tray_menu_action_from_state(&state, "tray-fortitray", "jl-0").is_none());
+        assert!(resolve_tray_menu_action_from_state(&state, "tray-fortitray", "cmdrun:calc.exe").is_none());
+
+        // Fallback to jump_list when no native items exist
+        let empty_snap = TrayAppMenuSnapshot {
+            key: app.id.clone(),
+            app_name: app.name.clone(),
+            subtitle: app.subtitle.clone(),
+            tooltip: app.tooltip.clone(),
+            process_id: app.process_id,
+            source: "fallback".into(),
+            has_native_popup: false,
+            items: vec![],
+        };
+        let jl_snap = AppJumpListSnapshot {
+            app_id: "FortiClient".into(),
+            categories: vec![JumpListCategory {
+                title: "Görevler".into(),
+                kind: "tasks".into(),
+                items: vec![JumpListItem {
+                    id: "raw-jl".into(),
+                    title: "Yeni Oturum".into(),
+                    target_path: r"C:\Program Files\Fortinet\FortiClient\FortiTray.exe".into(),
+                    arguments: "--open".into(),
+                    working_dir: String::new(),
+                    aumid: None,
+                    icon_b64: None,
+                    category_kind: "tasks".into(),
+                    is_separator: false,
+                }],
+            }],
+        };
+        let jl_json: Value = serde_json::from_str(&populate_tray_menu_and_build_json(
+            &mut state,
+            &app,
+            &empty_snap,
+            Some(&jl_snap),
+        ))
+        .unwrap();
+        assert_eq!(jl_json["source"], "jump_list");
+        assert_eq!(jl_json["jumpCategories"][0]["items"][0]["id"], "tjl-0");
+        match resolve_tray_menu_action_from_state(&state, "tray-fortitray", "tjl-0").unwrap() {
+            ResolvedTrayMenuAction::JumpListItem(item) => {
+                assert_eq!(item.title, "Yeni Oturum");
+                assert_eq!(item.arguments, "--open");
+            }
+            other => panic!("expected JumpListItem, got {other:?}"),
+        }
+        assert!(resolve_tray_menu_action_from_state(&state, "tray-fortitray", "tm-1").is_none());
+
+        // Pure fallback when neither native items nor jump categories exist
+        let fb_json: Value = serde_json::from_str(&populate_tray_menu_and_build_json(
+            &mut state,
+            &app,
+            &empty_snap,
+            None,
+        ))
+        .unwrap();
+        assert_eq!(fb_json["source"], "fallback");
+        assert_eq!(fb_json["items"].as_array().unwrap().len(), 0);
+        assert_eq!(fb_json["jumpCategories"].as_array().unwrap().len(), 0);
+
+        // Cache TTL hit, force_refresh bypass, and PID mismatch invalidation
+        state.tray_menu_cache.insert(
+            app.id.to_ascii_lowercase(),
+            (Instant::now(), native_snap.clone(), None),
+        );
+        assert!(lookup_cached_tray_menu(&state, &app, false).is_some());
+        assert!(lookup_cached_tray_menu(&state, &app, true).is_none());
+        let mut restarted = app.clone();
+        restarted.process_id = 99999;
+        assert!(lookup_cached_tray_menu(&state, &restarted, false).is_none());
     }
 }

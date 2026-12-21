@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.6)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.7)'
         required: true
-        default: '8.4.6'
+        default: '8.4.7'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.4.6: Alt Dock uygulama simgeleri ve önizleme kartları için yerel Windows Jump List (Görevler, Sabitlenenler, Sık/Son Kullanılanlar — ör. Edge Yeni InPrivate penceresi, Gezgin klasörleri) ve tam Windows tarzı sağ tık uygulama menüsü (#dockAppCtxPop) eklendi.'
+        default: 'Project Aurora v8.4.7: Dock ve Crown sistem tepsisi uygulamaları için yerel sağ tık bağlam menüleri (#dockTrayCtxPop / #crownTrayCtxPop), canlı #32768/UIA menü yakalama ve çalıştırma (alt menü, kısayol, onay/radyo durumu, Jump List yedeği) ile hızlı eylemler eklendi.'
 
 permissions:
   contents: write

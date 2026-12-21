@@ -13,6 +13,7 @@ pub mod notifications;
 pub mod privacy_and_metrics;
 pub mod productivity;
 pub mod shell_extras;
+pub mod tray_menu;
 pub mod wallpaper_accent;
 pub mod windows_catalog;
 
@@ -31,6 +32,7 @@ pub use notifications::*;
 pub use privacy_and_metrics::*;
 pub use productivity::*;
 pub use shell_extras::*;
+pub use tray_menu::*;
 pub use wallpaper_accent::*;
 pub use windows_catalog::*;
 

@@ -361,6 +361,87 @@ pub struct BackgroundTrayApp {
     pub memory_mb: u64,
     #[serde(default)]
     pub subtitle: String,
+    #[serde(default)]
+    pub tooltip: String,
+    #[serde(default)]
+    pub icon_uid: Option<u32>,
+    #[serde(default)]
+    pub icon_guid: Option<String>,
+    #[serde(default)]
+    pub is_promoted: bool,
+    #[serde(default)]
+    pub has_native_tray_icon: bool,
+    #[serde(default)]
+    pub tray_icon_b64: Option<String>,
+}
+
+/// Source backend used to populate a [`TrayAppMenuSnapshot`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrayMenuSource {
+    NativeHmenu,
+    NativeUia,
+    JumpList,
+    #[default]
+    Fallback,
+}
+
+impl TrayMenuSource {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NativeHmenu => "native_hmenu",
+            Self::NativeUia => "native_uia",
+            Self::JumpList => "jump_list",
+            Self::Fallback => "fallback",
+        }
+    }
+}
+
+/// A single entry in a captured native system tray context menu.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayMenuItem {
+    pub id: String,
+    /// "item" | "separator" | "submenu"
+    pub kind: String,
+    pub label: String,
+    #[serde(default)]
+    pub shortcut: String,
+    #[serde(default)]
+    pub command_id: u32,
+    #[serde(default)]
+    pub menu_path: Vec<u32>,
+    #[serde(default)]
+    pub checked: bool,
+    #[serde(default)]
+    pub radio: bool,
+    #[serde(default)]
+    pub disabled: bool,
+    #[serde(default)]
+    pub is_default: bool,
+    #[serde(default)]
+    pub children: Vec<TrayMenuItem>,
+}
+
+/// Captured live context menu snapshot for a Windows 11 system tray application.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayAppMenuSnapshot {
+    #[serde(default)]
+    pub key: String,
+    pub app_name: String,
+    #[serde(default)]
+    pub subtitle: String,
+    #[serde(default)]
+    pub tooltip: String,
+    #[serde(default)]
+    pub process_id: u32,
+    /// "native_hmenu" | "native_uia" | "jump_list" | "fallback"
+    pub source: String,
+    #[serde(default)]
+    pub has_native_popup: bool,
+    #[serde(default)]
+    pub items: Vec<TrayMenuItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

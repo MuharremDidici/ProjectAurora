@@ -1,13 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 use aurora_core::{BackgroundTrayApp, KeyboardLayoutInfo, PrivacySnapshot, SystemMetricsSnapshot, TopProcessInfo};
+use base64::Engine;
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, NO_ERROR, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, MIB_IF_TABLE2,
 };
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -18,7 +19,7 @@ use windows::Win32::System::Power::{
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
-    REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE,
+    REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE,
 };
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -28,6 +29,11 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ActivateKeyboardLayout, GetKeyboardLayout, GetKeyboardLayoutList, HKL, KLF_SETFORPROCESS,
+};
+use windows::Win32::UI::Shell::{
+    SHGetKnownFolderPath, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles,
+    FOLDERID_ProgramFilesX64, FOLDERID_ProgramFilesX86, FOLDERID_RoamingAppData, FOLDERID_System,
+    FOLDERID_SystemX86, FOLDERID_UserProgramFiles, FOLDERID_Windows, KF_FLAG_DEFAULT,
 };
 use windows::Win32::UI::TextServices::{
     CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr,
@@ -552,6 +558,165 @@ fn read_reg_string_value(hkey: HKEY, name: &str) -> Option<String> {
     }
 }
 
+const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+const MAX_ICON_SNAPSHOT_BYTES: u32 = 512 * 1024;
+
+/// Parsed metadata from a Windows 11 `HKCU\Control Panel\NotifyIconSettings\<id>` entry.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NotifyIconRegistryEntry {
+    pub tooltip: String,
+    pub executable_path: String,
+    pub icon_uid: Option<u32>,
+    pub icon_guid: Option<String>,
+    pub is_promoted: bool,
+    pub icon_snapshot_b64: Option<String>,
+}
+
+fn read_reg_dword_value(hkey: HKEY, name: &str) -> Option<u32> {
+    let wide_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut ty = REG_VALUE_TYPE::default();
+    let mut value = 0u32;
+    let mut bytes_len = std::mem::size_of::<u32>() as u32;
+    unsafe {
+        let rc = RegQueryValueExW(
+            hkey,
+            PCWSTR(wide_name.as_ptr()),
+            None,
+            Some(&mut ty),
+            Some(&mut value as *mut u32 as *mut u8),
+            Some(&mut bytes_len),
+        );
+        if rc.is_ok() && ty == REG_DWORD && bytes_len >= 4 {
+            Some(value)
+        } else {
+            None
+        }
+    }
+}
+
+fn read_reg_binary_value(hkey: HKEY, name: &str, max_bytes: u32) -> Option<Vec<u8>> {
+    let wide_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut ty = REG_VALUE_TYPE::default();
+    let mut bytes_len = 0u32;
+    unsafe {
+        let rc = RegQueryValueExW(
+            hkey,
+            PCWSTR(wide_name.as_ptr()),
+            None,
+            Some(&mut ty),
+            None,
+            Some(&mut bytes_len),
+        );
+        if rc.is_err() || ty != REG_BINARY || bytes_len == 0 || bytes_len > max_bytes {
+            return None;
+        }
+        let mut buf = vec![0u8; bytes_len as usize];
+        let mut actual_len = bytes_len;
+        let rc2 = RegQueryValueExW(
+            hkey,
+            PCWSTR(wide_name.as_ptr()),
+            None,
+            Some(&mut ty),
+            Some(buf.as_mut_ptr()),
+            Some(&mut actual_len),
+        );
+        if rc2.is_err() || ty != REG_BINARY {
+            return None;
+        }
+        buf.truncate(actual_len as usize);
+        Some(buf)
+    }
+}
+
+/// Validates the 8-byte PNG signature before base64-encoding an `IconSnapshot` blob.
+pub fn encode_png_snapshot_b64(bytes: &[u8]) -> Option<String> {
+    if bytes.len() > PNG_MAGIC.len() && bytes.starts_with(PNG_MAGIC) {
+        Some(base64::engine::general_purpose::STANDARD.encode(bytes))
+    } else {
+        None
+    }
+}
+
+/// Expands a leading Windows KnownFolder `{GUID}\...` prefix using the provided `(guid, path)` map.
+pub fn expand_known_folder_prefix(raw: &str, known_folders: &[(&str, &str)]) -> String {
+    let trimmed = raw.trim().trim_matches('"');
+    if !trimmed.starts_with('{') {
+        return trimmed.to_string();
+    }
+    let Some(close_idx) = trimmed.find('}') else {
+        return trimmed.to_string();
+    };
+    let guid_token = &trimmed[..=close_idx];
+    let rest = &trimmed[close_idx + 1..];
+    if !rest.is_empty() && !rest.starts_with('\\') && !rest.starts_with('/') {
+        return trimmed.to_string();
+    }
+    for &(guid, folder_raw) in known_folders {
+        if guid_token.eq_ignore_ascii_case(guid) {
+            let folder = folder_raw.trim().trim_end_matches(['\\', '/']);
+            if !folder.is_empty() {
+                if rest.is_empty() {
+                    return folder.to_string();
+                }
+                let rest_norm = rest.replace('/', "\\");
+                return format!("{folder}{rest_norm}");
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+fn collect_tray_known_folders() -> Vec<(&'static str, String)> {
+    let specs: &[(&str, &GUID)] = &[
+        ("{6D809377-6AF0-444B-8957-A3773F02200E}", &FOLDERID_ProgramFilesX64),
+        ("{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}", &FOLDERID_ProgramFilesX86),
+        ("{905E63B6-C1BF-494E-B29C-65B732D3D21A}", &FOLDERID_ProgramFiles),
+        ("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", &FOLDERID_System),
+        ("{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}", &FOLDERID_SystemX86),
+        ("{F38BF404-1D43-42F2-9305-67DE0B28FC23}", &FOLDERID_Windows),
+        ("{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}", &FOLDERID_LocalAppData),
+        ("{3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}", &FOLDERID_RoamingAppData),
+        ("{5CD7AEE2-2219-4A67-B85D-6C9CE15660CB}", &FOLDERID_UserProgramFiles),
+        ("{5E6C858F-0E22-4760-9AFE-EA3317B67173}", &FOLDERID_Profile),
+    ];
+    let mut out = Vec::with_capacity(specs.len());
+    for &(guid_str, folder_id) in specs {
+        let resolved = unsafe {
+            SHGetKnownFolderPath(folder_id, KF_FLAG_DEFAULT, None)
+                .ok()
+                .and_then(|pw| {
+                    let s = pw.to_string().ok();
+                    CoTaskMemFree(Some(pw.0 as *const _));
+                    s
+                })
+        };
+        if let Some(path) = resolved.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+            out.push((guid_str, path));
+        }
+    }
+    out
+}
+
+fn score_notify_entry(entry: &NotifyIconRegistryEntry, path_exists: bool) -> i32 {
+    let mut score = 0;
+    if path_exists {
+        score += 4;
+    }
+    if entry.is_promoted {
+        score += 2;
+    }
+    if entry.icon_snapshot_b64.is_some() {
+        score += 2;
+    }
+    if !is_generic_tray_tooltip(&entry.tooltip) {
+        score += 1;
+    }
+    if entry.icon_uid.is_some() || entry.icon_guid.is_some() {
+        score += 1;
+    }
+    score
+}
+
 fn is_generic_tray_tooltip(tip: &str) -> bool {
     let low = tip.trim().to_ascii_lowercase();
     low.is_empty()
@@ -562,9 +727,12 @@ fn is_generic_tray_tooltip(tip: &str) -> bool {
 }
 
 /// Reads active Windows 11 system tray registrations from `HKCU\Control Panel\NotifyIconSettings`
-/// keyed by lowercase executable stem (`(best_tooltip, raw_path)`).
-pub fn read_windows_notify_icon_registry() -> HashMap<String, (String, String)> {
-    let mut out: HashMap<String, (String, String)> = HashMap::new();
+/// keyed by lowercase executable stem with KnownFolder GUID expansion and PNG `IconSnapshot`.
+pub fn read_windows_notify_icon_registry_entries() -> HashMap<String, NotifyIconRegistryEntry> {
+    let mut out: HashMap<String, (i32, bool, NotifyIconRegistryEntry)> = HashMap::new();
+    let known_folders = collect_tray_known_folders();
+    let kf_pairs: Vec<(&str, &str)> = known_folders.iter().map(|(g, p)| (*g, p.as_str())).collect();
+
     let subkey: Vec<u16> = "Control Panel\\NotifyIconSettings"
         .encode_utf16()
         .chain(std::iter::once(0))
@@ -572,7 +740,7 @@ pub fn read_windows_notify_icon_registry() -> HashMap<String, (String, String)> 
     unsafe {
         let mut root = HKEY::default();
         if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(subkey.as_ptr()), 0, KEY_READ, &mut root).is_err() {
-            return out;
+            return HashMap::new();
         }
         let mut idx = 0u32;
         let mut name_buf = [0u16; 260];
@@ -594,19 +762,81 @@ pub fn read_windows_notify_icon_registry() -> HashMap<String, (String, String)> 
             idx += 1;
             let mut item_key = HKEY::default();
             if RegOpenKeyExW(root, PCWSTR(name_buf.as_ptr()), 0, KEY_READ, &mut item_key).is_ok() {
-                if let Some(exe_path) = read_reg_string_value(item_key, "ExecutablePath") {
-                    let leaf = exe_path.rsplit(['\\', '/']).next().unwrap_or("");
+                if let Some(raw_exe_path) = read_reg_string_value(item_key, "ExecutablePath") {
+                    let expanded_path = expand_known_folder_prefix(&raw_exe_path, &kf_pairs);
+                    let leaf = expanded_path.rsplit(['\\', '/']).next().unwrap_or("");
                     let stem = leaf
                         .trim_end_matches(".exe")
                         .trim_end_matches(".EXE")
                         .to_ascii_lowercase();
                     if !stem.is_empty() {
-                        let tip = read_reg_string_value(item_key, "InitialTooltip").unwrap_or_default();
-                        let entry = out.entry(stem).or_insert_with(|| (String::new(), exe_path.clone()));
-                        if (is_generic_tray_tooltip(&entry.0) && !is_generic_tray_tooltip(&tip))
-                            || (entry.0.is_empty() && !tip.trim().is_empty())
-                        {
-                            entry.0 = tip.trim().to_string();
+                        let tip = read_reg_string_value(item_key, "InitialTooltip")
+                            .map(|s| s.trim().to_string())
+                            .unwrap_or_default();
+                        let icon_uid = read_reg_dword_value(item_key, "UID");
+                        let icon_guid = read_reg_string_value(item_key, "IconGuid");
+                        let is_promoted = read_reg_dword_value(item_key, "IsPromoted").unwrap_or(0) != 0;
+                        let icon_snapshot_b64 = read_reg_binary_value(
+                            item_key,
+                            "IconSnapshot",
+                            MAX_ICON_SNAPSHOT_BYTES,
+                        )
+                        .and_then(|bytes| encode_png_snapshot_b64(&bytes));
+
+                        let path_exists = !expanded_path.starts_with('{')
+                            && std::path::Path::new(&expanded_path).is_file();
+                        let candidate = NotifyIconRegistryEntry {
+                            tooltip: tip,
+                            executable_path: expanded_path,
+                            icon_uid,
+                            icon_guid,
+                            is_promoted,
+                            icon_snapshot_b64,
+                        };
+                        let cand_score = score_notify_entry(&candidate, path_exists);
+
+                        match out.get_mut(&stem) {
+                            None => {
+                                out.insert(stem, (cand_score, path_exists, candidate));
+                            }
+                            Some((best_score, best_exists, best)) => {
+                                let should_replace = (path_exists && !*best_exists)
+                                    || (path_exists == *best_exists && cand_score > *best_score);
+                                if should_replace {
+                                    let prev_tip = std::mem::take(&mut best.tooltip);
+                                    let prev_snap = best.icon_snapshot_b64.take();
+                                    *best = candidate;
+                                    *best_score = cand_score;
+                                    *best_exists = path_exists;
+                                    if (is_generic_tray_tooltip(&best.tooltip) && !is_generic_tray_tooltip(&prev_tip))
+                                        || (best.tooltip.is_empty() && !prev_tip.is_empty())
+                                    {
+                                        best.tooltip = prev_tip;
+                                    }
+                                    if best.icon_snapshot_b64.is_none() && path_exists == *best_exists {
+                                        best.icon_snapshot_b64 = prev_snap;
+                                    }
+                                } else {
+                                    if (is_generic_tray_tooltip(&best.tooltip)
+                                        && !is_generic_tray_tooltip(&candidate.tooltip))
+                                        || (best.tooltip.is_empty() && !candidate.tooltip.is_empty())
+                                    {
+                                        best.tooltip = candidate.tooltip;
+                                    }
+                                    if best.icon_snapshot_b64.is_none()
+                                        && candidate.icon_snapshot_b64.is_some()
+                                        && (path_exists || !*best_exists)
+                                    {
+                                        best.icon_snapshot_b64 = candidate.icon_snapshot_b64;
+                                    }
+                                    if best.icon_uid.is_none() && path_exists == *best_exists {
+                                        best.icon_uid = candidate.icon_uid;
+                                    }
+                                    if best.icon_guid.is_none() && path_exists == *best_exists {
+                                        best.icon_guid = candidate.icon_guid;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -615,7 +845,16 @@ pub fn read_windows_notify_icon_registry() -> HashMap<String, (String, String)> 
         }
         let _ = RegCloseKey(root);
     }
-    out
+    out.into_iter().map(|(k, (_, _, v))| (k, v)).collect()
+}
+
+/// Reads active Windows 11 system tray registrations from `HKCU\Control Panel\NotifyIconSettings`
+/// keyed by lowercase executable stem (`(best_tooltip, expanded_path)`).
+pub fn read_windows_notify_icon_registry() -> HashMap<String, (String, String)> {
+    read_windows_notify_icon_registry_entries()
+        .into_iter()
+        .map(|(stem, entry)| (stem, (entry.tooltip, entry.executable_path)))
+        .collect()
 }
 
 fn title_case_tray_stem(stem: &str) -> String {
@@ -706,6 +945,18 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
         ("qbittorrent", "qBittorrent", "İndirme"),
         ("idm", "IDM", "İndirme"),
         ("idman", "Internet Download Manager", "İndirme"),
+        ("fortitray", "FortiClient", "VPN / Güvenlik"),
+        ("vpnui", "Cisco AnyConnect", "VPN / Ağ"),
+        ("openvpn-gui", "OpenVPN", "VPN / Ağ"),
+        ("slack", "Slack", "İletişim"),
+        ("zoom", "Zoom", "İletişim"),
+        ("flameshot", "Flameshot", "Ekran Görüntüsü"),
+        ("greenshot", "Greenshot", "Ekran Görüntüsü"),
+        ("syncthing", "Syncthing", "Senkronizasyon"),
+        ("nextcloud", "Nextcloud", "Bulut Senkron"),
+        ("parsec", "Parsec", "Uzak Masaüstü"),
+        ("hwinfo64", "HWiNFO64", "Donanım"),
+        ("fancontrol", "FanControl", "Donanım"),
     ];
     const SKIP_NOISE_STEMS: &[&str] = &[
         "explorer",
@@ -734,7 +985,7 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
     ];
     const EDITOR_NOISE_STEMS: &[&str] = &["antigravity", "code", "cursor", "devenv", "idea64"];
 
-    let notify_reg = read_windows_notify_icon_registry();
+    let notify_reg = read_windows_notify_icon_registry_entries();
     let mut by_name: HashMap<String, BackgroundTrayApp> = HashMap::new();
 
     unsafe {
@@ -759,11 +1010,13 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
                     && !(EDITOR_NOISE_STEMS.contains(&stem.as_str())
                         && visible_window_procs.contains(&stem))
                 {
+                    let reg_entry = notify_reg.get(&stem);
                     let resolved: Option<(String, String)> =
                         if let Some(&(_, friendly, sub)) = KNOWN_TRAY.iter().find(|&&(k, _, _)| k == stem) {
                             Some((friendly.to_string(), sub.to_string()))
-                        } else if let Some((tip, _)) = notify_reg.get(&stem) {
-                            let clean_tip = tip
+                        } else if let Some(reg) = reg_entry {
+                            let clean_tip = reg
+                                .tooltip
                                 .split(['·', '\n', '\r'])
                                 .next()
                                 .unwrap_or("")
@@ -786,27 +1039,65 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
                     if let Some((friendly, sub)) = resolved {
                         let (mem_mb, live_path) = query_process_ws_and_path(pe.th32ProcessID);
                         let key_low = friendly.to_ascii_lowercase();
+                        let fallback_reg_path = reg_entry
+                            .map(|r| r.executable_path.as_str())
+                            .filter(|p| !p.is_empty() && !p.starts_with('{'))
+                            .unwrap_or("");
+                        let full_path = if !live_path.is_empty() {
+                            live_path.clone()
+                        } else {
+                            fallback_reg_path.to_string()
+                        };
+                        let has_native = reg_entry.is_some();
+                        let tooltip = reg_entry.map(|r| r.tooltip.clone()).unwrap_or_default();
+                        let icon_uid = reg_entry.and_then(|r| r.icon_uid);
+                        let icon_guid = reg_entry.and_then(|r| r.icon_guid.clone());
+                        let is_promoted = reg_entry.is_some_and(|r| r.is_promoted);
+                        let tray_icon_b64 = reg_entry.and_then(|r| r.icon_snapshot_b64.clone());
+
+                        let mut is_new = false;
                         let entry = by_name.entry(key_low).or_insert_with(|| {
-                            let mut full_path = live_path.clone();
-                            if full_path.is_empty() {
-                                if let Some((_, reg_path)) = notify_reg.get(&stem) {
-                                    if !reg_path.starts_with('{') {
-                                        full_path = reg_path.clone();
-                                    }
-                                }
-                            }
+                            is_new = true;
                             BackgroundTrayApp {
                                 id: format!("tray-{}", stem),
                                 name: friendly.clone(),
-                                executable_path: full_path,
+                                executable_path: full_path.clone(),
                                 process_id: pe.th32ProcessID,
                                 memory_mb: 0,
                                 subtitle: sub,
+                                tooltip: tooltip.clone(),
+                                icon_uid,
+                                icon_guid: icon_guid.clone(),
+                                is_promoted,
+                                has_native_tray_icon: has_native,
+                                tray_icon_b64: tray_icon_b64.clone(),
                             }
                         });
                         entry.memory_mb = entry.memory_mb.saturating_add(mem_mb);
-                        if entry.executable_path.is_empty() && !live_path.is_empty() {
-                            entry.executable_path = live_path;
+                        if !is_new {
+                            if !entry.has_native_tray_icon && has_native {
+                                entry.id = format!("tray-{}", stem);
+                                entry.process_id = pe.th32ProcessID;
+                                entry.has_native_tray_icon = true;
+                                entry.tooltip = tooltip;
+                                entry.icon_uid = icon_uid;
+                                entry.icon_guid = icon_guid;
+                                entry.is_promoted = is_promoted;
+                                entry.tray_icon_b64 = tray_icon_b64;
+                                if !full_path.is_empty() {
+                                    entry.executable_path = full_path;
+                                }
+                            } else {
+                                if entry.executable_path.is_empty() && !full_path.is_empty() {
+                                    entry.executable_path = full_path;
+                                }
+                                if entry.tooltip.is_empty() && !tooltip.is_empty() {
+                                    entry.tooltip = tooltip;
+                                }
+                                if entry.tray_icon_b64.is_none() && tray_icon_b64.is_some() {
+                                    entry.tray_icon_b64 = tray_icon_b64;
+                                }
+                            }
                         }
                     }
                 }
@@ -1254,5 +1545,45 @@ mod tests {
             assert!(!l.code.is_empty());
             assert!(!l.name.is_empty());
         }
+    }
+
+    #[test]
+    fn expand_known_folder_prefix_expands_case_insensitively_with_boundary() {
+        let map = [
+            ("{6D809377-6AF0-444B-8957-A3773F02200E}", r"C:\Program Files"),
+            ("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", r"C:\Windows\System32\"),
+        ];
+        assert_eq!(
+            expand_known_folder_prefix(
+                r"{6d809377-6af0-444b-8957-a3773f02200e}\Fortinet\FortiClient\FortiTray.exe",
+                &map
+            ),
+            r"C:\Program Files\Fortinet\FortiClient\FortiTray.exe"
+        );
+        assert_eq!(
+            expand_known_folder_prefix(
+                r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}/SecurityHealthSystray.exe",
+                &map
+            ),
+            r"C:\Windows\System32\SecurityHealthSystray.exe"
+        );
+        assert_eq!(
+            expand_known_folder_prefix(r"{6D809377-6AF0-444B-8957-A3773F02200E}extra\foo.exe", &map),
+            r"{6D809377-6AF0-444B-8957-A3773F02200E}extra\foo.exe"
+        );
+        assert_eq!(
+            expand_known_folder_prefix(r"C:\Custom\app.exe", &map),
+            r"C:\Custom\app.exe"
+        );
+    }
+
+    #[test]
+    fn encode_png_snapshot_b64_validates_png_magic_header() {
+        let mut valid = PNG_MAGIC.to_vec();
+        valid.extend_from_slice(b"\x00\x00\x00\rIHDR");
+        let b64 = encode_png_snapshot_b64(&valid).expect("valid PNG must encode");
+        assert!(b64.starts_with("iVBORw0KGgo"));
+        assert!(encode_png_snapshot_b64(b"GIF89a......").is_none());
+        assert!(encode_png_snapshot_b64(PNG_MAGIC).is_none());
     }
 }
