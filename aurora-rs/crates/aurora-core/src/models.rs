@@ -229,7 +229,17 @@ pub struct AudioStateSnapshot {
     pub default_output_name: String,
     pub mic_supported: bool,
     pub is_mic_muted: bool,
+    #[serde(default)]
+    pub mic_volume_percent: u8,
+    #[serde(default)]
+    pub default_input_id: String,
+    #[serde(default)]
+    pub default_input_name: String,
+    #[serde(default)]
+    pub mic_bt_hfp_guarded: bool,
     pub outputs: Vec<AudioDeviceInfo>,
+    #[serde(default)]
+    pub inputs: Vec<AudioDeviceInfo>,
     pub app_sessions: Vec<PerAppAudioSession>,
     pub per_app_routing_supported: bool,
 }
@@ -285,6 +295,8 @@ pub struct ExternalMonitorBrightness {
 pub struct PrivacySnapshot {
     pub camera_active: bool,
     pub mic_active: bool,
+    #[serde(default)]
+    pub mic_privacy_blocked: bool,
     pub camera_apps: Vec<String>,
     pub mic_apps: Vec<String>,
 }

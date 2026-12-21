@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.8)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.9)'
         required: true
-        default: '8.4.8'
+        default: '8.4.9'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.4.8: Görünmez gerçek Shell_TrayWnd WM_COPYDATA proxy (eski görev çubuğu ve Win+B olmadan), ~16–39 ms doğrudan PostMessageW hibrit #32768 + native_opened menü yakalama, 120 sn sıcak önbellek ve 280 ms sessiz açılış eklendi.'
+        default: 'Project Aurora v8.4.9: Olay güdümlü CoreAudio eCapture (eConsole + eCommunications) anlık mikrofon senkronu, sıfır-boşta-CPU RegNotifyChangeKeyValue gizlilik izleyicisi, giriş cihazı/seviye kontrolü ve 6 durumlu Dock/Crown mikrofon arayüzü eklendi.'
 
 permissions:
   contents: write

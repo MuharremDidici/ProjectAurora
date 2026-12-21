@@ -1,5 +1,13 @@
 # Project Aurora — Sürüm Notları
 
+## v8.4.9
+> Summary: Olay güdümlü CoreAudio `eCapture` (`eConsole` + `eCommunications`) anlık mikrofon senkronu, boşta %0 CPU tüketen `RegNotifyChangeKeyValue` gizlilik izleyicisi (`PrivacyWatcher`), giriş cihazı seçimi/seviye kontrolü ve 6 durumlu Dock/Crown mikrofon arayüzü eklendi.
+
+### Windows Senkron Mikrofon & Sıfır-CPU Gizlilik İzleyicisi
+- **Çift Rollü CoreAudio `eCapture` Callback'leri ([audio.rs](aurora-rs/crates/aurora-win32/src/audio.rs), [models.rs](aurora-rs/crates/aurora-core/src/models.rs)):** `MicVolumeNotifyCallback` (`IAudioEndpointVolumeCallback`) hem `eConsole` hem `eCommunications` varsayılan giriş cihazlarına ID bazlı tekilleştirilerek bağlanır; `OnDefaultDeviceChanged` artık `eCommunications` rolünü de yakalar, `AURORA_AUDIO_CTX_GUID` ile Aurora kaynaklı değişikliklerde çift OSD engellenir ve Bluetooth HFP / A2DP stereo koruması sürdürülür. Ayrıca `set_mic_volume`, `set_default_input_device`, `rebind_audio_callbacks` ve aktif `eCommunications` oturum denetimi eklendi.
+- **Sıfır-CPU `RegNotifyChangeKeyValue` Gizlilik İzleyicisi ([privacy_and_metrics.rs](aurora-rs/crates/aurora-win32/src/privacy_and_metrics.rs)):** Eski 1.5s/3s periyodik `query_privacy_snapshot()` polling'i kaldırılarak `HKCU\...\ConsentStore\{microphone,webcam}` anahtarlarını `WaitForMultipleObjects` (`INFINITE` boşta bekleme, aktif kullanımda 8000 ms hayalet-çökme koruması, 60 ms debounce) ile izleyen `PrivacyWatcher` eklendi; `HKCU`/`HKLM` `Value == "Deny"` kontrolüyle `mic_privacy_blocked` durumu raporlanır.
+- **Olay Döngüsü, Köprü & Arayüz Senkronu ([main.rs](aurora-rs/crates/aurora-app/src/main.rs), [bridge.rs](aurora-rs/crates/aurora-app/src/bridge.rs), [dock.html](aurora-rs/crates/aurora-app/ui/dock.html), [crown.html](aurora-rs/crates/aurora-app/ui/crown.html)):** `AudioNotifyEvent::MicChanged`, `PrivacyWatcher` BT HFP otomatik bağlama/bırakma geçişi, `setMicVolume`/`setAudioInputDevice`/`openMicPrivacySettings` komutları, Dock `mic-privacy` widget'ında 6 gerçek Windows durumu (`Engelli`, `BT`, `Yok`, `Kapalı`, `Kamera`/`Canlı`, `Mik`) + titreşimsiz yerinde güncelleme, Hızlı Kontroller ana ses kartına taşınmış mikrofon sürgüsü/giriş seçici çipleri ve Dinamik Ada'da dinamik **`Sustur`** / **`Aç`** / **`Engelli`** butonları eklendi.
+
 ## v8.4.8
 > Summary: Eski görev çubuğu ve `Win+B`/UIA hilesi tamamen kaldırılarak görünmez gerçek `Shell_TrayWnd` `WM_COPYDATA` proxy motoru, ~16–39 ms doğrudan `PostMessageW` hibrit `#32768` + `native_opened` geçişi, 120 sn sıcak önbellek ve 280 ms sessiz açılış kapısı eklendi.
 

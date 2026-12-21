@@ -4575,6 +4575,8 @@ function computeExpandedDeckSignature() {
         core.awake = state.awake;
         core.audio = state.audio;
         core.mic = state.mic;
+        core.privacy = state.privacy;
+        core.inputs = (state.audioInputs || []).map(e => `${e.id}:${e.name}:${e.isDefault ? 1 : 0}`);
         core.outs = (state.audioOutputs || []).map(e => `${e.id}:${e.isDefault ? 1 : 0}`);
         core.sessions = state.audioSessions;
         core.perAppRoutingSupported = state.perAppRoutingSupported;
@@ -4935,6 +4937,8 @@ function updateCrownWing(allowWing) {
     }
     const micLive = Boolean(state.privacy?.mic);
     const camLive = Boolean(state.privacy?.camera);
+    const micMuted = Boolean(state.mic?.muted);
+    const micBlocked = Boolean(state.privacy?.micBlocked);
     const unread = state.notificationMode === 'aurora-mirror' ? Number(state.unreadNotifCount || 0) : 0;
     const focusRun = Boolean(state.focus?.running);
     const shelfCount = (state.dropShelf || []).length;
@@ -4942,8 +4946,9 @@ function updateCrownWing(allowWing) {
 
     let html = '', action = null;
     if (state.islandPrivacyGuard !== false && (micLive || camLive)) {
-        html = `<span class="priv-pulse"></span><span>${micLive ? 'Mikrofon' : 'Kamera'}</span>`;
-        action = () => { if (micLive) send('toggleMicMute'); };
+        const dimDot = micLive && !camLive && (micMuted || micBlocked);
+        html = `<span class="priv-pulse" style="${dimDot ? 'opacity:0.45;animation:none;background:var(--text-2);box-shadow:none;' : ''}"></span><span>${micLive ? (micBlocked ? 'Mik Engelli' : (micMuted ? 'Mik · Aç' : 'Mikrofon')) : 'Kamera'}</span>`;
+        action = () => { if (micLive) send(micBlocked ? 'openMicPrivacySettings' : 'toggleMicMute'); };
     } else if (focusRun) {
         html = `${SVG.timer}<span class="num">${escHtml(state.focus.label)}</span>`;
         action = () => send('toggleFocus');
@@ -4998,7 +5003,12 @@ function renderAll() {
         lastDropletSig = '';
         lastMicroDeckSig = '';
         const sig = computeExpandedDeckSignature();
-        if (!crown.classList.contains('expanded') || sig !== lastExpandedSig) {
+        const activeMicSlider = crown.classList.contains('expanded') && deckMode === 'control'
+            ? crown.querySelector('input[data-deck-mic-range]:active')
+            : null;
+        if (activeMicSlider) {
+            // Avoid interrupting an active drag on the Control Deck mic slider.
+        } else if (!crown.classList.contains('expanded') || sig !== lastExpandedSig) {
             const prevClipScroll = document.getElementById('clipVaultList')?.scrollTop || 0;
             const prevDeckScroll = crown.querySelector('.deck-body')?.scrollTop || 0;
             const prevPaneScroll = crown.querySelector('.settings-pane')?.scrollTop || 0;
@@ -5103,6 +5113,8 @@ function renderAll() {
             const awakeOn = Boolean(state.awake?.active);
             const camLive = Boolean(state.privacy?.camera);
             const micLive = Boolean(state.privacy?.mic);
+            const micMuted = Boolean(state.mic?.muted);
+            const micBlocked = Boolean(state.privacy?.micBlocked);
             const privGuard = state.islandPrivacyGuard !== false && (camLive || micLive);
             const hasLiveActivity = Boolean(activeOsd || liveBtPopin || liveNotifMorph || (media && media.isPlaying) || state.focus.running || awakeOn || privGuard || unread > 0 || shelfCount > 0);
             const notchEars = islStyle === 'mac-notch' ? buildMacNotchEarsSvg() : '';
@@ -5168,7 +5180,22 @@ function renderAll() {
                 const mediaArtUri = resolveMediaArtUri(media);
                 const needsCpuRamInDroplet = (idleMode === 'system-pulse') || (islStyle === 'twin-split') || (islStyle === 'horizon-bar') || (islStyle === 'nothing-glyph');
                 const cpuSig = needsCpuRamInDroplet ? `${cpuNow}|${ramNow}` : '';
-                const dSig = `${islandMode}|${idleMode}|${islStyle}|${Boolean(media && media.isPlaying)}|${media?.title || ''}|${media?.artworkKey || ''}|${mediaPct}|${state.activeWindow?.processName || ''}|${privGuard}|${cpuSig}|${wtTemp}|${unread}|${shelfCount}|${state.focus.running ? state.focus.label : ''}|${awakeOn ? state.awake?.shortLabel : ''}`;
+                const privSig = privGuard
+                    ? `${micLive?1:0}|${camLive?1:0}|${micMuted?1:0}|${micBlocked?1:0}|${state.privacy?.micApps?.[0]||''}|${state.privacy?.cameraApps?.[0]||''}`
+                    : '0';
+                const buildMicPrivBtn = (h = 18, px = 6, fs = 9) => {
+                    if (micBlocked) {
+                        return `<button class="pill-btn" style="height:${h}px;padding:0 ${px}px;font-size:${fs}px;border-color:var(--danger);color:var(--danger);" onclick="event.stopPropagation();send('openMicPrivacySettings')" title="Windows Gizlilik ayarları mikrofonu engelliyor">Engelli</button>`;
+                    }
+                    if (micMuted) {
+                        return `<button class="pill-btn" style="height:${h}px;padding:0 ${px}px;font-size:${fs}px;border-color:var(--success);color:var(--success);" onclick="event.stopPropagation();send('toggleMicMute')" title="Mikrofonu Aç">Aç</button>`;
+                    }
+                    return `<button class="pill-btn" style="height:${h}px;padding:0 ${px}px;font-size:${fs}px;border-color:var(--danger);color:var(--danger);" onclick="event.stopPropagation();send('toggleMicMute')" title="Mikrofonu Sustur">Sustur</button>`;
+                };
+                const privDotHtml = (micLive && !camLive && (micMuted || micBlocked))
+                    ? '<span class="priv-pulse" style="opacity:0.45;animation:none;background:var(--text-2);box-shadow:none;"></span>'
+                    : '<span class="priv-pulse"></span>';
+                const dSig = `${islandMode}|${idleMode}|${islStyle}|${Boolean(media && media.isPlaying)}|${media?.title || ''}|${media?.artworkKey || ''}|${mediaPct}|${state.activeWindow?.processName || ''}|${privSig}|${cpuSig}|${wtTemp}|${unread}|${shelfCount}|${state.focus.running ? state.focus.label : ''}|${awakeOn ? state.awake?.shortLabel : ''}`;
                 if (crown.classList.contains('droplet') && !crown.classList.contains('osd-active') && !crown.classList.contains('rec-live') && !crown.classList.contains('bt-popin') && !crown.classList.contains('notif-morph') && !crown.classList.contains('island-hidden') && dSig === lastDropletSig) {
                     const tEl = crown.querySelector('.drop-time');
                     if (tEl && tEl.textContent !== state.clock) tEl.textContent = state.clock;
@@ -5181,14 +5208,14 @@ function renderAll() {
 
                 if (islStyle === 'twin-split') {
                     const leftHtml = (media && media.isPlaying)
-                        ? `${privGuard ? '<span class="priv-pulse"></span>' : ''}${mediaArtUri ? `<img src="${escHtml(mediaArtUri)}" style="width:16px;height:16px;border-radius:50%;object-fit:cover;flex-shrink:0;"/>` : '<div class="eq"><span></span><span></span><span></span></div>'}<span style="max-width:128px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(media.title)}</span>`
+                        ? `${privGuard ? privDotHtml : ''}${mediaArtUri ? `<img src="${escHtml(mediaArtUri)}" style="width:16px;height:16px;border-radius:50%;object-fit:cover;flex-shrink:0;"/>` : '<div class="eq"><span></span><span></span><span></span></div>'}<span style="max-width:128px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(media.title)}</span>`
                         : (privGuard
-                            ? `<span class="priv-pulse"></span><span>${micLive ? 'Mik' : 'Kam'} · ${escHtml(state.privacy.micApps?.[0] || state.privacy.cameraApps?.[0] || 'Aktif')}</span>`
+                            ? `${privDotHtml}<span>${micLive ? 'Mik' : 'Kam'} · ${escHtml(state.privacy.micApps?.[0] || state.privacy.cameraApps?.[0] || 'Aktif')}</span>`
                             : (state.focus.running
                                 ? `${SVG.timer}<span class="num">${escHtml(state.focus.label)}</span>`
                                 : `<span class="drop-dot"></span><span style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(state.activeWindow?.processName || 'Aurora')}</span>`));
                     const rightBadge = privGuard && micLive
-                        ? `<button class="pill-btn" style="height:18px;padding:0 6px;font-size:9px;border-color:var(--danger);color:var(--danger);" onclick="event.stopPropagation();send('toggleMicMute')">Sustur</button>`
+                        ? buildMicPrivBtn(18, 6, 9)
                         : (unread > 0
                             ? `<span class="drop-pill-tag num">${unread}</span>`
                             : (wtTemp ? `<span class="drop-pill-tag num">${wtTemp}</span>` : `<span class="num" style="font-size:10px;color:var(--text-2);">${cpuNow}%</span>`));
@@ -5208,21 +5235,21 @@ function renderAll() {
                             </svg>
                             ${(media && media.isPlaying && mediaArtUri)
                                 ? `<img class="orb-art-disc" src="${escHtml(mediaArtUri)}"/>`
-                                : (privGuard ? `<span class="priv-pulse" style="width:9px;height:9px;"></span>` : `<div class="orb-core-dot"></div>`)}
-                            ${privGuard && media && media.isPlaying && mediaArtUri ? `<span class="priv-pulse" style="position:absolute;top:2px;right:2px;width:6px;height:6px;"></span>` : ''}
+                                : (privGuard ? `<span class="priv-pulse" style="width:9px;height:9px;${micLive && !camLive && (micMuted || micBlocked) ? 'opacity:0.45;animation:none;background:var(--text-2);box-shadow:none;' : ''}"></span>` : `<div class="orb-core-dot"></div>`)}
+                            ${privGuard && media && media.isPlaying && mediaArtUri ? `<span class="priv-pulse" style="position:absolute;top:2px;right:2px;width:6px;height:6px;${micLive && !camLive && (micMuted || micBlocked) ? 'opacity:0.45;animation:none;background:var(--text-2);box-shadow:none;' : ''}"></span>` : ''}
                         </div>
                     `;
                 } else if (islStyle === 'horizon-bar') {
                     const pApp = (state.privacy.micApps?.[0] || state.privacy.cameraApps?.[0] || 'Aktif');
                     const leftTxt = (media && media.isPlaying) ? media.title : (privGuard ? `${micLive ? 'Mik' : 'Kamera'} · ${pApp}` : (state.activeWindow?.processName || 'Aurora Studio'));
                     const midTxt = privGuard && micLive
-                        ? `${micLive ? 'Mikrofon Açık' : 'Kamera'}`
+                        ? `${micBlocked ? 'Mikrofon Engelli' : (micMuted ? 'Mikrofon Kapalı' : 'Mikrofon Açık')}`
                         : (state.focus.running ? `Odak ${state.focus.label}` : (awakeOn ? state.awake.shortLabel : `CPU ${cpuNow}% · RAM ${ramNow}%`));
                     const barPct = (media && media.isPlaying && mediaPct > 0) ? mediaPct : (focusPct > 0 ? focusPct : Math.max(12, Math.min(100, cpuNow)));
                     crown.innerHTML = `
-                        <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;">${privGuard ? '<span class="priv-pulse"></span>' : ((media && media.isPlaying) ? '<div class="eq"><span></span><span></span><span></span></div>' : '<span class="drop-dot"></span>')}<span style="font-size:11px;font-weight:700;max-width:142px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(leftTxt)}</span></span>
+                        <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;">${privGuard ? privDotHtml : ((media && media.isPlaying) ? '<div class="eq"><span></span><span></span><span></span></div>' : '<span class="drop-dot"></span>')}<span style="font-size:11px;font-weight:700;max-width:142px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(leftTxt)}</span></span>
                         ${privGuard && micLive
-                            ? `<button class="pill-btn" style="height:19px;padding:0 7px;font-size:9.5px;border-color:var(--danger);color:var(--danger);" onclick="event.stopPropagation();send('toggleMicMute')">Sustur</button>`
+                            ? buildMicPrivBtn(19, 7, 9.5)
                             : `<span class="drop-pill-tag num">${escHtml(midTxt)}</span>`}
                         <span class="drop-time num">${escHtml(state.clock)}${wtTemp ? ' · ' + wtTemp : ''}</span>
                         <div class="horizon-prog-rail"><div class="horizon-prog-fill" style="width:${barPct}%;${privGuard ? 'background:#EF4444;' : ''}"></div></div>
@@ -5233,9 +5260,9 @@ function renderAll() {
                     const glyphMain = (media && media.isPlaying) ? media.title : (privGuard ? `${micLive ? 'MIC' : 'CAM'} · ${pApp}` : (state.focus.running ? `ODAK ${state.focus.label}` : `SYS ${cpuNow}%`));
                     crown.innerHTML = `
                         ${buildNothingGlyphArcSvg(glyphLevel)}
-                        ${privGuard ? '<span class="priv-pulse"></span>' : ''}
+                        ${privGuard ? privDotHtml : ''}
                         <span style="font-size:10.5px;font-weight:700;letter-spacing:0.04em;max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(glyphMain)}</span>
-                        ${privGuard && micLive ? `<button class="pill-btn" style="height:18px;padding:0 6px;font-size:9px;border-color:var(--danger);color:var(--danger);" onclick="event.stopPropagation();send('toggleMicMute')">Sustur</button>` : ''}
+                        ${privGuard && micLive ? buildMicPrivBtn(18, 6, 9) : ''}
                         <span class="drop-time num" style="font-size:10.5px;">${escHtml(state.clock)}</span>
                         ${wtTemp && !privGuard ? `<span style="font-size:10px;opacity:0.75;" class="num">${wtTemp}</span>` : ''}
                     `;
@@ -5245,19 +5272,19 @@ function renderAll() {
                         ? media.title
                         : (privGuard ? `${micLive ? 'Mikrofon' : 'Kamera'} · ${pApp}` : (state.activeWindow?.title || state.activeWindow?.processName || 'Aurora Stüdyo'));
                     const stripSub = privGuard
-                        ? `${micLive ? 'Mikrofon Aktif' : 'Kamera Aktif'}${media && media.isPlaying ? ' · ' + media.title : ''}`
+                        ? `${micLive ? (micBlocked ? 'Mikrofon Engelli' : (micMuted ? 'Mikrofon Kapalı' : 'Mikrofon Aktif')) : 'Kamera Aktif'}${media && media.isPlaying ? ' · ' + media.title : ''}`
                         : ((media && media.isPlaying) ? (media.artist || media.app || 'Çalıyor') : `${state.shortDate || 'Hazır'}${wtTemp ? ' · ' + wtTemp : ''}`);
                     const stripProg = (media && media.isPlaying && mediaPct > 0) ? mediaPct : (focusPct > 0 ? focusPct : 0);
                     crown.innerHTML = `
                         ${(media && media.isPlaying && mediaArtUri)
                             ? `<img class="strip-art" src="${escHtml(mediaArtUri)}"/>`
-                            : `<div class="strip-art">${privGuard ? '<span class="priv-pulse"></span>' : ((media && media.isPlaying) ? SVG.musicSm : SVG.sparkles)}</div>`}
+                            : `<div class="strip-art">${privGuard ? privDotHtml : ((media && media.isPlaying) ? SVG.musicSm : SVG.sparkles)}</div>`}
                         <div class="strip-meta">
-                            <div class="strip-title" style="display:flex;align-items:center;gap:5px;">${privGuard ? '<span class="priv-pulse"></span>' : ''}<span style="overflow:hidden;text-overflow:ellipsis;">${escHtml(stripTitle)}</span></div>
+                            <div class="strip-title" style="display:flex;align-items:center;gap:5px;">${privGuard ? privDotHtml : ''}<span style="overflow:hidden;text-overflow:ellipsis;">${escHtml(stripTitle)}</span></div>
                             <div class="strip-sub">${escHtml(stripSub)}</div>
                         </div>
                         <div class="strip-tools" onclick="event.stopPropagation()">
-                            ${privGuard && micLive ? `<button class="pill-btn" style="height:20px;padding:0 7px;font-size:9.5px;border-color:var(--danger);color:var(--danger);" onclick="event.stopPropagation();send('toggleMicMute')">Sustur</button>` : ''}
+                            ${privGuard && micLive ? buildMicPrivBtn(20, 7, 9.5) : ''}
                             ${(media && media.isPlaying) ? `
                                 <button class="strip-tool-btn" onclick="event.stopPropagation();send('mediaCmd',{cmd:'prev'})" title="Önceki">${SVG.prev}</button>
                                 <button class="strip-tool-btn active" onclick="event.stopPropagation();send('mediaCmd',{cmd:'playpause'})" title="Oynat / Duraklat">${SVG.pause}</button>
@@ -5274,10 +5301,10 @@ function renderAll() {
                 } else {
                     let mainContent = '';
                     if (media && media.isPlaying) {
-                        mainContent = `${privGuard ? '<span class="priv-pulse" title="Mikrofon/Kamera Aktif"></span>' : ''}${mediaArtUri ? `<img src="${escHtml(mediaArtUri)}" style="width:16px;height:16px;border-radius:50%;object-fit:cover;"/>` : '<div class="eq"><span></span><span></span><span></span></div>'}<span style="font-size:11px;font-weight:700;max-width:136px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(media.title)}</span>`;
+                        mainContent = `${privGuard ? privDotHtml : ''}${mediaArtUri ? `<img src="${escHtml(mediaArtUri)}" style="width:16px;height:16px;border-radius:50%;object-fit:cover;"/>` : '<div class="eq"><span></span><span></span><span></span></div>'}<span style="font-size:11px;font-weight:700;max-width:136px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(media.title)}</span>`;
                     } else if (privGuard) {
                         const pApp = (state.privacy.micApps?.[0] || state.privacy.cameraApps?.[0] || 'Aktif');
-                        mainContent = `<span class="priv-pulse"></span><span style="font-size:11px;font-weight:700;">${micLive ? 'Mik' : 'Kamera'} · ${escHtml(pApp)}</span>${micLive ? `<button class="pill-btn" style="height:20px;padding:0 7px;font-size:9.5px;border-color:var(--danger);color:var(--danger);" onclick="event.stopPropagation();send('toggleMicMute')">Sustur</button>` : ''}`;
+                        mainContent = `${privDotHtml}<span style="font-size:11px;font-weight:700;">${micLive ? 'Mik' : 'Kamera'} · ${escHtml(pApp)}</span>${micLive ? buildMicPrivBtn(20, 7, 9.5) : ''}`;
                     } else if (idleMode === 'glance-weather') {
                         mainContent = `<span class="drop-dot"></span><span class="drop-time num">${escHtml(state.clock)}</span>${wtTemp ? `<span class="drop-pill-tag num">${wtTemp}</span>` : ''}`;
                     } else if (idleMode === 'system-pulse') {
@@ -6743,6 +6770,15 @@ function buildControlTab() {
     const monBrights = state.monitorBrightness || [];
     const btDevs = state.btDevices || [];
     const audioOuts = state.audioOutputs || [];
+    const audioIns = Array.isArray(state.audioInputs) ? state.audioInputs : [];
+    const micSupported = Boolean(state.mic?.supported);
+    const micMuted = Boolean(state.mic?.muted);
+    const micVol = Math.max(0, Math.min(100, Math.round(Number(state.mic?.volume ?? 0))));
+    const micName = String(state.mic?.name || 'Mikrofon').trim() || 'Mikrofon';
+    const micBtGuarded = Boolean(state.mic?.btGuarded);
+    const micBlocked = Boolean(state.privacy?.micBlocked);
+    const micLive = Boolean(state.privacy?.mic && !micMuted && !micBlocked);
+    const micApps = (state.privacy?.micApps || []).filter(Boolean).slice(0, 2).join(', ');
     return `
         <div class="bento-grid" style="align-items:start;">
             <div style="display:flex;flex-direction:column;gap:8px;">
@@ -6780,10 +6816,16 @@ function buildControlTab() {
                     <div class="card-title" style="margin-bottom:6px;">
                         <span class="card-title-l">${SVG.vol}<span>Ses & DDC/CI Parlaklık</span></span>
                         <div style="display:flex;align-items:center;gap:5px;">
-                            ${state.mic?.supported ? `
-                                <button class="pill-btn ${state.mic.muted ? 'danger-arm' : ''}" style="height:21px;padding:0 7px;font-size:10px;" onclick="send('toggleMicMute')" title="${escHtml(state.mic.name)}">
-                                    ${state.mic.muted ? SVG.micOff : SVG.mic}<span>${state.mic.muted ? 'Mik Kapalı' : 'Mik Açık'}</span>
-                                </button>` : ''}
+                            ${micBlocked ? `
+                                <button class="pill-btn danger-arm" style="height:21px;padding:0 7px;font-size:10px;" onclick="send('openMicPrivacySettings')" title="Windows Gizlilik ayarları mikrofon erişimini engelliyor · Tıkla: Ayarları Aç">
+                                    ${SVG.micOff}<span>Mik Engelli</span>
+                                </button>` : (micSupported ? `
+                                <button class="pill-btn ${micMuted ? 'danger-arm' : ''}" style="height:21px;padding:0 7px;font-size:10px;display:inline-flex;align-items:center;gap:4px;" onclick="send('toggleMicMute')" title="${escHtml(micName + (micLive && micApps ? ' · Aktif: ' + micApps : '') + (micMuted ? ' · Tıkla: Aç' : ' · Tıkla: Sustur'))}">
+                                    ${micLive ? '<span class="priv-pulse" style="width:6px;height:6px;"></span>' : (micMuted ? SVG.micOff : SVG.mic)}<span>${micMuted ? 'Mik Kapalı' : (micLive ? 'Mik Canlı' : 'Mik Açık')}</span>
+                                </button>` : (micBtGuarded ? `
+                                <button class="pill-btn subtle" style="height:21px;padding:0 7px;font-size:10px;" onclick="send('toggleMicMute')" title="${escHtml(micName + ' · Bluetooth stereo koruması aktif (görüşmede otomatik eşitlenir)')}">
+                                    ${SVG.mic}<span>BT Korumalı</span>
+                                </button>` : ''))}
                             <button class="micro-btn" style="width:21px;height:21px;" onclick="send('refreshMonitorsBrightness')" title="DDC/CI harici monitör parlaklığını yeniden tara">${SVG.refresh}</button>
                         </div>
                     </div>
@@ -6792,6 +6834,12 @@ function buildControlTab() {
                         <input type="range" min="0" max="100" value="${state.audio.volume}" oninput="send('setVolume',{value:+this.value})" />
                         <span class="num" style="width:36px;text-align:right;font-size:11.5px;font-weight:700;">%${state.audio.volume}</span>
                     </div>
+                    ${micSupported && !micBlocked ? `
+                    <div class="slider-row" style="margin-bottom:5px;">
+                        <button class="micro-btn ${micMuted ? 'danger' : ''}" onclick="send('toggleMicMute')" title="${escHtml(micName + (micMuted ? ' · Tıkla: Aç' : ' · Tıkla: Sustur'))}">${micMuted ? SVG.micOff : SVG.mic}</button>
+                        <input type="range" min="0" max="100" value="${micVol}" data-deck-mic-range="1" oninput="if(this.nextElementSibling)this.nextElementSibling.textContent=Number(this.value)===0?'Sessiz':'%'+this.value;send('setMicVolume',{value:+this.value})" />
+                        <span class="num" style="width:36px;text-align:right;font-size:11.5px;font-weight:700;${micMuted ? 'color:var(--danger);' : ''}">${micMuted ? 'Sessiz' : '%' + micVol}</span>
+                    </div>` : ''}
                     ${monBrights.length > 0 ? monBrights.slice(0, 3).map((mb, idx) => `
                     <div class="slider-row" style="margin-bottom:4px;gap:7px;">
                         <span class="micro-btn" title="${escHtml(mb.name)} (${mb.isInternal ? 'Dahili WMI' : 'Harici DDC/CI'})">${SVG.sun}</span>
@@ -6810,6 +6858,13 @@ function buildControlTab() {
                         <select class="aurora-select" style="height:26px;font-size:10.5px;padding:0 24px 0 9px;" onchange="selectAudioOutputIdx(Number(this.value))" title="Varsayılan ses çıkış cihazı">
                             ${audioOuts.map((ep, idx) => `<option value="${idx}" ${ep.isDefault ? 'selected' : ''}>${escHtml(ep.fullName || ep.name)}</option>`).join('')}
                         </select>
+                    </div>` : ''}
+                    ${audioIns.length > 1 && !micBlocked ? `
+                    <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:6px;">
+                        <span style="font-size:10px;font-weight:700;color:var(--text-2);white-space:nowrap;">Giriş</span>
+                        ${audioIns.slice(0, 4).map(ep => `
+                            <button class="pill-btn ${ep.isDefault ? 'accent' : 'subtle'}" style="height:21px;padding:0 8px;font-size:10px;max-width:140px;overflow:hidden;" data-in-id="${escHtml(ep.id)}" onclick="send('setAudioInputDevice',{id:this.dataset.inId})" title="${escHtml(ep.name)}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(ep.name)}</span></button>
+                        `).join('')}
                     </div>` : ''}
                     ${btDevs.length > 0 ? `
                     <div class="bt-batt-strip">

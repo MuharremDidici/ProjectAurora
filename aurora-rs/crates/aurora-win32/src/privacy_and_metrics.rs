@@ -1,9 +1,13 @@
 use std::collections::{HashMap, HashSet};
+use std::thread::{self, JoinHandle};
 use std::time::Instant;
 use aurora_core::{BackgroundTrayApp, KeyboardLayoutInfo, PrivacySnapshot, SystemMetricsSnapshot, TopProcessInfo};
 use base64::Engine;
+use crossbeam_channel::{Sender, TrySendError};
 use windows::core::{GUID, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, NO_ERROR, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Foundation::{
+    CloseHandle, FILETIME, HANDLE, HWND, LPARAM, NO_ERROR, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
+};
 use windows::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, IF_TYPE_TUNNEL, MIB_IF_TABLE2,
 };
@@ -18,14 +22,16 @@ use windows::Win32::System::Power::{
 };
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
-    REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE,
+    RegCloseKey, RegEnumKeyExW, RegNotifyChangeKeyValue, RegOpenKeyExW, RegQueryValueExW, HKEY,
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_READ, REG_BINARY, REG_DWORD,
+    REG_EXPAND_SZ, REG_NOTIFY_CHANGE_LAST_SET, REG_NOTIFY_CHANGE_NAME, REG_SZ, REG_VALUE_TYPE,
 };
 use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::{
-    GetSystemTimes, OpenProcess, TerminateProcess, WaitForSingleObject,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    CreateEventW, GetSystemTimes, OpenProcess, ResetEvent, SetEvent, TerminateProcess,
+    WaitForMultipleObjects, WaitForSingleObject, INFINITE, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ActivateKeyboardLayout, GetKeyboardLayout, GetKeyboardLayoutList, HKL, KLF_SETFORPROCESS,
@@ -74,16 +80,302 @@ pub fn snapshot_running_process_names() -> HashSet<String> {
     set
 }
 
-/// Zero-UAC Camera & Microphone Privacy LED detector with ghost-crash guard.
+const MIC_CONSENT_SUBKEY: &str =
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
+const CAM_CONSENT_SUBKEY: &str =
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam";
+const PRIVACY_BURST_DEBOUNCE_MS: u32 = 60;
+const PRIVACY_ACTIVE_GHOST_GUARD_MS: u32 = 8_000;
+
+/// Returns `true` when a CapabilityAccessManager `Value` string denies access (case-insensitive `"Deny"`).
+pub(crate) fn is_consent_value_denied(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim().eq_ignore_ascii_case("Deny"))
+}
+
+/// Returns `INFINITE` when idle (0.000% CPU) or `8000ms` while mic/camera is active (ghost-crash guard).
+pub(crate) fn privacy_wait_timeout_ms(snap: &PrivacySnapshot) -> u32 {
+    if snap.mic_active || snap.camera_active {
+        PRIVACY_ACTIVE_GHOST_GUARD_MS
+    } else {
+        INFINITE
+    }
+}
+
+fn read_consent_value_denied(root: HKEY, subkey: &str) -> bool {
+    let path_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut h_cap = HKEY::default();
+        if RegOpenKeyExW(root, PCWSTR(path_w.as_ptr()), 0, KEY_READ, &mut h_cap).is_err() {
+            return false;
+        }
+        let val = read_reg_string_value(h_cap, "Value");
+        let _ = RegCloseKey(h_cap);
+        is_consent_value_denied(val.as_deref())
+    }
+}
+
+/// Zero-UAC Camera & Microphone Privacy LED detector with ghost-crash guard and privacy-block detection.
 pub fn query_privacy_snapshot() -> PrivacySnapshot {
     let mut cached_procs: Option<HashSet<String>> = None;
     let cam_apps = read_consent_capability("webcam", &mut cached_procs);
     let mic_apps = read_consent_capability("microphone", &mut cached_procs);
+    let mic_privacy_blocked = read_consent_value_denied(HKEY_CURRENT_USER, MIC_CONSENT_SUBKEY)
+        || read_consent_value_denied(HKEY_LOCAL_MACHINE, MIC_CONSENT_SUBKEY);
     PrivacySnapshot {
         camera_active: !cam_apps.is_empty(),
         mic_active: !mic_apps.is_empty(),
+        mic_privacy_blocked,
         camera_apps: cam_apps,
         mic_apps,
+    }
+}
+
+struct WatchedConsentKey {
+    subkey: &'static str,
+    hkey: Option<HKEY>,
+    event: HANDLE,
+    armed: bool,
+}
+
+impl WatchedConsentKey {
+    fn new(subkey: &'static str) -> Option<Self> {
+        let event = unsafe { CreateEventW(None, false, false, None).ok()? };
+        Some(Self {
+            subkey,
+            hkey: None,
+            event,
+            armed: false,
+        })
+    }
+
+    fn ensure_armed(&mut self) -> bool {
+        if self.armed && self.hkey.is_some() {
+            return true;
+        }
+        if self.hkey.is_none() {
+            let path_w: Vec<u16> = self.subkey.encode_utf16().chain(std::iter::once(0)).collect();
+            let mut h = HKEY::default();
+            let opened = unsafe {
+                RegOpenKeyExW(
+                    HKEY_CURRENT_USER,
+                    PCWSTR(path_w.as_ptr()),
+                    0,
+                    KEY_NOTIFY,
+                    &mut h,
+                )
+            };
+            if opened.is_err() {
+                return false;
+            }
+            self.hkey = Some(h);
+        }
+        let Some(hkey) = self.hkey else {
+            return false;
+        };
+        unsafe {
+            let _ = ResetEvent(self.event);
+            let res = RegNotifyChangeKeyValue(
+                hkey,
+                true,
+                REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET,
+                self.event,
+                true,
+            );
+            if res.is_ok() {
+                self.armed = true;
+                true
+            } else {
+                let _ = RegCloseKey(hkey);
+                self.hkey = None;
+                self.armed = false;
+                false
+            }
+        }
+    }
+
+    fn close_key(&mut self) {
+        if let Some(hkey) = self.hkey.take() {
+            unsafe {
+                let _ = RegCloseKey(hkey);
+            }
+        }
+        self.armed = false;
+    }
+}
+
+impl Drop for WatchedConsentKey {
+    fn drop(&mut self) {
+        self.close_key();
+        if !self.event.is_invalid() {
+            unsafe {
+                let _ = CloseHandle(self.event);
+            }
+        }
+    }
+}
+
+/// Zero-idle-CPU event-driven watcher for Windows CapabilityAccessManager `microphone` and `webcam`
+/// registry trees using `RegNotifyChangeKeyValue` + `WaitForMultipleObjects`.
+pub struct PrivacyWatcher {
+    stop_event: Option<isize>,
+    join: Option<JoinHandle<()>>,
+}
+
+impl Default for PrivacyWatcher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PrivacyWatcher {
+    pub fn new() -> Self {
+        Self {
+            stop_event: None,
+            join: None,
+        }
+    }
+
+    pub fn start(&mut self, tx: Sender<PrivacySnapshot>, wake_hwnd: isize) -> bool {
+        self.stop();
+        let stop_handle = match unsafe { CreateEventW(None, true, false, None) } {
+            Ok(h) => h,
+            Err(_) => return false,
+        };
+        let stop_raw = stop_handle.0 as isize;
+        let (ready_tx, ready_rx) = crossbeam_channel::bounded::<()>(1);
+        let spawned = thread::Builder::new()
+            .name("aurora-privacy-watcher".into())
+            .spawn(move || {
+                run_privacy_watcher_loop(stop_raw, tx, wake_hwnd, ready_tx);
+            });
+        match spawned {
+            Ok(jh) => {
+                self.stop_event = Some(stop_raw);
+                self.join = Some(jh);
+                let _ = ready_rx.recv();
+                true
+            }
+            Err(_) => {
+                unsafe {
+                    let _ = CloseHandle(stop_handle);
+                }
+                false
+            }
+        }
+    }
+
+    pub fn stop(&mut self) {
+        if let Some(raw) = self.stop_event {
+            unsafe {
+                let _ = SetEvent(HANDLE(raw as *mut _));
+            }
+        }
+        if let Some(jh) = self.join.take() {
+            let _ = jh.join();
+        }
+        if let Some(raw) = self.stop_event.take() {
+            unsafe {
+                let _ = CloseHandle(HANDLE(raw as *mut _));
+            }
+        }
+    }
+}
+
+impl Drop for PrivacyWatcher {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn run_privacy_watcher_loop(
+    stop_raw: isize,
+    tx: Sender<PrivacySnapshot>,
+    wake_hwnd: isize,
+    ready_tx: Sender<()>,
+) {
+    let stop_event = HANDLE(stop_raw as *mut _);
+    let mut keys: Vec<WatchedConsentKey> = [MIC_CONSENT_SUBKEY, CAM_CONSENT_SUBKEY]
+        .into_iter()
+        .filter_map(WatchedConsentKey::new)
+        .collect();
+
+    for key in &mut keys {
+        let _ = key.ensure_armed();
+    }
+
+    let mut last_snap = query_privacy_snapshot();
+    match tx.try_send(last_snap.clone()) {
+        Ok(()) => crate::hardware_osd::post_wake_ui(wake_hwnd),
+        Err(TrySendError::Full(_)) => {}
+        Err(TrySendError::Disconnected(_)) => {
+            let _ = ready_tx.send(());
+            return;
+        }
+    }
+    let _ = ready_tx.send(());
+
+    let mut handles: Vec<HANDLE> = Vec::with_capacity(1 + keys.len());
+    let mut key_indices: Vec<usize> = Vec::with_capacity(keys.len());
+
+    loop {
+        handles.clear();
+        key_indices.clear();
+        handles.push(stop_event);
+        for (idx, key) in keys.iter_mut().enumerate() {
+            if key.armed && key.hkey.is_some() {
+                handles.push(key.event);
+                key_indices.push(idx);
+            }
+        }
+
+        let timeout_ms = privacy_wait_timeout_ms(&last_snap);
+        let wait_res = unsafe { WaitForMultipleObjects(&handles, false, timeout_ms) };
+        if wait_res == WAIT_OBJECT_0 {
+            break;
+        }
+
+        let wait_code = wait_res.0;
+        let stop_base = WAIT_OBJECT_0.0;
+        if wait_res == WAIT_TIMEOUT {
+            // Active-state ghost-crash guard wake: re-query without tearing down armed watchers.
+        } else if wait_code > stop_base && (wait_code - stop_base) < handles.len() as u32 {
+            let triggered_slot = (wait_code - stop_base - 1) as usize;
+            keys[key_indices[triggered_slot]].armed = false;
+
+            // Coalesce bursty registry updates; abort immediately if stop() fires.
+            if unsafe { WaitForSingleObject(stop_event, PRIVACY_BURST_DEBOUNCE_MS) }
+                == WAIT_OBJECT_0
+            {
+                break;
+            }
+
+            // Consume any sibling key event that also fired during the debounce window.
+            for &ki in &key_indices {
+                if keys[ki].armed
+                    && unsafe { WaitForSingleObject(keys[ki].event, 0) } == WAIT_OBJECT_0
+                {
+                    keys[ki].armed = false;
+                }
+            }
+
+            // Re-arm before querying so updates racing with query_privacy_snapshot() are never lost.
+            for key in &mut keys {
+                let _ = key.ensure_armed();
+            }
+        } else {
+            // WAIT_FAILED or WAIT_ABANDONED: exit cleanly instead of busy-looping.
+            break;
+        }
+
+        let snap = query_privacy_snapshot();
+        if snap != last_snap {
+            last_snap = snap.clone();
+            match tx.try_send(snap) {
+                Ok(()) => crate::hardware_osd::post_wake_ui(wake_hwnd),
+                Err(TrySendError::Full(_)) => {}
+                Err(TrySendError::Disconnected(_)) => break,
+            }
+        }
     }
 }
 
@@ -1665,5 +1957,48 @@ mod tests {
         assert!(b64.starts_with("iVBORw0KGgo"));
         assert!(encode_png_snapshot_b64(b"GIF89a......").is_none());
         assert!(encode_png_snapshot_b64(PNG_MAGIC).is_none());
+    }
+
+    #[test]
+    fn consent_value_denied_and_privacy_timeout_logic() {
+        assert!(is_consent_value_denied(Some("Deny")));
+        assert!(is_consent_value_denied(Some("deny")));
+        assert!(is_consent_value_denied(Some("  DENY  ")));
+        assert!(!is_consent_value_denied(Some("Allow")));
+        assert!(!is_consent_value_denied(Some("")));
+        assert!(!is_consent_value_denied(None));
+
+        let idle = PrivacySnapshot::default();
+        assert_eq!(privacy_wait_timeout_ms(&idle), INFINITE);
+        let mic_on = PrivacySnapshot {
+            mic_active: true,
+            ..Default::default()
+        };
+        assert_eq!(privacy_wait_timeout_ms(&mic_on), 8_000);
+        let cam_on = PrivacySnapshot {
+            camera_active: true,
+            ..Default::default()
+        };
+        assert_eq!(privacy_wait_timeout_ms(&cam_on), 8_000);
+    }
+
+    #[test]
+    fn privacy_watcher_starts_emits_initial_snapshot_and_stops_cleanly() {
+        let (tx, rx) = crossbeam_channel::bounded(8);
+        let mut watcher = PrivacyWatcher::new();
+        assert!(watcher.start(tx, 0), "PrivacyWatcher must start cleanly");
+        let initial = rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("PrivacyWatcher must emit initial snapshot");
+        let direct = query_privacy_snapshot();
+        assert_eq!(initial.mic_privacy_blocked, direct.mic_privacy_blocked);
+        let stop_started = Instant::now();
+        watcher.stop();
+        assert!(
+            stop_started.elapsed() < std::time::Duration::from_secs(2),
+            "PrivacyWatcher::stop must return promptly without hanging"
+        );
+        // Repeated stop() and Drop must be idempotent and never hang
+        watcher.stop();
     }
 }

@@ -3424,6 +3424,12 @@ body.edge-right #omnibar {
     cursor: pointer; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .qc-out-chip.active { background: var(--accent-soft); border-color: var(--accent-ring); color: var(--accent-1); }
+.qc-mic-block { display: flex; flex-direction: column; gap: 5px; padding-top: 6px; border-top: 1px solid var(--border-subtle); }
+.qc-mic-hdr { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.qc-mic-title { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 10.5px; font-weight: 700; color: var(--text-2); }
+.qc-mic-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 195px; }
+.qc-mic-live { flex-shrink: 0; font-size: 9.5px; font-weight: 700; color: #FB7185; background: rgba(251, 113, 133, 0.14); border: 1px solid rgba(251, 113, 133, 0.35); border-radius: 99px; padding: 1px 6px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qc-mic-note { font-size: 10px; color: var(--text-2); line-height: 1.3; }
 
 .qc-media {
     display: flex; align-items: center; gap: 9px;
@@ -4655,7 +4661,9 @@ body.mode-light .dw-slider-rail { background: rgba(15, 23, 42, 0.18); }
 }
 .dw-mic-led.live { background: #FB7185; box-shadow: 0 0 9px #FB7185; }
 .dw-mic-led.muted { background: var(--text-2); box-shadow: none; opacity: 0.55; }
+.dw-mic-led.off { display: none; }
 .dw-pill.mic-muted { border-color: rgba(251, 113, 133, 0.45); color: var(--danger); }
+.dw-pill.mic-subtle { opacity: 0.78; }
 .dw-pill.privacy-live { border-color: rgba(251, 113, 133, 0.55); background: rgba(251, 113, 133, 0.14); }
 
 .dw-desk-wrap { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px !important; }
@@ -9270,6 +9278,86 @@ function patchDockMediaTimelineDom(posSecs, durSecs, pctStr) {
     });
 }
 
+function getMicPrivacyView() {
+    const micSupported = Boolean(state?.mic?.supported);
+    const micMuted = Boolean(state?.mic?.muted);
+    const micVol = Math.max(0, Math.min(100, Math.round(Number(state?.mic?.volume ?? 0))));
+    const micName = String(state?.mic?.name || 'Mikrofon').trim() || 'Mikrofon';
+    const btGuarded = Boolean(state?.mic?.btGuarded);
+    const micBlocked = Boolean(state?.privacy?.micBlocked);
+    const camLive = Boolean(state?.privacy?.camera);
+    const micLive = Boolean(state?.privacy?.mic);
+    const liveApps = [...(state?.privacy?.cameraApps || []), ...(state?.privacy?.micApps || [])]
+        .filter(Boolean)
+        .slice(0, 2)
+        .join(', ');
+
+    if (micBlocked) {
+        return {
+            modeKey: 'blocked',
+            stateCls: 'mic-muted',
+            ledCls: 'muted',
+            iconKey: 'micOff',
+            lbl: 'Engelli',
+            action: 'privacy',
+            title: `Mikrofon erişimi Windows Gizlilik ayarlarında engelli${liveApps ? ' · Uygulama: ' + liveApps : ''} · Tıkla: Gizlilik Ayarları`
+        };
+    }
+    if (!micSupported && btGuarded) {
+        return {
+            modeKey: 'bt-guarded',
+            stateCls: 'mic-subtle',
+            ledCls: 'off',
+            iconKey: 'mic',
+            lbl: 'BT',
+            action: 'toggle',
+            title: `Bluetooth stereo (A2DP) koruması aktif · ${micName} · Görüşme sırasında otomatik eşitlenir · Tıkla: Dene`
+        };
+    }
+    if (!micSupported && !btGuarded) {
+        return {
+            modeKey: 'unavailable',
+            stateCls: 'dw-disabled',
+            ledCls: 'off',
+            iconKey: 'micOff',
+            lbl: 'Yok',
+            action: '',
+            title: 'Aktif mikrofon bulunamadı'
+        };
+    }
+    if (micMuted) {
+        return {
+            modeKey: 'muted',
+            stateCls: 'mic-muted',
+            ledCls: 'muted',
+            iconKey: 'micOff',
+            lbl: 'Kapalı',
+            action: 'toggle',
+            title: `Mikrofon Kapalı · ${micName}${liveApps ? ' · Aktif: ' + liveApps : ''} · Tıkla: Aç`
+        };
+    }
+    if (camLive || micLive) {
+        return {
+            modeKey: (camLive && !micLive) ? 'cam-live' : 'live',
+            stateCls: 'privacy-live',
+            ledCls: 'live',
+            iconKey: 'mic',
+            lbl: (camLive && !micLive) ? 'Kamera' : 'Canlı',
+            action: 'toggle',
+            title: `${micName} (%${micVol})${liveApps ? ' · Aktif: ' + liveApps : ''} · Tıkla: Sustur`
+        };
+    }
+    return {
+        modeKey: 'idle',
+        stateCls: '',
+        ledCls: 'off',
+        iconKey: 'mic',
+        lbl: 'Mik',
+        action: 'toggle',
+        title: `Mikrofon Açık · ${micName} (%${micVol}) · Tıkla: Sustur`
+    };
+}
+
 function patchDockWidgetInPlace(el, w) {
     if (!el || !w || !state) return false;
     const v = w.variant || 'default';
@@ -9408,6 +9496,29 @@ function patchDockWidgetInPlace(el, w) {
         }
         return true;
     }
+    if (w.kind === 'mic-privacy') {
+        if (!el.dataset.micMode) return false;
+        const ledEl = el.querySelector('.dw-mic-led');
+        const icEl = el.querySelector('.dw-mic-ic');
+        if (!ledEl || !icEl) return false;
+        const view = getMicPrivacyView();
+        const lblEl = el.querySelector('.dw-mic-lbl');
+        if (v !== 'icon' && (!lblEl || lblEl.textContent !== view.lbl)) return false;
+        el.classList.toggle('mic-muted', view.stateCls === 'mic-muted');
+        el.classList.toggle('mic-subtle', view.stateCls === 'mic-subtle');
+        el.classList.toggle('privacy-live', view.stateCls === 'privacy-live');
+        el.classList.toggle('dw-disabled', view.stateCls === 'dw-disabled');
+        if (el.title !== view.title) el.title = view.title;
+        if (el.dataset.micMode !== view.modeKey) el.dataset.micMode = view.modeKey;
+        if (el.dataset.micAction !== view.action) el.dataset.micAction = view.action;
+        const wantLedCls = `dw-mic-led ${view.ledCls}`;
+        if (ledEl.className !== wantLedCls) ledEl.className = wantLedCls;
+        if (el.dataset.micIcon !== view.iconKey) {
+            el.dataset.micIcon = view.iconKey;
+            icEl.innerHTML = view.iconKey === 'micOff' ? SVG.micOff : SVG.mic;
+        }
+        return true;
+    }
     return false;
 }
 
@@ -9488,18 +9599,15 @@ function renderDockMicroWidgetHtml(w, zoneId, zoneIdx) {
         `;
     }
     if (w.kind === 'mic-privacy') {
-        const micMuted = Boolean(state.mic?.muted);
-        const camLive = Boolean(state.privacy?.camera);
-        const micLive = Boolean(state.privacy?.mic);
-        const liveApps = [...(state.privacy?.cameraApps || []), ...(state.privacy?.micApps || [])].slice(0, 2).join(', ');
-        const stateCls = micMuted ? 'mic-muted' : ((camLive || micLive) ? 'privacy-live' : '');
-        const ledCls = micMuted ? 'muted' : ((camLive || micLive) ? 'live' : '');
-        const lbl = micMuted ? 'Kapalı' : (camLive ? 'Kamera' : (micLive ? 'Canlı' : 'Mik'));
+        const view = getMicPrivacyView();
         return `
-            <button class="${baseCls} ${stateCls}" ${dwAttrs} onclick="${guardClick}send('toggleMicMute')" title="Mikrofon ${micMuted ? 'Kapalı' : 'Açık'}${liveApps ? ' · Aktif: ' + escHtml(liveApps) : ''} · Tıkla: Sustur/Aç">
-                <span class="dw-mic-led ${ledCls}"></span>
-                <span style="display:inline-flex;">${micMuted ? SVG.micOff : SVG.mic}</span>
-                ${v === 'icon' ? '' : `<span>${lbl}</span>`}
+            <button class="${baseCls} ${view.stateCls}" ${dwAttrs}
+                    data-mic-mode="${view.modeKey}" data-mic-icon="${view.iconKey}" data-mic-action="${view.action}"
+                    onclick="${guardClick}if(this.dataset.micAction==='privacy')send('openMicPrivacySettings');else if(this.dataset.micAction==='toggle')send('toggleMicMute');"
+                    title="${escHtml(view.title)}">
+                <span class="dw-mic-led ${view.ledCls}"></span>
+                <span class="dw-mic-ic" style="display:inline-flex;">${view.iconKey === 'micOff' ? SVG.micOff : SVG.mic}</span>
+                ${v === 'icon' ? '' : `<span class="dw-mic-lbl">${escHtml(view.lbl)}</span>`}
             </button>
         `;
     }
@@ -10060,10 +10168,18 @@ function renderQuickWheelPop() {
     if (!el || !state || !quickWheelOpen) return;
     positionDockPopover(el, { width: 232, height: 232, anchorX: quickWheelX, gap: 10 });
     const muted = Boolean(state.audio?.muted);
+    const micSupported = Boolean(state.mic?.supported);
     const micMuted = Boolean(state.mic?.muted);
+    const micBtGuarded = Boolean(state.mic?.btGuarded);
+    const micBlocked = Boolean(state.privacy?.micBlocked);
+    const micItem = micBlocked
+        ? { deg: 60, label: 'Mik Engelli', ic: SVG.micOff, on: true, act: "send('openMicPrivacySettings')" }
+        : (!micSupported && !micBtGuarded
+            ? { deg: 60, label: 'Mik Yok', ic: SVG.micOff, on: false, act: "send('toggleMicMute')" }
+            : { deg: 60, label: micMuted ? 'Mik Aç' : (micBtGuarded && !micSupported ? 'Mik BT' : 'Mik Kapat'), ic: micMuted ? SVG.micOff : SVG.mic, on: micMuted, act: "send('toggleMicMute')" });
     const items = [
         { deg: 0,   label: muted ? 'Sesi Aç' : 'Sessiz', ic: muted ? SVG.mute : SVG.vol, on: muted, act: "send('toggleMute')" },
-        { deg: 60,  label: micMuted ? 'Mik Aç' : 'Mik Kapat', ic: micMuted ? SVG.micOff : SVG.mic, on: micMuted, act: "send('toggleMicMute')" },
+        micItem,
         { deg: 120, label: 'Medya', ic: state.media?.isPlaying ? SVG.pause : SVG.play, on: Boolean(state.media?.isPlaying), act: "send('mediaCmd',{cmd:'play_pause'})" },
         { deg: 180, label: 'Masaüstü', ic: SVG.desktop, on: false, act: "send('showDesktop')" },
         { deg: 240, label: '50/50 Diz', ic: SVG.pair, on: false, act: "send('applyWindowLayout',{preset:'split'})" },
@@ -10480,6 +10596,16 @@ function renderQuickControlsPop() {
     const vol = state.audio?.volume ?? 50;
     const muted = Boolean(state.audio?.muted);
     const outs = state.audioOutputs || [];
+    const inputs = Array.isArray(state.audioInputs) ? state.audioInputs : [];
+    const micSupported = Boolean(state.mic?.supported);
+    const micMuted = Boolean(state.mic?.muted);
+    const micVol = Math.max(0, Math.min(100, Math.round(Number(state.mic?.volume ?? 0))));
+    const micName = String(state.mic?.name || 'Mikrofon').trim() || 'Mikrofon';
+    const micBtGuarded = Boolean(state.mic?.btGuarded);
+    const micBlocked = Boolean(state.privacy?.micBlocked);
+    const micLive = Boolean(state.privacy?.mic);
+    const micApps = (state.privacy?.micApps || []).filter(Boolean).slice(0, 2).join(', ');
+    const showMicSection = micSupported || micBlocked || micBtGuarded;
     const rawSessions = Array.isArray(state.audioSessions) ? state.audioSessions : [];
     const sessions = rawSessions.length > 0
         ? rawSessions
@@ -10501,6 +10627,16 @@ function renderQuickControlsPop() {
         if (masterInp && masterInp !== activeRange) masterInp.value = String(vol);
         const masterVal = el.querySelector('[data-qc-val="master"]');
         if (masterVal) masterVal.textContent = muted ? 'Sessiz' : `${vol}%`;
+        const micInp = el.querySelector('input[data-qc-range="mic"]');
+        if (micInp && micInp !== activeRange) micInp.value = String(micVol);
+        const micValEl = el.querySelector('[data-qc-val="mic"]');
+        if (micValEl && micInp !== activeRange) micValEl.textContent = micMuted ? 'Sessiz' : `${micVol}%`;
+        const micBtn = el.querySelector('[data-qc-mic-btn]');
+        if (micBtn) {
+            micBtn.classList.toggle('danger', micMuted || micBlocked);
+            micBtn.innerHTML = (micMuted || micBlocked) ? SVG.micOff : SVG.mic;
+            micBtn.title = micBlocked ? 'Windows Mikrofon Gizlilik Ayarlarını Aç' : (micMuted ? 'Mikrofonu Aç' : 'Mikrofonu Sustur');
+        }
         mons.slice(0, 2).forEach(m => {
             const rKey = `mon:${m.id}`;
             el.querySelectorAll('input[data-qc-range]').forEach(inp => {
@@ -10591,6 +10727,43 @@ function renderQuickControlsPop() {
                     `).join('')}
                 </div>
             ` : ''}
+            ${showMicSection ? `
+                <div class="qc-mic-block">
+                    <div class="qc-mic-hdr">
+                        <span class="qc-mic-title" title="${escHtml(micName)}">
+                            ${micLive && !micMuted && !micBlocked ? '<span class="dw-mic-led live"></span>' : ''}
+                            <span class="qc-mic-name">${escHtml(micName)}</span>
+                            ${micLive && !micMuted && !micBlocked ? `<span class="qc-mic-live">${micApps ? escHtml(micApps) : 'Canlı'}</span>` : ''}
+                        </span>
+                        ${micBlocked
+                            ? `<button class="dwp-mini" style="color:var(--danger);border-color:var(--danger);" onclick="send('openMicPrivacySettings')">Gizlilik Ayarları</button>`
+                            : (micBtGuarded && !micSupported
+                                ? `<button class="dwp-mini" onclick="send('toggleMicMute')" title="Bluetooth A2DP stereo koruması aktif · Görüşmede otomatik eşitlenir">BT Korumalı</button>`
+                                : '')}
+                    </div>
+                    ${micSupported && !micBlocked ? `
+                        <div class="qc-srow">
+                            <button class="micro-btn ${micMuted ? 'danger' : ''}" data-qc-mic-btn="1" onclick="send('toggleMicMute')" title="${micMuted ? 'Mikrofonu Aç' : 'Mikrofonu Sustur'}">${micMuted ? SVG.micOff : SVG.mic}</button>
+                            <input type="range" min="0" max="100" value="${micVol}" data-qc-range="mic"
+                                   onpointerdown="window.__qcSliderDragging=true;"
+                                   onpointerup="window.__qcSliderDragging=false;"
+                                   oninput="const v=Number(this.value);const s=this.nextElementSibling;if(s)s.textContent=v===0?'Sessiz':v+'%';send('setMicVolume',{value:v})"/>
+                            <span class="qc-val num" data-qc-val="mic">${micMuted ? 'Sessiz' : micVol + '%'}</span>
+                        </div>
+                    ` : (micBlocked ? `
+                        <div class="qc-mic-note">Windows Gizlilik ayarları mikrofon erişimini engelliyor.</div>
+                    ` : `
+                        <div class="qc-mic-note">Stereo ses için Bluetooth HFP kapalı. Görüşme başladığında otomatik eşitlenir.</div>
+                    `)}
+                    ${inputs.length > 1 && !micBlocked ? `
+                        <div class="qc-out-chips">
+                            ${inputs.slice(0, 4).map(inp => `
+                                <button class="qc-out-chip ${inp.isDefault ? 'active' : ''}" data-in-id="${escHtml(inp.id)}" onclick="send('setAudioInputDevice',{id:this.dataset.inId})" title="${escHtml(inp.name)}">${escHtml(inp.name)}</button>
+                            `).join('')}
+                        </div>
+                    ` : ''}
+                </div>
+            ` : ''}
             ${mons.slice(0, 2).map(m => `
                 <div class="qc-srow">
                     <span class="micro-btn" style="cursor:default;" title="${escHtml(m.name)}">${SVG.sun}</span>
@@ -10607,7 +10780,6 @@ function renderQuickControlsPop() {
             <div class="qc-mixer-box">
                 <div class="qc-mixer-hdr">
                     <span>Uygulama Ses Mikseri (${sessions.length})</span>
-                    ${state.mic?.supported ? `<button class="dwp-mini" style="${state.mic.muted ? 'color:var(--danger);border-color:var(--danger);' : ''}" onclick="send('toggleMicMute')">${state.mic.muted ? 'Mik Kapalı' : 'Mik Açık'}</button>` : ''}
                 </div>
                 <div class="qc-mixer-list">
                 ${sessions.slice(0, 8).map(s => `

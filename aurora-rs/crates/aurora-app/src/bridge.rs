@@ -63,7 +63,7 @@ pub enum BgCommand {
     LoadWidgetPhoto { widget_id: String, path: String },
     ReadFolderStack { monitor_id: String, path: String },
     RefreshSlowHardware,
-    RefreshAudioSnapshot { include_sessions: bool },
+    RefreshAudioSnapshot { include_sessions: bool, allow_bt_hfp_mic: bool },
     SetMonitorBrightness { id: String, pct: u8 },
     RefreshWeather { city: String, lat: f64, lon: f64 },
     SearchWeatherCity { query: String },
@@ -1151,6 +1151,42 @@ impl RuntimeState {
             .collect()
     }
 
+    fn build_audio_inputs_dto(&self) -> Vec<Value> {
+        self.audio
+            .inputs
+            .iter()
+            .take(6)
+            .map(|i| {
+                let short: String = if i.name.chars().count() > 26 {
+                    format!("{}…", i.name.chars().take(25).collect::<String>())
+                } else {
+                    i.name.clone()
+                };
+                json!({
+                    "id": i.id,
+                    "name": short,
+                    "fullName": i.name,
+                    "isDefault": i.is_default,
+                })
+            })
+            .collect()
+    }
+
+    fn build_mic_dto(&self) -> Value {
+        json!({
+            "supported": self.audio.mic_supported,
+            "muted": self.audio.is_mic_muted,
+            "volume": self.audio.mic_volume_percent,
+            "name": if self.audio.default_input_name.is_empty() {
+                "Mikrofon"
+            } else {
+                self.audio.default_input_name.as_str()
+            },
+            "deviceId": self.audio.default_input_id,
+            "btGuarded": self.audio.mic_bt_hfp_guarded,
+        })
+    }
+
     fn build_audio_sessions_dto(&self) -> Vec<Value> {
         self.audio
             .app_sessions
@@ -1590,6 +1626,7 @@ impl RuntimeState {
                 "mic": self.privacy.mic_active,
                 "cameraApps": self.privacy.camera_apps,
                 "micApps": self.privacy.mic_apps,
+                "micBlocked": self.privacy.mic_privacy_blocked,
             },
             "virtualDesktop": {
                 "index": self.virtual_desktop_index,
@@ -1642,11 +1679,9 @@ impl RuntimeState {
                 "device": self.audio.default_output_name,
             },
             "audioOutputs": self.build_audio_outputs_dto(),
+            "audioInputs": self.build_audio_inputs_dto(),
             "audioSessions": self.build_audio_sessions_dto(),
-            "mic": {
-                "supported": self.audio.mic_supported,
-                "muted": self.audio.is_mic_muted,
-            },
+            "mic": self.build_mic_dto(),
             "wifi": {
                 "on": self.wifi_enabled,
                 "status": if self.wifi_enabled { "Bağlı" } else { "Kapalı" },
@@ -1978,25 +2013,8 @@ impl RuntimeState {
             })
             .collect();
 
-        let audio_outputs: Vec<Value> = self
-            .audio
-            .outputs
-            .iter()
-            .take(6)
-            .map(|o| {
-                let short: String = if o.name.chars().count() > 26 {
-                    format!("{}…", o.name.chars().take(25).collect::<String>())
-                } else {
-                    o.name.clone()
-                };
-                json!({
-                    "id": o.id,
-                    "name": short,
-                    "fullName": o.name,
-                    "isDefault": o.is_default,
-                })
-            })
-            .collect();
+        let audio_outputs = self.build_audio_outputs_dto();
+        let audio_inputs = self.build_audio_inputs_dto();
 
         let audio_sessions = self.build_audio_sessions_dto();
 
@@ -2161,6 +2179,7 @@ impl RuntimeState {
                 "mic": self.privacy.mic_active,
                 "cameraApps": self.privacy.camera_apps,
                 "micApps": self.privacy.mic_apps,
+                "micBlocked": self.privacy.mic_privacy_blocked,
             },
             "qrShare": qr_dto,
             "gifRec": {
@@ -2190,11 +2209,8 @@ impl RuntimeState {
                 "device": self.audio.default_output_name,
             },
             "audioOutputs": audio_outputs,
-            "mic": {
-                "supported": self.audio.mic_supported,
-                "muted": self.audio.is_mic_muted,
-                "name": "Mikrofon",
-            },
+            "audioInputs": audio_inputs,
+            "mic": self.build_mic_dto(),
             "perAppRoutingSupported": self.audio.per_app_routing_supported,
             "audioSessions": audio_sessions,
             "brightness": {
@@ -2573,7 +2589,10 @@ pub fn handle_bridge_action(
                     env.state.dock_popover_opened_at_ms = env.now_ms;
                     let _ = env
                         .bg_tx
-                        .try_send(BgCommand::RefreshAudioSnapshot { include_sessions: true });
+                        .try_send(BgCommand::RefreshAudioSnapshot {
+                            include_sessions: true,
+                            allow_bt_hfp_mic: env.state.privacy.mic_active,
+                        });
                 }
                 env.state
                     .dock_popover_open_mons
@@ -2598,7 +2617,10 @@ pub fn handle_bridge_action(
             if open && !was_open {
                 let _ = env
                     .bg_tx
-                    .try_send(BgCommand::RefreshAudioSnapshot { include_sessions: true });
+                    .try_send(BgCommand::RefreshAudioSnapshot {
+                        include_sessions: true,
+                        allow_bt_hfp_mic: env.state.privacy.mic_active,
+                    });
                 *env.needs_state_push = true;
             }
         }
@@ -3221,14 +3243,22 @@ pub fn handle_bridge_action(
                     *env.needs_state_push = true;
                 }
                 "mic-mute" => {
-                    if let Some(muted) = env.audio.toggle_mic_mute(false) {
+                    let allow_bt = env.state.privacy.mic_active;
+                    if let Some(muted) = env.audio.toggle_mic_mute(allow_bt) {
                         env.state.audio.is_mic_muted = muted;
+                        env.state.audio.mic_supported = true;
                         env.post_osd("mic", "Mikrofon", if muted { "KAPALI" } else { "AÇIK" }, None, !muted, 1400);
                         *env.needs_state_push = true;
-                    } else {
+                    } else if env.state.audio.mic_bt_hfp_guarded {
                         env.post_toast(
                             "Bluetooth HFP Koruması",
                             "Kulaklık stereo kalitesini korumak için HFP mikrofonu devre dışı tutuldu.",
+                            None,
+                        );
+                    } else {
+                        env.post_toast(
+                            "Mikrofon Bulunamadı",
+                            "Aktif bir giriş cihazı algılanmadı.",
                             None,
                         );
                     }
@@ -4909,11 +4939,34 @@ pub fn handle_bridge_action(
             *env.needs_state_push = true;
         }
         "toggleMicMute" => {
-            if let Some(muted) = env.audio.toggle_mic_mute(false) {
+            let allow_bt = env.state.privacy.mic_active;
+            if let Some(muted) = env.audio.toggle_mic_mute(allow_bt) {
                 env.state.audio.is_mic_muted = muted;
+                env.state.audio.mic_supported = true;
                 env.post_osd("mic", "Mikrofon", if muted { "KAPALI" } else { "AÇIK" }, None, !muted, 1400);
                 *env.needs_state_push = true;
+            } else if env.state.audio.mic_bt_hfp_guarded {
+                env.post_toast(
+                    "Bluetooth HFP Koruması",
+                    "Kulaklık stereo kalitesini korumak için HFP mikrofonu devre dışı tutuldu.",
+                    None,
+                );
             } else {
+                env.post_toast(
+                    "Mikrofon Bulunamadı",
+                    "Aktif bir giriş cihazı algılanmadı.",
+                    None,
+                );
+            }
+        }
+        "setMicVolume" => {
+            let val = i64_prop(msg, "value", 50).clamp(0, 100) as u8;
+            if let Some((pct, muted)) = env.audio.set_mic_volume(val, env.state.privacy.mic_active) {
+                env.state.audio.mic_volume_percent = pct;
+                env.state.audio.is_mic_muted = muted;
+                env.state.audio.mic_supported = true;
+                *env.needs_state_push = true;
+            } else if env.state.audio.mic_bt_hfp_guarded {
                 env.post_toast(
                     "Bluetooth HFP Koruması",
                     "Kulaklık stereo kalitesini korumak için HFP mikrofonu devre dışı tutuldu.",
@@ -4921,10 +4974,41 @@ pub fn handle_bridge_action(
                 );
             }
         }
+        "setAudioInputDevice" => {
+            let id = str_prop(msg, "id");
+            if !id.is_empty() && env.audio.set_default_input_device(id) {
+                env.audio.rebind_audio_callbacks(env.state.privacy.mic_active);
+                let mut label = "Mikrofon Güncellendi".to_string();
+                env.state.audio.default_input_id = id.to_string();
+                for inp in &mut env.state.audio.inputs {
+                    inp.is_default = inp.id == id;
+                    if inp.is_default {
+                        label = inp.name.clone();
+                    }
+                }
+                if label != "Mikrofon Güncellendi" && !label.is_empty() {
+                    env.state.audio.default_input_name = label.clone();
+                }
+                let _ = env.bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
+                    include_sessions: true,
+                    allow_bt_hfp_mic: env.state.privacy.mic_active,
+                });
+                env.post_toast("Mikrofon Girişi", &label, None);
+                *env.needs_state_push = true;
+            }
+        }
+        "openMicPrivacySettings" => {
+            let _ = launch_target("ms-settings:privacy-microphone");
+            env.post_toast(
+                "Mikrofon Gizlilik Ayarları",
+                "Windows mikrofon gizlilik ayarları açıldı.",
+                None,
+            );
+        }
         "setAudioOutputDevice" => {
             let id = str_prop(msg, "id");
             if env.audio.set_default_output_device(id) {
-                env.audio.rebind_volume_callback();
+                env.audio.rebind_audio_callbacks(env.state.privacy.mic_active);
                 let label = env
                     .state
                     .audio
@@ -4938,7 +5022,10 @@ pub fn handle_bridge_action(
                 }
                 let _ = env
                     .bg_tx
-                    .try_send(BgCommand::RefreshAudioSnapshot { include_sessions: true });
+                    .try_send(BgCommand::RefreshAudioSnapshot {
+                        include_sessions: true,
+                        allow_bt_hfp_mic: env.state.privacy.mic_active,
+                    });
                 env.post_toast("Ses Çıkışı", &label, None);
                 *env.needs_state_push = true;
             }
@@ -5020,11 +5107,14 @@ pub fn handle_bridge_action(
         }
         "cycleAudioOutput" => {
             if let Some(dev_name) = env.audio.cycle_default_output_device() {
-                env.audio.rebind_volume_callback();
+                env.audio.rebind_audio_callbacks(env.state.privacy.mic_active);
                 env.state.audio.default_output_name = dev_name.clone();
                 let _ = env
                     .bg_tx
-                    .try_send(BgCommand::RefreshAudioSnapshot { include_sessions: true });
+                    .try_send(BgCommand::RefreshAudioSnapshot {
+                        include_sessions: true,
+                        allow_bt_hfp_mic: env.state.privacy.mic_active,
+                    });
                 env.post_toast("Ses Çıkışı Değişti", &dev_name, None);
                 *env.needs_state_push = true;
             }
@@ -8041,6 +8131,73 @@ mod tests {
         assert_eq!(p["diagnostics"]["hotkeys"][0]["label"], "OmniSearch");
         assert_eq!(p["diagnostics"]["hotkeys"][1]["ok"], false);
         assert_eq!(p["notificationHistory"][0]["app"], "Mail");
+    }
+
+    #[test]
+    fn dock_and_crown_state_include_extended_mic_inputs_and_privacy_blocked() {
+        let mut state = mk_test_state();
+        state.audio.mic_supported = true;
+        state.audio.is_mic_muted = true;
+        state.audio.mic_volume_percent = 67;
+        state.audio.default_input_id = "mic-usb-1".into();
+        state.audio.default_input_name = "Shure MV7 USB Microphone".into();
+        state.audio.mic_bt_hfp_guarded = false;
+        state.audio.inputs = vec![
+            aurora_core::AudioDeviceInfo {
+                id: "mic-usb-1".into(),
+                name: "Shure MV7 USB Microphone".into(),
+                is_default: true,
+            },
+            aurora_core::AudioDeviceInfo {
+                id: "mic-lap-2".into(),
+                name: "Internal Array Microphone Very Long Device Name".into(),
+                is_default: false,
+            },
+        ];
+        state.privacy = PrivacySnapshot {
+            camera_active: false,
+            mic_active: true,
+            camera_apps: Vec::new(),
+            mic_apps: vec!["Teams".into()],
+            mic_privacy_blocked: true,
+        };
+
+        let dj = state.build_dock_state_json_for_surface(1, "MON1", true, 1000);
+        let dv: Value = serde_json::from_str(&dj).unwrap();
+        let dp = &dv["payload"];
+
+        let cj = state.build_crown_state_json_for_surface(0, "MON1", 1, true, 1000);
+        let cv: Value = serde_json::from_str(&cj).unwrap();
+        let cp = &cv["payload"];
+
+        for p in [dp, cp] {
+            assert_eq!(p["privacy"]["mic"], true);
+            assert_eq!(p["privacy"]["micBlocked"], true);
+            assert_eq!(p["mic"]["supported"], true);
+            assert_eq!(p["mic"]["muted"], true);
+            assert_eq!(p["mic"]["volume"], 67);
+            assert_eq!(p["mic"]["name"], "Shure MV7 USB Microphone");
+            assert_eq!(p["mic"]["deviceId"], "mic-usb-1");
+            assert_eq!(p["mic"]["btGuarded"], false);
+            let inputs = p["audioInputs"].as_array().unwrap();
+            assert_eq!(inputs.len(), 2);
+            assert_eq!(inputs[0]["id"], "mic-usb-1");
+            assert_eq!(inputs[0]["name"], "Shure MV7 USB Microphone");
+            assert_eq!(inputs[0]["isDefault"], true);
+            assert_eq!(inputs[1]["id"], "mic-lap-2");
+            assert_eq!(inputs[1]["isDefault"], false);
+            assert!(inputs[1]["name"].as_str().unwrap().ends_with('…'));
+        }
+
+        // Empty default_input_name falls back to "Mikrofon"
+        state.audio.default_input_name.clear();
+        state.audio.mic_bt_hfp_guarded = true;
+        state.audio.mic_supported = false;
+        let dj2 = state.build_dock_state_json_for_surface(1, "MON1", true, 2000);
+        let dv2: Value = serde_json::from_str(&dj2).unwrap();
+        assert_eq!(dv2["payload"]["mic"]["name"], "Mikrofon");
+        assert_eq!(dv2["payload"]["mic"]["btGuarded"], true);
+        assert_eq!(dv2["payload"]["mic"]["supported"], false);
     }
 
     #[test]

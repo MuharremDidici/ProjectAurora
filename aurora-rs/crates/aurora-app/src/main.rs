@@ -49,7 +49,7 @@ use aurora_win32::{
     post_wake_ui,
     query_ai_quota_snapshots, query_app_jump_list, query_background_tray_apps,
     query_bluetooth_batteries,
-    query_disk_usages, query_local_ai_status, query_media_session, query_privacy_snapshot,
+    query_disk_usages, query_local_ai_status, query_media_session,
     query_process_image, query_tray_app_menu_streaming, read_folder_stack_entries_full,
     recognize_screen_region_ocr,
     record_gif_region, register_aurora_hotkeys, restore_taskbar_standalone, reveal_local_path,
@@ -59,7 +59,8 @@ use aurora_win32::{
     try_suppress_win11_shell_overlay, unregister_aurora_hotkeys,
     zip_shelf_files, AudioNotifyEvent, BrightnessController, CoreAudioController,
     DwmLivePreviewWindow, LanQrShareServer, LiveMonitorHandle, LowLevelKeyEvent,
-    LowLevelKeyboardHook, MetricsSampler, NativeAppBarManager, ShellEventHooks, ShellHookEvent,
+    LowLevelKeyboardHook, MetricsSampler, NativeAppBarManager, PrivacyWatcher, ShellEventHooks,
+    ShellHookEvent,
     WeatherCityCandidate, WpnNotificationBridge, WpnPollUpdate, HOTKEY_CROWN_DECK,
     HOTKEY_EYEDROPPER, HOTKEY_GIF_RECORDER, HOTKEY_OCR_SNIP, HOTKEY_OMNI_SEARCH,
 };
@@ -121,7 +122,6 @@ enum BgReply {
     AudioSnapshot(AudioStateSnapshot),
     Bluetooth(Vec<BluetoothBatteryDevice>),
     Brightness(Vec<ExternalMonitorBrightness>),
-    Privacy(PrivacySnapshot),
     Metrics(SystemMetricsSnapshot),
     TrayApps(Vec<BackgroundTrayApp>),
     WpnUpdate(WpnPollUpdate),
@@ -775,6 +775,7 @@ fn run_shell_host(
     let (hook_tx, hook_rx) = bounded::<ShellHookEvent>(192);
     let (key_tx, key_rx) = bounded::<LowLevelKeyEvent>(64);
     let (audio_ev_tx, audio_ev_rx) = bounded::<AudioNotifyEvent>(64);
+    let (privacy_ev_tx, privacy_ev_rx) = bounded::<PrivacySnapshot>(16);
     let (fast_tx, fast_rx) = unbounded::<BgCommand>();
     let (slow_tx, slow_rx) = unbounded::<BgCommand>();
     let (search_tx, search_rx) = unbounded::<BgCommand>();
@@ -852,8 +853,12 @@ fn run_shell_host(
         wake_hwnd,
     );
 
-    // 5. Install Event-Driven CoreAudio callbacks (Volume + Hot-Swap IMMNotificationClient), Global Hotkeys & Hooks!
+    // 5. Install Event-Driven CoreAudio callbacks (Volume + Mic + Hot-Swap IMMNotificationClient), PrivacyWatcher, Global Hotkeys & Hooks!
     audio.start_audio_callbacks(audio_ev_tx, wake_hwnd);
+    let mut privacy_watcher = PrivacyWatcher::new();
+    if !privacy_watcher.start(privacy_ev_tx, wake_hwnd) {
+        logger.warn("BOOT", "PRIVACY_WATCH", "PrivacyWatcher failed to start");
+    }
     let mut hk_results = register_aurora_hotkeys(crown.hwnd, &state.prefs.omni_hotkey_preset);
     let omni_hk_ok = hk_results.iter().any(|&(name, ok)| name == "OmniSearch" && ok);
     let win_hooks = ShellEventHooks::install(hook_tx, wake_hwnd);
@@ -935,6 +940,7 @@ fn run_shell_host(
     );
     let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
         include_sessions: false,
+        allow_bt_hfp_mic: state.privacy.mic_active,
     });
 
     let start_instant = Instant::now();
@@ -1086,8 +1092,54 @@ fn run_shell_host(
                         needs_state_push = true;
                     }
                 }
+                AudioNotifyEvent::MicChanged { percent, muted, external } => {
+                    let mute_changed = state.audio.is_mic_muted != muted;
+                    let changed = mute_changed
+                        || state.audio.mic_volume_percent != percent
+                        || !state.audio.mic_supported
+                        || state.audio.mic_bt_hfp_guarded;
+                    state.audio.is_mic_muted = muted;
+                    state.audio.mic_volume_percent = percent;
+                    state.audio.mic_supported = true;
+                    state.audio.mic_bt_hfp_guarded = false;
+                    if changed {
+                        if external && mute_changed && state.prefs.hardware_osd_enabled && crown_ready {
+                            post_osd_json(
+                                &crown,
+                                "mic",
+                                "Mikrofon",
+                                if muted { "KAPALI".into() } else { "AÇIK".into() },
+                                None,
+                                !muted,
+                                1500,
+                            );
+                        }
+                        needs_state_push = true;
+                    }
+                }
                 AudioNotifyEvent::DevicesChanged => {
                     pending_audio_device_sync_at = Some(Instant::now() + Duration::from_millis(250));
+                }
+            }
+        }
+
+        // 2b. Drain Event-Driven PrivacyWatcher updates (zero-polling RegNotifyChangeKeyValue)
+        while let Ok(p) = privacy_ev_rx.try_recv() {
+            if state.privacy != p {
+                let mic_active_changed = state.privacy.mic_active != p.mic_active;
+                let should_sync_audio = mic_active_changed
+                    && (state.audio.mic_bt_hfp_guarded || !p.mic_active);
+                state.privacy = p;
+                needs_state_push = true;
+                if should_sync_audio {
+                    audio.rebind_audio_callbacks(state.privacy.mic_active);
+                    let need_sess = !state.dock_popover_open_mons.is_empty()
+                        || state.crown_stage_open
+                        || state.needs_audio_mixer_poll();
+                    let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
+                        include_sessions: need_sess,
+                        allow_bt_hfp_mic: state.privacy.mic_active,
+                    });
                 }
             }
         }
@@ -1687,7 +1739,10 @@ fn run_shell_host(
         }
         if coalesced_power_resume {
             aurora_win32::set_awake_keep_alive(state.awake_mode != "off");
-            let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot { include_sessions: false });
+            let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
+                include_sessions: false,
+                allow_bt_hfp_mic: state.privacy.mic_active,
+            });
             if state.needs_weather_poll() {
                 let _ = bg_tx.try_send(state.refresh_weather_cmd());
             }
@@ -2044,16 +2099,6 @@ fn run_shell_host(
                 BgReply::Brightness(mb) => {
                     state.monitors_brightness = mb;
                     needs_state_push = true;
-                }
-                BgReply::Privacy(p) => {
-                    if state.privacy.camera_active != p.camera_active
-                        || state.privacy.mic_active != p.mic_active
-                        || state.privacy.camera_apps != p.camera_apps
-                        || state.privacy.mic_apps != p.mic_apps
-                    {
-                        state.privacy = p;
-                        needs_state_push = true;
-                    }
                 }
                 BgReply::Metrics(m) => {
                     state.cpu_history.push(m.cpu_percent);
@@ -3143,12 +3188,13 @@ fn run_shell_host(
         if let Some(t) = pending_audio_device_sync_at {
             if Instant::now() >= t {
                 pending_audio_device_sync_at = None;
-                audio.rebind_volume_callback();
+                audio.rebind_audio_callbacks(state.privacy.mic_active);
                 let need_sess = !state.dock_popover_open_mons.is_empty()
                     || state.crown_stage_open
                     || state.needs_audio_mixer_poll();
                 let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
                     include_sessions: need_sess,
+                    allow_bt_hfp_mic: state.privacy.mic_active,
                 });
             }
         }
@@ -3239,6 +3285,7 @@ fn run_shell_host(
                 last_audio_mixer_refresh = Instant::now();
                 let _ = bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
                     include_sessions: true,
+                    allow_bt_hfp_mic: state.privacy.mic_active,
                 });
             }
             // 60s check for Automatic Day/Night Theme switching (07:00..19:00 -> Day, else Night)
@@ -3578,6 +3625,8 @@ fn run_shell_host(
     drop(transient_overlay);
     qr_server.stop();
     drop(dwm_preview);
+    privacy_watcher.stop();
+    audio.stop_volume_callback();
     drop(key_hook);
     drop(win_hooks);
     unregister_aurora_hotkeys(crown.hwnd);
@@ -3750,9 +3799,12 @@ fn spawn_background_workers(
                             post_wake_ui(wake_hwnd);
                         }
                     }
-                    BgCommand::RefreshAudioSnapshot { include_sessions } => {
+                    BgCommand::RefreshAudioSnapshot {
+                        include_sessions,
+                        allow_bt_hfp_mic,
+                    } => {
                         let _ = tx_fast.send(BgReply::AudioSnapshot(
-                            bg_audio.get_snapshot_opts(include_sessions, false),
+                            bg_audio.get_snapshot_opts(include_sessions, allow_bt_hfp_mic),
                         ));
                         post_wake_ui(wake_hwnd);
                     }
@@ -4358,10 +4410,8 @@ fn spawn_background_workers(
             let mut metrics = MetricsSampler::new();
             let mut last_bt_snapshot: Vec<BluetoothBatteryDevice> = init_bt;
             let mut last_media_snap: MediaSessionSnapshot = init_media;
-            let mut last_privacy_snap: Option<PrivacySnapshot> = None;
             let mut last_metrics_snap: Option<SystemMetricsSnapshot> = None;
             let mut last_metrics_push = Instant::now() - Duration::from_secs(10);
-            let mut last_privacy_tick = Instant::now() - Duration::from_secs(5);
             let mut last_tray_tick = Instant::now();
             let mut last_bt_tick = Instant::now();
             let mut last_weather_tick = Instant::now();
@@ -4380,24 +4430,6 @@ fn spawn_background_workers(
                     last_media_snap = media_snap.clone();
                     let _ = reply_tx.send(BgReply::Media(media_snap));
                     should_wake = true;
-                }
-
-                let priv_interval = if last_privacy_snap
-                    .as_ref()
-                    .is_some_and(|p| p.camera_active || p.mic_active)
-                {
-                    Duration::from_millis(1500)
-                } else {
-                    Duration::from_secs(3)
-                };
-                if last_privacy_tick.elapsed() >= priv_interval {
-                    last_privacy_tick = Instant::now();
-                    let privacy_snap = query_privacy_snapshot();
-                    if last_privacy_snap.as_ref() != Some(&privacy_snap) {
-                        last_privacy_snap = Some(privacy_snap.clone());
-                        let _ = reply_tx.send(BgReply::Privacy(privacy_snap));
-                        should_wake = true;
-                    }
                 }
 
                 let on_battery = last_metrics_snap

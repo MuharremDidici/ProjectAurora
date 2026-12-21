@@ -1397,6 +1397,7 @@ mod tests {
             mic_active: true,
             camera_apps: Vec::new(),
             mic_apps: vec!["MSTeams".into()],
+            mic_privacy_blocked: false,
         };
         let res_meet = compute_dock_group_presences(&groups, &presences, &meeting_priv);
         assert_eq!(res_meet.get("ms-teams"), Some(&AppPresenceStatus::InMeeting));

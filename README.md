@@ -35,6 +35,8 @@
 
 ## v8.4 Başlıca Yetenekler
 
+- **Windows Senkron Mikrofon & Sıfır-CPU Gizlilik İzleyicisi (`v8.4.9`):**
+  - CoreAudio `eCapture` (`eConsole` + `eCommunications`) anlık callback'leri, `AURORA_AUDIO_CTX_GUID` çift-OSD koruması, BT HFP stereo güvenliği ve boşta %0 CPU tüketen `RegNotifyChangeKeyValue` gizlilik izleyicisi (`PrivacyWatcher`) eklendi; Dock `mic-privacy` widget'ı (6 Windows durumu), Hızlı Kontroller mikrofon sürgüsü/giriş cihazı seçici çipleri ve Dinamik Ada **`Sustur`** / **`Aç`** / **`Engelli`** senkronu tamamlandı.
 - **Gerçek `Shell_TrayWnd` Proxy & Anında Sistem Tepsisi Menüleri (`v8.4.8`):**
   - Eski görev çubuğu ve `Win+B`/UIA hileleri tamamen kaldırılıp görünmez gerçek `Shell_TrayWnd` `WM_COPYDATA` (`SHELLTRAYDATA`) proxy motoruna geçildi; canlı tepsi ikonları doğrudan yakalanıp **~16–39 ms** içinde hibrit `#32768` / `native_opened` geçişiyle açılır, 120 sn sıcak önbellek ve 280 ms sessiz açılış kapısı ile sıfır spinner/titreme deneyimi sunulur.
 - **Yerel Sistem Tepsisi Sağ Tık Menüleri (`v8.4.7`):**
@@ -148,10 +150,10 @@
 
 ## Tek Tık Kurulum & Otomatik Yükseltme (Windows 11 x64 — ~3.7 MB)
 
-1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.4.8-x64.exe`** dosyasını indirin.
+1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v8.4.9-x64.exe`** dosyasını indirin.
 2. Çift tıklayıp **"Kurulumu Başlat"** butonuna basın — **Yönetici izni (UAC) veya .NET kurulumu gerekmez** (~2 saniyede kurulur).
 3. **Eski Sürümlerden (`v2.x` .NET ve `v3.x+` Rust) Yükseltme:**
-   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.4.8`'i SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
+   - Mevcut kurulumlar uygulama içi **Güncelle** butonuyla `v8.4.9`'u SHA-256 doğrulamalı olarak otomatik indirip kurar (`--update` ve `--silent` tam desteklidir).
    - `%LOCALAPPDATA%\ProjectAurora\data\` içindeki tüm ayarlarınız, sabit uygulamalarınız, widget yerleşiminiz, pano kasası ve ajandanız **%100 korunur**.
 
 ---
@@ -178,7 +180,7 @@ cargo clippy --manifest-path .\aurora-rs\Cargo.toml --workspace --all-targets --
 cargo test --manifest-path .\aurora-rs\Cargo.toml --workspace
 
 # Tek dosya zstd-19 kurulum paketi ve SHA-256 manifesti (dist/)
-.\Build-Installer.ps1 -Version "8.4.8"
+.\Build-Installer.ps1 -Version "8.4.9"
 ```
 
 Diğer belgeler: [Sürüm Notları](RELEASE_NOTES.md) · [Mimari Özeti](docs/Architecture/Architecture_Overview.md) · [Kurulum & Dağıtım](docs/Product/Tek_Tik_Kurulum_ve_Dagitim_Kilavuzu.md) · [Kod İmzalama](docs/Kod-Imzalama-ve-Dagitim.md) · [Görev Çubuğu Kurtarma](docs/QA/Native_Taskbar_Recovery_Guide.md) · [ADR-013 Saf Rust](docs/ADR/ADR-013-Pure-Rust-Hybrid-Shell-Evolution.md)
