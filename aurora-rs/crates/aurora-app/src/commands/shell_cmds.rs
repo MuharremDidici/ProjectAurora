@@ -147,6 +147,18 @@ pub fn launch_dock_group_reliably(ctx: &mut CommandContext<'_>, g: &DockAppGroup
     );
 }
 
+fn normalize_app_target(path: &str, aumid: Option<&str>) -> String {
+    if let Some(au) = aumid.map(str::trim).filter(|s| !s.is_empty()) {
+        if au.len() >= 11 && au[..11].eq_ignore_ascii_case("appsfolder:") {
+            au.to_string()
+        } else {
+            format!("appsfolder:{au}")
+        }
+    } else {
+        path.trim().to_string()
+    }
+}
+
 /// Strictly isolated application launcher (`UiAction::LaunchApp`):
 /// NEVER executes `cmdrun:` OmniSearch command protocol strings!
 pub fn launch_app_isolated(
@@ -155,15 +167,7 @@ pub fn launch_app_isolated(
     arguments: &str,
     aumid: Option<&str>,
 ) {
-    let target = if let Some(au) = aumid.map(str::trim).filter(|s| !s.is_empty()) {
-        if au.to_ascii_lowercase().starts_with("appsfolder:") {
-            au.to_string()
-        } else {
-            format!("appsfolder:{au}")
-        }
-    } else {
-        path.trim().to_string()
-    };
+    let target = normalize_app_target(path, aumid);
 
     if target.is_empty() || is_rejected_launch_path(&target) {
         ctx.stores.logger.warn(
@@ -368,6 +372,53 @@ pub fn toggle_pin_app(ctx: &mut CommandContext<'_>, group_key: &str, pin: bool) 
         .aurora_db
         .save_pinned_shortcuts(&ctx.state.shell.pinned_shortcuts);
     ctx.state.rebuild_dock_groups();
+    ctx.state.bump_flyout();
+}
+
+/// Pins or unpins an installed application directly from OmniSearch without closing OmniSearch.
+pub fn toggle_pin_installed_app(
+    ctx: &mut CommandContext<'_>,
+    display_name: &str,
+    launch_path: &str,
+    aumid: Option<&str>,
+    pin: bool,
+) {
+    let target = normalize_app_target(launch_path, aumid);
+    let low = target.to_ascii_lowercase();
+    let blocked =
+        low.starts_with("javascript:") || low.starts_with("vbscript:") || low.starts_with("data:");
+    if target.is_empty() || is_rejected_launch_path(&target) || blocked {
+        ctx.stores
+            .logger
+            .warn("SECURITY", "PIN_REJECTED", "Blocked pin target");
+        return;
+    }
+    let key = normalize_group_key(&target, display_name);
+    let matches_pin = |p: &PinnedShortcut| {
+        p.executable_path.eq_ignore_ascii_case(&target)
+            || normalize_group_key(&p.executable_path, &p.display_name) == key
+    };
+    if pin {
+        if !ctx.state.shell.pinned_shortcuts.iter().any(matches_pin) {
+            let trimmed = display_name.trim();
+            let name = if trimmed.is_empty() { &key } else { trimmed };
+            ctx.state.shell.pinned_shortcuts.push(PinnedShortcut {
+                id: format!("pin-omni-{key}-{}", ctx.now_ms),
+                display_name: name.into(),
+                executable_path: target,
+                arguments: String::new(),
+                icon_key: None,
+            });
+        }
+    } else {
+        ctx.state.shell.pinned_shortcuts.retain(|p| !matches_pin(p));
+    }
+    ctx.stores
+        .aurora_db
+        .save_pinned_shortcuts(&ctx.state.shell.pinned_shortcuts);
+    ctx.state.rebuild_dock_groups();
+    ctx.state.bump_dock();
+    ctx.state.bump_flyout();
 }
 
 pub fn reorder_dock_app(ctx: &mut CommandContext<'_>, from_index: usize, to_index: usize) {
@@ -391,40 +442,34 @@ pub fn reorder_dock_app(ctx: &mut CommandContext<'_>, from_index: usize, to_inde
 }
 
 pub fn drop_pin_paths(ctx: &mut CommandContext<'_>, insert_index: usize, paths: Vec<String>) {
-    let mut added_pins = false;
-    let mut added_folders = false;
+    let (mut added_pins, mut added_folders) = (false, false);
     for raw in paths {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() || is_rejected_launch_path(trimmed) || trimmed.starts_with(r"\\") {
-            continue;
-        }
-        let p = Path::new(trimmed);
-        if !p.exists() {
+        let t = raw.trim();
+        let p = Path::new(t);
+        if t.is_empty() || is_rejected_launch_path(t) || t.starts_with(r"\\") || !p.exists() {
             continue;
         }
         if p.is_dir() {
-            if super::productivity_cmds::append_dock_folder_path(
-                &mut ctx.state.shell.prefs,
-                trimmed,
-            ) {
-                added_folders = true;
-            }
+            added_folders |=
+                super::productivity_cmds::append_dock_folder_path(&mut ctx.state.shell.prefs, t);
             continue;
         }
         let name = p
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("Kısayol")
-            .to_string();
-        let pin = PinnedShortcut {
-            id: format!("pin-drop-{}", ctx.now_ms),
-            display_name: name,
-            executable_path: trimmed.to_string(),
-            arguments: String::new(),
-            icon_key: None,
-        };
+            .into();
         let dst = insert_index.min(ctx.state.shell.pinned_shortcuts.len());
-        ctx.state.shell.pinned_shortcuts.insert(dst, pin);
+        ctx.state.shell.pinned_shortcuts.insert(
+            dst,
+            PinnedShortcut {
+                id: format!("pin-drop-{}", ctx.now_ms),
+                display_name: name,
+                executable_path: t.into(),
+                arguments: String::new(),
+                icon_key: None,
+            },
+        );
         added_pins = true;
     }
     if added_folders {
@@ -441,16 +486,11 @@ pub fn drop_pin_paths(ctx: &mut CommandContext<'_>, insert_index: usize, paths: 
 }
 
 pub fn set_app_icon_look(ctx: &mut CommandContext<'_>, app_key: &str, look: Option<IconLook>) {
-    match look {
-        Some(l) => {
-            ctx.state
-                .shell
-                .icon_look_overrides
-                .insert(app_key.to_string(), l);
-        }
-        None => {
-            ctx.state.shell.icon_look_overrides.remove(app_key);
-        }
+    let map = &mut ctx.state.shell.icon_look_overrides;
+    if let Some(l) = look {
+        map.insert(app_key.to_string(), l);
+    } else {
+        map.remove(app_key);
     }
     ctx.state.bump_dock();
 }
@@ -488,5 +528,126 @@ mod tests {
         assert!(is_safe_web_url(
             "https://github.com/MuharremDidici/ProjectAurora"
         ));
+    }
+
+    #[test]
+    fn toggle_pin_installed_app_pins_persists_unpins_and_blocks_unsafe_targets() {
+        use crate::commands::{dispatch_ui_action, CommandStores};
+        use crate::state::AppState;
+        use crate::workers::BgSender;
+        use aurora_core::ShellRuntimePreferences;
+        use aurora_storage::{
+            AuroraDb, AuxiliaryStateStore, ClipboardVaultDb, PrivacySafeLogger,
+            ShellPreferencesStore, WidgetsLayoutStore,
+        };
+        use aurora_ui::UiAction;
+        use aurora_win32::{CoreAudioController, LanQrShareServer};
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::Arc;
+
+        let dir = std::env::temp_dir().join(format!("aurora_omni_pin_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let prefs_store = ShellPreferencesStore::new(Some(dir.join("shell_settings.json")));
+        let widgets_store = WidgetsLayoutStore::new(Some(dir.clone()));
+        let aurora_db = AuroraDb::open(Some(dir.join("aurora.db")));
+        let clip_db = ClipboardVaultDb::open(Some(dir.join("clip.db")));
+        let aux_store = AuxiliaryStateStore::new(Some(dir.clone()));
+        let logger = PrivacySafeLogger::new(Some(dir.join("logs")));
+        let mut state = AppState::in_memory_default(ShellRuntimePreferences::default());
+        let mut audio = CoreAudioController::new();
+        let mut qr_server = LanQrShareServer::new();
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let bg_tx = BgSender {
+            fast: tx.clone(),
+            slow: tx.clone(),
+            search: tx,
+        };
+        let mut dwm_preview = None;
+        let pending_tray_probes = Arc::new(AtomicUsize::new(0));
+        let stores = CommandStores {
+            prefs: &prefs_store,
+            widgets: &widgets_store,
+            aurora_db: &aurora_db,
+            clip_db: &clip_db,
+            aux: &aux_store,
+            logger: &logger,
+        };
+        let mut ctx = CommandContext {
+            state: &mut state,
+            stores,
+            audio: &mut audio,
+            qr_server: &mut qr_server,
+            dwm_preview: &mut dwm_preview,
+            bg_tx: &bg_tx,
+            pending_tray_probes: &pending_tray_probes,
+            now_ms: 1_234,
+            effects: Default::default(),
+        };
+
+        let base_count = ctx.stores.aurora_db.load_pinned_shortcuts().len();
+
+        // Pin installed app -> persisted & reflected in dock_groups without closing OmniSearch
+        dispatch_ui_action(
+            &mut ctx,
+            UiAction::TogglePinInstalledApp {
+                display_name: "Visual Studio Code".into(),
+                launch_path: r"C:\Apps\Code.exe".into(),
+                aumid: None,
+                pin: true,
+            },
+        );
+        assert!(!ctx.effects.close_omni);
+        assert_eq!(
+            ctx.stores.aurora_db.load_pinned_shortcuts().len(),
+            base_count + 1
+        );
+        assert!(ctx
+            .state
+            .shell
+            .dock_groups
+            .iter()
+            .any(|g| g.is_pinned && g.executable_path == r"C:\Apps\Code.exe"));
+
+        // Reject unsafe targets cleanly
+        for bad in ["cmdrun:calc.exe", "javascript:alert(1)"] {
+            dispatch_ui_action(
+                &mut ctx,
+                UiAction::TogglePinInstalledApp {
+                    display_name: "Bad".into(),
+                    launch_path: bad.into(),
+                    aumid: None,
+                    pin: true,
+                },
+            );
+        }
+        assert_eq!(
+            ctx.stores.aurora_db.load_pinned_shortcuts().len(),
+            base_count + 1
+        );
+
+        // Unpin -> removed from DB and dock_groups without closing OmniSearch
+        dispatch_ui_action(
+            &mut ctx,
+            UiAction::TogglePinInstalledApp {
+                display_name: "Visual Studio Code".into(),
+                launch_path: r"C:\Apps\Code.exe".into(),
+                aumid: None,
+                pin: false,
+            },
+        );
+        assert!(!ctx.effects.close_omni);
+        assert_eq!(
+            ctx.stores.aurora_db.load_pinned_shortcuts().len(),
+            base_count
+        );
+        assert!(!ctx
+            .state
+            .shell
+            .dock_groups
+            .iter()
+            .any(|g| g.is_pinned && g.executable_path == r"C:\Apps\Code.exe"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

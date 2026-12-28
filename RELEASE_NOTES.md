@@ -1,5 +1,13 @@
 # Project Aurora — Sürüm Notları
 
+## v9.0.1
+> Summary: Pure Native OmniSearch satırlarına tek tıkla Dock'a sabitleme/kaldırma (`IconKind::Pin` düğmesi + `Ctrl+P` kısayolu) eklendi; kurulu uygulamalar (`.exe`, UWP `appsfolder:`, `ms-settings:`) ve açık pencere satırları OmniSearch kapanmadan anında sabitlenip kaldırılabilir.
+
+### OmniSearch Uygulama Sabitleme
+- **Satır İçi Sabitleme (`IconKind::Pin`) & `Ctrl+P` Kısayolu ([omni.rs](aurora-rs/crates/aurora-ui/src/omni.rs), [omni_paint.rs](aurora-rs/crates/aurora-ui/src/omni_paint.rs), [lib.rs](aurora-rs/crates/aurora-ui/src/lib.rs)):** `UYGULAMA` ve `PENCERE` sonuç satırlarının sağında `z_index: 9` öncelikli **Dock'a Sabitle / Dock'tan Kaldır** düğmesi eklendi; sabitli uygulamalarda vurgulu rozet sürekli görünür, `Ctrl+P` kısayolu seçili satırı OmniSearch kapanmadan sabitler veya kaldırır (`DOSYA` ve `KOMUT` satırları temiz tutulur).
+- **Kalıcı Dock Entegrasyonu & Şema Güvenliği ([actions.rs](aurora-rs/crates/aurora-ui/src/actions.rs), [commands/mod.rs](aurora-rs/crates/aurora-app/src/commands/mod.rs), [shell_cmds.rs](aurora-rs/crates/aurora-app/src/commands/shell_cmds.rs)):** Yeni `UiAction::TogglePinInstalledApp` ve `toggle_pin_installed_app` ile kurulu `.exe`, UWP `appsfolder:` ve `ms-settings:` hedefleri `aurora.db`'ye atomik kaydedilip Dock ve OmniSearch aynı karede yenilenir; `cmdrun:`, `javascript:`, `vbscript:` ve `data:` şemaları engellenir.
+- **Doğrulama & Görsel:** GPU `z_index: 9` hit-test ve güvenli şema reddi testleri eklendi; `docs/screenshots/v9_omnisearch_dark.png` ekran görüntüsü yenilendi.
+
 ## v9.0.0
 > Summary: %100 Saf Native Rust GPU mimarisine geçiş (Direct3D 11 + Direct2D 1.3 + DirectWrite + DirectComposition + WinRT Composition — sıfır WebView2/Chromium), Aurora Crystal v9 görsel dili, 89 yerel GPU widget (66 Dock/Ada + 23 Masaüstü), 10 lüks Dock Medya stili, 10 saatçilik Masaüstü Saati, 3 seçenekli Dinamik Ada sürükle-bırak ve isteğe bağlı 0 MB Ayarlar Stüdyosu.
 

@@ -44,6 +44,12 @@ pub enum UiAction {
         group_key: String,
         pin: bool,
     },
+    TogglePinInstalledApp {
+        display_name: String,
+        launch_path: String,
+        aumid: Option<String>,
+        pin: bool,
+    },
     ReorderDockApp {
         from_index: usize,
         to_index: usize,

@@ -4,8 +4,8 @@ use aurora_design::{
     IconLook, InteractionState, MaterialKind, MaterialSpec, SurfaceRadii, ThemeSnapshot, TypeRole,
 };
 use aurora_render::{
-    A11yNode, A11yRole, A11yState, HitAction, IconAtlas, LayoutFrame, LayoutNode, NodeId, Painter,
-    RectF, TextAlign, TextLayoutCache,
+    A11yNode, A11yRole, A11yState, HitAction, IconAtlas, IconKind, LayoutFrame, LayoutNode, NodeId,
+    Painter, RectF, TextAlign, TextLayoutCache,
 };
 
 use crate::controls::{ControlCtx, SegmentOption, SegmentedControl};
@@ -15,6 +15,8 @@ use crate::omni::{OmniSearchState, OmniTab};
 
 /// Retained [`NodeId`] for the clickable `ESC` pill button inside the OmniSearch input bar.
 pub const NODE_OMNI_ESC: NodeId = NodeId(4_002);
+/// Base [`NodeId`] for 1-click Dock pin/unpin buttons on OmniSearch result rows (`z_index: 9`).
+pub const NODE_OMNI_PIN_BASE: u64 = 4_300;
 
 /// Renders the centered `Frosted Mica` Pure Native OmniSearch modal into `painter`.
 #[allow(clippy::too_many_arguments)]
@@ -36,6 +38,9 @@ pub fn render_omnisearch(
         return builder.build();
     }
 
+    let txt = |tc: &mut TextLayoutCache, s: &str, r: RectF, role: TypeRole, col, align| {
+        painter.draw_text_role(s, r, role, col, align, true, false, dpi_scale, tc);
+    };
     let modal_w = 640.0_f32.min(viewport_dip.w - 32.0);
     let has_smart = state.last_eval.smart_card.is_some();
     let visible_rows = state.last_eval.items.len().min(6);
@@ -105,23 +110,21 @@ pub fn render_omnisearch(
     if esc_state.shows_focus_ring() {
         painter.draw_focus_ring(esc_r, radii.micro, theme);
     }
-    painter.draw_text_role(
+    let esc_ink = if matches!(
+        esc_state,
+        InteractionState::Hover | InteractionState::Pressed
+    ) {
+        theme.text_primary
+    } else {
+        theme.text_secondary
+    };
+    txt(
+        text_cache,
         "ESC",
         esc_r,
         TypeRole::ControlNumeric,
-        if matches!(
-            esc_state,
-            InteractionState::Hover | InteractionState::Pressed
-        ) {
-            theme.text_primary
-        } else {
-            theme.text_secondary
-        },
+        esc_ink,
         TextAlign::Center,
-        true,
-        false,
-        dpi_scale,
-        text_cache,
     );
     builder.push_node(LayoutNode {
         id: NODE_OMNI_ESC,
@@ -229,64 +232,55 @@ pub fn render_omnisearch(
         );
         let badge_r = RectF::new(card_r.x + 14.0, card_r.center_y() - 11.0, 62.0, 22.0);
         painter.fill_rounded_rect(badge_r, 6.0, theme.accent_primary);
-        painter.draw_text_role(
+        txt(
+            text_cache,
             smart.badge,
             badge_r,
             TypeRole::MicroBadge,
             theme.accent_ink,
             TextAlign::Center,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
         );
-        painter.draw_text_role(
+        let st_r = RectF::new(
+            badge_r.right() + 14.0,
+            card_r.y + 10.0,
+            card_r.w - 236.0,
+            24.0,
+        );
+        txt(
+            text_cache,
             &smart.display_title,
-            RectF::new(
-                badge_r.right() + 14.0,
-                card_r.y + 10.0,
-                card_r.w - 236.0,
-                24.0,
-            ),
+            st_r,
             TypeRole::WidgetMetric,
             theme.text_primary,
             TextAlign::Left,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
         );
-        painter.draw_text_role(
+        let ss_r = RectF::new(
+            badge_r.right() + 14.0,
+            card_r.y + 36.0,
+            card_r.w - 236.0,
+            16.0,
+        );
+        txt(
+            text_cache,
             &smart.subtitle,
-            RectF::new(
-                badge_r.right() + 14.0,
-                card_r.y + 36.0,
-                card_r.w - 236.0,
-                16.0,
-            ),
+            ss_r,
             TypeRole::Caption,
             theme.text_secondary,
             TextAlign::Left,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
         );
         let hint = if smart.is_copy_value {
             "Enter · Kopyala"
         } else {
             "Enter · Çalıştır"
         };
-        painter.draw_text_role(
+        let hr = RectF::new(card_r.right() - 156.0, card_r.y, 142.0, card_r.h);
+        txt(
+            text_cache,
             hint,
-            RectF::new(card_r.right() - 156.0, card_r.y, 142.0, card_r.h),
+            hr,
             TypeRole::ControlNumeric,
             theme.text_secondary,
             TextAlign::Right,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
         );
         builder.push_node(LayoutNode {
             id: NodeId(4_100),
@@ -319,10 +313,12 @@ pub fn render_omnisearch(
             break;
         }
         let nid = NodeId(4_200 + idx as u64);
+        let pin_nid = NodeId(NODE_OMNI_PIN_BASE + idx as u64);
+        let row_hovered = state.hovered_node == Some(nid) || state.hovered_node == Some(pin_nid);
         if selected {
             painter.fill_rounded_rect(row_r, radii.card, theme.selection_fill);
             painter.stroke_rounded_rect(row_r, radii.card, theme.accent_primary, 1.3, false);
-        } else if state.hovered_node == Some(nid) {
+        } else if row_hovered {
             painter.fill_rounded_rect(row_r, radii.card, theme.control_hover);
         }
 
@@ -349,43 +345,39 @@ pub fn render_omnisearch(
             );
         }
 
-        painter.draw_text_role(
+        let has_pin = item.pin_action.is_some();
+        let text_w = row_r.w - if has_pin { 172.0 } else { 140.0 };
+        let title_r = RectF::new(ico_box.right() + 12.0, row_r.y + 5.0, text_w, 18.0);
+        let sub_r = RectF::new(ico_box.right() + 12.0, row_r.y + 23.0, text_w, 15.0);
+        txt(
+            text_cache,
             &item.title,
-            RectF::new(ico_box.right() + 12.0, row_r.y + 5.0, row_r.w - 140.0, 18.0),
+            title_r,
             TypeRole::RowTitle,
             theme.text_primary,
             TextAlign::Left,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
         );
-        painter.draw_text_role(
+        txt(
+            text_cache,
             &item.subtitle,
-            RectF::new(
-                ico_box.right() + 12.0,
-                row_r.y + 23.0,
-                row_r.w - 140.0,
-                15.0,
-            ),
+            sub_r,
             TypeRole::Caption,
             theme.text_secondary,
             TextAlign::Left,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
         );
-        painter.draw_text_role(
+        let badge_r = RectF::new(
+            row_r.right() - if has_pin { 116.0 } else { 88.0 },
+            row_r.y,
+            74.0,
+            row_r.h,
+        );
+        txt(
+            text_cache,
             item.badge,
-            RectF::new(row_r.right() - 88.0, row_r.y, 76.0, row_r.h),
+            badge_r,
             TypeRole::ControlNumeric,
             theme.text_muted,
             TextAlign::Right,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
         );
         builder.push_node(LayoutNode {
             id: nid,
@@ -403,6 +395,78 @@ pub fn render_omnisearch(
                 }),
             tooltip: None,
         });
+        if let Some((is_pinned, _)) = item.pin_action.as_ref() {
+            let pin_r = RectF::new(row_r.right() - 36.0, row_r.center_y() - 14.0, 28.0, 28.0);
+            let p_state = focus.resolve_state(
+                pin_nid,
+                state.hovered_node,
+                state.pressed_node,
+                *is_pinned,
+                false,
+                false,
+            );
+            let show_chrome = *is_pinned
+                || selected
+                || row_hovered
+                || matches!(
+                    p_state,
+                    InteractionState::Hover
+                        | InteractionState::Pressed
+                        | InteractionState::FocusVisible
+                );
+            if show_chrome {
+                let (p_fill, p_border) = match (*is_pinned, p_state) {
+                    (true, _) => (theme.accent_soft, theme.accent_primary.with_alpha(0.65)),
+                    (_, InteractionState::Pressed) => (theme.control_pressed, theme.border_subtle),
+                    (_, InteractionState::Hover) => (theme.control_hover, theme.border_subtle),
+                    _ => (theme.surface_recessed, theme.border_subtle),
+                };
+                painter.fill_rounded_rect(pin_r, radii.micro, p_fill);
+                painter.stroke_rounded_rect(pin_r, radii.micro, p_border, 1.0, false);
+            }
+            if p_state.shows_focus_ring() {
+                painter.draw_focus_ring(pin_r, radii.micro, theme);
+            }
+            let p_ink = if *is_pinned {
+                theme.accent_primary
+            } else if matches!(p_state, InteractionState::Hover | InteractionState::Pressed) {
+                theme.text_primary
+            } else {
+                theme.text_secondary
+            };
+            painter.draw_icon(
+                IconKind::Pin,
+                pin_r.center_x(),
+                pin_r.center_y(),
+                13.0,
+                p_ink,
+            );
+            let p_label = if *is_pinned {
+                "Dock'tan Kaldır"
+            } else {
+                "Dock'a Sabitle"
+            };
+            let p_a11y = A11yNode::new(A11yRole::ToggleButton, p_label, generation_token)
+                .with_state(A11yState {
+                    checked: *is_pinned,
+                    selected: *is_pinned,
+                    focused: focus.focused() == Some(pin_nid),
+                    pressed: p_state == InteractionState::Pressed,
+                    ..Default::default()
+                });
+            builder.push_node(LayoutNode {
+                id: pin_nid,
+                bounds: pin_r,
+                clip: Some(modal_r),
+                z_index: 9,
+                interactive: true,
+                focusable: true,
+                focus_order: Some(60 + idx as u32),
+                action: HitAction::Toggle(pin_nid.0),
+                a11y: p_a11y,
+                tooltip: Some(p_label.into()),
+            });
+        }
         y += 46.0;
     }
 
@@ -415,16 +479,15 @@ pub fn render_omnisearch(
         theme,
         dpi_scale,
     );
-    painter.draw_text_role(
-        "↑↓ Gezin  ·  Tab Sekme  ·  Enter Aç / Çalıştır  ·  > Komut  ·  Esc Kapat",
-        RectF::new(modal_r.x + 16.0, fy + 4.0, modal_r.w - 32.0, 20.0),
+    let fr = RectF::new(modal_r.x + 16.0, fy + 4.0, modal_r.w - 32.0, 20.0);
+    let fh = "↑↓ Gezin  ·  Tab Sekme  ·  Enter Aç  ·  Ctrl+P Sabitle  ·  > Komut  ·  Esc Kapat";
+    txt(
+        text_cache,
+        fh,
+        fr,
         TypeRole::Caption,
         theme.text_muted,
         TextAlign::Left,
-        true,
-        false,
-        dpi_scale,
-        text_cache,
     );
 
     builder.build()

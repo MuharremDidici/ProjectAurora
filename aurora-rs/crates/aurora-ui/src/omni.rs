@@ -10,7 +10,7 @@ use aurora_render::{IconKind, NodeId};
 use crate::actions::UiAction;
 use crate::controls::ScrollView;
 use crate::ime_input::ImeTextInput;
-pub use crate::omni_paint::{render_omnisearch, NODE_OMNI_ESC};
+pub use crate::omni_paint::{render_omnisearch, NODE_OMNI_ESC, NODE_OMNI_PIN_BASE};
 use crate::snapshot::ShellViewModel;
 
 /// The 5 canonical OmniSearch category tabs.
@@ -73,6 +73,8 @@ pub struct OmniResultItem {
     pub icon_key: Option<String>,
     pub score: i32,
     pub action: UiAction,
+    /// Optional `(is_currently_pinned, toggle_action)` for 1-click Dock pinning.
+    pub pin_action: Option<(bool, UiAction)>,
 }
 
 /// Evaluated OmniSearch query results (optional live smart card + ranked rows).
@@ -154,6 +156,25 @@ impl OmniSearchState {
                 let frec = vm.omni_frecency.get(&app.id).copied().unwrap_or(0);
                 if let Some(score) = fuzzy_match_score(query, &hay, frec) {
                     let is_uwp = app.kind.eq_ignore_ascii_case("uwp");
+                    let trimmed_path = app.launch_path.trim();
+                    let pin_action = (!trimmed_path.is_empty()).then(|| {
+                        let pinned = is_installed_app_pinned(vm, app);
+                        let toggle = UiAction::TogglePinInstalledApp {
+                            display_name: app.name.clone(),
+                            launch_path: if is_uwp {
+                                String::new()
+                            } else {
+                                app.launch_path.clone()
+                            },
+                            aumid: if is_uwp {
+                                Some(app.launch_path.clone())
+                            } else {
+                                None
+                            },
+                            pin: !pinned,
+                        };
+                        (pinned, toggle)
+                    });
                     items.push(OmniResultItem {
                         id: format!("app:{}", app.id),
                         title: app.name.clone(),
@@ -175,6 +196,7 @@ impl OmniSearchState {
                                 None
                             },
                         },
+                        pin_action,
                     });
                 }
             }
@@ -198,6 +220,13 @@ impl OmniSearchState {
                             icon_key: Some(app.icon_key.clone()),
                             score: score + 30,
                             action: UiAction::FocusWindow { hwnd: win.hwnd },
+                            pin_action: Some((
+                                app.group.is_pinned,
+                                UiAction::TogglePinApp {
+                                    group_key: app.group.group_key.clone(),
+                                    pin: !app.group.is_pinned,
+                                },
+                            )),
                         });
                     }
                 }
@@ -220,6 +249,7 @@ impl OmniSearchState {
                             path: file.path.clone(),
                             reveal_parent: false,
                         },
+                        pin_action: None,
                     });
                 }
             }
@@ -249,6 +279,7 @@ impl OmniSearchState {
                         action: UiAction::RunOmniCommand {
                             command: cmd.command.clone(),
                         },
+                        pin_action: None,
                     });
                 }
             }
@@ -292,6 +323,13 @@ impl OmniSearchState {
         }
         if nid.0 == 4_100 {
             return self.last_eval.smart_action.clone();
+        }
+        if (NODE_OMNI_PIN_BASE..NODE_OMNI_PIN_BASE + 64).contains(&nid.0) {
+            return self
+                .last_eval
+                .items
+                .get((nid.0 - NODE_OMNI_PIN_BASE) as usize)
+                .and_then(|i| i.pin_action.as_ref().map(|(_, act)| act.clone()));
         }
         if nid.0 >= 4_200 {
             return self
@@ -344,6 +382,7 @@ impl OmniSearchState {
                 return None;
             }
             VK_RETURN => return self.activate_selected(),
+            k if ctrl && k == u16::from(b'P') => return self.selected_pin_action(),
             _ => {}
         }
         let _ = self.input.on_key_down(vk, ctrl, shift);
@@ -367,6 +406,75 @@ impl OmniSearchState {
         };
         self.last_eval.items.get(item_idx).map(|i| i.action.clone())
     }
+
+    /// Returns the Dock pin/unpin toggle action for the currently selected row (if pinnable).
+    pub fn selected_pin_action(&self) -> Option<UiAction> {
+        let has_smart = self.last_eval.smart_card.is_some();
+        if has_smart && self.selected_index == 0 {
+            return None;
+        }
+        let item_idx = if has_smart {
+            self.selected_index.saturating_sub(1)
+        } else {
+            self.selected_index
+        };
+        self.last_eval
+            .items
+            .get(item_idx)
+            .and_then(|i| i.pin_action.as_ref().map(|(_, act)| act.clone()))
+    }
+}
+
+fn strip_appsfolder_prefix(s: &str) -> &str {
+    let trimmed = s.trim();
+    if trimmed.len() >= 11 && trimmed[..11].eq_ignore_ascii_case("appsfolder:") {
+        trimmed[11..].trim()
+    } else {
+        trimmed
+    }
+}
+
+fn exe_file_stem_lower(path: &str) -> Option<String> {
+    let p = strip_appsfolder_prefix(path).replace('/', "\\");
+    let fname = p.rsplit('\\').next()?;
+    fname
+        .to_ascii_lowercase()
+        .ends_with(".exe")
+        .then(|| fname[..fname.len() - 4].to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+}
+
+fn is_installed_app_pinned(vm: &ShellViewModel, app: &aurora_core::InstalledAppEntry) -> bool {
+    let is_uwp = app.kind.eq_ignore_ascii_case("uwp");
+    let app_raw = strip_appsfolder_prefix(&app.launch_path);
+    let app_norm = app_raw.replace('/', "\\");
+    let app_stem = exe_file_stem_lower(&app.launch_path);
+    let app_name = app.name.trim();
+    vm.dock_apps.iter().filter(|a| a.group.is_pinned).any(|a| {
+        let g = &a.group;
+        if is_uwp
+            && !app_raw.is_empty()
+            && (g
+                .aumid
+                .as_deref()
+                .is_some_and(|au| strip_appsfolder_prefix(au).eq_ignore_ascii_case(app_raw))
+                || strip_appsfolder_prefix(&g.executable_path).eq_ignore_ascii_case(app_raw))
+        {
+            return true;
+        }
+        let g_norm = g.executable_path.trim().replace('/', "\\");
+        if !app_norm.is_empty() && !g_norm.is_empty() && app_norm.eq_ignore_ascii_case(&g_norm) {
+            return true;
+        }
+        if let (Some(ref a_st), Some(ref g_st)) =
+            (&app_stem, exe_file_stem_lower(&g.executable_path))
+        {
+            if a_st == g_st {
+                return true;
+            }
+        }
+        !app_name.is_empty() && app_name.eq_ignore_ascii_case(g.display_name.trim())
+    })
 }
 
 /// Maps a parsed `aurora_core::calc` smart card strictly to its isolated [`UiAction`].
@@ -483,5 +591,144 @@ mod tests {
             Some(UiAction::CloseOmniSearch)
         );
         assert!(!omni.open);
+    }
+
+    #[test]
+    fn omnisearch_pin_button_and_ctrl_p_toggle_installed_and_open_window_pins_without_closing() {
+        use crate::snapshot::{DockAppView, UnreadBadgeInfo};
+        use aurora_core::{AppWindowEntry, DockAppGroup};
+        let mut vm = demo_vm();
+        vm.dock_apps.push(DockAppView {
+            group: DockAppGroup {
+                group_key: "code".into(),
+                display_name: "Visual Studio Code".into(),
+                executable_path: r"C:\Apps\Code.exe".into(),
+                is_pinned: true,
+                pin_id: Some("pin-code".into()),
+                has_active: true,
+                needs_attention: false,
+                progress_percent: None,
+                aumid: None,
+                audio_pid: None,
+                audio_volume: None,
+                audio_muted: false,
+                windows: vec![AppWindowEntry {
+                    hwnd: 42,
+                    process_id: 100,
+                    process_name: "Code.exe".into(),
+                    executable_path: r"C:\Apps\Code.exe".into(),
+                    title: "main.rs — Visual Studio Code".into(),
+                    monitor_device_id: "primary".into(),
+                    is_active: true,
+                    is_minimized: false,
+                    is_top_most: false,
+                    needs_attention: false,
+                    progress_percent: None,
+                    aumid: None,
+                }],
+            },
+            icon_key: "code".into(),
+            icon_look_override: None,
+            unread: UnreadBadgeInfo::default(),
+            presence: None,
+            has_jump_list: false,
+        });
+        let mut omni = OmniSearchState::new();
+        omni.open_fresh();
+        omni.input.set_text("code");
+        let eval = omni.evaluate(&vm, 0);
+        let app_idx = eval
+            .items
+            .iter()
+            .position(|i| i.badge == "UYGULAMA")
+            .unwrap();
+        let win_idx = eval
+            .items
+            .iter()
+            .position(|i| i.badge == "PENCERE")
+            .unwrap();
+        assert_eq!(
+            eval.items[app_idx].pin_action.as_ref().map(|p| p.0),
+            Some(true)
+        );
+        assert_eq!(
+            omni.handle_node_click(NodeId(NODE_OMNI_PIN_BASE + app_idx as u64)),
+            Some(UiAction::TogglePinInstalledApp {
+                display_name: "Visual Studio Code".into(),
+                launch_path: r"C:\Apps\Code.exe".into(),
+                aumid: None,
+                pin: false,
+            })
+        );
+        assert!(omni.open);
+        assert_eq!(
+            omni.handle_node_click(NodeId(NODE_OMNI_PIN_BASE + win_idx as u64)),
+            Some(UiAction::TogglePinApp {
+                group_key: "code".into(),
+                pin: false,
+            })
+        );
+        omni.selected_index = app_idx;
+        assert!(matches!(
+            omni.handle_key(u16::from(b'P'), true, false),
+            Some(UiAction::TogglePinInstalledApp { pin: false, .. })
+        ));
+        assert!(omni.open);
+
+        // GPU hit-test confirms pin button (`z_index: 9`) outranks row body (`z_index: 7`).
+        let gpu = aurora_render::GpuContext::new()
+            .or_else(|_| aurora_render::GpuContext::new_warp())
+            .unwrap();
+        let mut atlas = aurora_render::IconAtlas::new();
+        let mut tc = aurora_render::TextLayoutCache::new();
+        let theme = aurora_design::resolve_theme_by_id(
+            "aurora-glass-dark",
+            &aurora_design::WindowsSystemPalette::default(),
+            None,
+        );
+        let focus = crate::focus::FocusManager::new();
+        let tmp = std::env::temp_dir().join(format!("aurora_omni_pin_{}.png", std::process::id()));
+        let mut rendered = None;
+        aurora_render::render_offscreen_to_png(&gpu, 680, 520, 96.0, &tmp, |p, w, h| {
+            rendered = Some(render_omnisearch(
+                p,
+                aurora_render::RectF::new(0.0, 0.0, w, h),
+                1.0,
+                1,
+                1,
+                &mut omni,
+                &theme,
+                &focus,
+                &mut atlas,
+                gpu.device_generation(),
+                &mut tc,
+            ));
+        })
+        .unwrap();
+        let _ = std::fs::remove_file(&tmp);
+        let frame = rendered.unwrap();
+        let pin_node = frame
+            .nodes()
+            .iter()
+            .find(|n| n.id == NodeId(NODE_OMNI_PIN_BASE + app_idx as u64))
+            .unwrap();
+        assert_eq!(pin_node.z_index, 9);
+        assert_eq!(
+            frame
+                .hit_test(pin_node.bounds.center_x(), pin_node.bounds.center_y())
+                .map(|n| n.id),
+            Some(pin_node.id)
+        );
+        let row_node = frame
+            .nodes()
+            .iter()
+            .find(|n| n.id == NodeId(4_200 + app_idx as u64))
+            .unwrap();
+        assert_eq!(
+            frame
+                .hit_test(row_node.bounds.x + 24.0, row_node.bounds.center_y())
+                .map(|n| n.id),
+            Some(row_node.id)
+        );
     }
 }

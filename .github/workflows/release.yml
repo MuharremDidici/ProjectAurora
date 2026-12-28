@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 9.0.0)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 9.0.1)'
         required: true
-        default: '9.0.0'
+        default: '9.0.1'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v9.0.0: %100 Saf Native Rust GPU mimarisine geçiş (sıfır WebView2/Chromium), Aurora Crystal v9 görsel dili, 89 yerel GPU widget (66 Dock/Ada + 23 Masaüstü), 10 lüks Dock Medya stili, 10 saatçilik Masaüstü Saati, 3 seçenekli Dinamik Ada sürükle-bırak ve isteğe bağlı 0 MB Ayarlar Stüdyosu.'
+        default: 'Project Aurora v9.0.1: Pure Native OmniSearch satırlarına tek tıkla Dock''a sabitleme/kaldırma (IconKind::Pin düğmesi + Ctrl+P kısayolu) eklendi; kurulu uygulamalar (.exe, UWP appsfolder:, ms-settings:) ve açık pencere satırları OmniSearch kapanmadan anında sabitlenip kaldırılabilir.'
 
 permissions:
   contents: write

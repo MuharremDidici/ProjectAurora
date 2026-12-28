@@ -169,6 +169,18 @@ pub fn dispatch_ui_action(ctx: &mut CommandContext<'_>, action: UiAction) {
         UiAction::TogglePinApp { group_key, pin } => {
             shell_cmds::toggle_pin_app(ctx, &group_key, pin)
         }
+        UiAction::TogglePinInstalledApp {
+            display_name,
+            launch_path,
+            aumid,
+            pin,
+        } => shell_cmds::toggle_pin_installed_app(
+            ctx,
+            &display_name,
+            &launch_path,
+            aumid.as_deref(),
+            pin,
+        ),
         UiAction::ReorderDockApp {
             from_index,
             to_index,

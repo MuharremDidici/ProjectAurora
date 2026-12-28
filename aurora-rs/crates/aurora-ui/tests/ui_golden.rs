@@ -525,6 +525,15 @@ fn golden_ui_omnisearch_dark_150dpi() -> Result<()> {
             arguments: String::new(),
             aumid: None,
         },
+        pin_action: Some((
+            true,
+            UiAction::TogglePinInstalledApp {
+                display_name: "Visual Studio Code".into(),
+                launch_path: r"C:\Apps\Code.exe".into(),
+                aumid: None,
+                pin: false,
+            },
+        )),
     });
     seeded.items.push(aurora_ui::OmniResultItem {
         id: "app:guc".into(),
@@ -539,6 +548,15 @@ fn golden_ui_omnisearch_dark_150dpi() -> Result<()> {
             arguments: String::new(),
             aumid: None,
         },
+        pin_action: Some((
+            false,
+            UiAction::TogglePinInstalledApp {
+                display_name: "Güç ve Pil Ayarları".into(),
+                launch_path: "ms-settings:powersleep".into(),
+                aumid: None,
+                pin: true,
+            },
+        )),
     });
     seeded.items.push(aurora_ui::OmniResultItem {
         id: "file:design".into(),
@@ -552,6 +570,7 @@ fn golden_ui_omnisearch_dark_150dpi() -> Result<()> {
             path: r"C:\Users\Lenovo\Documents\windowsTaskBar\DESIGN_SYSTEM.md".into(),
             reveal_parent: false,
         },
+        pin_action: None,
     });
     seeded.items.push(aurora_ui::OmniResultItem {
         id: "cmd:odak".into(),
@@ -564,7 +583,9 @@ fn golden_ui_omnisearch_dark_150dpi() -> Result<()> {
         action: UiAction::RunOmniCommand {
             command: "aurora:focus".into(),
         },
+        pin_action: None,
     });
+    omni.hovered_node = Some(aurora_render::NodeId(aurora_ui::NODE_OMNI_PIN_BASE + 1));
     omni.last_eval = seeded;
 
     let out_path = golden_out_dir().join("ui-omnisearch-dark-150dpi.png");

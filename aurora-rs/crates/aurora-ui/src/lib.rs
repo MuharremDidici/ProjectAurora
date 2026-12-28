@@ -141,7 +141,7 @@ pub use menus::{
 };
 pub use omni::{
     action_for_smart_card, render_omnisearch, OmniQueryEvaluation, OmniResultItem, OmniSearchState,
-    OmniTab, NODE_OMNI_ESC,
+    OmniTab, NODE_OMNI_ESC, NODE_OMNI_PIN_BASE,
 };
 pub use osd::{draw_osd_pill, render_osd_hud, OsdHudState, OsdKind};
 pub use snapshot::{
