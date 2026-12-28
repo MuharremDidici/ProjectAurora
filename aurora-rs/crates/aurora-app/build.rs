@@ -9,7 +9,7 @@ fn main() {
             _ => pkg_ver.to_string(),
         }
     };
-    let desc = format!("Project Aurora v{pkg_ver} — Pure Rust Windows 11 Desktop Shell");
+    let desc = format!("Project Aurora v{pkg_ver} — Pure Native GPU Windows 11 Desktop Shell");
 
     println!("cargo:rerun-if-changed=../../Cargo.toml");
     println!("cargo:rerun-if-changed=../../../assets/aurora.ico");

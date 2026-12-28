@@ -24,7 +24,7 @@ if ([string]::IsNullOrWhiteSpace($Version) -and (Test-Path $manifestCargo)) {
         $Version = $Matches[1].Trim()
     }
 }
-if ([string]::IsNullOrWhiteSpace($Version)) { $Version = "8.4.9" }
+if ([string]::IsNullOrWhiteSpace($Version)) { $Version = "9.0.0" }
 
 $semver = $Version.Trim().TrimStart('v', 'V')
 $parts  = $semver.Split('.')
@@ -46,7 +46,7 @@ if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
     }
 }
 if ([string]::IsNullOrWhiteSpace($ReleaseNotes)) {
-    $ReleaseNotes = "Project Aurora v$semver — 6-crate Saf Rust Win32 + Tek Paylaşımlı WebView2 masaüstü kabuğu: 21 kabuk mimarisi, 8 Dinamik Ada stili, 14 WCAG AA+/AAA tema, 19 masaüstü & 16 Dock widget'ı ve v2.x/v3.x+ sorunsuz otomatik yükseltme."
+    $ReleaseNotes = "Project Aurora v$semver Pure Native — %100 Saf Rust + Direct3D 11 / Direct2D 1.3 / DirectWrite / DirectComposition / WinRT Composition masaüstü kabuğu: sıfır WebView2, sıfır .NET, 21 kabuk mimarisi, 8 Dinamik Ada stili, 17 WCAG AA+/AAA tema, 66 Dock/Ada & 19 masaüstü widget'ı ve v8.x/v2.x+ sorunsuz otomatik yükseltme."
 }
 
 $distDir = Join-Path $root "dist"
@@ -84,33 +84,13 @@ function Invoke-OptionalAuthenticodeSign([string]$TargetPath) {
     if ($LASTEXITCODE -ne 0) { throw "HATA: Authenticode imzalama basarisiz ($TargetPath)." }
 }
 
-Write-Host "[1/4] Saf Rust Hibrit aurora.exe (v$semver, LTO Release x64) derleniyor..." -ForegroundColor Cyan
+Write-Host "[1/4] Pure Native Rust aurora.exe (v$semver, LTO Release x64) derleniyor..." -ForegroundColor Cyan
 & cargo build --manifest-path $manifestCargo --release -p aurora-app
 if ($LASTEXITCODE -ne 0) { throw "HATA: aurora-app release derlemesi basarisiz." }
 
 $auroraBin = Join-Path $root "aurora-rs\target\release\aurora.exe"
 if (!(Test-Path $auroraBin)) { throw "HATA: aurora.exe bulunamadi ($auroraBin)." }
 Invoke-OptionalAuthenticodeSign $auroraBin
-
-$rustcHost = (& rustc -vV | Select-String '^host:').Line
-$isGnuHost = $rustcHost -match '-gnu\s*$'
-$releaseDir = Split-Path -Parent $auroraBin
-$releaseLoaderDll = Join-Path $releaseDir "WebView2Loader.dll"
-if ($isGnuHost) {
-    $foundDll = Get-ChildItem (Join-Path $root "aurora-rs\target\release\build") -Recurse -Filter "WebView2Loader.dll" -ErrorAction SilentlyContinue |
-        Where-Object { $_.DirectoryName -match '[\\/]x64$' } |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1 -ExpandProperty FullName
-    if (-not $foundDll) {
-        throw "HATA: GNU derlemesi icin WebView2Loader.dll (x64) bulunamadi."
-    }
-    Copy-Item -Path $foundDll -Destination $releaseLoaderDll -Force
-    $env:AURORA_WEBVIEW2_LOADER_DLL = $releaseLoaderDll
-    Write-Host "  -> GNU derlemesi tespit edildi; WebView2Loader.dll pakete gomuluyor." -ForegroundColor Yellow
-} else {
-    Remove-Item Env:\AURORA_WEBVIEW2_LOADER_DLL -ErrorAction SilentlyContinue
-    Remove-Item $releaseLoaderDll -Force -ErrorAction SilentlyContinue
-}
 
 Write-Host "[2/4] Tek Dosya zstd-19 Kurulum Sihirbazi ($setupBaseName.exe) derleniyor..." -ForegroundColor Cyan
 try {
@@ -119,7 +99,6 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "HATA: aurora-setup release derlemesi basarisiz." }
 } finally {
     Remove-Item Env:\AURORA_PAYLOAD_BIN -ErrorAction SilentlyContinue
-    Remove-Item Env:\AURORA_WEBVIEW2_LOADER_DLL -ErrorAction SilentlyContinue
 }
 
 $setupBuilt = Join-Path $root "aurora-rs\target\release\aurora-setup.exe"
@@ -147,16 +126,15 @@ $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 
 Write-Host "[4/4] Paylasim paketi (.zip) ve BENIOKU hazirlaniyor..." -ForegroundColor Cyan
 $actualSizeMb = [math]::Round((Get-Item $setupExe).Length / 1MB, 2).ToString("0.00", [System.Globalization.CultureInfo]::InvariantCulture)
-$dllSummary = if ($isGnuHost) { "tek dosya kurulum paketi (WebView2Loader.dll gomulu)" } else { "tek dosya, sifir .NET 10, sifir harici DLL!" }
 $readmeTxt = Join-Path $distDir "BENIOKU-Kurulum.txt"
 @"
-PROJECT AURORA v$semver — SAF RUST KURULUM KILAVUZU (Windows 11 x64)
-====================================================================
+PROJECT AURORA v$semver — PURE NATIVE RUST KURULUM KILAVUZU (Windows 11 x64)
+============================================================================
 
-1. "$setupBaseName.exe" dosyasina cift tiklayin (~$actualSizeMb MB $dllSummary).
+1. "$setupBaseName.exe" dosyasina cift tiklayin (~$actualSizeMb MB tek dosya zstd-19, sifir WebView2, sifir .NET, sifir harici DLL!).
    (Not: Imzasiz yerel derlemelerde SmartScreen uyarisi cikarsa "Ek bilgi" -> "Yine de calistir" secin.)
 2. "Kurulumu Baslat" butonuna basin.
-   Yonetici izni (UAC) gerekmez; onceki v2.x / v3.x+ ayarlariniz, pano gecmisiniz ve notlariniz %100 korunur.
+   Yonetici izni (UAC) gerekmez; onceki v8.x / v2.x+ ayarlariniz, pano gecmisiniz ve notlariniz %100 korunur.
 3. Tum guncellemeler GitHub uzerinden SHA-256 dogrulamasiyla uygulama icinden tek tikla kurulabilir.
 
 GitHub Deposu:
@@ -174,5 +152,5 @@ $shareZip = Join-Path $distDir "Project-Aurora-TekTik-Kurulum-v$semver.zip"
 Compress-Archive -Path $setupExe, $readmeTxt, $manifestPath -DestinationPath $shareZip -CompressionLevel Optimal
 
 Write-Host ""
-Write-Host "HAZIR! Paylasima hazir v$semver (Saf Rust Motoru) kurulum dosyalari:" -ForegroundColor Green
+Write-Host "HAZIR! Paylasima hazir v$semver (Pure Native Rust Motoru) kurulum dosyalari:" -ForegroundColor Green
 Get-ChildItem $distDir | Select-Object Name, @{Name="Boyut_MB";Expression={[math]::Round($_.Length / 1MB, 2)}} | Format-Table -AutoSize

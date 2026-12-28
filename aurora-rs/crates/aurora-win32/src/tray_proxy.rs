@@ -15,11 +15,11 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    EnumWindows, GetWindowThreadProcessId, IsWindow, PostMessageW, PostQuitMessage,
+    EnumWindows, GetMessageW, GetWindowThreadProcessId, IsWindow, PostMessageW, PostQuitMessage,
     RegisterClassExW, RegisterWindowMessageW, SendMessageTimeoutW, SendNotifyMessageW,
-    SetWindowPos, TranslateMessage, GetMessageW, HWND_TOPMOST, MSG, MSGFLT_ALLOW,
-    SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_COPYDATA, WM_DESTROY, WM_USER,
-    WNDCLASSEXW, WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    SetWindowPos, TranslateMessage, HWND_TOPMOST, MSG, MSGFLT_ALLOW, SMTO_ABORTIFHUNG,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_COPYDATA, WM_DESTROY, WM_USER, WNDCLASSEXW,
+    WS_CHILD, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::appbar::find_explorer_tray_wnd;
@@ -233,6 +233,8 @@ fn convert_hicon_to_png_b64(hicon_u32: u32) -> Option<String> {
     if hicon_u32 == 0 {
         return None;
     }
+    // SAFETY: `hicon_u32` is a non-zero kernel HICON handle carried in `NOTIFYICONDATA`;
+    // `hicon_to_premultiplied_bgra` inspects it read-only without destroying caller ownership.
     unsafe {
         let hicon = windows::Win32::UI::WindowsAndMessaging::HICON(hicon_u32 as usize as *mut _);
         let (w, h, bgra) = hicon_to_premultiplied_bgra(hicon)?;
@@ -273,6 +275,8 @@ fn handle_shell_tray_data(parsed: ParsedShellTrayData) {
     }
 
     let mut pid = 0u32;
+    // SAFETY: `pid` is a valid stack out-parameter; `GetWindowThreadProcessId` leaves it 0 if
+    // `hwnd` is no longer a valid window.
     unsafe {
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
     }
@@ -369,8 +373,7 @@ fn handle_shell_tray_data(parsed: ParsedShellTrayData) {
     {
         entry.callback_msg = parsed.callback_msg;
     }
-    if (!parsed.tooltip.is_empty()
-        && (parsed.nim_message == NIM_ADD || entry.tooltip.is_empty()))
+    if (!parsed.tooltip.is_empty() && (parsed.nim_message == NIM_ADD || entry.tooltip.is_empty()))
         || (parsed.nim_message == NIM_MODIFY && (parsed.flags & NIF_TIP) != 0)
         || (parsed.nim_message == NIM_ADD && (parsed.flags & NIF_TIP) != 0)
     {
@@ -389,6 +392,8 @@ fn handle_shell_tray_data(parsed: ParsedShellTrayData) {
 
 fn collect_explorer_pids() -> HashSet<u32> {
     let mut set = HashSet::new();
+    // SAFETY: Creates a Toolhelp32 snapshot, initializes `pe.dwSize` to exact struct size,
+    // enumerates processes, and closes `snap` before returning.
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return set;
@@ -425,11 +430,15 @@ struct BroadcastCtx {
 }
 
 unsafe extern "system" fn broadcast_taskbar_created_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    let ctx = &*(lparam.0 as *const BroadcastCtx);
+    // SAFETY: `lparam` points to stack-owned `BroadcastCtx` in `broadcast_taskbar_created` for
+    // the synchronous duration of `EnumWindows`.
+    let ctx = unsafe { &*(lparam.0 as *const BroadcastCtx) };
     let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    // SAFETY: `hwnd` is supplied by `EnumWindows` and `pid` is a stack `u32` out-parameter.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
     if pid != 0 && pid != ctx.self_pid && !ctx.explorer_pids.contains(&pid) {
-        let _ = SendNotifyMessageW(hwnd, ctx.tb_msg, WPARAM(0), LPARAM(0));
+        // SAFETY: `SendNotifyMessageW` delivers the registered `TaskbarCreated` message asynchronously.
+        let _ = unsafe { SendNotifyMessageW(hwnd, ctx.tb_msg, WPARAM(0), LPARAM(0)) };
     }
     BOOL(1)
 }
@@ -437,6 +446,7 @@ unsafe extern "system" fn broadcast_taskbar_created_proc(hwnd: HWND, lparam: LPA
 /// Broadcasts `TaskbarCreated` to all non-Aurora, non-Explorer top-level windows so running
 /// tray applications re-register their `NOTIFYICONDATA` directly with Aurora's invisible proxy.
 pub fn broadcast_taskbar_created() {
+    // SAFETY: Static NUL-terminated UTF-16 window message name.
     let tb_msg = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     if tb_msg == 0 {
         return;
@@ -446,6 +456,7 @@ pub fn broadcast_taskbar_created() {
         self_pid: std::process::id(),
         explorer_pids: collect_explorer_pids(),
     };
+    // SAFETY: `ctx` lives on the stack across the synchronous `EnumWindows` callback.
     unsafe {
         let _ = EnumWindows(
             Some(broadcast_taskbar_created_proc),
@@ -462,6 +473,7 @@ pub fn ensure_tray_proxy_topmost() {
     if raw == 0 {
         return;
     }
+    // SAFETY: Validates `hwnd` with `IsWindow` before adjusting its non-activating topmost Z-order.
     unsafe {
         let hwnd = HWND(raw as *mut _);
         if IsWindow(hwnd).as_bool() {
@@ -478,22 +490,31 @@ pub fn ensure_tray_proxy_topmost() {
     }
 }
 
-unsafe fn forward_to_explorer(self_hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let explorer = find_explorer_tray_wnd();
+unsafe fn forward_to_explorer(
+    self_hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: Locates Explorer's `Shell_TrayWnd` handle cleanly without mutating it.
+    let explorer = unsafe { find_explorer_tray_wnd() };
     if explorer.0.is_null() || explorer == self_hwnd {
-        return LRESULT(1);
+        return LRESULT(0);
     }
     let timeout_ms = if msg == WM_COPYDATA { 500 } else { 200 };
     let mut res = 0usize;
-    let ok = SendMessageTimeoutW(
-        explorer,
-        msg,
-        wparam,
-        lparam,
-        SMTO_ABORTIFHUNG,
-        timeout_ms,
-        Some(&mut res),
-    );
+    // SAFETY: Forwards the Win32 message synchronously with `SMTO_ABORTIFHUNG` and a stack `res` out-param.
+    let ok = unsafe {
+        SendMessageTimeoutW(
+            explorer,
+            msg,
+            wparam,
+            lparam,
+            SMTO_ABORTIFHUNG,
+            timeout_ms,
+            Some(&mut res),
+        )
+    };
     if ok.0 != 0 {
         LRESULT(res as isize)
     } else {
@@ -510,28 +531,47 @@ unsafe extern "system" fn proxy_wnd_proc(
     match msg {
         WM_COPYDATA => {
             if lparam.0 != 0 {
-                let cds = &*(lparam.0 as *const COPYDATASTRUCT);
-                if cds.dwData == 1 && !cds.lpData.is_null() && cds.cbData as usize >= MIN_SHELLTRAYDATA_BYTES {
-                    let bytes =
-                        std::slice::from_raw_parts(cds.lpData as *const u8, (cds.cbData as usize).min(4096));
+                // SAFETY: `WM_COPYDATA` guarantees `lparam` points to a valid `COPYDATASTRUCT`
+                // whose `lpData` buffer has `cbData` readable bytes for this message dispatch.
+                let cds = unsafe { &*(lparam.0 as *const COPYDATASTRUCT) };
+                if cds.dwData == 1
+                    && !cds.lpData.is_null()
+                    && cds.cbData as usize >= MIN_SHELLTRAYDATA_BYTES
+                {
+                    // SAFETY: `cds.lpData` is non-null with at least `cds.cbData` readable bytes.
+                    let bytes = unsafe {
+                        std::slice::from_raw_parts(
+                            cds.lpData as *const u8,
+                            (cds.cbData as usize).min(4096),
+                        )
+                    };
                     if let Some(parsed) = parse_shell_tray_data(bytes) {
                         handle_shell_tray_data(parsed);
                     }
                 }
             }
             // Always forward EVERY WM_COPYDATA (dwData == 0, 1, 3, ...) to Explorer!
-            forward_to_explorer(hwnd, msg, wparam, lparam)
+            // SAFETY: Forwards the live `WM_COPYDATA` parameters to Explorer's `Shell_TrayWnd`.
+            unsafe { forward_to_explorer(hwnd, msg, wparam, lparam) }
         }
         WM_PROXY_SHUTDOWN => {
-            let _ = DestroyWindow(hwnd);
+            // SAFETY: Destroys this proxy window on its owning thread.
+            let _ = unsafe { DestroyWindow(hwnd) };
             LRESULT(0)
         }
         WM_DESTROY => {
-            PostQuitMessage(0);
+            // SAFETY: Signals the proxy message loop to terminate cleanly.
+            unsafe { PostQuitMessage(0) };
             LRESULT(0)
         }
-        other if other >= WM_USER => forward_to_explorer(hwnd, other, wparam, lparam),
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        other if other >= WM_USER => {
+            // SAFETY: Forwards custom shell-tray `WM_USER+` messages to Explorer's `Shell_TrayWnd`.
+            unsafe { forward_to_explorer(hwnd, other, wparam, lparam) }
+        }
+        _ => {
+            // SAFETY: Delegates unhandled messages to the standard Win32 default window procedure.
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
     }
 }
 
@@ -547,84 +587,90 @@ pub fn start_tray_proxy() -> bool {
     let (ready_tx, ready_rx) = mpsc::channel::<bool>();
     let join = match std::thread::Builder::new()
         .name("aurora-tray-proxy".into())
-        .spawn(move || unsafe {
-            let hinst = GetModuleHandleW(None).unwrap_or_default();
-            let wc = WNDCLASSEXW {
-                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-                lpfnWndProc: Some(proxy_wnd_proc),
-                hInstance: hinst.into(),
-                lpszClassName: w!("Shell_TrayWnd"),
-                ..Default::default()
-            };
-            let _atom = RegisterClassExW(&wc);
+        .spawn(move || {
+            // SAFETY: Dedicated proxy thread registers invisible `Shell_TrayWnd`/`TrayNotifyWnd`
+            // window classes, creates the 0x0 proxy window, pumps messages until `WM_PROXY_SHUTDOWN`,
+            // and clears global HWND state on exit.
+            unsafe {
+                let hinst = GetModuleHandleW(None).unwrap_or_default();
+                let wc = WNDCLASSEXW {
+                    cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                    lpfnWndProc: Some(proxy_wnd_proc),
+                    hInstance: hinst.into(),
+                    lpszClassName: w!("Shell_TrayWnd"),
+                    ..Default::default()
+                };
+                let _atom = RegisterClassExW(&wc);
 
-            unsafe extern "system" fn child_wnd_proc(
-                h: HWND,
-                m: u32,
-                w: WPARAM,
-                l: LPARAM,
-            ) -> LRESULT {
-                DefWindowProcW(h, m, w, l)
+                unsafe extern "system" fn child_wnd_proc(
+                    h: HWND,
+                    m: u32,
+                    w: WPARAM,
+                    l: LPARAM,
+                ) -> LRESULT {
+                    // SAFETY: Delegates all child window messages to `DefWindowProcW`.
+                    unsafe { DefWindowProcW(h, m, w, l) }
+                }
+                let child_wc = WNDCLASSEXW {
+                    cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                    lpfnWndProc: Some(child_wnd_proc),
+                    hInstance: hinst.into(),
+                    lpszClassName: w!("TrayNotifyWnd"),
+                    ..Default::default()
+                };
+                let _child_atom = RegisterClassExW(&child_wc);
+
+                // Invisible (no WS_VISIBLE) 0x0 topmost tool/no-activate Shell_TrayWnd proxy.
+                let Ok(proxy_hwnd) = CreateWindowExW(
+                    WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    w!("Shell_TrayWnd"),
+                    w!(""),
+                    WS_POPUP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    HWND::default(),
+                    None,
+                    hinst,
+                    None,
+                ) else {
+                    let _ = ready_tx.send(false);
+                    return;
+                };
+                if proxy_hwnd.0.is_null() {
+                    let _ = ready_tx.send(false);
+                    return;
+                }
+                let _ = CreateWindowExW(
+                    Default::default(),
+                    w!("TrayNotifyWnd"),
+                    w!(""),
+                    WS_CHILD,
+                    0,
+                    0,
+                    0,
+                    0,
+                    proxy_hwnd,
+                    None,
+                    hinst,
+                    None,
+                );
+                let _ = ChangeWindowMessageFilterEx(proxy_hwnd, WM_COPYDATA, MSGFLT_ALLOW, None);
+                PROXY_HWND.store(proxy_hwnd.0 as isize, Ordering::Release);
+                PROXY_RUNNING.store(true, Ordering::Release);
+                ensure_tray_proxy_topmost();
+                let _ = ready_tx.send(true);
+
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+
+                PROXY_RUNNING.store(false, Ordering::Release);
+                PROXY_HWND.store(0, Ordering::Release);
             }
-            let child_wc = WNDCLASSEXW {
-                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-                lpfnWndProc: Some(child_wnd_proc),
-                hInstance: hinst.into(),
-                lpszClassName: w!("TrayNotifyWnd"),
-                ..Default::default()
-            };
-            let _child_atom = RegisterClassExW(&child_wc);
-
-            // Invisible (no WS_VISIBLE) 0x0 topmost tool/no-activate Shell_TrayWnd proxy.
-            let Ok(proxy_hwnd) = CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                w!("Shell_TrayWnd"),
-                w!(""),
-                WS_POPUP,
-                0,
-                0,
-                0,
-                0,
-                HWND::default(),
-                None,
-                hinst,
-                None,
-            ) else {
-                let _ = ready_tx.send(false);
-                return;
-            };
-            if proxy_hwnd.0.is_null() {
-                let _ = ready_tx.send(false);
-                return;
-            }
-            let _ = CreateWindowExW(
-                Default::default(),
-                w!("TrayNotifyWnd"),
-                w!(""),
-                WS_CHILD,
-                0,
-                0,
-                0,
-                0,
-                proxy_hwnd,
-                None,
-                hinst,
-                None,
-            );
-            let _ = ChangeWindowMessageFilterEx(proxy_hwnd, WM_COPYDATA, MSGFLT_ALLOW, None);
-            PROXY_HWND.store(proxy_hwnd.0 as isize, Ordering::Release);
-            PROXY_RUNNING.store(true, Ordering::Release);
-            ensure_tray_proxy_topmost();
-            let _ = ready_tx.send(true);
-
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, HWND::default(), 0, 0).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-
-            PROXY_RUNNING.store(false, Ordering::Release);
-            PROXY_HWND.store(0, Ordering::Release);
         }) {
         Ok(h) => h,
         Err(_) => return false,
@@ -650,13 +696,9 @@ pub fn stop_tray_proxy() {
         let mut state = PROXY_STATE.lock();
         let raw = PROXY_HWND.load(Ordering::Acquire);
         if raw != 0 {
+            // SAFETY: Posts shutdown message asynchronously to the proxy window's message thread.
             unsafe {
-                let _ = PostMessageW(
-                    HWND(raw as *mut _),
-                    WM_PROXY_SHUTDOWN,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
+                let _ = PostMessageW(HWND(raw as *mut _), WM_PROXY_SHUTDOWN, WPARAM(0), LPARAM(0));
             }
         }
         state.thread.take()
@@ -672,7 +714,10 @@ pub fn stop_tray_proxy() {
 /// Returns all currently live proxy-captured tray icons, pruning destroyed owner HWNDs.
 pub fn snapshot_live_tray_icons() -> Vec<LiveTrayIcon> {
     let mut map = LIVE_ICONS.get().write();
-    map.retain(|&(hwnd_raw, _), _| unsafe { IsWindow(HWND(hwnd_raw as *mut _)).as_bool() });
+    map.retain(|&(hwnd_raw, _), _| {
+        // SAFETY: `IsWindow` safely validates whether `hwnd_raw` still refers to a live window.
+        unsafe { IsWindow(HWND(hwnd_raw as *mut _)).as_bool() }
+    });
     map.values().cloned().collect()
 }
 
@@ -767,6 +812,8 @@ pub fn find_live_tray_icon_for_app(app: &BackgroundTrayApp) -> Option<LiveTrayIc
 }
 
 #[cfg(test)]
+// Test assertions may use unwrap/expect/panic per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 

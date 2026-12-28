@@ -1,5 +1,5 @@
-use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 use crate::tokens::{is_valid_hex_color, ThemeColorCustomization};
 
@@ -20,7 +20,12 @@ pub struct PhysicalRect {
 
 impl PhysicalRect {
     pub const fn new(x: i32, y: i32, width: i32, height: i32) -> Self {
-        Self { x, y, width, height }
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
     }
     pub const fn right(self) -> i32 {
         self.x + self.width
@@ -490,43 +495,121 @@ pub struct ReleaseManifest {
     pub release_notes: String,
 }
 
-fn default_true() -> bool { true }
-fn default_mag() -> i32 { 48 }
-fn default_omni_hotkey() -> String { "Alt+Space".into() }
-fn default_dock_density() -> String { "Standard".into() }
-fn default_snap_preset() -> String { "code6535".into() }
-fn default_dock_edge() -> String { "Bottom".into() }
-fn default_dock_scale() -> i32 { 100 }
-fn default_dock_layout() -> String { "Split3Zone".into() }
-fn default_crown_mode() -> String { "Dynamic".into() }
-fn default_dock_hub_style() -> String { "dendritic".into() }
-fn default_dock_hover_style() -> String { "lift".into() }
-fn default_corner_radius_preset() -> String { "modern".into() }
-fn default_day_theme_id() -> String { "nordic-frost-light".into() }
-fn default_night_theme_id() -> String { "aurora-glass-dark".into() }
-fn default_dock_start_style() -> String { "icon".into() }
-fn default_dock_silhouette() -> String { "fixed".into() }
-fn default_dock_indicator_style() -> String { "pill".into() }
-fn default_dw_size() -> String { "normal".into() }
-fn default_dw_style() -> String { "clean".into() }
-fn default_dw_wheel() -> String { "default".into() }
-fn default_empty_wheel() -> String { "volume".into() }
-fn default_empty_dblclick() -> String { "show-desktop".into() }
-fn default_empty_midclick() -> String { "media-play".into() }
-fn default_shell_architecture() -> String { "tahoe-glass".into() }
-fn default_island_style() -> String { "liquid-pill".into() }
-fn default_island_idle_mode() -> String { "media-ambient".into() }
-fn default_notification_mode() -> String { "windows-native".into() }
+fn default_true() -> bool {
+    true
+}
+fn default_mag() -> i32 {
+    48
+}
+fn default_omni_hotkey() -> String {
+    "Alt+Space".into()
+}
+fn default_dock_density() -> String {
+    "Standard".into()
+}
+fn default_snap_preset() -> String {
+    "code6535".into()
+}
+fn default_dock_edge() -> String {
+    "Bottom".into()
+}
+fn default_dock_scale() -> i32 {
+    100
+}
+fn default_dock_layout() -> String {
+    "Split3Zone".into()
+}
+fn default_crown_mode() -> String {
+    "Dynamic".into()
+}
+fn default_dock_hub_style() -> String {
+    "dendritic".into()
+}
+fn default_dock_hover_style() -> String {
+    "lift".into()
+}
+fn default_corner_radius_preset() -> String {
+    "modern".into()
+}
+fn default_day_theme_id() -> String {
+    "nordic-frost-light".into()
+}
+fn default_night_theme_id() -> String {
+    "aurora-glass-dark".into()
+}
+fn default_dock_start_style() -> String {
+    "icon".into()
+}
+fn default_dock_silhouette() -> String {
+    "fixed".into()
+}
+fn default_dock_indicator_style() -> String {
+    "pill".into()
+}
+fn default_dw_size() -> String {
+    "normal".into()
+}
+fn default_dw_style() -> String {
+    "clean".into()
+}
+fn default_dw_wheel() -> String {
+    "default".into()
+}
+fn default_empty_wheel() -> String {
+    "volume".into()
+}
+fn default_empty_dblclick() -> String {
+    "show-desktop".into()
+}
+fn default_empty_midclick() -> String {
+    "media-play".into()
+}
+fn default_shell_architecture() -> String {
+    "tahoe-glass".into()
+}
+fn default_island_style() -> String {
+    "liquid-pill".into()
+}
+fn default_island_idle_mode() -> String {
+    "media-ambient".into()
+}
+fn default_notification_mode() -> String {
+    "windows-native".into()
+}
+fn default_icon_look() -> String {
+    "original".into()
+}
+fn default_app_midclick_action() -> String {
+    "new-window".into()
+}
 
-fn default_widget_variant() -> String { "default".into() }
-fn default_widget_size() -> String { "M".into() }
-fn default_widget_skin() -> String { "glass".into() }
-fn default_ai_budget() -> f64 { 20.0 }
-fn default_ai_window_limit() -> u32 { 80 }
-fn default_ai_window_mins() -> u32 { 180 }
-fn default_weather_city() -> String { "İstanbul".into() }
-fn default_weather_lat() -> f64 { 41.01 }
-fn default_weather_lon() -> f64 { 28.97 }
+fn default_widget_variant() -> String {
+    "default".into()
+}
+fn default_widget_size() -> String {
+    "M".into()
+}
+fn default_widget_skin() -> String {
+    "glass".into()
+}
+fn default_ai_budget() -> f64 {
+    20.0
+}
+fn default_ai_window_limit() -> u32 {
+    80
+}
+fn default_ai_window_mins() -> u32 {
+    180
+}
+fn default_weather_city() -> String {
+    "İstanbul".into()
+}
+fn default_weather_lat() -> f64 {
+    41.01
+}
+fn default_weather_lon() -> f64 {
+    28.97
+}
 
 /// A single user-configurable Desktop Widget instance rendered on the zero-overhead
 /// `HWND_BOTTOM` desktop widget canvas (`widgets.html`).
@@ -575,7 +658,7 @@ pub struct DesktopWidgetInstance {
 /// Alias matching callers referring to `DesktopWidget`.
 pub type DesktopWidget = DesktopWidgetInstance;
 
-/// Curated list of 19 genuinely distinct supported desktop widget kinds.
+/// Curated list of 23 genuinely distinct supported desktop widget kinds.
 pub const SUPPORTED_DESKTOP_WIDGET_KINDS: &[&str] = &[
     "clock",
     "media",
@@ -596,6 +679,10 @@ pub const SUPPORTED_DESKTOP_WIDGET_KINDS: &[&str] = &[
     "focus-rings",
     "local-ai",
     "ai-quota",
+    "world-clock-desk",
+    "storage-desk",
+    "network-desk",
+    "habits-desk",
 ];
 
 /// Validates that a desktop widget ID is 1..=64 characters of ASCII alphanumeric, `-`, or `_`.
@@ -651,7 +738,7 @@ pub fn migrate_legacy_widget_kind(
 }
 
 impl DesktopWidgetInstance {
-    /// Returns `true` if `self.kind` is one of the 19 recognized Aurora desktop widget kinds.
+    /// Returns `true` if `self.kind` is one of the 23 recognized Aurora desktop widget kinds.
     pub fn is_supported_kind(&self) -> bool {
         let k = self.kind.trim().to_ascii_lowercase();
         SUPPORTED_DESKTOP_WIDGET_KINDS.contains(&k.as_str())
@@ -670,12 +757,10 @@ impl DesktopWidgetInstance {
         let var_norm = self.variant.trim().to_ascii_lowercase();
         self.variant = if var_norm.is_empty() || var_norm == "default" {
             match self.kind.as_str() {
-                "clock" => "editorial-hero".into(),
+                "clock" | "media" | "weather" | "system" | "world-clock-desk" | "storage-desk"
+                | "network-desk" | "habits-desk" => "default".into(),
                 "daily-brief" => "brief".into(),
-                "media" => "studio-strip".into(),
-                "weather" => "atmospheric".into(),
                 "battery" => "multi-ring".into(),
-                "system" => "cockpit".into(),
                 "focus-rings" => "rings".into(),
                 "ai-quota" => "cards".into(),
                 "calendar" => "today".into(),
@@ -698,13 +783,24 @@ impl DesktopWidgetInstance {
         let skin_norm = self.skin.trim().to_ascii_lowercase();
         self.skin = if matches!(
             skin_norm.as_str(),
-            "frameless" | "glass" | "neoglass" | "acrylic" | "braun" | "matrix" | "editorial"
+            "clear-crystal"
+                | "liquid-glass"
+                | "porcelain-matte"
+                | "frameless"
+                | "hardware-dial"
+                | "neon-hud"
+                | "glass"
+                | "neoglass"
+                | "acrylic"
+                | "braun"
+                | "matrix"
+                | "editorial"
         ) {
             skin_norm
         } else if self.kind == "clock" {
             "frameless".into()
         } else {
-            "glass".into()
+            "clear-crystal".into()
         };
 
         let size_norm = self.size.trim().to_ascii_uppercase();
@@ -745,16 +841,16 @@ impl DesktopWidgetInstance {
     }
 }
 
-/// Tasteful 2-widget first-run desktop starter layout (right-side Frameless Swiss Clock & Optical Glass Battery Rings).
+/// Tasteful 2-widget first-run desktop starter layout (right-side Frameless Editorial Clock & Flagship Media Studio default ON).
 pub fn default_starter_widgets() -> Vec<DesktopWidgetInstance> {
     vec![
         DesktopWidgetInstance {
             id: "w-clock-1".into(),
             kind: "clock".into(),
-            variant: "swiss".into(),
+            variant: "default".into(),
             skin: "frameless".into(),
             size: "M".into(),
-            x: -344,
+            x: -368,
             y: 48,
             opacity: None,
             accent_hex: None,
@@ -765,12 +861,12 @@ pub fn default_starter_widgets() -> Vec<DesktopWidgetInstance> {
             countdown_date: None,
         },
         DesktopWidgetInstance {
-            id: "w-battery-1".into(),
-            kind: "battery".into(),
-            variant: "rings".into(),
-            skin: "glass".into(),
+            id: "w-media-1".into(),
+            kind: "media".into(),
+            variant: "default".into(),
+            skin: "liquid-glass".into(),
             size: "M".into(),
-            x: -344,
+            x: -368,
             y: 236,
             opacity: None,
             accent_hex: None,
@@ -781,6 +877,11 @@ pub fn default_starter_widgets() -> Vec<DesktopWidgetInstance> {
             countdown_date: None,
         },
     ]
+}
+
+/// Alias returning the default first-run desktop widget layout (Clock + Media Studio default ON).
+pub fn default_desktop_widgets() -> Vec<DesktopWidgetInstance> {
+    default_starter_widgets()
 }
 
 /// Per-provider configuration for the 3-layer real hybrid AI Quota widget (ChatGPT / Gemini / Claude).
@@ -961,7 +1062,7 @@ impl DockWidgetConfig {
             kind_norm
         };
         let var_norm = self.variant.trim().to_ascii_lowercase();
-        self.variant = if var_norm.is_empty() || var_norm == "default" {
+        self.variant = if var_norm.is_empty() {
             match self.kind.as_str() {
                 "clock" => "editorial-2line".into(),
                 "media" => "studio-bar".into(),
@@ -996,7 +1097,10 @@ impl DockWidgetConfig {
             "normal".into()
         };
         let sm_norm = self.style_mode.trim().to_ascii_lowercase();
-        self.style_mode = if matches!(sm_norm.as_str(), "pill" | "clean" | "tinted" | "glass" | "hardware") {
+        self.style_mode = if matches!(
+            sm_norm.as_str(),
+            "pill" | "clean" | "tinted" | "glass" | "hardware"
+        ) {
             sm_norm
         } else {
             "clean".into()
@@ -1013,8 +1117,19 @@ impl DockWidgetConfig {
     }
 }
 
-fn mk_dw(id: &str, kind: &str, zone: &str, order: i32, variant: &str, enabled: bool) -> DockWidgetConfig {
-    let slot = if matches!(zone, "after-apps" | "far-right") { "right" } else { "left" };
+fn mk_dw(
+    id: &str,
+    kind: &str,
+    zone: &str,
+    order: i32,
+    variant: &str,
+    enabled: bool,
+) -> DockWidgetConfig {
+    let slot = if matches!(zone, "after-apps" | "far-right") {
+        "right"
+    } else {
+        "left"
+    };
     DockWidgetConfig {
         id: id.into(),
         kind: kind.into(),
@@ -1031,22 +1146,50 @@ fn mk_dw(id: &str, kind: &str, zone: &str, order: i32, variant: &str, enabled: b
 
 pub fn default_dock_widgets() -> Vec<DockWidgetConfig> {
     vec![
-        mk_dw("dw-media", "media", "far-left", 0, "studio-bar", true),
-        mk_dw("dw-weather", "weather", "far-left", 1, "studio", true),
+        mk_dw("dw-media", "media", "before-apps", 0, "default", true),
+        mk_dw("dw-weather", "weather", "far-left", 0, "studio", true),
         mk_dw("dw-clock", "clock", "far-right", 0, "editorial-2line", true),
-        mk_dw("dw-quick-tools", "quick-tools", "after-apps", 0, "strip", false),
+        mk_dw(
+            "dw-quick-tools",
+            "quick-tools",
+            "after-apps",
+            0,
+            "strip",
+            false,
+        ),
         mk_dw("dw-volume", "volume-slider", "after-apps", 1, "bar", false),
-        mk_dw("dw-brightness", "brightness-slider", "after-apps", 2, "bar", false),
-        mk_dw("dw-mic", "mic-privacy", "before-apps", 0, "pill", false),
-        mk_dw("dw-desktops", "desktops", "before-apps", 1, "pills", false),
+        mk_dw(
+            "dw-brightness",
+            "brightness-slider",
+            "after-apps",
+            2,
+            "bar",
+            false,
+        ),
+        mk_dw("dw-mic", "mic-privacy", "before-apps", 1, "pill", false),
+        mk_dw("dw-desktops", "desktops", "before-apps", 2, "pills", false),
         mk_dw("dw-ai", "ai-quota", "far-right", 1, "dots", false),
         mk_dw("dw-battery", "battery", "far-right", 2, "studio", false),
-        mk_dw("dw-system", "system", "far-left", 2, "studio", false),
-        mk_dw("dw-network", "network", "far-left", 3, "speed", false),
-        mk_dw("dw-pomodoro", "pomodoro", "before-apps", 2, "ring", false),
+        mk_dw("dw-system", "system", "far-left", 1, "studio", false),
+        mk_dw("dw-network", "network", "far-left", 2, "speed", false),
+        mk_dw("dw-pomodoro", "pomodoro", "before-apps", 3, "ring", false),
         mk_dw("dw-market", "market", "after-apps", 3, "ticker", false),
-        mk_dw("dw-clipboard", "clipboard", "before-apps", 3, "latest", false),
-        mk_dw("dw-keyboard", "keyboard-layout", "far-right", 3, "pill", false),
+        mk_dw(
+            "dw-clipboard",
+            "clipboard",
+            "before-apps",
+            4,
+            "latest",
+            false,
+        ),
+        mk_dw(
+            "dw-keyboard",
+            "keyboard-layout",
+            "far-right",
+            3,
+            "pill",
+            false,
+        ),
     ]
 }
 
@@ -1235,6 +1378,23 @@ pub struct ShellRuntimePreferences {
     pub weather_lat: f64,
     #[serde(default = "default_weather_lon")]
     pub weather_lon: f64,
+    // ── v9.0 Pure Native Studio Persistence & Live Shell Sync ──
+    #[serde(default)]
+    pub active_theme_id: Option<String>,
+    #[serde(default)]
+    pub material_override: Option<String>,
+    #[serde(default)]
+    pub blur_sigma_override: Option<f32>,
+    #[serde(default)]
+    pub surface_opacity_override: Option<f32>,
+    #[serde(default = "default_icon_look")]
+    pub icon_look: String,
+    #[serde(default = "default_app_midclick_action")]
+    pub app_midclick_action: String,
+    #[serde(default = "default_true")]
+    pub island_hover_open: bool,
+    #[serde(default)]
+    pub enabled_dock_widget_ids: Option<Vec<String>>,
 }
 
 impl Default for ShellRuntimePreferences {
@@ -1300,6 +1460,14 @@ impl Default for ShellRuntimePreferences {
             weather_city: default_weather_city(),
             weather_lat: default_weather_lat(),
             weather_lon: default_weather_lon(),
+            active_theme_id: None,
+            material_override: None,
+            blur_sigma_override: None,
+            surface_opacity_override: None,
+            icon_look: default_icon_look(),
+            app_midclick_action: default_app_midclick_action(),
+            island_hover_open: true,
+            enabled_dock_widget_ids: None,
         }
     }
 }
@@ -1314,7 +1482,8 @@ impl ShellRuntimePreferences {
         self.dock_offset_percent = self.dock_offset_percent.clamp(-100, 100);
         self.dock_indicator_style = self.effective_dock_indicator_style().into();
         self.widgets_monitor_id = self.widgets_monitor_id.trim().to_string();
-        self.shell_architecture = match self.shell_architecture.trim().to_ascii_lowercase().as_str() {
+        self.shell_architecture = match self.shell_architecture.trim().to_ascii_lowercase().as_str()
+        {
             "nothing-hardware" | "braun-atelier" => "braun-atelier".into(),
             "vision-orb" | "tahoe-glass" => "tahoe-glass".into(),
             "swiss-editorial" | "cockpit-hud" | "linear-studio" => "linear-studio".into(),
@@ -1351,6 +1520,93 @@ impl ShellRuntimePreferences {
         } else {
             self.weather_lon = self.weather_lon.clamp(-180.0, 180.0);
         }
+        self.active_theme_id = self
+            .active_theme_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        self.material_override = self.effective_material_override().map(str::to_string);
+        self.blur_sigma_override = self.effective_blur_sigma_override();
+        self.surface_opacity_override = self.effective_surface_opacity_override();
+        self.icon_look = self.effective_icon_look().into();
+        self.app_midclick_action = self.effective_app_midclick_action().into();
+        if let Some(ids) = &mut self.enabled_dock_widget_ids {
+            let mut deduped = Vec::with_capacity(ids.len());
+            for raw in ids.drain(..) {
+                let trimmed = raw.trim();
+                if !trimmed.is_empty()
+                    && !deduped.iter().any(|existing: &String| existing == trimmed)
+                {
+                    deduped.push(trimmed.to_string());
+                }
+            }
+            *ids = deduped;
+        }
+    }
+
+    pub fn effective_active_theme_id(&self) -> Option<&str> {
+        self.active_theme_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn effective_material_override(&self) -> Option<&'static str> {
+        let raw = self
+            .material_override
+            .as_deref()?
+            .trim()
+            .to_ascii_lowercase();
+        match raw.as_str() {
+            "clear-crystal" => Some("clear-crystal"),
+            "liquid-glass" => Some("liquid-glass"),
+            "frosted-mica" => Some("frosted-mica"),
+            "porcelain-matte" => Some("porcelain-matte"),
+            "oled-ink" => Some("oled-ink"),
+            _ => None,
+        }
+    }
+
+    pub fn effective_blur_sigma_override(&self) -> Option<f32> {
+        self.blur_sigma_override
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 32.0))
+    }
+
+    pub fn effective_surface_opacity_override(&self) -> Option<f32> {
+        self.surface_opacity_override
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.25, 1.0))
+    }
+
+    pub fn effective_icon_look(&self) -> &'static str {
+        match self.icon_look.trim().to_ascii_lowercase().as_str() {
+            "liquid-glass" => "liquid-glass",
+            "frosted" => "frosted",
+            "monochrome" => "monochrome",
+            "squircle" => "squircle",
+            "minimal-line" => "minimal-line",
+            _ => "original",
+        }
+    }
+
+    pub fn effective_app_midclick_action(&self) -> &'static str {
+        match self
+            .app_midclick_action
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "close-window" => "close-window",
+            "toggle-minimize" => "toggle-minimize",
+            "none" => "none",
+            _ => "new-window",
+        }
+    }
+
+    pub fn effective_enabled_dock_widget_ids(&self) -> Option<&[String]> {
+        self.enabled_dock_widget_ids.as_deref()
     }
 
     pub fn effective_notification_mode(&self) -> &'static str {
@@ -1469,7 +1725,12 @@ impl ShellRuntimePreferences {
     }
 
     pub fn effective_dock_indicator_style(&self) -> &'static str {
-        match self.dock_indicator_style.trim().to_ascii_lowercase().as_str() {
+        match self
+            .dock_indicator_style
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "dot" => "dot",
             "bar" => "bar",
             "glow" => "glow",
@@ -1489,9 +1750,16 @@ impl ShellRuntimePreferences {
     }
 
     pub fn effective_empty_dblclick_action(&self) -> &'static str {
-        match self.dock_empty_dblclick_action.as_str() {
+        match self
+            .dock_empty_dblclick_action
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "quick-wheel" => "quick-wheel",
             "task-view" => "task-view",
+            "task-manager" => "task-manager",
+            "settings" => "settings",
             "lock" => "lock",
             "omni" => "omni",
             "awake" => "awake",
@@ -1501,13 +1769,19 @@ impl ShellRuntimePreferences {
     }
 
     pub fn effective_empty_midclick_action(&self) -> &'static str {
-        match self.dock_empty_midclick_action.as_str() {
+        match self
+            .dock_empty_midclick_action
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "mute" => "mute",
             "quick-wheel" => "quick-wheel",
             "show-desktop" => "show-desktop",
             "mic-mute" => "mic-mute",
             "ocr" => "ocr",
             "task-view" => "task-view",
+            "omni" => "omni",
             "none" => "none",
             _ => "media-play",
         }
@@ -1570,13 +1844,16 @@ impl ShellRuntimePreferences {
     }
 
     pub fn theme_customization(&self, theme_id: &str) -> Option<&ThemeColorCustomization> {
-        self.theme_customizations.as_ref()?.iter().find_map(|(k, v)| {
-            if k.eq_ignore_ascii_case(theme_id) {
-                Some(v)
-            } else {
-                None
-            }
-        })
+        self.theme_customizations
+            .as_ref()?
+            .iter()
+            .find_map(|(k, v)| {
+                if k.eq_ignore_ascii_case(theme_id) {
+                    Some(v)
+                } else {
+                    None
+                }
+            })
     }
 }
 
@@ -1595,7 +1872,13 @@ pub fn compute_dock_reserved_work_area(
     }
 
     let dpi = scale_factor.max(1.0);
-    let mul = (if dock_scale_percent <= 0 { 100 } else { dock_scale_percent }).clamp(75, 135) as f64 / 100.0;
+    let mul = (if dock_scale_percent <= 0 {
+        100
+    } else {
+        dock_scale_percent
+    })
+    .clamp(75, 135) as f64
+        / 100.0;
     let compact = dock_density.eq_ignore_ascii_case("Compact");
     let cozy = dock_density.eq_ignore_ascii_case("Cozy");
 
@@ -1605,15 +1888,33 @@ pub fn compute_dock_reserved_work_area(
     let mut bottom = monitor_bounds.bottom();
 
     if dock_edge.eq_ignore_ascii_case("Left") {
-        let base = if compact { 50.0 } else if cozy { 66.0 } else { 58.0 };
+        let base = if compact {
+            50.0
+        } else if cozy {
+            66.0
+        } else {
+            58.0
+        };
         let inset = ((base * mul).clamp(42.0, 92.0) * dpi).round() as i32;
         left = (right - 320).min(left + inset);
     } else if dock_edge.eq_ignore_ascii_case("Right") {
-        let base = if compact { 50.0 } else if cozy { 66.0 } else { 58.0 };
+        let base = if compact {
+            50.0
+        } else if cozy {
+            66.0
+        } else {
+            58.0
+        };
         let inset = ((base * mul).clamp(42.0, 92.0) * dpi).round() as i32;
         right = (left + 320).max(right - inset);
     } else {
-        let base = if compact { 44.0 } else if cozy { 60.0 } else { 52.0 };
+        let base = if compact {
+            44.0
+        } else if cozy {
+            60.0
+        } else {
+            52.0
+        };
         let inset = ((base * mul).clamp(38.0, 84.0) * dpi).round() as i32;
         bottom = (top + 240).max(bottom - inset);
     }
@@ -1637,11 +1938,26 @@ pub fn compute_appbar_strip_rect(
         dock_density,
     );
     if dock_edge.eq_ignore_ascii_case("Left") {
-        PhysicalRect::new(monitor_bounds.x, monitor_bounds.y, (wa.x - monitor_bounds.x).max(1), monitor_bounds.height)
+        PhysicalRect::new(
+            monitor_bounds.x,
+            monitor_bounds.y,
+            (wa.x - monitor_bounds.x).max(1),
+            monitor_bounds.height,
+        )
     } else if dock_edge.eq_ignore_ascii_case("Right") {
-        PhysicalRect::new(wa.right(), monitor_bounds.y, (monitor_bounds.right() - wa.right()).max(1), monitor_bounds.height)
+        PhysicalRect::new(
+            wa.right(),
+            monitor_bounds.y,
+            (monitor_bounds.right() - wa.right()).max(1),
+            monitor_bounds.height,
+        )
     } else {
-        PhysicalRect::new(monitor_bounds.x, wa.bottom(), monitor_bounds.width, (monitor_bounds.bottom() - wa.bottom()).max(1))
+        PhysicalRect::new(
+            monitor_bounds.x,
+            wa.bottom(),
+            monitor_bounds.width,
+            (monitor_bounds.bottom() - wa.bottom()).max(1),
+        )
     }
 }
 
@@ -1667,19 +1983,20 @@ pub fn compute_dock_reserved_work_area_for_arch(
             // Icons perch -7px above the shelf ledge: +6px logical top clearance over standard (44/52/60).
             "shelf-pedestal" => Some((50.0, 58.0, 66.0, 36.0, 92.0)),
             "tri-island" | "keycap-deck" | "command-rail" => Some((50.0, 56.0, 62.0, 36.0, 88.0)),
-            "magnetic-beads"
-            | "origami-prism"
-            | "vinyl-deck"
-            | "aurora-halo"
-            | "bento-bricks"
-            | "leica-dial"
-            | "kinetic-wave" => Some((50.0, 56.0, 64.0, 36.0, 88.0)),
+            "magnetic-beads" | "origami-prism" | "vinyl-deck" | "aurora-halo" | "bento-bricks"
+            | "leica-dial" | "kinetic-wave" => Some((50.0, 56.0, 64.0, 36.0, 88.0)),
             "floating-cards" | "neon-monorail" => Some((52.0, 58.0, 66.0, 36.0, 92.0)),
             _ => None,
         };
         if let Some((compact_h, standard_h, cozy_h, min_h, max_h)) = bottom_spec {
             let dpi = scale_factor.max(1.0);
-            let mul = (if dock_scale_percent <= 0 { 100 } else { dock_scale_percent }).clamp(75, 135) as f64 / 100.0;
+            let mul = (if dock_scale_percent <= 0 {
+                100
+            } else {
+                dock_scale_percent
+            })
+            .clamp(75, 135) as f64
+                / 100.0;
             let base = if dock_density.eq_ignore_ascii_case("Compact") {
                 compact_h
             } else if dock_density.eq_ignore_ascii_case("Cozy") {
@@ -1689,7 +2006,12 @@ pub fn compute_dock_reserved_work_area_for_arch(
             };
             let inset = ((base * mul).clamp(min_h, max_h) * dpi).round() as i32;
             let bottom = (monitor_bounds.y + 240).max(monitor_bounds.bottom() - inset);
-            return PhysicalRect::new(monitor_bounds.x, monitor_bounds.y, monitor_bounds.width, bottom - monitor_bounds.y);
+            return PhysicalRect::new(
+                monitor_bounds.x,
+                monitor_bounds.y,
+                monitor_bounds.width,
+                bottom - monitor_bounds.y,
+            );
         }
     }
     compute_dock_reserved_work_area(
@@ -1720,11 +2042,26 @@ pub fn compute_appbar_strip_rect_for_arch(
         shell_architecture,
     );
     if dock_edge.eq_ignore_ascii_case("Left") {
-        PhysicalRect::new(monitor_bounds.x, monitor_bounds.y, (wa.x - monitor_bounds.x).max(1), monitor_bounds.height)
+        PhysicalRect::new(
+            monitor_bounds.x,
+            monitor_bounds.y,
+            (wa.x - monitor_bounds.x).max(1),
+            monitor_bounds.height,
+        )
     } else if dock_edge.eq_ignore_ascii_case("Right") {
-        PhysicalRect::new(wa.right(), monitor_bounds.y, (monitor_bounds.right() - wa.right()).max(1), monitor_bounds.height)
+        PhysicalRect::new(
+            wa.right(),
+            monitor_bounds.y,
+            (monitor_bounds.right() - wa.right()).max(1),
+            monitor_bounds.height,
+        )
     } else {
-        PhysicalRect::new(monitor_bounds.x, wa.bottom(), monitor_bounds.width, (monitor_bounds.bottom() - wa.bottom()).max(1))
+        PhysicalRect::new(
+            monitor_bounds.x,
+            wa.bottom(),
+            monitor_bounds.width,
+            (monitor_bounds.bottom() - wa.bottom()).max(1),
+        )
     }
 }
 
@@ -1800,15 +2137,29 @@ mod tests {
     fn all_v8_architectures_and_8_island_styles_resolve_cleanly() {
         let mut p = ShellRuntimePreferences::default();
         for arch in [
-            "tahoe-glass", "nothing-hardware", "linear-studio", "vision-orb", "arc-split",
-            "braun-atelier", "swiss-editorial", "cockpit-hud", "fluent-mica", "zen-ghost",
+            "tahoe-glass",
+            "nothing-hardware",
+            "linear-studio",
+            "vision-orb",
+            "arc-split",
+            "braun-atelier",
+            "swiss-editorial",
+            "cockpit-hud",
+            "fluent-mica",
+            "zen-ghost",
         ] {
             p.shell_architecture = arch.into();
             assert_eq!(p.effective_shell_architecture(), arch);
         }
         for isl in [
-            "liquid-pill", "mac-notch", "twin-split", "horizon-bar",
-            "nothing-glyph", "orbital-ring", "studio-strip", "stealth-horizon",
+            "liquid-pill",
+            "mac-notch",
+            "twin-split",
+            "horizon-bar",
+            "nothing-glyph",
+            "orbital-ring",
+            "studio-strip",
+            "stealth-horizon",
         ] {
             p.island_style = isl.into();
             assert_eq!(p.effective_island_style(), isl);
@@ -1828,12 +2179,41 @@ mod tests {
     #[test]
     fn fixed_bar_work_area_matches_44_52_60_exact_pixels() {
         let mon = PhysicalRect::new(0, 0, 2560, 1440);
-        assert_eq!(mon.bottom() - compute_dock_reserved_work_area(mon, 1.0, "Bottom", 100, true, "Compact").bottom(), 44);
-        assert_eq!(mon.bottom() - compute_dock_reserved_work_area(mon, 1.0, "Bottom", 100, true, "Standard").bottom(), 52);
-        assert_eq!(mon.bottom() - compute_dock_reserved_work_area(mon, 1.0, "Bottom", 100, true, "Cozy").bottom(), 60);
-        assert_eq!(mon.bottom() - compute_dock_reserved_work_area(mon, 1.25, "Bottom", 100, true, "Compact").bottom(), 55);
         assert_eq!(
-            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Standard", "linear-studio").bottom(),
+            mon.bottom()
+                - compute_dock_reserved_work_area(mon, 1.0, "Bottom", 100, true, "Compact")
+                    .bottom(),
+            44
+        );
+        assert_eq!(
+            mon.bottom()
+                - compute_dock_reserved_work_area(mon, 1.0, "Bottom", 100, true, "Standard")
+                    .bottom(),
+            52
+        );
+        assert_eq!(
+            mon.bottom()
+                - compute_dock_reserved_work_area(mon, 1.0, "Bottom", 100, true, "Cozy").bottom(),
+            60
+        );
+        assert_eq!(
+            mon.bottom()
+                - compute_dock_reserved_work_area(mon, 1.25, "Bottom", 100, true, "Compact")
+                    .bottom(),
+            55
+        );
+        assert_eq!(
+            mon.bottom()
+                - compute_dock_reserved_work_area_for_arch(
+                    mon,
+                    1.0,
+                    "Bottom",
+                    100,
+                    true,
+                    "Standard",
+                    "linear-studio"
+                )
+                .bottom(),
             40
         );
     }
@@ -1850,8 +2230,54 @@ mod tests {
 
     #[test]
     fn widget_id_validation_sanitization_and_curated_migration() {
-        assert_eq!(SUPPORTED_DESKTOP_WIDGET_KINDS.len(), 19);
+        assert_eq!(SUPPORTED_DESKTOP_WIDGET_KINDS.len(), 23);
         assert_eq!(SUPPORTED_DOCK_WIDGET_KINDS.len(), 16);
+
+        let defaults = default_desktop_widgets();
+        assert_eq!(defaults.len(), 2);
+        assert!(defaults
+            .iter()
+            .any(|w| w.kind == "media" && w.variant == "default"));
+
+        for (kind, variant) in [
+            ("media", "default"),
+            ("media", "vinyl"),
+            ("media", "artwork-hero"),
+            ("media", "minimal-wave"),
+            ("media", "cassette"),
+            ("clock", "default"),
+            ("clock", "analog"),
+            ("clock", "word-clock"),
+            ("clock", "flip"),
+            ("weather", "default"),
+            ("weather", "compact"),
+            ("system", "default"),
+            ("system", "rings"),
+            ("world-clock-desk", "default"),
+            ("storage-desk", "default"),
+            ("network-desk", "default"),
+            ("habits-desk", "default"),
+        ] {
+            let mut inst = DesktopWidgetInstance {
+                id: format!("w-{kind}-{variant}"),
+                kind: kind.into(),
+                variant: variant.into(),
+                skin: "clear-crystal".into(),
+                size: "M".into(),
+                x: 40,
+                y: 40,
+                opacity: None,
+                accent_hex: None,
+                pinned_top: false,
+                note_text: None,
+                photo_path: None,
+                countdown_title: None,
+                countdown_date: None,
+            };
+            inst.normalize();
+            assert!(inst.is_supported_kind(), "{kind} must be supported");
+            assert_eq!(inst.variant, variant);
+        }
 
         assert!(validate_widget_id("w-clock-1"));
         assert!(validate_widget_id("A_Z_09-abc"));
@@ -1869,23 +2295,63 @@ mod tests {
         assert!(validate_widget_id(&s_long));
 
         for dock_kind in [
-            "clock", "media", "volume-slider", "brightness-slider", "mic-privacy",
-            "desktops", "weather", "ai-quota", "battery", "system", "network",
-            "pomodoro", "market", "clipboard", "quick-tools", "keyboard-layout",
+            "clock",
+            "media",
+            "volume-slider",
+            "brightness-slider",
+            "mic-privacy",
+            "desktops",
+            "weather",
+            "ai-quota",
+            "battery",
+            "system",
+            "network",
+            "pomodoro",
+            "market",
+            "clipboard",
+            "quick-tools",
+            "keyboard-layout",
         ] {
             assert!(is_supported_dock_widget_kind(dock_kind));
         }
         assert!(!is_supported_dock_widget_kind("evil-widget"));
 
-        assert_eq!(migrate_legacy_widget_kind("studio-strip", ""), Some(("media", Some("studio-strip"))));
-        assert_eq!(migrate_legacy_widget_kind("world-clock", ""), Some(("clock", Some("world-clock"))));
-        assert_eq!(migrate_legacy_widget_kind("forecast-strip", ""), Some(("weather", Some("forecast-strip"))));
-        assert_eq!(migrate_legacy_widget_kind("habit-ring", ""), Some(("focus-rings", Some("compact"))));
-        assert_eq!(migrate_legacy_widget_kind("pomodoro-studio", ""), Some(("pomodoro", None)));
-        assert_eq!(migrate_legacy_widget_kind("currency-ticker", ""), Some(("market", None)));
-        assert_eq!(migrate_legacy_widget_kind("quick-note", ""), Some(("notes", None)));
-        assert_eq!(migrate_legacy_widget_kind("focus", ""), Some(("focus-rings", None)));
-        assert_eq!(migrate_legacy_widget_kind("storage-net", ""), Some(("system", Some("cockpit"))));
+        assert_eq!(
+            migrate_legacy_widget_kind("studio-strip", ""),
+            Some(("media", Some("studio-strip")))
+        );
+        assert_eq!(
+            migrate_legacy_widget_kind("world-clock", ""),
+            Some(("clock", Some("world-clock")))
+        );
+        assert_eq!(
+            migrate_legacy_widget_kind("forecast-strip", ""),
+            Some(("weather", Some("forecast-strip")))
+        );
+        assert_eq!(
+            migrate_legacy_widget_kind("habit-ring", ""),
+            Some(("focus-rings", Some("compact")))
+        );
+        assert_eq!(
+            migrate_legacy_widget_kind("pomodoro-studio", ""),
+            Some(("pomodoro", None))
+        );
+        assert_eq!(
+            migrate_legacy_widget_kind("currency-ticker", ""),
+            Some(("market", None))
+        );
+        assert_eq!(
+            migrate_legacy_widget_kind("quick-note", ""),
+            Some(("notes", None))
+        );
+        assert_eq!(
+            migrate_legacy_widget_kind("focus", ""),
+            Some(("focus-rings", None))
+        );
+        assert_eq!(
+            migrate_legacy_widget_kind("storage-net", ""),
+            Some(("system", Some("cockpit")))
+        );
         assert_eq!(migrate_legacy_widget_kind("quote", ""), None);
         assert_eq!(migrate_legacy_widget_kind("unknown-kind", ""), None);
 
@@ -1922,7 +2388,8 @@ mod tests {
 
     #[test]
     fn runtime_preferences_map_legacy_frame_indicator_and_weather_defaults() {
-        let mut prefs: ShellRuntimePreferences = serde_json::from_str(r#"{"dockIndicatorStyle":"frame"}"#).unwrap();
+        let mut prefs: ShellRuntimePreferences =
+            serde_json::from_str(r#"{"dockIndicatorStyle":"frame"}"#).unwrap();
         assert_eq!(prefs.effective_dock_indicator_style(), "pill");
         prefs.normalize();
         assert_eq!(prefs.dock_indicator_style, "pill");
@@ -1938,7 +2405,8 @@ mod tests {
         assert!((custom.weather_lat - 39.93).abs() < 1e-6);
         assert!((custom.weather_lon - 32.86).abs() < 1e-6);
 
-        let mode_roundtrip: SnipMode = serde_json::from_str(&serde_json::to_string(&SnipMode::GifRegion).unwrap()).unwrap();
+        let mode_roundtrip: SnipMode =
+            serde_json::from_str(&serde_json::to_string(&SnipMode::GifRegion).unwrap()).unwrap();
         assert_eq!(mode_roundtrip, SnipMode::GifRegion);
     }
 
@@ -2027,8 +2495,12 @@ mod tests {
         };
         clk.normalize();
         assert_eq!(clk.variant, "editorial-2line");
-        assert!(default_dock_widgets().iter().any(|w| w.kind == "quick-tools"));
-        assert!(default_dock_widgets().iter().any(|w| w.kind == "keyboard-layout"));
+        assert!(default_dock_widgets()
+            .iter()
+            .any(|w| w.kind == "quick-tools"));
+        assert!(default_dock_widgets()
+            .iter()
+            .any(|w| w.kind == "keyboard-layout"));
 
         let mut kb = DockWidgetConfig {
             id: "dw-keyboard".into(),
@@ -2115,7 +2587,10 @@ mod tests {
                 ..Default::default()
             };
             prefs.normalize();
-            assert_eq!(prefs.shell_architecture, canonical, "failed migration for {retired}");
+            assert_eq!(
+                prefs.shell_architecture, canonical,
+                "failed migration for {retired}"
+            );
             assert_eq!(prefs.effective_shell_architecture(), canonical);
         }
 
@@ -2157,26 +2632,77 @@ mod tests {
         let mon = PhysicalRect::new(0, 0, 2560, 1440);
         // peninsula-tab: flush bottom (42 / 48 / 56) scaled by scale * dpi
         assert_eq!(
-            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Compact", "peninsula-tab").bottom(),
+            mon.bottom()
+                - compute_dock_reserved_work_area_for_arch(
+                    mon,
+                    1.0,
+                    "Bottom",
+                    100,
+                    true,
+                    "Compact",
+                    "peninsula-tab"
+                )
+                .bottom(),
             42
         );
         assert_eq!(
-            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Standard", "peninsula-tab").bottom(),
+            mon.bottom()
+                - compute_dock_reserved_work_area_for_arch(
+                    mon,
+                    1.0,
+                    "Bottom",
+                    100,
+                    true,
+                    "Standard",
+                    "peninsula-tab"
+                )
+                .bottom(),
             48
         );
         assert_eq!(
-            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Cozy", "peninsula-tab").bottom(),
+            mon.bottom()
+                - compute_dock_reserved_work_area_for_arch(
+                    mon,
+                    1.0,
+                    "Bottom",
+                    100,
+                    true,
+                    "Cozy",
+                    "peninsula-tab"
+                )
+                .bottom(),
             56
         );
         assert_eq!(
-            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.25, "Bottom", 100, true, "Standard", "peninsula-tab").bottom(),
+            mon.bottom()
+                - compute_dock_reserved_work_area_for_arch(
+                    mon,
+                    1.25,
+                    "Bottom",
+                    100,
+                    true,
+                    "Standard",
+                    "peninsula-tab"
+                )
+                .bottom(),
             60
         );
 
         // shelf-pedestal: +6px logical top clearance over standard (44/52/60 -> 50/58/66)
         for (density, expected_delta) in [("Compact", 50), ("Standard", 58), ("Cozy", 66)] {
-            let std_inset = mon.bottom() - compute_dock_reserved_work_area(mon, 1.0, "Bottom", 100, true, density).bottom();
-            let shelf_inset = mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, density, "shelf-pedestal").bottom();
+            let std_inset = mon.bottom()
+                - compute_dock_reserved_work_area(mon, 1.0, "Bottom", 100, true, density).bottom();
+            let shelf_inset = mon.bottom()
+                - compute_dock_reserved_work_area_for_arch(
+                    mon,
+                    1.0,
+                    "Bottom",
+                    100,
+                    true,
+                    density,
+                    "shelf-pedestal",
+                )
+                .bottom();
             assert_eq!(shelf_inset, expected_delta);
             assert_eq!(shelf_inset - std_inset, 6);
         }
@@ -2184,26 +2710,55 @@ mod tests {
         // tri-island, keycap-deck, command-rail: balanced floating work-area (50/56/62)
         for arch in ["tri-island", "keycap-deck", "command-rail"] {
             assert_eq!(
-                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Compact", arch).bottom(),
+                mon.bottom()
+                    - compute_dock_reserved_work_area_for_arch(
+                        mon, 1.0, "Bottom", 100, true, "Compact", arch
+                    )
+                    .bottom(),
                 50
             );
             assert_eq!(
-                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Standard", arch).bottom(),
+                mon.bottom()
+                    - compute_dock_reserved_work_area_for_arch(
+                        mon, 1.0, "Bottom", 100, true, "Standard", arch
+                    )
+                    .bottom(),
                 56
             );
             assert_eq!(
-                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Cozy", arch).bottom(),
+                mon.bottom()
+                    - compute_dock_reserved_work_area_for_arch(
+                        mon, 1.0, "Bottom", 100, true, "Cozy", arch
+                    )
+                    .bottom(),
                 62
             );
         }
 
         // reserve=false or Left/Right edge respects existing behavior
         assert_eq!(
-            compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, false, "Standard", "peninsula-tab"),
+            compute_dock_reserved_work_area_for_arch(
+                mon,
+                1.0,
+                "Bottom",
+                100,
+                false,
+                "Standard",
+                "peninsula-tab"
+            ),
             mon
         );
         assert_eq!(
-            compute_dock_reserved_work_area_for_arch(mon, 1.0, "Left", 100, true, "Standard", "shelf-pedestal").x - mon.x,
+            compute_dock_reserved_work_area_for_arch(
+                mon,
+                1.0,
+                "Left",
+                100,
+                true,
+                "Standard",
+                "shelf-pedestal"
+            )
+            .x - mon.x,
             58
         );
     }
@@ -2246,27 +2801,72 @@ mod tests {
             assert_eq!(prefs.effective_shell_architecture(), arch);
 
             for density in ["Compact", "Standard", "Cozy"] {
-                let wa = compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, density, arch);
+                let wa = compute_dock_reserved_work_area_for_arch(
+                    mon, 1.0, "Bottom", 100, true, density, arch,
+                );
                 let inset = mon.bottom() - wa.bottom();
-                assert!((36..=88).contains(&inset), "unexpected inset {inset} for {arch} ({density})");
+                assert!(
+                    (36..=88).contains(&inset),
+                    "unexpected inset {inset} for {arch} ({density})"
+                );
             }
         }
 
         // horizon-ribbon: slim pinned ribbon (42 / 48 / 56) scaled cleanly
         assert_eq!(
-            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Compact", "horizon-ribbon").bottom(),
+            mon.bottom()
+                - compute_dock_reserved_work_area_for_arch(
+                    mon,
+                    1.0,
+                    "Bottom",
+                    100,
+                    true,
+                    "Compact",
+                    "horizon-ribbon"
+                )
+                .bottom(),
             42
         );
         assert_eq!(
-            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Standard", "horizon-ribbon").bottom(),
+            mon.bottom()
+                - compute_dock_reserved_work_area_for_arch(
+                    mon,
+                    1.0,
+                    "Bottom",
+                    100,
+                    true,
+                    "Standard",
+                    "horizon-ribbon"
+                )
+                .bottom(),
             48
         );
         assert_eq!(
-            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Cozy", "horizon-ribbon").bottom(),
+            mon.bottom()
+                - compute_dock_reserved_work_area_for_arch(
+                    mon,
+                    1.0,
+                    "Bottom",
+                    100,
+                    true,
+                    "Cozy",
+                    "horizon-ribbon"
+                )
+                .bottom(),
             56
         );
         assert_eq!(
-            mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.25, "Bottom", 100, true, "Standard", "horizon-ribbon").bottom(),
+            mon.bottom()
+                - compute_dock_reserved_work_area_for_arch(
+                    mon,
+                    1.25,
+                    "Bottom",
+                    100,
+                    true,
+                    "Standard",
+                    "horizon-ribbon"
+                )
+                .bottom(),
             60
         );
 
@@ -2281,19 +2881,35 @@ mod tests {
             "kinetic-wave",
         ] {
             assert_eq!(
-                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Compact", arch).bottom(),
+                mon.bottom()
+                    - compute_dock_reserved_work_area_for_arch(
+                        mon, 1.0, "Bottom", 100, true, "Compact", arch
+                    )
+                    .bottom(),
                 50
             );
             assert_eq!(
-                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Standard", arch).bottom(),
+                mon.bottom()
+                    - compute_dock_reserved_work_area_for_arch(
+                        mon, 1.0, "Bottom", 100, true, "Standard", arch
+                    )
+                    .bottom(),
                 56
             );
             assert_eq!(
-                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Cozy", arch).bottom(),
+                mon.bottom()
+                    - compute_dock_reserved_work_area_for_arch(
+                        mon, 1.0, "Bottom", 100, true, "Cozy", arch
+                    )
+                    .bottom(),
                 64
             );
             assert_eq!(
-                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.25, "Bottom", 100, true, "Standard", arch).bottom(),
+                mon.bottom()
+                    - compute_dock_reserved_work_area_for_arch(
+                        mon, 1.25, "Bottom", 100, true, "Standard", arch
+                    )
+                    .bottom(),
                 70
             );
         }
@@ -2301,19 +2917,35 @@ mod tests {
         // floating-cards, neon-monorail: comfortable clearance (52 / 58 / 66)
         for arch in ["floating-cards", "neon-monorail"] {
             assert_eq!(
-                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Compact", arch).bottom(),
+                mon.bottom()
+                    - compute_dock_reserved_work_area_for_arch(
+                        mon, 1.0, "Bottom", 100, true, "Compact", arch
+                    )
+                    .bottom(),
                 52
             );
             assert_eq!(
-                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Standard", arch).bottom(),
+                mon.bottom()
+                    - compute_dock_reserved_work_area_for_arch(
+                        mon, 1.0, "Bottom", 100, true, "Standard", arch
+                    )
+                    .bottom(),
                 58
             );
             assert_eq!(
-                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.0, "Bottom", 100, true, "Cozy", arch).bottom(),
+                mon.bottom()
+                    - compute_dock_reserved_work_area_for_arch(
+                        mon, 1.0, "Bottom", 100, true, "Cozy", arch
+                    )
+                    .bottom(),
                 66
             );
             assert_eq!(
-                mon.bottom() - compute_dock_reserved_work_area_for_arch(mon, 1.25, "Bottom", 100, true, "Standard", arch).bottom(),
+                mon.bottom()
+                    - compute_dock_reserved_work_area_for_arch(
+                        mon, 1.25, "Bottom", 100, true, "Standard", arch
+                    )
+                    .bottom(),
                 73
             );
         }
@@ -2329,7 +2961,8 @@ mod tests {
                 items: vec![JumpListItem {
                     id: "jl-0".into(),
                     title: "Yeni pencere".into(),
-                    target_path: r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe".into(),
+                    target_path: r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+                        .into(),
                     arguments: "--new-window".into(),
                     working_dir: String::new(),
                     aumid: Some("MSEdge".into()),
@@ -2348,5 +2981,209 @@ mod tests {
         assert!(json.contains("\"isSeparator\":false"));
         let roundtrip: AppJumpListSnapshot = serde_json::from_str(&json).unwrap();
         assert_eq!(roundtrip, snap);
+    }
+
+    #[test]
+    fn v9_studio_persistence_fields_default_normalize_and_roundtrip() {
+        // Legacy empty JSON must deserialize with exact backward-compatible v9.0 defaults.
+        let from_legacy: ShellRuntimePreferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(from_legacy.active_theme_id, None);
+        assert_eq!(from_legacy.material_override, None);
+        assert_eq!(from_legacy.blur_sigma_override, None);
+        assert_eq!(from_legacy.surface_opacity_override, None);
+        assert_eq!(from_legacy.icon_look, "original");
+        assert_eq!(from_legacy.app_midclick_action, "new-window");
+        assert!(from_legacy.island_hover_open);
+        assert_eq!(from_legacy.enabled_dock_widget_ids, None);
+
+        // Out-of-range, dirty, and non-finite inputs normalize cleanly.
+        let mut prefs = ShellRuntimePreferences {
+            active_theme_id: Some("  obsidian-pro-dark  ".into()),
+            material_override: Some("  LIQUID-GLASS ".into()),
+            blur_sigma_override: Some(99.5),
+            surface_opacity_override: Some(0.05),
+            icon_look: "  SQUIRCLE ".into(),
+            app_midclick_action: " Toggle-Minimize ".into(),
+            island_hover_open: false,
+            enabled_dock_widget_ids: Some(vec![
+                " dw-clock ".into(),
+                "".into(),
+                "dw-media".into(),
+                "dw-clock".into(),
+            ]),
+            ..Default::default()
+        };
+        prefs.normalize();
+        assert_eq!(prefs.active_theme_id.as_deref(), Some("obsidian-pro-dark"));
+        assert_eq!(prefs.effective_active_theme_id(), Some("obsidian-pro-dark"));
+        assert_eq!(prefs.material_override.as_deref(), Some("liquid-glass"));
+        assert_eq!(prefs.effective_material_override(), Some("liquid-glass"));
+        assert_eq!(prefs.blur_sigma_override, Some(32.0));
+        assert_eq!(prefs.effective_blur_sigma_override(), Some(32.0));
+        assert_eq!(prefs.surface_opacity_override, Some(0.25));
+        assert_eq!(prefs.effective_surface_opacity_override(), Some(0.25));
+        assert_eq!(prefs.icon_look, "squircle");
+        assert_eq!(prefs.effective_icon_look(), "squircle");
+        assert_eq!(prefs.app_midclick_action, "toggle-minimize");
+        assert_eq!(prefs.effective_app_midclick_action(), "toggle-minimize");
+        assert!(!prefs.island_hover_open);
+        assert_eq!(
+            prefs.effective_enabled_dock_widget_ids(),
+            Some(&["dw-clock".to_string(), "dw-media".to_string()][..])
+        );
+
+        let json = serde_json::to_string(&prefs).unwrap();
+        assert!(json.contains("\"activeThemeId\":\"obsidian-pro-dark\""));
+        assert!(json.contains("\"materialOverride\":\"liquid-glass\""));
+        assert!(json.contains("\"blurSigmaOverride\":32.0"));
+        assert!(json.contains("\"surfaceOpacityOverride\":0.25"));
+        assert!(json.contains("\"iconLook\":\"squircle\""));
+        assert!(json.contains("\"appMidclickAction\":\"toggle-minimize\""));
+        assert!(json.contains("\"islandHoverOpen\":false"));
+        assert!(json.contains("\"enabledDockWidgetIds\":[\"dw-clock\",\"dw-media\"]"));
+        let roundtrip: ShellRuntimePreferences = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, prefs);
+
+        // Invalid values fall back cleanly and NaN/Inf clear to None.
+        let mut invalid = ShellRuntimePreferences {
+            active_theme_id: Some("   ".into()),
+            material_override: Some("unsupported-material".into()),
+            blur_sigma_override: Some(f32::NAN),
+            surface_opacity_override: Some(f32::INFINITY),
+            icon_look: "not-a-look".into(),
+            app_midclick_action: "explode".into(),
+            enabled_dock_widget_ids: Some(vec![]),
+            ..Default::default()
+        };
+        invalid.normalize();
+        assert_eq!(invalid.active_theme_id, None);
+        assert_eq!(invalid.material_override, None);
+        assert_eq!(invalid.blur_sigma_override, None);
+        assert_eq!(invalid.surface_opacity_override, None);
+        assert_eq!(invalid.icon_look, "original");
+        assert_eq!(invalid.app_midclick_action, "new-window");
+        assert_eq!(invalid.enabled_dock_widget_ids, Some(vec![]));
+
+        // All documented material, icon_look, and app_midclick_action variants round-trip.
+        for mat in [
+            "clear-crystal",
+            "liquid-glass",
+            "frosted-mica",
+            "porcelain-matte",
+            "oled-ink",
+        ] {
+            let p = ShellRuntimePreferences {
+                material_override: Some(mat.into()),
+                ..Default::default()
+            };
+            assert_eq!(p.effective_material_override(), Some(mat));
+        }
+        for look in [
+            "original",
+            "liquid-glass",
+            "frosted",
+            "monochrome",
+            "squircle",
+            "minimal-line",
+        ] {
+            let p = ShellRuntimePreferences {
+                icon_look: look.into(),
+                ..Default::default()
+            };
+            assert_eq!(p.effective_icon_look(), look);
+        }
+        for action in ["new-window", "close-window", "toggle-minimize", "none"] {
+            let p = ShellRuntimePreferences {
+                app_midclick_action: action.into(),
+                ..Default::default()
+            };
+            assert_eq!(p.effective_app_midclick_action(), action);
+        }
+        for action in ["task-manager", "settings", "show-desktop", "omni", "none"] {
+            let p = ShellRuntimePreferences {
+                dock_empty_dblclick_action: format!("  {}  ", action.to_uppercase()),
+                ..Default::default()
+            };
+            assert_eq!(p.effective_empty_dblclick_action(), action);
+        }
+        for action in ["omni", "media-play", "mute", "none"] {
+            let p = ShellRuntimePreferences {
+                dock_empty_midclick_action: format!("  {}  ", action.to_uppercase()),
+                ..Default::default()
+            };
+            assert_eq!(p.effective_empty_midclick_action(), action);
+        }
+    }
+
+    #[test]
+    fn desktop_v9_skins_and_dock_widget_variants_survive_normalize() {
+        for skin in [
+            "clear-crystal",
+            "liquid-glass",
+            "porcelain-matte",
+            "frameless",
+            "hardware-dial",
+            "neon-hud",
+            "glass",
+            "neoglass",
+            "acrylic",
+            "braun",
+            "matrix",
+            "editorial",
+        ] {
+            let mut w = DesktopWidgetInstance {
+                id: format!("w-{skin}"),
+                kind: "notes".into(),
+                variant: "glass".into(),
+                skin: format!("  {}  ", skin.to_uppercase()),
+                size: "M".into(),
+                x: 40,
+                y: 40,
+                opacity: None,
+                accent_hex: None,
+                pinned_top: false,
+                note_text: None,
+                photo_path: None,
+                countdown_title: None,
+                countdown_date: None,
+            };
+            w.normalize();
+            assert_eq!(w.skin, skin, "skin `{skin}` must survive normalize()");
+        }
+
+        for (kind, variant) in [
+            ("brightness-slider", "default"),
+            ("brightness-slider", "compact"),
+            ("brightness-slider", "pill"),
+            ("volume-slider", "pill"),
+            ("clock", "seconds"),
+            ("clock", "minimal"),
+            ("clock", "large"),
+            ("media", "controls"),
+            ("system", "sparkline"),
+            ("battery", "bar"),
+            ("weather", "compact"),
+            ("mic-privacy", "compact"),
+            ("quick-tools", "compact"),
+            ("ai-quota", "compact"),
+        ] {
+            let mut dw = DockWidgetConfig {
+                id: format!("dw-{kind}"),
+                kind: kind.into(),
+                slot: "right".into(),
+                zone: "far-right".into(),
+                order: 0,
+                variant: format!(" {} ", variant.to_uppercase()),
+                size: "normal".into(),
+                style_mode: "clean".into(),
+                wheel_action: "default".into(),
+                enabled: true,
+            };
+            dw.normalize();
+            assert_eq!(
+                dw.variant, variant,
+                "dock widget `{kind}` variant `{variant}` must survive normalize()"
+            );
+        }
     }
 }

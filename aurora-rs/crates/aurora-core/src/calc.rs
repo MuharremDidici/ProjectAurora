@@ -35,30 +35,74 @@ impl TidyCategory {
 pub fn classify_tidy_category(process_or_name: &str) -> TidyCategory {
     let s = process_or_name.to_ascii_lowercase();
     if [
-        "code", "antigravity", "cursor", "studio", "devenv", "rider", "idea", "pycharm",
-        "terminal", "windowsterminal", "pwsh", "powershell", "cmd", "git", "docker", "postman",
-        "insomnia", "dbeaver", "ssms", "wsl", "cargo", "rust",
+        "code",
+        "antigravity",
+        "cursor",
+        "studio",
+        "devenv",
+        "rider",
+        "idea",
+        "pycharm",
+        "terminal",
+        "windowsterminal",
+        "pwsh",
+        "powershell",
+        "cmd",
+        "git",
+        "docker",
+        "postman",
+        "insomnia",
+        "dbeaver",
+        "ssms",
+        "wsl",
+        "cargo",
+        "rust",
     ]
     .iter()
     .any(|k| s.contains(k))
     {
         return TidyCategory::Dev;
     }
-    if ["chrome", "msedge", "edge", "firefox", "opera", "brave", "vivaldi", "arc", "zen"]
-        .iter()
-        .any(|k| s.contains(k))
+    if [
+        "chrome", "msedge", "edge", "firefox", "opera", "brave", "vivaldi", "arc", "zen",
+    ]
+    .iter()
+    .any(|k| s.contains(k))
     {
         return TidyCategory::Web;
     }
-    if ["whatsapp", "teams", "discord", "slack", "telegram", "zoom", "outlook", "thunderbird", "skype", "signal"]
-        .iter()
-        .any(|k| s.contains(k))
+    if [
+        "whatsapp",
+        "teams",
+        "discord",
+        "slack",
+        "telegram",
+        "zoom",
+        "outlook",
+        "thunderbird",
+        "skype",
+        "signal",
+    ]
+    .iter()
+    .any(|k| s.contains(k))
     {
         return TidyCategory::Comm;
     }
-    if ["spotify", "vlc", "mpv", "obs", "audacity", "premiere", "photoshop", "figma", "blender", "steam", "epic"]
-        .iter()
-        .any(|k| s.contains(k))
+    if [
+        "spotify",
+        "vlc",
+        "mpv",
+        "obs",
+        "audacity",
+        "premiere",
+        "photoshop",
+        "figma",
+        "blender",
+        "steam",
+        "epic",
+    ]
+    .iter()
+    .any(|k| s.contains(k))
     {
         return TidyCategory::Media;
     }
@@ -185,7 +229,10 @@ pub fn evaluate_timezone_query_at(input: &str, unix_secs: u64) -> Option<(String
 }
 
 fn evaluate_math_parsed(trimmed: &str) -> Option<OmniParsedResult> {
-    if !trimmed.chars().any(|c| matches!(c, '+' | '-' | '*' | '/' | '^' | '%')) {
+    if !trimmed
+        .chars()
+        .any(|c| matches!(c, '+' | '-' | '*' | '/' | '^' | '%'))
+    {
         return None;
     }
     if trimmed.chars().any(|c| c.is_alphabetic()) {
@@ -476,8 +523,7 @@ fn is_dst_active(rule: DstRule, std_offset_mins: i64, unix_secs: u64) -> bool {
             secs >= start && secs < end
         }
         DstRule::Au => {
-            let end = unix_days_from_civil(year, 4, nth_sunday_day(year, 4, 1)) * 86_400
-                + 3 * 3600
+            let end = unix_days_from_civil(year, 4, nth_sunday_day(year, 4, 1)) * 86_400 + 3 * 3600
                 - (std_offset_mins + 60) * 60;
             let start = unix_days_from_civil(year, 10, nth_sunday_day(year, 10, 1)) * 86_400
                 + 2 * 3600
@@ -487,12 +533,17 @@ fn is_dst_active(rule: DstRule, std_offset_mins: i64, unix_secs: u64) -> bool {
     }
 }
 
-fn lookup_city_timezone_at(compact_city: &str, unix_secs: u64) -> Option<(&'static str, &'static str, i64)> {
+fn lookup_city_timezone_at(
+    compact_city: &str,
+    unix_secs: u64,
+) -> Option<(&'static str, &'static str, i64)> {
     let (city, std_abbr, dst_abbr, std_mins, rule) = match compact_city {
         "tokyo" => ("Tokyo", "JST", "JST", 9 * 60, DstRule::None),
         "london" | "londra" => ("Londra", "GMT", "BST", 0, DstRule::Eu),
         "newyork" | "nyc" | "ny" => ("New York", "EST", "EDT", -5 * 60, DstRule::Us),
-        "istanbul" | "ankara" | "izmir" | "turkiye" | "turkey" => ("İstanbul", "TRT", "TRT", 3 * 60, DstRule::None),
+        "istanbul" | "ankara" | "izmir" | "turkiye" | "turkey" => {
+            ("İstanbul", "TRT", "TRT", 3 * 60, DstRule::None)
+        }
         "berlin" | "munih" | "munich" | "frankfurt" => ("Berlin", "CET", "CEST", 60, DstRule::Eu),
         "paris" => ("Paris", "CET", "CEST", 60, DstRule::Eu),
         "amsterdam" => ("Amsterdam", "CET", "CEST", 60, DstRule::Eu),
@@ -502,14 +553,20 @@ fn lookup_city_timezone_at(compact_city: &str, unix_secs: u64) -> Option<(&'stat
         "dubai" | "abudhabi" => ("Dubai", "GST", "GST", 4 * 60, DstRule::None),
         "seoul" | "seul" => ("Seul", "KST", "KST", 9 * 60, DstRule::None),
         "singapore" | "singapur" => ("Singapur", "SGT", "SGT", 8 * 60, DstRule::None),
-        "beijing" | "pekin" | "shanghai" | "sanghay" => ("Pekin", "CST", "CST", 8 * 60, DstRule::None),
+        "beijing" | "pekin" | "shanghai" | "sanghay" => {
+            ("Pekin", "CST", "CST", 8 * 60, DstRule::None)
+        }
         "hongkong" | "hk" => ("Hong Kong", "HKT", "HKT", 8 * 60, DstRule::None),
         "sydney" | "sidney" | "melbourne" => ("Sidney", "AEST", "AEDT", 10 * 60, DstRule::Au),
-        "losangeles" | "la" | "sanfrancisco" | "sf" | "seattle" => ("Los Angeles", "PST", "PDT", -8 * 60, DstRule::Us),
+        "losangeles" | "la" | "sanfrancisco" | "sf" | "seattle" => {
+            ("Los Angeles", "PST", "PDT", -8 * 60, DstRule::Us)
+        }
         "chicago" => ("Chicago", "CST", "CDT", -6 * 60, DstRule::Us),
         "toronto" | "montreal" => ("Toronto", "EST", "EDT", -5 * 60, DstRule::Us),
         "moscow" | "moskova" => ("Moskova", "MSK", "MSK", 3 * 60, DstRule::None),
-        "mumbai" | "delhi" | "newdelhi" | "bangalore" => ("Mumbai", "IST", "IST", 5 * 60 + 30, DstRule::None),
+        "mumbai" | "delhi" | "newdelhi" | "bangalore" => {
+            ("Mumbai", "IST", "IST", 5 * 60 + 30, DstRule::None)
+        }
         "cairo" | "kahire" => ("Kahire", "EET", "EET", 2 * 60, DstRule::None),
         "saopaulo" | "rio" => ("São Paulo", "BRT", "BRT", -3 * 60, DstRule::None),
         "utc" | "gmt" => ("UTC", "UTC", "UTC", 0, DstRule::None),
@@ -547,7 +604,10 @@ fn try_percentage_expression(input: &str) -> Option<OmniParsedResult> {
             "on" | "artis" => Some((base * (1.0 + pct / 100.0), format!("{base} + %{pct}"))),
             _ => None,
         }
-    } else if tokens.len() == 3 && tokens[0].starts_with('%') && matches!(tokens[1], "of" | "*" | "x") {
+    } else if tokens.len() == 3
+        && tokens[0].starts_with('%')
+        && matches!(tokens[1], "of" | "*" | "x")
+    {
         // Form 2: "%18 of 4500"
         let pct = parse_f64_clean(tokens[0].trim_start_matches('%'))?;
         let base = parse_f64_clean(tokens[2])?;
@@ -595,7 +655,10 @@ fn parse_f64_clean(s: &str) -> Option<f64> {
     if unsigned.is_empty() || !unsigned.bytes().any(|b| b.is_ascii_digit()) {
         return None;
     }
-    if !unsigned.bytes().all(|b| b.is_ascii_digit() || b == b'.' || b == b',') {
+    if !unsigned
+        .bytes()
+        .all(|b| b.is_ascii_digit() || b == b'.' || b == b',')
+    {
         return None;
     }
 
@@ -676,7 +739,11 @@ fn parse_f64_clean(s: &str) -> Option<f64> {
         format!("{sign}{normalized}")
     };
     let v: f64 = full.parse().ok()?;
-    if v.is_finite() { Some(v) } else { None }
+    if v.is_finite() {
+        Some(v)
+    } else {
+        None
+    }
 }
 
 fn split_leading_number_and_unit(token: &str) -> Option<(f64, &str)> {
@@ -708,11 +775,21 @@ fn split_leading_number_and_unit(token: &str) -> Option<(f64, &str)> {
 fn parse_conversion_parts(input: &str) -> Option<(f64, String, String)> {
     let parts: Vec<&str> = input.split_whitespace().collect();
     match parts.as_slice() {
-        [num_str, from, op, to] if matches!(op.to_ascii_lowercase().as_str(), "to" | "in" | "->" | "=>"| "=") => {
+        [num_str, from, op, to]
+            if matches!(
+                op.to_ascii_lowercase().as_str(),
+                "to" | "in" | "->" | "=>" | "="
+            ) =>
+        {
             let v = parse_f64_clean(num_str)?;
             Some((v, (*from).to_string(), (*to).to_string()))
         }
-        [num_unit, op, to] if matches!(op.to_ascii_lowercase().as_str(), "to" | "in" | "->" | "=>" | "=") => {
+        [num_unit, op, to]
+            if matches!(
+                op.to_ascii_lowercase().as_str(),
+                "to" | "in" | "->" | "=>" | "="
+            ) =>
+        {
             let (v, from) = split_leading_number_and_unit(num_unit)?;
             Some((v, from.to_string(), (*to).to_string()))
         }
@@ -861,7 +938,11 @@ fn try_currency_conversion(input: &str, rates: &CurrencyRates) -> Option<OmniPar
         return None;
     }
 
-    let decimals = if matches!(to_code, "BTC" | "ETH") { 6 } else { 2 };
+    let decimals = if matches!(to_code, "BTC" | "ETH") {
+        6
+    } else {
+        2
+    };
     let val_str = if matches!(to_code, "BTC" | "ETH") {
         format_number(converted, decimals)
     } else {
@@ -890,7 +971,12 @@ fn parse_currency_parts(input: &str) -> Option<(f64, String, String)> {
 
     // Symbol-prefixed explicit conversion: "$100 to try", "€50 in usd", "₺1000 to eur"
     let parts: Vec<&str> = input.split_whitespace().collect();
-    if parts.len() == 3 && matches!(parts[1].to_ascii_lowercase().as_str(), "to" | "in" | "->" | "=>" | "=") {
+    if parts.len() == 3
+        && matches!(
+            parts[1].to_ascii_lowercase().as_str(),
+            "to" | "in" | "->" | "=>" | "="
+        )
+    {
         if let Some((v, sym)) = split_symbol_prefixed_currency(parts[0]) {
             let t_norm = normalize_currency_token(parts[2])?;
             return Some((v, sym.to_string(), t_norm.to_string()));
@@ -899,7 +985,10 @@ fn parse_currency_parts(input: &str) -> Option<(f64, String, String)> {
 
     // Shorthand single currency: "120 usd", "120usd", "$120", "€100", "1000 try"
     if parts.len() == 2 {
-        if let (Some(v), Some(f_norm)) = (parse_f64_clean(parts[0]), normalize_currency_token(parts[1])) {
+        if let (Some(v), Some(f_norm)) = (
+            parse_f64_clean(parts[0]),
+            normalize_currency_token(parts[1]),
+        ) {
             let target = if f_norm == "TRY" { "USD" } else { "TRY" };
             return Some((v, f_norm.to_string(), target.to_string()));
         }
@@ -984,7 +1073,11 @@ fn parse_math_expr(expr: &str) -> Option<f64> {
     let mut pos = 0usize;
     let val = parse_add_sub(&chars, &mut pos, 0)?;
     skip_ws(&chars, &mut pos);
-    if pos == chars.len() { Some(val) } else { None }
+    if pos == chars.len() {
+        Some(val)
+    } else {
+        None
+    }
 }
 
 fn parse_add_sub(s: &[char], p: &mut usize, depth: usize) -> Option<f64> {
@@ -1187,10 +1280,19 @@ mod tests {
         assert_eq!(evaluate_omni_expression("= 24 * 15").unwrap().0, "360");
         assert_eq!(evaluate_omni_expression("2 ^ 10").unwrap().0, "1024");
         assert_eq!(evaluate_omni_expression("100 c to f").unwrap().0, "212 °F");
-        assert_eq!(evaluate_omni_expression("100 cm to in").unwrap().0, "39.37 inç");
-        assert_eq!(evaluate_omni_expression("180cm to in").unwrap().0, "70.87 inç");
+        assert_eq!(
+            evaluate_omni_expression("100 cm to in").unwrap().0,
+            "39.37 inç"
+        );
+        assert_eq!(
+            evaluate_omni_expression("180cm to in").unwrap().0,
+            "70.87 inç"
+        );
         assert_eq!(evaluate_omni_expression("2 gb to mb").unwrap().0, "2048 MB");
-        assert_eq!(evaluate_omni_expression("10 km -> mi").unwrap().0, "6.21 mil");
+        assert_eq!(
+            evaluate_omni_expression("10 km -> mi").unwrap().0,
+            "6.21 mil"
+        );
         assert!(evaluate_omni_expression("whatsapp").is_none());
     }
 
@@ -1229,11 +1331,36 @@ mod tests {
     fn timezone_queries_resolve_world_cities_accurately() {
         // 2026-01-01 12:00:00 UTC
         let noon_utc = 1_767_268_800u64;
-        assert_eq!(evaluate_timezone_query_at("saat tokyo", noon_utc).unwrap().0, "21:00");
-        assert_eq!(evaluate_timezone_query_at("saat london", noon_utc).unwrap().0, "12:00");
-        assert_eq!(evaluate_timezone_query_at("saat newyork", noon_utc).unwrap().0, "07:00");
-        assert_eq!(evaluate_timezone_query_at("saat new york", noon_utc).unwrap().0, "07:00");
-        assert_eq!(evaluate_timezone_query_at("saat istanbul", noon_utc).unwrap().0, "15:00");
+        assert_eq!(
+            evaluate_timezone_query_at("saat tokyo", noon_utc)
+                .unwrap()
+                .0,
+            "21:00"
+        );
+        assert_eq!(
+            evaluate_timezone_query_at("saat london", noon_utc)
+                .unwrap()
+                .0,
+            "12:00"
+        );
+        assert_eq!(
+            evaluate_timezone_query_at("saat newyork", noon_utc)
+                .unwrap()
+                .0,
+            "07:00"
+        );
+        assert_eq!(
+            evaluate_timezone_query_at("saat new york", noon_utc)
+                .unwrap()
+                .0,
+            "07:00"
+        );
+        assert_eq!(
+            evaluate_timezone_query_at("saat istanbul", noon_utc)
+                .unwrap()
+                .0,
+            "15:00"
+        );
         assert!(evaluate_omni_expression("saat tokyo").is_some());
         assert!(evaluate_omni_expression("saat london").is_some());
         assert!(evaluate_omni_expression("saat newyork").is_some());
@@ -1244,14 +1371,23 @@ mod tests {
     fn web_shortcuts_encode_queries_safely() {
         let g = parse_omni_query("g rust async").unwrap();
         assert_eq!(g.kind, OmniQueryKind::WebShortcut);
-        assert_eq!(g.primary_value, "https://www.google.com/search?q=rust+async");
+        assert_eq!(
+            g.primary_value,
+            "https://www.google.com/search?q=rust+async"
+        );
         assert!(!g.is_copy_value);
 
         let yt = parse_omni_query("yt lofi beats").unwrap();
-        assert_eq!(yt.primary_value, "https://www.youtube.com/results?search_query=lofi+beats");
+        assert_eq!(
+            yt.primary_value,
+            "https://www.youtube.com/results?search_query=lofi+beats"
+        );
 
         let gh = parse_omni_query("gh tokio-rs/tokio").unwrap();
-        assert_eq!(gh.primary_value, "https://github.com/search?q=tokio-rs%2Ftokio");
+        assert_eq!(
+            gh.primary_value,
+            "https://github.com/search?q=tokio-rs%2Ftokio"
+        );
 
         // Plain prefix without query must not hijack app search
         assert!(parse_omni_query("g ").is_none());
@@ -1261,12 +1397,30 @@ mod tests {
     #[test]
     fn quick_commands_parse_cleanly_without_panicking() {
         assert_eq!(evaluate_omni_expression("> lock").unwrap().0, "aurora:lock");
-        assert_eq!(evaluate_omni_expression("> sleep").unwrap().0, "aurora:sleep");
-        assert_eq!(evaluate_omni_expression("> odak").unwrap().0, "aurora:focus");
-        assert_eq!(evaluate_omni_expression("> tema").unwrap().0, "aurora:theme");
-        assert_eq!(evaluate_omni_expression("> tema oled-carbon").unwrap().0, "aurora:theme:oled-carbon");
-        assert_eq!(evaluate_omni_expression("> zamanlayici 15").unwrap().0, "aurora:timer:15");
-        assert_eq!(evaluate_omni_expression("> zamanlayıcı 999").unwrap().0, "aurora:timer:240");
+        assert_eq!(
+            evaluate_omni_expression("> sleep").unwrap().0,
+            "aurora:sleep"
+        );
+        assert_eq!(
+            evaluate_omni_expression("> odak").unwrap().0,
+            "aurora:focus"
+        );
+        assert_eq!(
+            evaluate_omni_expression("> tema").unwrap().0,
+            "aurora:theme"
+        );
+        assert_eq!(
+            evaluate_omni_expression("> tema oled-carbon").unwrap().0,
+            "aurora:theme:oled-carbon"
+        );
+        assert_eq!(
+            evaluate_omni_expression("> zamanlayici 15").unwrap().0,
+            "aurora:timer:15"
+        );
+        assert_eq!(
+            evaluate_omni_expression("> zamanlayıcı 999").unwrap().0,
+            "aurora:timer:240"
+        );
         assert!(evaluate_omni_expression(">   ").is_none());
     }
 
@@ -1304,8 +1458,14 @@ mod tests {
     fn grouping_commas_and_negative_modulo_evaluate_accurately() {
         assert_eq!(evaluate_omni_expression("1,000 + 250").unwrap().0, "1250");
         assert_eq!(evaluate_omni_expression("1,5 * 2").unwrap().0, "3");
-        assert_eq!(evaluate_omni_expression("1,234.56 + 0.44").unwrap().0, "1235");
-        assert_eq!(evaluate_omni_expression("1.234,56 + 0,44").unwrap().0, "1235");
+        assert_eq!(
+            evaluate_omni_expression("1,234.56 + 0.44").unwrap().0,
+            "1235"
+        );
+        assert_eq!(
+            evaluate_omni_expression("1.234,56 + 0,44").unwrap().0,
+            "1235"
+        );
         assert_eq!(evaluate_omni_expression("18% of 1,000").unwrap().0, "180");
         assert_eq!(evaluate_omni_expression("10 % -3").unwrap().0, "1");
         assert_eq!(evaluate_omni_expression("-10 % 3").unwrap().0, "-1");
@@ -1316,16 +1476,51 @@ mod tests {
     fn timezone_queries_apply_dst_offsets_in_summer_and_winter() {
         // 2026-07-01 12:00:00 UTC (Northern summer DST, Southern winter standard)
         let july_noon_utc = 1_782_907_200u64;
-        assert_eq!(evaluate_timezone_query_at("saat london", july_noon_utc).unwrap().0, "13:00");
-        assert_eq!(evaluate_timezone_query_at("saat berlin", july_noon_utc).unwrap().0, "14:00");
-        assert_eq!(evaluate_timezone_query_at("saat newyork", july_noon_utc).unwrap().0, "08:00");
-        assert_eq!(evaluate_timezone_query_at("saat los angeles", july_noon_utc).unwrap().0, "05:00");
-        assert_eq!(evaluate_timezone_query_at("saat sydney", july_noon_utc).unwrap().0, "22:00");
-        assert_eq!(evaluate_timezone_query_at("saat istanbul", july_noon_utc).unwrap().0, "15:00");
+        assert_eq!(
+            evaluate_timezone_query_at("saat london", july_noon_utc)
+                .unwrap()
+                .0,
+            "13:00"
+        );
+        assert_eq!(
+            evaluate_timezone_query_at("saat berlin", july_noon_utc)
+                .unwrap()
+                .0,
+            "14:00"
+        );
+        assert_eq!(
+            evaluate_timezone_query_at("saat newyork", july_noon_utc)
+                .unwrap()
+                .0,
+            "08:00"
+        );
+        assert_eq!(
+            evaluate_timezone_query_at("saat los angeles", july_noon_utc)
+                .unwrap()
+                .0,
+            "05:00"
+        );
+        assert_eq!(
+            evaluate_timezone_query_at("saat sydney", july_noon_utc)
+                .unwrap()
+                .0,
+            "22:00"
+        );
+        assert_eq!(
+            evaluate_timezone_query_at("saat istanbul", july_noon_utc)
+                .unwrap()
+                .0,
+            "15:00"
+        );
 
         // 2026-01-01 12:00:00 UTC (Southern summer AEDT)
         let jan_noon_utc = 1_767_268_800u64;
-        assert_eq!(evaluate_timezone_query_at("saat sydney", jan_noon_utc).unwrap().0, "23:00");
+        assert_eq!(
+            evaluate_timezone_query_at("saat sydney", jan_noon_utc)
+                .unwrap()
+                .0,
+            "23:00"
+        );
     }
 
     #[test]

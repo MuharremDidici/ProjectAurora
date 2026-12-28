@@ -78,11 +78,17 @@ where
     let flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
     for &enum_name in enumerators {
         let mut len = 0u32;
-        if CM_Get_Device_ID_List_SizeW(&mut len, enum_name, flags) != CR_SUCCESS || len == 0 {
+        // SAFETY: `enum_name` is a static NUL-terminated UTF-16 enumerator name; `len` is a valid
+        // stack mutable `u32` out-parameter for `CM_Get_Device_ID_List_SizeW`.
+        if unsafe { CM_Get_Device_ID_List_SizeW(&mut len, enum_name, flags) } != CR_SUCCESS
+            || len == 0
+        {
             continue;
         }
         let mut buf = vec![0u16; len as usize];
-        if CM_Get_Device_ID_ListW(enum_name, &mut buf, flags) != CR_SUCCESS {
+        // SAFETY: `buf` is allocated to `len` UTF-16 code units as reported by
+        // `CM_Get_Device_ID_List_SizeW` for the same `enum_name` and `flags`.
+        if unsafe { CM_Get_Device_ID_ListW(enum_name, &mut buf, flags) } != CR_SUCCESS {
             continue;
         }
         for slice in buf.split(|&c| c == 0) {
@@ -97,11 +103,14 @@ where
             let mut wide_id: Vec<u16> = slice.to_vec();
             wide_id.push(0);
             let mut devinst = 0u32;
-            if CM_Locate_DevNodeW(
-                &mut devinst,
-                PCWSTR(wide_id.as_ptr()),
-                CM_LOCATE_DEVNODE_NORMAL,
-            ) == CR_SUCCESS
+            // SAFETY: `wide_id` is NUL-terminated UTF-16 and `devinst` is a stack `u32` out-param.
+            if unsafe {
+                CM_Locate_DevNodeW(
+                    &mut devinst,
+                    PCWSTR(wide_id.as_ptr()),
+                    CM_LOCATE_DEVNODE_NORMAL,
+                )
+            } == CR_SUCCESS
             {
                 f(&dev_id, &upper, devinst);
             }
@@ -115,6 +124,8 @@ where
 /// from the friendly name.
 pub fn collect_bluetooth_container_ids() -> HashSet<[u8; 16]> {
     let mut ids = HashSet::new();
+    // SAFETY: `BT_CONTAINER_ENUMERATORS` contains static NUL-terminated UTF-16 strings; each
+    // `devinst` yielded by `for_each_present_bt_devnode` is a valid PnP devnode handle.
     unsafe {
         for_each_present_bt_devnode(BT_CONTAINER_ENUMERATORS, |_, _, devinst| {
             if let Some(cid) = read_devnode_guid(devinst, &DEVPKEY_Device_ContainerId) {
@@ -167,6 +178,8 @@ pub fn parse_guid_bytes(raw: &str) -> Option<[u8; 16]> {
 pub fn query_bluetooth_batteries() -> Vec<BluetoothBatteryDevice> {
     let mut containers: HashMap<[u8; 16], BtContainerAgg> = HashMap::new();
 
+    // SAFETY: `BT_BATTERY_ENUMERATORS` contains static NUL-terminated UTF-16 enumerator names;
+    // every `devinst` passed to the callback is a valid present PnP devnode handle.
     unsafe {
         for_each_present_bt_devnode(BT_BATTERY_ENUMERATORS, |dev_id, upper, devinst| {
             let Some(cid) = read_devnode_guid(devinst, &DEVPKEY_Device_ContainerId) else {
@@ -245,7 +258,11 @@ pub fn query_bluetooth_batteries() -> Vec<BluetoothBatteryDevice> {
         b.has_battery
             .cmp(&a.has_battery)
             .then_with(|| a.battery_percent.cmp(&b.battery_percent))
-            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+            .then_with(|| {
+                a.name
+                    .to_ascii_lowercase()
+                    .cmp(&b.name.to_ascii_lowercase())
+            })
     });
     results
 }
@@ -287,14 +304,17 @@ unsafe fn read_devnode_guid(devinst: u32, key: &DEVPROPKEY) -> Option<[u8; 16]> 
     let mut prop_type = DEVPROPTYPE(0);
     let mut buf = [0u8; 16];
     let mut sz = buf.len() as u32;
-    if CM_Get_DevNode_PropertyW(
-        devinst,
-        key,
-        &mut prop_type,
-        Some(buf.as_mut_ptr()),
-        &mut sz,
-        0,
-    ) == CR_SUCCESS
+    // SAFETY: `buf` is a 16-byte stack buffer matching `sz` and `key`/`prop_type` are valid refs.
+    if unsafe {
+        CM_Get_DevNode_PropertyW(
+            devinst,
+            key,
+            &mut prop_type,
+            Some(buf.as_mut_ptr()),
+            &mut sz,
+            0,
+        )
+    } == CR_SUCCESS
         && sz == 16
     {
         Some(buf)
@@ -307,30 +327,35 @@ unsafe fn read_devnode_bool(devinst: u32, key: &DEVPROPKEY) -> bool {
     let mut prop_type = DEVPROPTYPE(0);
     let mut buf = [0u8; 4];
     let mut sz = buf.len() as u32;
-    CM_Get_DevNode_PropertyW(
-        devinst,
-        key,
-        &mut prop_type,
-        Some(buf.as_mut_ptr()),
-        &mut sz,
-        0,
-    ) == CR_SUCCESS
-        && sz >= 1
-        && buf[0] != 0
+    // SAFETY: `buf` is a 4-byte stack buffer matching `sz` and `key`/`prop_type` are valid refs.
+    let rc = unsafe {
+        CM_Get_DevNode_PropertyW(
+            devinst,
+            key,
+            &mut prop_type,
+            Some(buf.as_mut_ptr()),
+            &mut sz,
+            0,
+        )
+    };
+    rc == CR_SUCCESS && sz >= 1 && buf[0] != 0
 }
 
 unsafe fn read_devnode_u8(devinst: u32, key: &DEVPROPKEY) -> Option<u8> {
     let mut prop_type = DEVPROPTYPE(0);
     let mut buf = [0u8; 4];
     let mut sz = buf.len() as u32;
-    if CM_Get_DevNode_PropertyW(
-        devinst,
-        key,
-        &mut prop_type,
-        Some(buf.as_mut_ptr()),
-        &mut sz,
-        0,
-    ) == CR_SUCCESS
+    // SAFETY: `buf` is a 4-byte stack buffer matching `sz` and `key`/`prop_type` are valid refs.
+    if unsafe {
+        CM_Get_DevNode_PropertyW(
+            devinst,
+            key,
+            &mut prop_type,
+            Some(buf.as_mut_ptr()),
+            &mut sz,
+            0,
+        )
+    } == CR_SUCCESS
         && sz >= 1
     {
         Some(buf[0])
@@ -343,14 +368,18 @@ unsafe fn read_devnode_string(devinst: u32, key: &DEVPROPKEY) -> Option<String> 
     let mut prop_type = DEVPROPTYPE(0);
     let mut buf = [0u16; 256];
     let mut sz = (buf.len() * 2) as u32;
-    if CM_Get_DevNode_PropertyW(
-        devinst,
-        key,
-        &mut prop_type,
-        Some(buf.as_mut_ptr() as *mut u8),
-        &mut sz,
-        0,
-    ) == CR_SUCCESS
+    // SAFETY: `buf` holds 512 bytes matching `sz`; `CM_Get_DevNode_PropertyW` writes at most `sz`
+    // bytes of UTF-16 data into `buf`.
+    if unsafe {
+        CM_Get_DevNode_PropertyW(
+            devinst,
+            key,
+            &mut prop_type,
+            Some(buf.as_mut_ptr() as *mut u8),
+            &mut sz,
+            0,
+        )
+    } == CR_SUCCESS
         && sz >= 2
     {
         let chars = (sz as usize / 2).min(buf.len());
@@ -366,31 +395,72 @@ unsafe fn read_devnode_string(devinst: u32, key: &DEVPROPKEY) -> Option<String> 
 pub fn classify_bt_category(raw: &str) -> &'static str {
     let s = raw.to_ascii_lowercase();
     if [
-        "mouse", "fare", "pebble", "mx master", "mx anywhere", "deathadder", "viper", "g pro",
-        "g305", "basilisk", "ergo", "lift",
+        "mouse",
+        "fare",
+        "pebble",
+        "mx master",
+        "mx anywhere",
+        "deathadder",
+        "viper",
+        "g pro",
+        "g305",
+        "basilisk",
+        "ergo",
+        "lift",
     ]
     .iter()
     .any(|k| s.contains(k))
     {
         "mouse"
     } else if [
-        "keyboard", "klavye", "keychron", "k380", "mx keys", "nuphy", "anne pro", "magic key",
+        "keyboard",
+        "klavye",
+        "keychron",
+        "k380",
+        "mx keys",
+        "nuphy",
+        "anne pro",
+        "magic key",
     ]
     .iter()
     .any(|k| s.contains(k))
     {
         "keyboard"
     } else if [
-        "controller", "xbox", "dualsense", "dualshock", "gamepad", "joy-con", "8bitdo",
+        "controller",
+        "xbox",
+        "dualsense",
+        "dualshock",
+        "gamepad",
+        "joy-con",
+        "8bitdo",
     ]
     .iter()
     .any(|k| s.contains(k))
     {
         "gamepad"
     } else if [
-        "headset", "headphone", "kulak", "airpods", "buds", "pods", "beats", "wh-1000", "wf-1000",
-        "g435", "g733", "cloud", "arctis", "jbl", "sony", "bose", "sennheiser", "hands-free",
-        "audio", "speaker", "hoparlör",
+        "headset",
+        "headphone",
+        "kulak",
+        "airpods",
+        "buds",
+        "pods",
+        "beats",
+        "wh-1000",
+        "wf-1000",
+        "g435",
+        "g733",
+        "cloud",
+        "arctis",
+        "jbl",
+        "sony",
+        "bose",
+        "sennheiser",
+        "hands-free",
+        "audio",
+        "speaker",
+        "hoparlör",
     ]
     .iter()
     .any(|k| s.contains(k))
@@ -427,6 +497,8 @@ fn truncate_label(s: &str, max_chars: usize) -> String {
 }
 
 #[cfg(test)]
+// Test assertions may use unwrap/expect/panic per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
@@ -434,6 +506,8 @@ mod tests {
     fn parse_guid_bytes_matches_windows_little_endian_guid_layout() {
         let g = parse_guid_bytes("{104EA319-6EE2-4701-BD47-8DDBF425BBE5}").unwrap();
         let expected = GUID::from_u128(0x104EA319_6EE2_4701_BD47_8DDBF425BBE5);
+        // SAFETY: `GUID` is a `#[repr(C)]` 16-byte POD struct with no padding; transmuting to
+        // `[u8; 16]` inspects its exact in-memory Windows GUID byte layout.
         let expected_bytes: [u8; 16] = unsafe { std::mem::transmute(expected) };
         assert_eq!(g, expected_bytes);
         assert!(parse_guid_bytes("not-a-guid").is_none());
@@ -481,13 +555,25 @@ mod tests {
     fn parses_bt_category_and_name_priority_cleanly() {
         assert_eq!(classify_bt_category("Logitech Pebble"), "mouse");
         assert_eq!(classify_bt_category("MX Master 3S"), "mouse");
-        assert_eq!(classify_bt_category("G435 Bluetooth Gaming Headset"), "headset");
+        assert_eq!(
+            classify_bt_category("G435 Bluetooth Gaming Headset"),
+            "headset"
+        );
         assert_eq!(classify_bt_category("Keychron K3"), "keyboard");
 
-        assert_eq!(name_priority("Genel Erişim Profili", false, "BTHLEDEVICE\\X"), 0);
-        assert_eq!(name_priority("G435 Avrcp Transport", false, "BTHENUM\\X"), 0);
+        assert_eq!(
+            name_priority("Genel Erişim Profili", false, "BTHLEDEVICE\\X"),
+            0
+        );
+        assert_eq!(
+            name_priority("G435 Avrcp Transport", false, "BTHENUM\\X"),
+            0
+        );
         assert_eq!(name_priority("Logitech Pebble", true, "BTHLE\\DEV_F3DB"), 3);
-        assert_eq!(name_priority("G435 Headset", false, "BTHENUM\\{0000110B}"), 2);
+        assert_eq!(
+            name_priority("G435 Headset", false, "BTHENUM\\{0000110B}"),
+            2
+        );
         assert_eq!(clean_bt_name("G435 Hands-Free AG Audio"), "G435");
     }
 

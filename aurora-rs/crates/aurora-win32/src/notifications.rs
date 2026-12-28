@@ -1,11 +1,11 @@
+use aurora_core::{AppWindowEntry, SystemToastNotification};
+use chrono::{DateTime, Utc};
+use rusqlite::{Connection, OpenFlags};
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use aurora_core::{AppWindowEntry, SystemToastNotification};
-use chrono::{DateTime, Utc};
-use rusqlite::{Connection, OpenFlags};
-use windows::core::{PCWSTR, HSTRING};
+use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
@@ -228,9 +228,8 @@ impl WpnNotificationBridge {
         } else {
             None
         };
-        let wpn_db_path = custom_db_path.unwrap_or_else(|| {
-            local.join(r"Microsoft\Windows\Notifications\wpndatabase.db")
-        });
+        let wpn_db_path = custom_db_path
+            .unwrap_or_else(|| local.join(r"Microsoft\Windows\Notifications\wpndatabase.db"));
         cleanup_stale_wpn_snapshots(&snap_dir, std::process::id(), false);
         Self {
             wpn_db_path,
@@ -272,11 +271,7 @@ impl WpnNotificationBridge {
                 0,
             );
             let mut app_presences = Vec::new();
-            merge_teams_live_presence(
-                &mut app_presences,
-                self.teams_watcher.live_presence,
-                0,
-            );
+            merge_teams_live_presence(&mut app_presences, self.teams_watcher.live_presence, 0);
             return Some(WpnPollUpdate {
                 app_badges,
                 app_presences,
@@ -333,7 +328,11 @@ impl WpnNotificationBridge {
         type WpnSnapSig = (u64, u128, u64, u128, [u8; 48]);
         let mut committed: Option<(WpnSnapSig, WpnSqliteSnapshot)> = None;
         for attempt in 0..2 {
-            let sig_before = if attempt == 0 { initial_sig } else { read_sig() };
+            let sig_before = if attempt == 0 {
+                initial_sig
+            } else {
+                read_sig()
+            };
             if std::fs::copy(&self.wpn_db_path, &snap_db).is_err() {
                 std::thread::sleep(std::time::Duration::from_millis(5));
                 continue;
@@ -370,10 +369,19 @@ impl WpnNotificationBridge {
         let (sig_ok, snap) = committed?;
         self.last_db_sig = Some(sig_ok);
         self.last_wpn_snap = Some(snap.clone());
-        self.recent = snap.recent_toasts.iter().map(|(t, _, _)| t.clone()).collect();
+        self.recent = snap
+            .recent_toasts
+            .iter()
+            .map(|(t, _, _)| t.clone())
+            .collect();
 
-        let live_ids: HashSet<i64> = snap.all_toast_versions.iter().map(|(id, _, _)| *id).collect();
-        self.seen_toast_versions.retain(|id, _| live_ids.contains(id));
+        let live_ids: HashSet<i64> = snap
+            .all_toast_versions
+            .iter()
+            .map(|(id, _, _)| *id)
+            .collect();
+        self.seen_toast_versions
+            .retain(|id, _| live_ids.contains(id));
 
         let mut toast_versions = HashMap::new();
         for (id, arrival_ft, data_ver) in &snap.all_toast_versions {
@@ -384,7 +392,8 @@ impl WpnNotificationBridge {
         if !self.initialized {
             self.initialized = true;
             for (id, arrival_ft, data_ver) in &snap.all_toast_versions {
-                self.seen_toast_versions.insert(*id, (*arrival_ft, *data_ver));
+                self.seen_toast_versions
+                    .insert(*id, (*arrival_ft, *data_ver));
             }
             for (t, arrival_ft, data_ver) in &snap.recent_toasts {
                 self.seen_toast_versions
@@ -462,6 +471,7 @@ fn is_live_aurora_pid(pid: u32) -> bool {
     if pid == std::process::id() {
         return true;
     }
+    // SAFETY: Opens `pid` with limited query rights to inspect exit code, then closes `hproc`.
     unsafe {
         let Ok(hproc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
             return false;
@@ -478,7 +488,11 @@ fn is_live_aurora_pid(pid: u32) -> bool {
 }
 
 /// Removes stale `wpn_rs_*.db*` snapshot files belonging to dead/non-Aurora PIDs (and `current_pid` when `remove_current_pid` is true).
-pub fn cleanup_stale_wpn_snapshots(snap_dir: &Path, current_pid: u32, remove_current_pid: bool) -> usize {
+pub fn cleanup_stale_wpn_snapshots(
+    snap_dir: &Path,
+    current_pid: u32,
+    remove_current_pid: bool,
+) -> usize {
     let Ok(rd) = std::fs::read_dir(snap_dir) else {
         return 0;
     };
@@ -580,7 +594,14 @@ pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot
             let payload_bytes: Vec<u8> = r.get(3)?;
             let arrival_ft: i64 = r.get(4)?;
             let data_ver: i64 = r.get(5)?;
-            Ok((id, primary_id, handler_type, payload_bytes, arrival_ft, data_ver))
+            Ok((
+                id,
+                primary_id,
+                handler_type,
+                payload_bytes,
+                arrival_ft,
+                data_ver,
+            ))
         })
         .ok()?;
     let mut recent_toasts: Vec<(SystemToastNotification, i64, i64)> = Vec::new();
@@ -677,7 +698,14 @@ pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot
             let expiry_ft: i64 = r.get(3)?;
             let arrival_ft: i64 = r.get(4)?;
             let boot_id: i64 = r.get(5)?;
-            Ok((row_id, primary_id, payload_bytes, expiry_ft, arrival_ft, boot_id))
+            Ok((
+                row_id,
+                primary_id,
+                payload_bytes,
+                expiry_ft,
+                arrival_ft,
+                boot_id,
+            ))
         }) {
             for (row_id, primary_id, bytes, expiry_ft, arrival_ft, boot_id) in rows.flatten() {
                 let pid_trim = primary_id.trim();
@@ -802,6 +830,7 @@ fn is_pid_running_expected(pid: u32, expected_stems: &[&str]) -> bool {
     if pid == 0 {
         return false;
     }
+    // SAFETY: Opens `pid` with limited query rights to inspect exit code, then closes `hproc`.
     unsafe {
         let Ok(hproc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
             return false;
@@ -819,6 +848,8 @@ fn is_pid_running_expected(pid: u32, expected_stems: &[&str]) -> bool {
 }
 
 fn find_teams_pids() -> (Option<u32>, Option<u32>) {
+    // SAFETY: Creates a Toolhelp32 process snapshot, initializes `pe.dwSize` to exact struct size,
+    // enumerates processes, and closes `snap` before returning.
     unsafe {
         let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return (None, None);
@@ -890,7 +921,12 @@ fn read_log_tail(
     *read_offset = len;
     let text = String::from_utf8_lossy(&buf);
     if skipped_head {
-        Some(text.split_once('\n').map(|(_, r)| r).unwrap_or(&text).to_string())
+        Some(
+            text.split_once('\n')
+                .map(|(_, r)| r)
+                .unwrap_or(&text)
+                .to_string(),
+        )
     } else {
         Some(text.into_owned())
     }
@@ -1013,7 +1049,8 @@ impl TeamsLogWatcher {
                     if self.assume_running_for_test {
                         true
                     } else {
-                        let running = *checked_running.get_or_insert_with(|| self.check_teams_alive());
+                        let running =
+                            *checked_running.get_or_insert_with(|| self.check_teams_alive());
                         !running.0 && running.1
                     }
                 } else {
@@ -1207,8 +1244,12 @@ pub fn parse_presence_token(raw: &str) -> Option<AppPresenceStatus> {
         "presenting" | "focusing" | "sunum yapiyor" | "ekran paylasiyor" => {
             Some(AppPresenceStatus::Presenting)
         }
-        "donotdisturb" | "do not disturb" | "dnd" | "urgentinterruptionsonly"
-        | "rahatsiz etmeyin" | "rahatsiz etme" => Some(AppPresenceStatus::DoNotDisturb),
+        "donotdisturb"
+        | "do not disturb"
+        | "dnd"
+        | "urgentinterruptionsonly"
+        | "rahatsiz etmeyin"
+        | "rahatsiz etme" => Some(AppPresenceStatus::DoNotDisturb),
         "busy" | "busyidle" | "mesgul" => Some(AppPresenceStatus::Busy),
         "berightback" | "be right back" | "brb" | "paused" | "hemen donecek"
         | "hemen donecegim" => Some(AppPresenceStatus::BeRightBack),
@@ -1255,8 +1296,7 @@ fn extract_overlay_presence(line: &str) -> Option<AppPresenceStatus> {
         let mut offset = 0usize;
         while let Some(rel) = lower[offset..].find(kw) {
             let abs = offset + rel;
-            let before_ok = abs == 0
-                || !after_overlay.as_bytes()[abs - 1].is_ascii_alphanumeric();
+            let before_ok = abs == 0 || !after_overlay.as_bytes()[abs - 1].is_ascii_alphanumeric();
             let after_kw = &after_overlay[abs + kw.len()..];
             let sep_ok = after_kw
                 .chars()
@@ -1313,9 +1353,8 @@ pub fn apply_teams_log_presence_chunk(
             || line.contains("Setting badge ")
         {
             if let Some(glyph_start) = line.find("GlyphBadge{") {
-                if let Some(glyph_body) = line[glyph_start + "GlyphBadge{".len()..]
-                    .split('}')
-                    .next()
+                if let Some(glyph_body) =
+                    line[glyph_start + "GlyphBadge{".len()..].split('}').next()
                 {
                     if let Some(st) = parse_presence_token(glyph_body) {
                         *current = Some(st);
@@ -1377,7 +1416,8 @@ pub fn apply_teams_log_presence_chunk(
 
         // C. New Teams meeting store signal
         if let Some(idx) = line.find("cross_cloud::meetingstore: global state meetings size:") {
-            let after = line[idx + "cross_cloud::meetingstore: global state meetings size:".len()..]
+            let after = line
+                [idx + "cross_cloud::meetingstore: global state meetings size:".len()..]
                 .trim_start();
             let num_str = after.split_whitespace().next().unwrap_or("");
             if let Ok(n) = num_str.parse::<u32>() {
@@ -1424,7 +1464,11 @@ pub fn apply_teams_log_presence_chunk(
 /// Rejects 4-digit years like `(2026) Notes`, non-numeric prefixes like `(64-bit)`, and trailing copy numbers.
 pub fn extract_title_unread_badge(title: &str) -> (u32, bool) {
     let t = title.trim_start_matches(|c: char| {
-        c.is_whitespace() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{feff}')
+        c.is_whitespace()
+            || matches!(
+                c,
+                '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{feff}'
+            )
     });
     if t.is_empty() {
         return (0, false);
@@ -1475,13 +1519,17 @@ pub fn parse_toast_xml(xml: &str) -> Option<(String, String, String, String)> {
             continue;
         }
         let after_open = &rest[s..];
-        let Some(gt) = after_open.find('>') else { break };
+        let Some(gt) = after_open.find('>') else {
+            break;
+        };
         if gt > 0 && after_open.as_bytes()[gt - 1] == b'/' {
             rest = &after_open[gt + 1..];
             continue;
         }
         let body_start = &after_open[gt + 1..];
-        let Some(end) = body_start.find("</text>") else { break };
+        let Some(end) = body_start.find("</text>") else {
+            break;
+        };
         let t = unescape_xml(body_start[..end].trim());
         if !t.is_empty() {
             texts.push(t);
@@ -1506,7 +1554,10 @@ pub fn parse_toast_xml(xml: &str) -> Option<(String, String, String, String)> {
             if let Some(a_end) = xml[a_idx..].find('>') {
                 let tag = &xml[a_idx..a_idx + a_end + 1];
                 let t = extract_xml_attr(tag, "activationType").unwrap_or_default();
-                if t.is_empty() || t.eq_ignore_ascii_case("foreground") || t.eq_ignore_ascii_case("protocol") {
+                if t.is_empty()
+                    || t.eq_ignore_ascii_case("foreground")
+                    || t.eq_ignore_ascii_case("protocol")
+                {
                     launch = extract_xml_attr(tag, "arguments").unwrap_or_default();
                     act_type = t;
                 }
@@ -1545,7 +1596,9 @@ fn unescape_xml(s: &str) -> String {
                         "quot" => Some('"'),
                         "apos" => Some('\''),
                         _ if ent.starts_with("#x") || ent.starts_with("#X") => {
-                            u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+                            u32::from_str_radix(&ent[2..], 16)
+                                .ok()
+                                .and_then(char::from_u32)
                         }
                         _ if ent.starts_with('#') => {
                             ent[1..].parse::<u32>().ok().and_then(char::from_u32)
@@ -1570,7 +1623,10 @@ fn unescape_xml(s: &str) -> String {
 }
 
 /// 4-Tier Native Zero-UAC Notification Activator (WhatsApp chat, Antigravity conversation, Teams, Snipping Tool!).
-pub fn activate_notification(toast: &SystemToastNotification, open_windows: &[AppWindowEntry]) -> bool {
+pub fn activate_notification(
+    toast: &SystemToastNotification,
+    open_windows: &[AppWindowEntry],
+) -> bool {
     // Tier 1: Direct protocol URI deep-link (antigravity-ide://, ms-screensketch:, whatsapp://, msteams:)
     if let Some(uri) = try_extract_launch_uri(&toast.launch_arguments, &toast.activation_type) {
         if shell_execute(&uri) {
@@ -1579,11 +1635,21 @@ pub fn activate_notification(toast: &SystemToastNotification, open_windows: &[Ap
     }
 
     // Tier 2: COM IApplicationActivationManager (MSIX / Store apps like WhatsApp Desktop!)
-    let is_msix = toast.primary_id.contains('!') || toast.handler_type.to_ascii_lowercase().contains("immersive");
+    let is_msix = toast.primary_id.contains('!')
+        || toast
+            .handler_type
+            .to_ascii_lowercase()
+            .contains("immersive");
     if is_msix && !toast.primary_id.is_empty() {
+        // SAFETY: Initializes COM STA on this thread, activates the MSIX AUMID via
+        // `IApplicationActivationManager`, and balances `CoUninitialize` if `CoInitializeEx` succeeded.
         unsafe {
             let com_hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let activated = if let Ok(mgr) = CoCreateInstance::<_, IApplicationActivationManager>(&ApplicationActivationManager, None, CLSCTX_LOCAL_SERVER) {
+            let activated = if let Ok(mgr) = CoCreateInstance::<_, IApplicationActivationManager>(
+                &ApplicationActivationManager,
+                None,
+                CLSCTX_LOCAL_SERVER,
+            ) {
                 let aumid = HSTRING::from(&toast.primary_id);
                 let args = HSTRING::from(&toast.launch_arguments);
                 mgr.ActivateApplication(&aumid, &args, AO_NONE).is_ok()
@@ -1639,7 +1705,10 @@ pub fn try_extract_launch_uri(launch_args: &str, activation_type: &str) -> Optio
         return None;
     }
     let scheme = &trimmed[..colon];
-    if !scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
+    if !scheme
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    {
         return None;
     }
     let scheme_low = scheme.to_ascii_lowercase();
@@ -1672,7 +1741,14 @@ pub fn try_extract_launch_uri(launch_args: &str, activation_type: &str) -> Optio
         || trimmed.contains("://")
         || matches!(
             scheme_low.as_str(),
-            "ms-settings" | "ms-screensketch" | "ms-screenclip" | "ms-windows-store" | "mailto" | "tel" | "whatsapp" | "msteams"
+            "ms-settings"
+                | "ms-screensketch"
+                | "ms-screenclip"
+                | "ms-windows-store"
+                | "mailto"
+                | "tel"
+                | "whatsapp"
+                | "msteams"
         )
     {
         return Some(trimmed.to_string());
@@ -1682,25 +1758,45 @@ pub fn try_extract_launch_uri(launch_args: &str, activation_type: &str) -> Optio
 
 pub fn shell_execute(target: &str) -> bool {
     let wide: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `wide` is a NUL-terminated UTF-16 path/URI passed to `ShellExecuteW` with `"open"`.
     unsafe {
-        let r = ShellExecuteW(None, windows::core::w!("open"), PCWSTR(wide.as_ptr()), None, None, SW_SHOWNORMAL);
+        let r = ShellExecuteW(
+            None,
+            windows::core::w!("open"),
+            PCWSTR(wide.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        );
         (r.0 as isize) > 32
     }
 }
 
 fn friendly_app_from_primary_id(primary_id: &str) -> String {
     let low = primary_id.to_ascii_lowercase();
-    if low.contains("whatsapp") { "WhatsApp".into() }
-    else if low.contains("antigravity") || low.contains("visualstudiocode") { "Antigravity".into() }
-    else if low.contains("teams") { "Microsoft Teams".into() }
-    else if low.contains("screensketch") { "Ekran Alıntısı".into() }
-    else if low.contains("discord") { "Discord".into() }
-    else if low.contains("telegram") { "Telegram".into() }
-    else if low.contains("outlook") { "Outlook".into() }
-    else {
+    if low.contains("whatsapp") {
+        "WhatsApp".into()
+    } else if low.contains("antigravity") || low.contains("visualstudiocode") {
+        "Antigravity".into()
+    } else if low.contains("teams") {
+        "Microsoft Teams".into()
+    } else if low.contains("screensketch") {
+        "Ekran Alıntısı".into()
+    } else if low.contains("discord") {
+        "Discord".into()
+    } else if low.contains("telegram") {
+        "Telegram".into()
+    } else if low.contains("outlook") {
+        "Outlook".into()
+    } else {
         primary_id
             .split(['!', '_', '.'])
-            .find(|p| p.len() >= 3 && !p.eq_ignore_ascii_case("microsoft") && !p.eq_ignore_ascii_case("electron") && !p.eq_ignore_ascii_case("app"))
+            .find(|p| {
+                p.len() >= 3
+                    && !p.eq_ignore_ascii_case("microsoft")
+                    && !p.eq_ignore_ascii_case("electron")
+                    && !p.eq_ignore_ascii_case("app")
+            })
             .unwrap_or("Bildirim")
             .to_string()
     }
@@ -1714,10 +1810,14 @@ fn filetime_to_utc(ft: i64) -> DateTime<Utc> {
 
 fn unix_to_filetime(unix_secs: i64) -> i64 {
     const EPOCH_DIFF: i64 = 116_444_736_000_000_000;
-    unix_secs.saturating_mul(10_000_000).saturating_add(EPOCH_DIFF)
+    unix_secs
+        .saturating_mul(10_000_000)
+        .saturating_add(EPOCH_DIFF)
 }
 
 #[cfg(test)]
+// Test assertions may use unwrap/expect/panic per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
@@ -1727,8 +1827,13 @@ mod tests {
         let (title, body, launch, act) = parse_toast_xml(xml).unwrap();
         assert_eq!(title, "Antigravity");
         assert_eq!(body, "Derleme tamamlandı");
-        assert_eq!(try_extract_launch_uri(&launch, &act).unwrap(), "antigravity-ide://open?id=42");
-        assert!(try_extract_launch_uri("chatId=905551112233@s.whatsapp.net", "foreground").is_none());
+        assert_eq!(
+            try_extract_launch_uri(&launch, &act).unwrap(),
+            "antigravity-ide://open?id=42"
+        );
+        assert!(
+            try_extract_launch_uri("chatId=905551112233@s.whatsapp.net", "foreground").is_none()
+        );
     }
 
     #[test]
@@ -1754,7 +1859,10 @@ mod tests {
         assert!(!dead_db.exists(), "stale .db must be cleaned on new()");
         assert!(!dead_wal.exists(), "stale .db-wal must be cleaned on new()");
         assert!(!dead_shm.exists(), "stale .db-shm must be cleaned on new()");
-        assert!(cur_db.exists(), "current live PID snapshot must stay alive until Drop");
+        assert!(
+            cur_db.exists(),
+            "current live PID snapshot must stay alive until Drop"
+        );
         assert!(unrelated.exists(), "unrelated files must never be deleted");
 
         // Re-create a stale file and current wal before Drop
@@ -1764,31 +1872,61 @@ mod tests {
 
         drop(bridge);
         assert!(!cur_db.exists(), "current PID .db must be cleaned on Drop");
-        assert!(!cur_wal.exists(), "current PID .db-wal must be cleaned on Drop");
+        assert!(
+            !cur_wal.exists(),
+            "current PID .db-wal must be cleaned on Drop"
+        );
         assert!(!dead_db.exists(), "stale PID .db must be cleaned on Drop");
-        assert!(unrelated.exists(), "unrelated files must still exist after Drop");
+        assert!(
+            unrelated.exists(),
+            "unrelated files must still exist after Drop"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn parse_badge_xml_handles_counts_glyphs_and_clear() {
-        assert_eq!(parse_badge_xml(r#"<badge value="2"/>"#), Some((Some(2), false)));
-        assert_eq!(parse_badge_xml(r#"<badge value='1250'/>"#), Some((Some(999), false)));
-        assert_eq!(parse_badge_xml(r#"<badge value="0"/>"#), Some((None, false)));
-        assert_eq!(parse_badge_xml(r#"<badge value="none"/>"#), Some((None, false)));
-        assert_eq!(parse_badge_xml(r#"<badge value="newMessage"/>"#), Some((None, true)));
-        assert_eq!(parse_badge_xml(r#"<badge value="alert"/>"#), Some((None, true)));
+        assert_eq!(
+            parse_badge_xml(r#"<badge value="2"/>"#),
+            Some((Some(2), false))
+        );
+        assert_eq!(
+            parse_badge_xml(r#"<badge value='1250'/>"#),
+            Some((Some(999), false))
+        );
+        assert_eq!(
+            parse_badge_xml(r#"<badge value="0"/>"#),
+            Some((None, false))
+        );
+        assert_eq!(
+            parse_badge_xml(r#"<badge value="none"/>"#),
+            Some((None, false))
+        );
+        assert_eq!(
+            parse_badge_xml(r#"<badge value="newMessage"/>"#),
+            Some((None, true))
+        );
+        assert_eq!(
+            parse_badge_xml(r#"<badge value="alert"/>"#),
+            Some((None, true))
+        );
         assert_eq!(parse_badge_xml(r#"<badge value="available"/>"#), None);
         assert_eq!(parse_badge_xml(r#"<badge value="away"/>"#), None);
     }
 
     #[test]
     fn extract_title_unread_badge_parses_prefixes_and_rejects_years_and_copies() {
-        assert_eq!(extract_title_unread_badge("(3) Microsoft Teams"), (3, false));
+        assert_eq!(
+            extract_title_unread_badge("(3) Microsoft Teams"),
+            (3, false)
+        );
         assert_eq!(extract_title_unread_badge("(99+) Slack"), (99, false));
         assert_eq!(extract_title_unread_badge("[14] Discord"), (14, false));
-        assert_eq!(extract_title_unread_badge("  (2) Inbox - Gmail - Chrome"), (2, false));
+        assert_eq!(
+            extract_title_unread_badge("  (2) Inbox - Gmail - Chrome"),
+            (2, false)
+        );
         assert_eq!(extract_title_unread_badge("• Workspace - Slack"), (0, true));
         assert_eq!(extract_title_unread_badge("● Kanal"), (0, true));
         assert_eq!(extract_title_unread_badge("🔴 Live Chat"), (0, true));
@@ -1926,8 +2064,13 @@ mod tests {
         .unwrap();
 
         let mut bridge = WpnNotificationBridge::with_snap_dir(Some(db_path.clone()), snap_dir);
-        let boot_upd = bridge.poll_update().expect("boot poll must return initial snapshot");
-        assert!(boot_upd.new_toasts.is_empty(), "historical toast must not fire at boot");
+        let boot_upd = bridge
+            .poll_update()
+            .expect("boot poll must return initial snapshot");
+        assert!(
+            boot_upd.new_toasts.is_empty(),
+            "historical toast must not fire at boot"
+        );
 
         // Same row Id=50 updated in-place by tagged toast (newer ArrivalTime & DataVersion=2)
         conn.execute(
@@ -1942,7 +2085,9 @@ mod tests {
 
         // Force signature change in case filesystem mtime granularity matches within same second
         bridge.last_db_sig = None;
-        let upd2 = bridge.poll_update().expect("updated tagged toast must trigger poll");
+        let upd2 = bridge
+            .poll_update()
+            .expect("updated tagged toast must trigger poll");
         assert_eq!(upd2.new_toasts.len(), 1);
         assert_eq!(upd2.new_toasts[0].0.notification_id, 50);
         assert_eq!(upd2.new_toasts[0].0.body, "Yeni mesaj");
@@ -1955,26 +2100,50 @@ mod tests {
     #[test]
     fn unescape_xml_decodes_single_pass_and_toast_ignores_textbox() {
         assert_eq!(unescape_xml("&amp;lt;script&amp;gt;"), "&lt;script&gt;");
-        assert_eq!(unescape_xml("A &amp; B &lt;3&gt; &quot;ok&quot; &apos;y&apos;"), "A & B <3> \"ok\" 'y'");
+        assert_eq!(
+            unescape_xml("A &amp; B &lt;3&gt; &quot;ok&quot; &apos;y&apos;"),
+            "A & B <3> \"ok\" 'y'"
+        );
 
         let xml = r#"<toast launch="https://aurora.local/x" activationType="protocol"><visual><binding><text>Başlık</text><text>İçerik</text></binding></visual><actions><input id="tb" type="text"/><textbox id="tbox"/></actions></toast>"#;
         let (title, body, launch, _act) = parse_toast_xml(xml).unwrap();
         assert_eq!(title, "Başlık");
         assert_eq!(body, "İçerik");
-        assert_eq!(try_extract_launch_uri(&launch, "protocol").as_deref(), Some("https://aurora.local/x"));
+        assert_eq!(
+            try_extract_launch_uri(&launch, "protocol").as_deref(),
+            Some("https://aurora.local/x")
+        );
         assert!(try_extract_launch_uri("ms-msdt:evil", "protocol").is_none());
         assert!(try_extract_launch_uri("javascript:alert(1)", "protocol").is_none());
     }
 
     #[test]
     fn parse_badge_xml_and_title_unread_cover_teams_variants() {
-        assert_eq!(parse_badge_xml(r#"<badge value="99+"/>"#), Some((Some(99), false)));
-        assert_eq!(parse_badge_xml(r#"<badge value="activity"/>"#), Some((None, true)));
-        assert_eq!(parse_badge_xml(r#"<badge value="attention"/>"#), Some((None, true)));
-        assert_eq!(parse_badge_xml(r#"<badge value="unread"/>"#), Some((None, true)));
+        assert_eq!(
+            parse_badge_xml(r#"<badge value="99+"/>"#),
+            Some((Some(99), false))
+        );
+        assert_eq!(
+            parse_badge_xml(r#"<badge value="activity"/>"#),
+            Some((None, true))
+        );
+        assert_eq!(
+            parse_badge_xml(r#"<badge value="attention"/>"#),
+            Some((None, true))
+        );
+        assert_eq!(
+            parse_badge_xml(r#"<badge value="unread"/>"#),
+            Some((None, true))
+        );
 
-        assert_eq!(extract_title_unread_badge("(1) Sohbet | Microsoft Teams"), (1, false));
-        assert_eq!(extract_title_unread_badge("\u{200e}(4) Microsoft Teams"), (4, false));
+        assert_eq!(
+            extract_title_unread_badge("(1) Sohbet | Microsoft Teams"),
+            (1, false)
+        );
+        assert_eq!(
+            extract_title_unread_badge("\u{200e}(4) Microsoft Teams"),
+            (4, false)
+        );
         assert_eq!(extract_title_unread_badge("* Microsoft Teams"), (0, true));
         assert_eq!(extract_title_unread_badge("· Microsoft Teams"), (0, true));
         assert_eq!(extract_title_unread_badge("(•) Microsoft Teams"), (0, true));
@@ -1988,16 +2157,28 @@ mod tests {
             "2026-12-02T06:10:07.836Z 0x1 <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{1}, overlay: 1 öğe, durum Uygun\n",
             "2026-12-02T06:12:04.402Z 0x1 <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{3}, overlay: 3 öğe, durum Uygun\n",
         );
-        assert_eq!(parse_teams_log_badge_update(log_1), Some(TeamsBadgeLogSignal::Count(3)));
+        assert_eq!(
+            parse_teams_log_badge_update(log_1),
+            Some(TeamsBadgeLogSignal::Count(3))
+        );
 
         let log_clear_num = "2026-12-02T06:14:38Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{0}, overlay: 0 öğe, durum Meşgul\n";
-        assert_eq!(parse_teams_log_badge_update(log_clear_num), Some(TeamsBadgeLogSignal::Cleared));
+        assert_eq!(
+            parse_teams_log_badge_update(log_clear_num),
+            Some(TeamsBadgeLogSignal::Cleared)
+        );
 
         let log_clear_glyph = "2026-12-02T06:14:38Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:GlyphBadge{\"available\"}, overlay: Öğe yok\n";
-        assert_eq!(parse_teams_log_badge_update(log_clear_glyph), Some(TeamsBadgeLogSignal::Cleared));
+        assert_eq!(
+            parse_teams_log_badge_update(log_clear_glyph),
+            Some(TeamsBadgeLogSignal::Cleared)
+        );
 
         let log_dot_glyph = "2026-12-02T06:14:38Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:GlyphBadge{\"activity\"}, overlay: Yeni etkinlik\n";
-        assert_eq!(parse_teams_log_badge_update(log_dot_glyph), Some(TeamsBadgeLogSignal::Dot));
+        assert_eq!(
+            parse_teams_log_badge_update(log_dot_glyph),
+            Some(TeamsBadgeLogSignal::Dot)
+        );
 
         let log_unrelated = "2026-12-02T06:15:00Z <INFO> TitleSubject: Next()\n";
         assert_eq!(parse_teams_log_badge_update(log_unrelated), None);
@@ -2058,7 +2239,10 @@ mod tests {
         // 3. New Teams message arrives -> log appends NumericBadge{3}, wpndatabase.db untouched!
         {
             use std::io::Write;
-            let mut f = std::fs::OpenOptions::new().append(true).open(&log_file).unwrap();
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&log_file)
+                .unwrap();
             writeln!(
                 f,
                 "2026-12-02T06:13:55Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{{3}}, overlay: 3 öğe, durum Uygun"
@@ -2066,7 +2250,9 @@ mod tests {
             .unwrap();
         }
         bridge.teams_watcher.last_file_sig = None;
-        let u2 = bridge.poll_update().expect("Teams log append must emit WpnPollUpdate");
+        let u2 = bridge
+            .poll_update()
+            .expect("Teams log append must emit WpnPollUpdate");
         assert!(u2.new_toasts.is_empty());
         assert_eq!(u2.app_badges.len(), 1);
         assert_eq!(u2.app_badges[0].count, Some(3));
@@ -2074,7 +2260,10 @@ mod tests {
         // 4. User reads all messages -> log appends GlyphBadge{"available"} -> badge clears!
         {
             use std::io::Write;
-            let mut f = std::fs::OpenOptions::new().append(true).open(&log_file).unwrap();
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&log_file)
+                .unwrap();
             writeln!(
                 f,
                 "2026-12-02T06:15:00Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:GlyphBadge{{\"available\"}}, overlay: Öğe yok"
@@ -2082,8 +2271,13 @@ mod tests {
             .unwrap();
         }
         bridge.teams_watcher.last_file_sig = None;
-        let u3 = bridge.poll_update().expect("Teams clear must emit WpnPollUpdate");
-        assert!(u3.app_badges.is_empty(), "cleared Teams badge must be removed");
+        let u3 = bridge
+            .poll_update()
+            .expect("Teams clear must emit WpnPollUpdate");
+        assert!(
+            u3.app_badges.is_empty(),
+            "cleared Teams badge must be removed"
+        );
 
         drop(bridge);
         let _ = std::fs::remove_dir_all(&dir);
@@ -2140,29 +2334,92 @@ mod tests {
 
     #[test]
     fn parse_presence_token_covers_turkish_english_and_rejects_noise() {
-        assert_eq!(parse_presence_token("Available"), Some(AppPresenceStatus::Available));
-        assert_eq!(parse_presence_token("Uygun"), Some(AppPresenceStatus::Available));
-        assert_eq!(parse_presence_token("Çevrimiçi"), Some(AppPresenceStatus::Available));
-        assert_eq!(parse_presence_token("InAMeeting"), Some(AppPresenceStatus::InMeeting));
-        assert_eq!(parse_presence_token("In a meeting"), Some(AppPresenceStatus::InMeeting));
-        assert_eq!(parse_presence_token("Toplantıda"), Some(AppPresenceStatus::InMeeting));
-        assert_eq!(parse_presence_token("InACall"), Some(AppPresenceStatus::InCall));
-        assert_eq!(parse_presence_token("onThePhone"), Some(AppPresenceStatus::InCall));
-        assert_eq!(parse_presence_token("Çağrıda"), Some(AppPresenceStatus::InCall));
-        assert_eq!(parse_presence_token("Presenting"), Some(AppPresenceStatus::Presenting));
-        assert_eq!(parse_presence_token("Sunum yapıyor"), Some(AppPresenceStatus::Presenting));
-        assert_eq!(parse_presence_token("DoNotDisturb"), Some(AppPresenceStatus::DoNotDisturb));
-        assert_eq!(parse_presence_token("Rahatsız Etmeyin"), Some(AppPresenceStatus::DoNotDisturb));
+        assert_eq!(
+            parse_presence_token("Available"),
+            Some(AppPresenceStatus::Available)
+        );
+        assert_eq!(
+            parse_presence_token("Uygun"),
+            Some(AppPresenceStatus::Available)
+        );
+        assert_eq!(
+            parse_presence_token("Çevrimiçi"),
+            Some(AppPresenceStatus::Available)
+        );
+        assert_eq!(
+            parse_presence_token("InAMeeting"),
+            Some(AppPresenceStatus::InMeeting)
+        );
+        assert_eq!(
+            parse_presence_token("In a meeting"),
+            Some(AppPresenceStatus::InMeeting)
+        );
+        assert_eq!(
+            parse_presence_token("Toplantıda"),
+            Some(AppPresenceStatus::InMeeting)
+        );
+        assert_eq!(
+            parse_presence_token("InACall"),
+            Some(AppPresenceStatus::InCall)
+        );
+        assert_eq!(
+            parse_presence_token("onThePhone"),
+            Some(AppPresenceStatus::InCall)
+        );
+        assert_eq!(
+            parse_presence_token("Çağrıda"),
+            Some(AppPresenceStatus::InCall)
+        );
+        assert_eq!(
+            parse_presence_token("Presenting"),
+            Some(AppPresenceStatus::Presenting)
+        );
+        assert_eq!(
+            parse_presence_token("Sunum yapıyor"),
+            Some(AppPresenceStatus::Presenting)
+        );
+        assert_eq!(
+            parse_presence_token("DoNotDisturb"),
+            Some(AppPresenceStatus::DoNotDisturb)
+        );
+        assert_eq!(
+            parse_presence_token("Rahatsız Etmeyin"),
+            Some(AppPresenceStatus::DoNotDisturb)
+        );
         assert_eq!(parse_presence_token("Busy"), Some(AppPresenceStatus::Busy));
-        assert_eq!(parse_presence_token("Meşgul"), Some(AppPresenceStatus::Busy));
-        assert_eq!(parse_presence_token("BeRightBack"), Some(AppPresenceStatus::BeRightBack));
-        assert_eq!(parse_presence_token("Hemen Dönecek"), Some(AppPresenceStatus::BeRightBack));
+        assert_eq!(
+            parse_presence_token("Meşgul"),
+            Some(AppPresenceStatus::Busy)
+        );
+        assert_eq!(
+            parse_presence_token("BeRightBack"),
+            Some(AppPresenceStatus::BeRightBack)
+        );
+        assert_eq!(
+            parse_presence_token("Hemen Dönecek"),
+            Some(AppPresenceStatus::BeRightBack)
+        );
         assert_eq!(parse_presence_token("Away"), Some(AppPresenceStatus::Away));
-        assert_eq!(parse_presence_token("Dışarıda"), Some(AppPresenceStatus::Away));
-        assert_eq!(parse_presence_token("OutOfOffice"), Some(AppPresenceStatus::OutOfOffice));
-        assert_eq!(parse_presence_token("Ofis Dışında"), Some(AppPresenceStatus::OutOfOffice));
-        assert_eq!(parse_presence_token("Offline"), Some(AppPresenceStatus::Offline));
-        assert_eq!(parse_presence_token("Çevrimdışı"), Some(AppPresenceStatus::Offline));
+        assert_eq!(
+            parse_presence_token("Dışarıda"),
+            Some(AppPresenceStatus::Away)
+        );
+        assert_eq!(
+            parse_presence_token("OutOfOffice"),
+            Some(AppPresenceStatus::OutOfOffice)
+        );
+        assert_eq!(
+            parse_presence_token("Ofis Dışında"),
+            Some(AppPresenceStatus::OutOfOffice)
+        );
+        assert_eq!(
+            parse_presence_token("Offline"),
+            Some(AppPresenceStatus::Offline)
+        );
+        assert_eq!(
+            parse_presence_token("Çevrimdışı"),
+            Some(AppPresenceStatus::Offline)
+        );
 
         assert_eq!(parse_presence_token("PresenceUnknown"), None);
         assert_eq!(parse_presence_token("newMessage"), None);
@@ -2189,7 +2446,10 @@ mod tests {
             parse_badge_presence_xml(r#"<badge value="paused"/>"#),
             Some(AppPresenceStatus::BeRightBack)
         );
-        assert_eq!(parse_badge_presence_xml(r#"<badge value="newMessage"/>"#), None);
+        assert_eq!(
+            parse_badge_presence_xml(r#"<badge value="newMessage"/>"#),
+            None
+        );
         assert_eq!(parse_badge_presence_xml(r#"<badge value="5"/>"#), None);
     }
 
@@ -2296,11 +2556,14 @@ mod tests {
         )
         .unwrap();
 
-        let mut bridge = WpnNotificationBridge::with_snap_dir(Some(dir.join("missing.db")), snap_dir);
+        let mut bridge =
+            WpnNotificationBridge::with_snap_dir(Some(dir.join("missing.db")), snap_dir);
         bridge.teams_watcher.logs_dir = Some(logs_dir.clone());
         bridge.teams_watcher.assume_running_for_test = true;
 
-        let u1 = bridge.poll_update().expect("initial Teams poll must emit badge + presence");
+        let u1 = bridge
+            .poll_update()
+            .expect("initial Teams poll must emit badge + presence");
         assert_eq!(u1.app_badges.len(), 1);
         assert_eq!(u1.app_badges[0].count, Some(2));
         assert_eq!(u1.app_presences.len(), 1);
@@ -2314,7 +2577,10 @@ mod tests {
         // User steps away while unread badge stays 2
         {
             use std::io::Write;
-            let mut f = std::fs::OpenOptions::new().append(true).open(&log_file).unwrap();
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&log_file)
+                .unwrap();
             writeln!(
                 f,
                 "2026-12-04T09:20:00Z <INFO> native_modules::UserDataCrossCloudModule: Received Action: UserPresenceAction: {{cloud_context: https://teams.live.com, availability: Away}}"
@@ -2322,7 +2588,9 @@ mod tests {
             .unwrap();
         }
         bridge.teams_watcher.last_file_sig = None;
-        let u2 = bridge.poll_update().expect("presence change must emit WpnPollUpdate");
+        let u2 = bridge
+            .poll_update()
+            .expect("presence change must emit WpnPollUpdate");
         assert_eq!(u2.app_badges.len(), 1);
         assert_eq!(u2.app_badges[0].count, Some(2));
         assert_eq!(u2.app_presences.len(), 1);
@@ -2335,7 +2603,10 @@ mod tests {
     #[test]
     fn pid_liveness_guard_rejects_zero_and_matches_current_process() {
         assert!(!is_pid_running_expected(0, &["ms-teams", "msteams"]));
-        assert!(!is_pid_running_expected(999_999_991, &["ms-teams", "msteams"]));
+        assert!(!is_pid_running_expected(
+            999_999_991,
+            &["ms-teams", "msteams"]
+        ));
 
         let cur_pid = std::process::id();
         let (cur_stem, _) = query_process_image(cur_pid);

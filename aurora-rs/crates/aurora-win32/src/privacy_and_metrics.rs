@@ -1,9 +1,13 @@
+use aurora_core::{
+    BackgroundTrayApp, KeyboardLayoutInfo, PrivacySnapshot, SystemMetricsSnapshot, TopProcessInfo,
+};
+use base64::Engine;
+use crossbeam_channel::{Sender, TrySendError};
 use std::collections::{HashMap, HashSet};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
-use aurora_core::{BackgroundTrayApp, KeyboardLayoutInfo, PrivacySnapshot, SystemMetricsSnapshot, TopProcessInfo};
-use base64::Engine;
-use crossbeam_channel::{Sender, TrySendError};
+
+use crate::demand::{DataDemand, DemandTracker};
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, FILETIME, HANDLE, HWND, LPARAM, NO_ERROR, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
@@ -37,9 +41,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     ActivateKeyboardLayout, GetKeyboardLayout, GetKeyboardLayoutList, HKL, KLF_SETFORPROCESS,
 };
 use windows::Win32::UI::Shell::{
-    SHGetKnownFolderPath, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles,
-    FOLDERID_ProgramFilesX64, FOLDERID_ProgramFilesX86, FOLDERID_RoamingAppData, FOLDERID_System,
-    FOLDERID_SystemX86, FOLDERID_UserProgramFiles, FOLDERID_Windows, KF_FLAG_DEFAULT,
+    FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX64,
+    FOLDERID_ProgramFilesX86, FOLDERID_RoamingAppData, FOLDERID_System, FOLDERID_SystemX86,
+    FOLDERID_UserProgramFiles, FOLDERID_Windows, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
 };
 use windows::Win32::UI::TextServices::{
     CLSID_TF_InputProcessorProfiles, ITfInputProcessorProfileMgr,
@@ -51,31 +55,94 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SendNotifyMessageW, GUITHREADINFO, HWND_BROADCAST, SC_MONITORPOWER, WM_CLOSE, WM_SYSCOMMAND,
 };
 
+/// Deterministic RAII guard for owned Win32 kernel `HANDLE`s (Toolhelp32 snapshots, process handles, events).
+struct OwnedHandle(HANDLE);
+
+impl OwnedHandle {
+    #[inline]
+    fn new(handle: HANDLE) -> Option<Self> {
+        if handle.is_invalid() {
+            None
+        } else {
+            Some(Self(handle))
+        }
+    }
+
+    #[inline]
+    fn raw(&self) -> HANDLE {
+        self.0
+    }
+}
+
+impl Drop for OwnedHandle {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: `self.0` is a valid owned Win32 kernel handle acquired via
+            // `CreateToolhelp32Snapshot`, `OpenProcess`, or `CreateEventW`.
+            unsafe {
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+/// Deterministic RAII guard for IP Helper `MIB_IF_TABLE2` buffers allocated by `GetIfTable2`.
+struct OwnedMibTable(*mut MIB_IF_TABLE2);
+
+impl OwnedMibTable {
+    #[inline]
+    fn as_ptr(&self) -> *const MIB_IF_TABLE2 {
+        self.0
+    }
+}
+
+impl Drop for OwnedMibTable {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: `self.0` was allocated by `GetIfTable2` and has not been freed yet.
+            unsafe {
+                FreeMibTable(self.0 as *const _);
+            }
+        }
+    }
+}
+
 /// Ultra-lightweight Win32 `CreateToolhelp32Snapshot` process name set (replaces heavy .NET `Process.GetProcesses()`!).
 pub fn snapshot_running_process_names() -> HashSet<String> {
     let mut set = HashSet::with_capacity(200);
+    // SAFETY: `CreateToolhelp32Snapshot` returns an owned handle wrapped immediately in
+    // `OwnedHandle`; `PROCESSENTRY32W::dwSize` is initialized to its exact struct size.
     unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+        let Ok(raw_snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return set;
+        };
+        let Some(snap) = OwnedHandle::new(raw_snap) else {
             return set;
         };
         let mut pe = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
         };
-        if Process32FirstW(snap, &mut pe).is_ok() {
+        if Process32FirstW(snap.raw(), &mut pe).is_ok() {
             loop {
-                let n = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
+                let n = pe
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(pe.szExeFile.len());
                 let exe = String::from_utf16_lossy(&pe.szExeFile[..n]);
-                let stem = exe.trim_end_matches(".exe").trim_end_matches(".EXE").to_ascii_lowercase();
+                let stem = exe
+                    .trim_end_matches(".exe")
+                    .trim_end_matches(".EXE")
+                    .to_ascii_lowercase();
                 if !stem.is_empty() {
                     set.insert(stem);
                 }
-                if Process32NextW(snap, &mut pe).is_err() {
+                if Process32NextW(snap.raw(), &mut pe).is_err() {
                     break;
                 }
             }
         }
-        let _ = CloseHandle(snap);
     }
     set
 }
@@ -103,6 +170,7 @@ pub(crate) fn privacy_wait_timeout_ms(snap: &PrivacySnapshot) -> u32 {
 
 fn read_consent_value_denied(root: HKEY, subkey: &str) -> bool {
     let path_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: Opens consent registry key read-only with NUL-terminated `path_w` and closes `h_cap`.
     unsafe {
         let mut h_cap = HKEY::default();
         if RegOpenKeyExW(root, PCWSTR(path_w.as_ptr()), 0, KEY_READ, &mut h_cap).is_err() {
@@ -139,6 +207,7 @@ struct WatchedConsentKey {
 
 impl WatchedConsentKey {
     fn new(subkey: &'static str) -> Option<Self> {
+        // SAFETY: Creates an unnamed auto-reset Win32 event closed deterministically in `Drop`.
         let event = unsafe { CreateEventW(None, false, false, None).ok()? };
         Some(Self {
             subkey,
@@ -153,8 +222,13 @@ impl WatchedConsentKey {
             return true;
         }
         if self.hkey.is_none() {
-            let path_w: Vec<u16> = self.subkey.encode_utf16().chain(std::iter::once(0)).collect();
+            let path_w: Vec<u16> = self
+                .subkey
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
             let mut h = HKEY::default();
+            // SAFETY: Opens HKCU consent subkey with `KEY_NOTIFY`; closed via `close_key()`/`Drop`.
             let opened = unsafe {
                 RegOpenKeyExW(
                     HKEY_CURRENT_USER,
@@ -172,6 +246,8 @@ impl WatchedConsentKey {
         let Some(hkey) = self.hkey else {
             return false;
         };
+        // SAFETY: `hkey` and `self.event` are live handles owned by `self`; on failure `hkey` is
+        // closed immediately so no handle leaks.
         unsafe {
             let _ = ResetEvent(self.event);
             let res = RegNotifyChangeKeyValue(
@@ -195,6 +271,7 @@ impl WatchedConsentKey {
 
     fn close_key(&mut self) {
         if let Some(hkey) = self.hkey.take() {
+            // SAFETY: `hkey` was exclusively owned by `self` and is closed once.
             unsafe {
                 let _ = RegCloseKey(hkey);
             }
@@ -207,6 +284,7 @@ impl Drop for WatchedConsentKey {
     fn drop(&mut self) {
         self.close_key();
         if !self.event.is_invalid() {
+            // SAFETY: `self.event` was created in `new` and is closed once on Drop.
             unsafe {
                 let _ = CloseHandle(self.event);
             }
@@ -237,6 +315,7 @@ impl PrivacyWatcher {
 
     pub fn start(&mut self, tx: Sender<PrivacySnapshot>, wake_hwnd: isize) -> bool {
         self.stop();
+        // SAFETY: Creates a manual-reset stop event closed deterministically in `stop()` or on spawn failure.
         let stop_handle = match unsafe { CreateEventW(None, true, false, None) } {
             Ok(h) => h,
             Err(_) => return false,
@@ -256,6 +335,7 @@ impl PrivacyWatcher {
                 true
             }
             Err(_) => {
+                // SAFETY: Worker thread did not spawn, so close `stop_handle` immediately.
                 unsafe {
                     let _ = CloseHandle(stop_handle);
                 }
@@ -266,6 +346,7 @@ impl PrivacyWatcher {
 
     pub fn stop(&mut self) {
         if let Some(raw) = self.stop_event {
+            // SAFETY: Signals the live manual-reset `stop_event` owned by `self` before joining worker.
             unsafe {
                 let _ = SetEvent(HANDLE(raw as *mut _));
             }
@@ -274,6 +355,7 @@ impl PrivacyWatcher {
             let _ = jh.join();
         }
         if let Some(raw) = self.stop_event.take() {
+            // SAFETY: Worker thread has been joined, so closing `stop_event` has exclusive ownership.
             unsafe {
                 let _ = CloseHandle(HANDLE(raw as *mut _));
             }
@@ -329,6 +411,7 @@ fn run_privacy_watcher_loop(
         }
 
         let timeout_ms = privacy_wait_timeout_ms(&last_snap);
+        // SAFETY: `handles` holds valid live event handles (`stop_event` + owned `WatchedConsentKey` events).
         let wait_res = unsafe { WaitForMultipleObjects(&handles, false, timeout_ms) };
         if wait_res == WAIT_OBJECT_0 {
             break;
@@ -343,6 +426,7 @@ fn run_privacy_watcher_loop(
             keys[key_indices[triggered_slot]].armed = false;
 
             // Coalesce bursty registry updates; abort immediately if stop() fires.
+            // SAFETY: `stop_event` remains live until `PrivacyWatcher::stop` joins this thread.
             if unsafe { WaitForSingleObject(stop_event, PRIVACY_BURST_DEBOUNCE_MS) }
                 == WAIT_OBJECT_0
             {
@@ -352,6 +436,7 @@ fn run_privacy_watcher_loop(
             // Consume any sibling key event that also fired during the debounce window.
             for &ki in &key_indices {
                 if keys[ki].armed
+                    // SAFETY: `keys[ki].event` is owned by `keys` on this thread.
                     && unsafe { WaitForSingleObject(keys[ki].event, 0) } == WAIT_OBJECT_0
                 {
                     keys[ki].armed = false;
@@ -388,16 +473,37 @@ fn read_consent_capability(cap: &str, cached_procs: &mut Option<HashSet<String>>
     .chain(std::iter::once(0))
     .collect();
 
+    // SAFETY: Read-only HKCU ConsentStore enumeration; every opened `HKEY` (`h_cap`, `h_np`,
+    // `h_app`) is closed via `RegCloseKey` before exiting its scope.
     unsafe {
         let mut h_cap = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(path_w.as_ptr()), 0, KEY_READ, &mut h_cap).is_err() {
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(path_w.as_ptr()),
+            0,
+            KEY_READ,
+            &mut h_cap,
+        )
+        .is_err()
+        {
             return active;
         }
         let mut idx = 0u32;
         loop {
             let mut sub_buf = [0u16; 256];
             let mut sub_len = sub_buf.len() as u32;
-            if RegEnumKeyExW(h_cap, idx, windows::core::PWSTR(sub_buf.as_mut_ptr()), &mut sub_len, None, windows::core::PWSTR::null(), None, None).is_err() {
+            if RegEnumKeyExW(
+                h_cap,
+                idx,
+                windows::core::PWSTR(sub_buf.as_mut_ptr()),
+                &mut sub_len,
+                None,
+                windows::core::PWSTR::null(),
+                None,
+                None,
+            )
+            .is_err()
+            {
                 break;
             }
             idx += 1;
@@ -409,20 +515,34 @@ fn read_consent_capability(cap: &str, cached_procs: &mut Option<HashSet<String>>
                     loop {
                         let mut eb = [0u16; 320];
                         let mut el = eb.len() as u32;
-                        if RegEnumKeyExW(h_np, i2, windows::core::PWSTR(eb.as_mut_ptr()), &mut el, None, windows::core::PWSTR::null(), None, None).is_err() {
+                        if RegEnumKeyExW(
+                            h_np,
+                            i2,
+                            windows::core::PWSTR(eb.as_mut_ptr()),
+                            &mut el,
+                            None,
+                            windows::core::PWSTR::null(),
+                            None,
+                            None,
+                        )
+                        .is_err()
+                        {
                             break;
                         }
                         i2 += 1;
                         let mut h_app = HKEY::default();
-                        if RegOpenKeyExW(h_np, PCWSTR(eb.as_ptr()), 0, KEY_READ, &mut h_app).is_ok() {
+                        if RegOpenKeyExW(h_np, PCWSTR(eb.as_ptr()), 0, KEY_READ, &mut h_app).is_ok()
+                        {
                             if is_consent_active(h_app) {
-                                let raw = String::from_utf16_lossy(&eb[..el as usize]).replace('#', "\\");
+                                let raw =
+                                    String::from_utf16_lossy(&eb[..el as usize]).replace('#', "\\");
                                 let stem = std::path::Path::new(&raw)
                                     .file_stem()
                                     .and_then(|s| s.to_str())
                                     .unwrap_or("")
                                     .to_string();
-                                let procs = cached_procs.get_or_insert_with(snapshot_running_process_names);
+                                let procs =
+                                    cached_procs.get_or_insert_with(snapshot_running_process_names);
                                 if !stem.is_empty()
                                     && !stem.to_ascii_lowercase().contains("aurora")
                                     && procs.contains(&stem.to_ascii_lowercase())
@@ -446,8 +566,13 @@ fn read_consent_capability(cap: &str, cached_procs: &mut Option<HashSet<String>>
                         if !matched {
                             for token in pkg_low.split(['.', '-', ' ']) {
                                 if token.len() >= 4
-                                    && !matches!(token, "microsoft" | "windows" | "desktop" | "store")
-                                    && procs.iter().any(|p| p.contains(token) || token.contains(p.as_str()))
+                                    && !matches!(
+                                        token,
+                                        "microsoft" | "windows" | "desktop" | "store"
+                                    )
+                                    && procs
+                                        .iter()
+                                        .any(|p| p.contains(token) || token.contains(p.as_str()))
                                 {
                                     matched = true;
                                     break;
@@ -473,16 +598,39 @@ unsafe fn is_consent_active(hkey: HKEY) -> bool {
     let mut stop = 1u64;
     let mut sz1 = 8u32;
     let mut sz2 = 8u32;
-    let ok1 = RegQueryValueExW(hkey, windows::core::w!("LastUsedTimeStart"), None, None, Some(&mut start as *mut _ as *mut u8), Some(&mut sz1)).is_ok();
-    let ok2 = RegQueryValueExW(hkey, windows::core::w!("LastUsedTimeStop"), None, None, Some(&mut stop as *mut _ as *mut u8), Some(&mut sz2)).is_ok();
+    // SAFETY: Caller supplies an open readable `HKEY`; `start`/`stop` are 8-byte stack `u64`s matching `sz1`/`sz2`.
+    let (ok1, ok2) = unsafe {
+        (
+            RegQueryValueExW(
+                hkey,
+                windows::core::w!("LastUsedTimeStart"),
+                None,
+                None,
+                Some(&mut start as *mut _ as *mut u8),
+                Some(&mut sz1),
+            )
+            .is_ok(),
+            RegQueryValueExW(
+                hkey,
+                windows::core::w!("LastUsedTimeStop"),
+                None,
+                None,
+                Some(&mut stop as *mut _ as *mut u8),
+                Some(&mut sz2),
+            )
+            .is_ok(),
+        )
+    };
     ok1 && ok2 && start > 0 && stop == 0
 }
 
-/// Stateful CPU + RAM + Live Network Mbps + Battery + Top-3 Process sampler (0% idle cost when Telemetry tab is closed!).
+/// Stateful CPU + RAM + Live Network Mbps + Battery + Top-3 Process sampler with strict
+/// [`DataDemand`] gating (0 Win32 syscalls when demand is off or display is asleep/locked).
 pub struct MetricsSampler {
     prev_idle: u64,
     prev_kernel: u64,
     prev_user: u64,
+    cpu_baseline_valid: bool,
     prev_net_in: u64,
     prev_net_out: u64,
     prev_net_at: Option<Instant>,
@@ -495,6 +643,14 @@ impl Default for MetricsSampler {
 }
 
 impl MetricsSampler {
+    /// Data slices handled by [`MetricsSampler`].
+    pub const RELEVANT_DEMAND: DataDemand = DataDemand::from_bits_truncate(
+        DataDemand::SYSTEM_METRICS.bits()
+            | DataDemand::NETWORK_SPEED.bits()
+            | DataDemand::TOP_PROCESSES.bits()
+            | DataDemand::BATTERY_BT.bits(),
+    );
+
     pub fn new() -> Self {
         let (idle, kernel, user) = read_system_times();
         let (net_in, net_out, net_at) = match read_active_interface_octets() {
@@ -505,71 +661,159 @@ impl MetricsSampler {
             prev_idle: idle,
             prev_kernel: kernel,
             prev_user: user,
+            cpu_baseline_valid: idle != 0 || kernel != 0 || user != 0,
             prev_net_in: net_in,
             prev_net_out: net_out,
             prev_net_at: net_at,
         }
     }
 
+    /// Creates a lazy sampler that performs zero Win32 syscalls until a demanded slice is sampled.
+    pub fn new_lazy() -> Self {
+        Self {
+            prev_idle: 0,
+            prev_kernel: 0,
+            prev_user: 0,
+            cpu_baseline_valid: false,
+            prev_net_in: 0,
+            prev_net_out: 0,
+            prev_net_at: None,
+        }
+    }
+
+    /// Backward-compatible unconditional sampler (`v8.4.9` callers).
+    /// Delegates cleanly through [`Self::sample_with_demand`].
     pub fn sample(&mut self, include_top_processes: bool) -> SystemMetricsSnapshot {
-        let (idle, kernel, user) = read_system_times();
-        let d_idle = idle.saturating_sub(self.prev_idle);
-        let d_tot = kernel.saturating_sub(self.prev_kernel) + user.saturating_sub(self.prev_user);
-        self.prev_idle = idle;
-        self.prev_kernel = kernel;
-        self.prev_user = user;
-        let cpu_percent = if d_tot > 0 {
-            (((d_tot.saturating_sub(d_idle)) as f64 / d_tot as f64) * 100.0).clamp(0.0, 100.0) as f32
+        let mut demand = DataDemand::DISPLAY_AWAKE
+            | DataDemand::SYSTEM_METRICS
+            | DataDemand::NETWORK_SPEED
+            | DataDemand::BATTERY_BT;
+        if include_top_processes {
+            demand |= DataDemand::TOP_PROCESSES;
+        }
+        self.sample_with_demand(demand).unwrap_or_default()
+    }
+
+    /// Demand-gated sampler querying [`DemandTracker::effective`] directly.
+    /// Returns `None` with zero Win32 calls when the display is off/locked or no metrics slice is demanded.
+    pub fn sample_with_tracker(
+        &mut self,
+        tracker: &DemandTracker,
+    ) -> Option<SystemMetricsSnapshot> {
+        self.sample_with_demand(tracker.effective())
+    }
+
+    /// Demand-gated sampler: completely skips `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetIfTable2`,
+    /// `GetSystemPowerStatus`, and `CreateToolhelp32Snapshot` whenever their corresponding
+    /// [`DataDemand`] flags are unset OR [`DataDemand::DISPLAY_AWAKE`] is cleared.
+    ///
+    /// Returns `None` when the display is off/locked or none of [`Self::RELEVANT_DEMAND`] are requested.
+    pub fn sample_with_demand(&mut self, demand: DataDemand) -> Option<SystemMetricsSnapshot> {
+        self.sample_with_demand_using(
+            demand,
+            Instant::now(),
+            read_system_times,
+            read_memory_status,
+            read_active_interface_octets,
+            read_battery_status,
+            || query_top_memory_processes(3),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sample_with_demand_using<FCpu, FMem, FNet, FBatt, FProcs>(
+        &mut self,
+        demand: DataDemand,
+        now: Instant,
+        mut read_cpu: FCpu,
+        mut read_mem: FMem,
+        mut read_net: FNet,
+        mut read_batt: FBatt,
+        mut read_procs: FProcs,
+    ) -> Option<SystemMetricsSnapshot>
+    where
+        FCpu: FnMut() -> (u64, u64, u64),
+        FMem: FnMut() -> (f32, f32, f32),
+        FNet: FnMut() -> Option<(u64, u64)>,
+        FBatt: FnMut() -> (bool, u8, bool),
+        FProcs: FnMut() -> Vec<TopProcessInfo>,
+    {
+        let effective = demand.effective();
+        if !effective.intersects(Self::RELEVANT_DEMAND) {
+            // Invalidate delta baselines while parked/asleep so waking does not compute stale deltas.
+            self.cpu_baseline_valid = false;
+            self.prev_net_at = None;
+            return None;
+        }
+
+        let want_sys = effective.contains(DataDemand::SYSTEM_METRICS);
+        let want_net = effective.contains(DataDemand::NETWORK_SPEED);
+        let want_batt = effective.contains(DataDemand::BATTERY_BT);
+        let want_procs = effective.contains(DataDemand::TOP_PROCESSES);
+
+        let (cpu_percent, ram_percent, ram_used_gb, ram_total_gb) = if want_sys {
+            let (idle, kernel, user) = read_cpu();
+            let cpu = if self.cpu_baseline_valid {
+                let d_idle = idle.saturating_sub(self.prev_idle);
+                let d_tot = kernel
+                    .saturating_sub(self.prev_kernel)
+                    .saturating_add(user.saturating_sub(self.prev_user));
+                if d_tot > 0 {
+                    (((d_tot.saturating_sub(d_idle)) as f64 / d_tot as f64) * 100.0)
+                        .clamp(0.0, 100.0) as f32
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+            self.prev_idle = idle;
+            self.prev_kernel = kernel;
+            self.prev_user = user;
+            self.cpu_baseline_valid = true;
+
+            let (rp, ru, rt) = read_mem();
+            (cpu, rp, ru, rt)
         } else {
-            0.0
+            self.cpu_baseline_valid = false;
+            (0.0, 0.0, 0.0, 0.0)
         };
 
-        let (net_down_mbps, net_up_mbps) = if let Some((cur_in, cur_out)) = read_active_interface_octets() {
-            let now = Instant::now();
-            let speeds = if let Some(prev_at) = self.prev_net_at {
-                let elapsed = now.saturating_duration_since(prev_at).as_secs_f64();
-                compute_net_mbps(self.prev_net_in, self.prev_net_out, cur_in, cur_out, elapsed)
+        let (net_down_mbps, net_up_mbps) = if want_net {
+            if let Some((cur_in, cur_out)) = read_net() {
+                let speeds = if let Some(prev_at) = self.prev_net_at {
+                    let elapsed = now.saturating_duration_since(prev_at).as_secs_f64();
+                    compute_net_mbps(
+                        self.prev_net_in,
+                        self.prev_net_out,
+                        cur_in,
+                        cur_out,
+                        elapsed,
+                    )
+                } else {
+                    (0.0, 0.0)
+                };
+                self.prev_net_in = cur_in;
+                self.prev_net_out = cur_out;
+                self.prev_net_at = Some(now);
+                speeds
             } else {
                 (0.0, 0.0)
-            };
-            self.prev_net_in = cur_in;
-            self.prev_net_out = cur_out;
-            self.prev_net_at = Some(now);
-            speeds
+            }
         } else {
+            self.prev_net_at = None;
             (0.0, 0.0)
         };
 
-        let mut mem = MEMORYSTATUSEX {
-            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-            ..Default::default()
-        };
-        let (ram_percent, ram_used_gb, ram_total_gb) = unsafe {
-            if GlobalMemoryStatusEx(&mut mem).is_ok() {
-                let tot = mem.ullTotalPhys as f32 / (1024.0 * 1024.0 * 1024.0);
-                let avail = mem.ullAvailPhys as f32 / (1024.0 * 1024.0 * 1024.0);
-                (mem.dwMemoryLoad as f32, (tot - avail).max(0.0), tot)
-            } else {
-                (0.0, 0.0, 16.0)
-            }
-        };
-
-        let mut pwr = SYSTEM_POWER_STATUS::default();
-        let (battery_present, battery_percent, is_charging) = unsafe {
-            if GetSystemPowerStatus(&mut pwr).is_ok() && pwr.BatteryFlag != 128 && pwr.BatteryLifePercent <= 100 {
-                (true, pwr.BatteryLifePercent, pwr.ACLineStatus == 1)
-            } else {
-                (false, 100, true)
-            }
-        };
-
-        let top_processes = if include_top_processes {
-            query_top_memory_processes(3)
+        let (battery_present, battery_percent, is_charging) = if want_batt {
+            read_batt()
         } else {
-            vec![]
+            (false, 100, true)
         };
 
-        SystemMetricsSnapshot {
+        let top_processes = if want_procs { read_procs() } else { vec![] };
+
+        Some(SystemMetricsSnapshot {
             cpu_percent,
             ram_percent,
             ram_used_gb,
@@ -580,6 +824,38 @@ impl MetricsSampler {
             battery_percent,
             is_charging,
             top_processes,
+        })
+    }
+}
+
+fn read_memory_status() -> (f32, f32, f32) {
+    let mut mem = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: `mem.dwLength` is initialized to `size_of::<MEMORYSTATUSEX>()` and `&mut mem` is valid.
+    unsafe {
+        if GlobalMemoryStatusEx(&mut mem).is_ok() {
+            let tot = mem.ullTotalPhys as f32 / (1024.0 * 1024.0 * 1024.0);
+            let avail = mem.ullAvailPhys as f32 / (1024.0 * 1024.0 * 1024.0);
+            (mem.dwMemoryLoad as f32, (tot - avail).max(0.0), tot)
+        } else {
+            (0.0, 0.0, 16.0)
+        }
+    }
+}
+
+fn read_battery_status() -> (bool, u8, bool) {
+    let mut pwr = SYSTEM_POWER_STATUS::default();
+    // SAFETY: `&mut pwr` points to a valid zero-initialized `SYSTEM_POWER_STATUS` struct.
+    unsafe {
+        if GetSystemPowerStatus(&mut pwr).is_ok()
+            && pwr.BatteryFlag != 128
+            && pwr.BatteryLifePercent <= 100
+        {
+            (true, pwr.BatteryLifePercent, pwr.ACLineStatus == 1)
+        } else {
+            (false, 100, true)
         }
     }
 }
@@ -598,10 +874,7 @@ pub fn compute_net_mbps(
     let d_out = cur_out.saturating_sub(prev_out) as f64;
     let down = ((d_in * 8.0) / (elapsed_secs * 1_000_000.0)).max(0.0) as f32;
     let up = ((d_out * 8.0) / (elapsed_secs * 1_000_000.0)).max(0.0) as f32;
-    (
-        (down * 100.0).round() / 100.0,
-        (up * 100.0).round() / 100.0,
-    )
+    ((down * 100.0).round() / 100.0, (up * 100.0).round() / 100.0)
 }
 
 const IF_FLAG_HARDWARE_INTERFACE: u8 = 0x01;
@@ -620,13 +893,17 @@ pub(crate) fn should_count_interface_row(oper_up: bool, if_type: u32, flags_bitf
 }
 
 fn read_active_interface_octets() -> Option<(u64, u64)> {
+    // SAFETY: `GetIfTable2` allocates a valid `MIB_IF_TABLE2` buffer with `NumEntries` rows
+    // stored contiguously at `Table`. Wrapping in `OwnedMibTable` guarantees `FreeMibTable`
+    // executes deterministically on all exit paths.
     unsafe {
         let mut table_ptr: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
         if GetIfTable2(&mut table_ptr) != NO_ERROR || table_ptr.is_null() {
             return None;
         }
-        let num = (*table_ptr).NumEntries as usize;
-        let rows = std::slice::from_raw_parts((*table_ptr).Table.as_ptr(), num);
+        let table = OwnedMibTable(table_ptr);
+        let num = (*table.as_ptr()).NumEntries as usize;
+        let rows = std::slice::from_raw_parts((*table.as_ptr()).Table.as_ptr(), num);
         let mut total_in = 0u64;
         let mut total_out = 0u64;
         for row in rows {
@@ -639,7 +916,6 @@ fn read_active_interface_octets() -> Option<(u64, u64)> {
                 total_out = total_out.saturating_add(row.OutOctets);
             }
         }
-        FreeMibTable(table_ptr as *const _);
         Some((total_in, total_out))
     }
 }
@@ -648,6 +924,7 @@ fn read_system_times() -> (u64, u64, u64) {
     let mut idle = FILETIME::default();
     let mut kernel = FILETIME::default();
     let mut user = FILETIME::default();
+    // SAFETY: All three `FILETIME` pointers reference stack-allocated initialized storage.
     unsafe {
         if GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)).is_ok() {
             let f = |t: FILETIME| ((t.dwHighDateTime as u64) << 32) | (t.dwLowDateTime as u64);
@@ -660,39 +937,68 @@ fn read_system_times() -> (u64, u64, u64) {
 pub fn query_top_memory_processes(limit: usize) -> Vec<TopProcessInfo> {
     let mut list = Vec::new();
     let own_pid = std::process::id();
+    // SAFETY: Toolhelp32 snapshot handle and every per-process `OpenProcess` handle are wrapped in
+    // `OwnedHandle` RAII guards so no early return can leak kernel handles.
     unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return list };
+        let Ok(raw_snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return list;
+        };
+        let Some(snap) = OwnedHandle::new(raw_snap) else {
+            return list;
+        };
         let mut pe = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
         };
-        if Process32FirstW(snap, &mut pe).is_ok() {
+        if Process32FirstW(snap.raw(), &mut pe).is_ok() {
             loop {
                 let pid = pe.th32ProcessID;
                 if pid > 4 && pid != own_pid {
-                    let n = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
+                    let n = pe
+                        .szExeFile
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(pe.szExeFile.len());
                     let exe = String::from_utf16_lossy(&pe.szExeFile[..n]);
-                    let stem = exe.trim_end_matches(".exe").trim_end_matches(".EXE").to_string();
+                    let stem = exe
+                        .trim_end_matches(".exe")
+                        .trim_end_matches(".EXE")
+                        .to_string();
                     let low = stem.to_ascii_lowercase();
-                    if !matches!(low.as_str(), "explorer" | "dwm" | "csrss" | "svchost" | "system" | "aurora") {
-                        if let Ok(hp) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-                            let mut pmc = PROCESS_MEMORY_COUNTERS::default();
-                            if GetProcessMemoryInfo(hp, &mut pmc, std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32).is_ok() {
-                                let mb = (pmc.WorkingSetSize / (1024 * 1024)) as u32;
-                                if mb >= 25 {
-                                    list.push(TopProcessInfo { pid, name: stem, memory_mb: mb });
+                    if !matches!(
+                        low.as_str(),
+                        "explorer" | "dwm" | "csrss" | "svchost" | "system" | "aurora"
+                    ) {
+                        if let Ok(raw_hp) =
+                            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+                        {
+                            if let Some(hp) = OwnedHandle::new(raw_hp) {
+                                let mut pmc = PROCESS_MEMORY_COUNTERS::default();
+                                if GetProcessMemoryInfo(
+                                    hp.raw(),
+                                    &mut pmc,
+                                    std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+                                )
+                                .is_ok()
+                                {
+                                    let mb = (pmc.WorkingSetSize / (1024 * 1024)) as u32;
+                                    if mb >= 25 {
+                                        list.push(TopProcessInfo {
+                                            pid,
+                                            name: stem,
+                                            memory_mb: mb,
+                                        });
+                                    }
                                 }
                             }
-                            let _ = CloseHandle(hp);
                         }
                     }
                 }
-                if Process32NextW(snap, &mut pe).is_err() {
+                if Process32NextW(snap.raw(), &mut pe).is_err() {
                     break;
                 }
             }
         }
-        let _ = CloseHandle(snap);
     }
     list.sort_by_key(|a| std::cmp::Reverse(a.memory_mb));
     list.truncate(limit);
@@ -756,10 +1062,14 @@ unsafe extern "system" fn post_wm_close_for_pid_proc(
     hwnd: HWND,
     lparam: LPARAM,
 ) -> windows::Win32::Foundation::BOOL {
-    let ctx = &mut *(lparam.0 as *mut ClosePidCtx);
+    // SAFETY: `lparam` points to stack-owned `ClosePidCtx` in `terminate_user_process_safe` for
+    // the synchronous duration of `EnumWindows`.
+    let ctx = unsafe { &mut *(lparam.0 as *mut ClosePidCtx) };
     let mut w_pid = 0u32;
-    GetWindowThreadProcessId(hwnd, Some(&mut w_pid));
-    if w_pid == ctx.pid && PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() {
+    // SAFETY: `hwnd` is supplied by `EnumWindows` and `w_pid` is a stack `u32` out-parameter.
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut w_pid)) };
+    // SAFETY: `PostMessageW(WM_CLOSE)` is asynchronous and safely ignores invalid handles.
+    if w_pid == ctx.pid && unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok() {
         ctx.sent += 1;
     }
     windows::Win32::Foundation::BOOL(1)
@@ -780,26 +1090,28 @@ pub fn terminate_user_process_safe(name: &str, pid: u32) -> bool {
     {
         return false;
     }
+    // SAFETY: `OpenProcess` handle is wrapped immediately in `OwnedHandle`; `ClosePidCtx`
+    // lives on the stack for the full synchronous duration of `EnumWindows`.
     unsafe {
-        let hp = match OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) {
+        let raw_hp = match OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) {
             Ok(h) => h,
             Err(_) => match OpenProcess(PROCESS_TERMINATE, false, pid) {
                 Ok(h) => h,
                 Err(_) => return false,
             },
         };
+        let Some(hp) = OwnedHandle::new(raw_hp) else {
+            return false;
+        };
         let mut ctx = ClosePidCtx { pid, sent: 0 };
         let _ = EnumWindows(
             Some(post_wm_close_for_pid_proc),
             LPARAM(&mut ctx as *mut _ as isize),
         );
-        if ctx.sent > 0 && WaitForSingleObject(hp, 800) == WAIT_OBJECT_0 {
-            let _ = CloseHandle(hp);
+        if ctx.sent > 0 && WaitForSingleObject(hp.raw(), 800) == WAIT_OBJECT_0 {
             return true;
         }
-        let ok = TerminateProcess(hp, 1).is_ok();
-        let _ = CloseHandle(hp);
-        ok
+        TerminateProcess(hp.raw(), 1).is_ok()
     }
 }
 
@@ -818,6 +1130,8 @@ fn read_reg_string_value(hkey: HKEY, name: &str) -> Option<String> {
     let wide_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let mut ty = REG_VALUE_TYPE::default();
     let mut bytes_len = 0u32;
+    // SAFETY: Two-pass `RegQueryValueExW` on an open readable `hkey` with NUL-terminated `wide_name`
+    // and a right-sized `Vec<u16>` output buffer.
     unsafe {
         let rc = RegQueryValueExW(
             hkey,
@@ -844,9 +1158,16 @@ fn read_reg_string_value(hkey: HKEY, name: &str) -> Option<String> {
             return None;
         }
         let max_chars = (buf_bytes as usize / 2).min(buf.len());
-        let end = buf[..max_chars].iter().position(|&c| c == 0).unwrap_or(max_chars);
+        let end = buf[..max_chars]
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(max_chars);
         let s = String::from_utf16_lossy(&buf[..end]).trim().to_string();
-        if s.is_empty() { None } else { Some(s) }
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
     }
 }
 
@@ -869,6 +1190,7 @@ fn read_reg_dword_value(hkey: HKEY, name: &str) -> Option<u32> {
     let mut ty = REG_VALUE_TYPE::default();
     let mut value = 0u32;
     let mut bytes_len = std::mem::size_of::<u32>() as u32;
+    // SAFETY: Reads a 4-byte `REG_DWORD` into stack `value` from an open readable `hkey`.
     unsafe {
         let rc = RegQueryValueExW(
             hkey,
@@ -890,6 +1212,7 @@ fn read_reg_binary_value(hkey: HKEY, name: &str, max_bytes: u32) -> Option<Vec<u
     let wide_name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let mut ty = REG_VALUE_TYPE::default();
     let mut bytes_len = 0u32;
+    // SAFETY: Two-pass `RegQueryValueExW` on an open readable `hkey` capped by `max_bytes`.
     unsafe {
         let rc = RegQueryValueExW(
             hkey,
@@ -960,19 +1283,41 @@ pub fn expand_known_folder_prefix(raw: &str, known_folders: &[(&str, &str)]) -> 
 
 fn collect_tray_known_folders() -> Vec<(&'static str, String)> {
     let specs: &[(&str, &GUID)] = &[
-        ("{6D809377-6AF0-444B-8957-A3773F02200E}", &FOLDERID_ProgramFilesX64),
-        ("{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}", &FOLDERID_ProgramFilesX86),
-        ("{905E63B6-C1BF-494E-B29C-65B732D3D21A}", &FOLDERID_ProgramFiles),
+        (
+            "{6D809377-6AF0-444B-8957-A3773F02200E}",
+            &FOLDERID_ProgramFilesX64,
+        ),
+        (
+            "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}",
+            &FOLDERID_ProgramFilesX86,
+        ),
+        (
+            "{905E63B6-C1BF-494E-B29C-65B732D3D21A}",
+            &FOLDERID_ProgramFiles,
+        ),
         ("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", &FOLDERID_System),
-        ("{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}", &FOLDERID_SystemX86),
+        (
+            "{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}",
+            &FOLDERID_SystemX86,
+        ),
         ("{F38BF404-1D43-42F2-9305-67DE0B28FC23}", &FOLDERID_Windows),
-        ("{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}", &FOLDERID_LocalAppData),
-        ("{3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}", &FOLDERID_RoamingAppData),
-        ("{5CD7AEE2-2219-4A67-B85D-6C9CE15660CB}", &FOLDERID_UserProgramFiles),
+        (
+            "{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}",
+            &FOLDERID_LocalAppData,
+        ),
+        (
+            "{3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}",
+            &FOLDERID_RoamingAppData,
+        ),
+        (
+            "{5CD7AEE2-2219-4A67-B85D-6C9CE15660CB}",
+            &FOLDERID_UserProgramFiles,
+        ),
         ("{5E6C858F-0E22-4760-9AFE-EA3317B67173}", &FOLDERID_Profile),
     ];
     let mut out = Vec::with_capacity(specs.len());
     for &(guid_str, folder_id) in specs {
+        // SAFETY: `folder_id` points to a static `FOLDERID_*` GUID; returned `PWSTR` is freed via `CoTaskMemFree`.
         let resolved = unsafe {
             SHGetKnownFolderPath(folder_id, KF_FLAG_DEFAULT, None)
                 .ok()
@@ -982,7 +1327,10 @@ fn collect_tray_known_folders() -> Vec<(&'static str, String)> {
                     s
                 })
         };
-        if let Some(path) = resolved.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        if let Some(path) = resolved
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
             out.push((guid_str, path));
         }
     }
@@ -1023,15 +1371,28 @@ fn is_generic_tray_tooltip(tip: &str) -> bool {
 pub fn read_windows_notify_icon_registry_entries() -> HashMap<String, NotifyIconRegistryEntry> {
     let mut out: HashMap<String, (i32, bool, NotifyIconRegistryEntry)> = HashMap::new();
     let known_folders = collect_tray_known_folders();
-    let kf_pairs: Vec<(&str, &str)> = known_folders.iter().map(|(g, p)| (*g, p.as_str())).collect();
+    let kf_pairs: Vec<(&str, &str)> = known_folders
+        .iter()
+        .map(|(g, p)| (*g, p.as_str()))
+        .collect();
 
     let subkey: Vec<u16> = "Control Panel\\NotifyIconSettings"
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
+    // SAFETY: Read-only HKCU NotifyIconSettings enumeration; both `root` and every `item_key`
+    // are closed via `RegCloseKey`.
     unsafe {
         let mut root = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(subkey.as_ptr()), 0, KEY_READ, &mut root).is_err() {
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey.as_ptr()),
+            0,
+            KEY_READ,
+            &mut root,
+        )
+        .is_err()
+        {
             return HashMap::new();
         }
         let mut idx = 0u32;
@@ -1067,7 +1428,8 @@ pub fn read_windows_notify_icon_registry_entries() -> HashMap<String, NotifyIcon
                             .unwrap_or_default();
                         let icon_uid = read_reg_dword_value(item_key, "UID");
                         let icon_guid = read_reg_string_value(item_key, "IconGuid");
-                        let is_promoted = read_reg_dword_value(item_key, "IsPromoted").unwrap_or(0) != 0;
+                        let is_promoted =
+                            read_reg_dword_value(item_key, "IsPromoted").unwrap_or(0) != 0;
                         let icon_snapshot_b64 = read_reg_binary_value(
                             item_key,
                             "IconSnapshot",
@@ -1100,18 +1462,22 @@ pub fn read_windows_notify_icon_registry_entries() -> HashMap<String, NotifyIcon
                                     *best = candidate;
                                     *best_score = cand_score;
                                     *best_exists = path_exists;
-                                    if (is_generic_tray_tooltip(&best.tooltip) && !is_generic_tray_tooltip(&prev_tip))
+                                    if (is_generic_tray_tooltip(&best.tooltip)
+                                        && !is_generic_tray_tooltip(&prev_tip))
                                         || (best.tooltip.is_empty() && !prev_tip.is_empty())
                                     {
                                         best.tooltip = prev_tip;
                                     }
-                                    if best.icon_snapshot_b64.is_none() && path_exists == *best_exists {
+                                    if best.icon_snapshot_b64.is_none()
+                                        && path_exists == *best_exists
+                                    {
                                         best.icon_snapshot_b64 = prev_snap;
                                     }
                                 } else {
                                     if (is_generic_tray_tooltip(&best.tooltip)
                                         && !is_generic_tray_tooltip(&candidate.tooltip))
-                                        || (best.tooltip.is_empty() && !candidate.tooltip.is_empty())
+                                        || (best.tooltip.is_empty()
+                                            && !candidate.tooltip.is_empty())
                                     {
                                         best.tooltip = candidate.tooltip;
                                     }
@@ -1172,7 +1538,9 @@ fn title_case_tray_stem(stem: &str) -> String {
 /// `NotifyIconSettings` registrations cross-referenced with running processes + `KNOWN_TRAY`
 /// friendly names, keeping live tray apps (WhatsApp, Spotify, Teams, MuMuPlayer, GlobalProtect,
 /// NVIDIA, Vanguard, Security, Docker, RustWTM, etc.) visible just like Windows 11's tray.
-pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec<BackgroundTrayApp> {
+pub fn query_background_tray_apps(
+    visible_window_procs: &HashSet<String>,
+) -> Vec<BackgroundTrayApp> {
     const KNOWN_TRAY: &[(&str, &str, &str)] = &[
         ("steam", "Steam", "Oyun Platformu"),
         ("steamwebhelper", "Steam", "Oyun Platformu"),
@@ -1280,17 +1648,26 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
     let notify_reg = read_windows_notify_icon_registry_entries();
     let mut by_name: HashMap<String, BackgroundTrayApp> = HashMap::new();
 
+    // SAFETY: Toolhelp32 snapshot handle is wrapped immediately in `OwnedHandle` so all
+    // return paths deterministically close the kernel snapshot handle.
     unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+        let Ok(raw_snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return Vec::new();
+        };
+        let Some(snap) = OwnedHandle::new(raw_snap) else {
             return Vec::new();
         };
         let mut pe = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
         };
-        if Process32FirstW(snap, &mut pe).is_ok() {
+        if Process32FirstW(snap.raw(), &mut pe).is_ok() {
             loop {
-                let n = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
+                let n = pe
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(pe.szExeFile.len());
                 let exe = String::from_utf16_lossy(&pe.szExeFile[..n]);
                 let stem = exe
                     .trim_end_matches(".exe")
@@ -1303,30 +1680,34 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
                         && visible_window_procs.contains(&stem))
                 {
                     let reg_entry = notify_reg.get(&stem);
-                    let resolved: Option<(String, String)> =
-                        if let Some(&(_, friendly, sub)) = KNOWN_TRAY.iter().find(|&&(k, _, _)| k == stem) {
-                            Some((friendly.to_string(), sub.to_string()))
-                        } else if let Some(reg) = reg_entry {
-                            let clean_tip = reg
-                                .tooltip
-                                .split(['·', '\n', '\r'])
-                                .next()
-                                .unwrap_or("")
-                                .trim();
-                            let friendly = if !is_generic_tray_tooltip(clean_tip) && clean_tip.len() >= 2 && clean_tip.len() <= 36 {
-                                clean_tip.to_string()
-                            } else {
-                                title_case_tray_stem(&stem)
-                            };
-                            let sub = if visible_window_procs.contains(&stem) {
-                                "Tepside Aktif".to_string()
-                            } else {
-                                "Arka Plan".to_string()
-                            };
-                            Some((friendly, sub))
+                    let resolved: Option<(String, String)> = if let Some(&(_, friendly, sub)) =
+                        KNOWN_TRAY.iter().find(|&&(k, _, _)| k == stem)
+                    {
+                        Some((friendly.to_string(), sub.to_string()))
+                    } else if let Some(reg) = reg_entry {
+                        let clean_tip = reg
+                            .tooltip
+                            .split(['·', '\n', '\r'])
+                            .next()
+                            .unwrap_or("")
+                            .trim();
+                        let friendly = if !is_generic_tray_tooltip(clean_tip)
+                            && clean_tip.len() >= 2
+                            && clean_tip.len() <= 36
+                        {
+                            clean_tip.to_string()
                         } else {
-                            None
+                            title_case_tray_stem(&stem)
                         };
+                        let sub = if visible_window_procs.contains(&stem) {
+                            "Tepside Aktif".to_string()
+                        } else {
+                            "Arka Plan".to_string()
+                        };
+                        Some((friendly, sub))
+                    } else {
+                        None
+                    };
 
                     if let Some((friendly, sub)) = resolved {
                         let (mem_mb, live_path) = query_process_ws_and_path(pe.th32ProcessID);
@@ -1393,24 +1774,26 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
                         }
                     }
                 }
-                if Process32NextW(snap, &mut pe).is_err() {
+                if Process32NextW(snap.raw(), &mut pe).is_err() {
                     break;
                 }
             }
         }
-        let _ = CloseHandle(snap);
     }
 
     // Merge live icon state captured directly from Aurora's Shell_TrayWnd WM_COPYDATA proxy.
     for live in crate::tray_proxy::snapshot_live_tray_icons() {
         let live_stem = live.exe_stem.to_ascii_lowercase();
-        let live_guid = live.guid.as_ref().map(crate::tray_proxy::format_guid_braced);
+        let live_guid = live
+            .guid
+            .as_ref()
+            .map(crate::tray_proxy::format_guid_braced);
         let matched = by_name.values_mut().find(|a| {
             (live.pid != 0 && a.process_id == live.pid)
                 || (live_guid.is_some()
-                    && a.icon_guid
-                        .as_deref()
-                        .is_some_and(|g| g.eq_ignore_ascii_case(live_guid.as_deref().unwrap_or(""))))
+                    && a.icon_guid.as_deref().is_some_and(|g| {
+                        g.eq_ignore_ascii_case(live_guid.as_deref().unwrap_or(""))
+                    }))
                 || (!live_stem.is_empty() && a.id == format!("tray-{live_stem}"))
         });
         if let Some(entry) = matched {
@@ -1433,30 +1816,31 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
             && !(EDITOR_NOISE_STEMS.contains(&live_stem.as_str())
                 && visible_window_procs.contains(&live_stem))
         {
-            let (friendly, sub) = if let Some(&(_, f, s)) = KNOWN_TRAY.iter().find(|&&(k, _, _)| k == live_stem) {
-                (f.to_string(), s.to_string())
-            } else {
-                let clean_tip = live
-                    .tooltip
-                    .split(['·', '\n', '\r'])
-                    .next()
-                    .unwrap_or("")
-                    .trim();
-                let f = if !is_generic_tray_tooltip(clean_tip)
-                    && clean_tip.len() >= 2
-                    && clean_tip.len() <= 36
-                {
-                    clean_tip.to_string()
+            let (friendly, sub) =
+                if let Some(&(_, f, s)) = KNOWN_TRAY.iter().find(|&&(k, _, _)| k == live_stem) {
+                    (f.to_string(), s.to_string())
                 } else {
-                    title_case_tray_stem(&live_stem)
+                    let clean_tip = live
+                        .tooltip
+                        .split(['·', '\n', '\r'])
+                        .next()
+                        .unwrap_or("")
+                        .trim();
+                    let f = if !is_generic_tray_tooltip(clean_tip)
+                        && clean_tip.len() >= 2
+                        && clean_tip.len() <= 36
+                    {
+                        clean_tip.to_string()
+                    } else {
+                        title_case_tray_stem(&live_stem)
+                    };
+                    let s = if visible_window_procs.contains(&live_stem) {
+                        "Tepside Aktif".to_string()
+                    } else {
+                        "Arka Plan".to_string()
+                    };
+                    (f, s)
                 };
-                let s = if visible_window_procs.contains(&live_stem) {
-                    "Tepside Aktif".to_string()
-                } else {
-                    "Arka Plan".to_string()
-                };
-                (f, s)
-            };
             let key_low = friendly.to_ascii_lowercase();
             let (mem_mb, live_path) = query_process_ws_and_path(live.pid);
             let full_path = if !live_path.is_empty() {
@@ -1487,13 +1871,18 @@ pub fn query_background_tray_apps(visible_window_procs: &HashSet<String>) -> Vec
 }
 
 fn query_process_ws_and_path(pid: u32) -> (u64, String) {
+    // SAFETY: `OpenProcess` handle is wrapped immediately in `OwnedHandle` for deterministic cleanup;
+    // `buf` and `pmc` are valid stack-allocated output buffers.
     unsafe {
-        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+        let Ok(raw_h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return (0, String::new());
+        };
+        let Some(h) = OwnedHandle::new(raw_h) else {
             return (0, String::new());
         };
         let mut pmc = PROCESS_MEMORY_COUNTERS::default();
         let mem_mb = if GetProcessMemoryInfo(
-            h,
+            h.raw(),
             &mut pmc,
             std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
         )
@@ -1506,7 +1895,7 @@ fn query_process_ws_and_path(pid: u32) -> (u64, String) {
         let mut buf = [0u16; 1024];
         let mut sz = buf.len() as u32;
         let path = if windows::Win32::System::Threading::QueryFullProcessImageNameW(
-            h,
+            h.raw(),
             windows::Win32::System::Threading::PROCESS_NAME_WIN32,
             windows::core::PWSTR(buf.as_mut_ptr()),
             &mut sz,
@@ -1518,7 +1907,6 @@ fn query_process_ws_and_path(pid: u32) -> (u64, String) {
         } else {
             String::new()
         };
-        let _ = CloseHandle(h);
         (mem_mb, path)
     }
 }
@@ -1581,6 +1969,7 @@ pub fn describe_keyboard_hkl(hkl_raw: usize) -> KeyboardLayoutInfo {
 }
 
 fn raw_keyboard_layout_list() -> Vec<HKL> {
+    // SAFETY: `hkls` is a stack array of 32 `HKL` slots passed to `GetKeyboardLayoutList`.
     unsafe {
         let mut hkls = [HKL::default(); 32];
         let count = (GetKeyboardLayoutList(Some(&mut hkls)) as usize).min(hkls.len());
@@ -1604,6 +1993,7 @@ pub fn list_keyboard_layouts() -> Vec<KeyboardLayoutInfo> {
 }
 
 fn active_keyboard_hkl(fg_hwnd: isize) -> HKL {
+    // SAFETY: Validates `hwnd` with `IsWindow`, initializes `gui.cbSize`, and queries active HKL read-only.
     unsafe {
         let mut hkl = HKL::default();
         if fg_hwnd != 0 {
@@ -1644,6 +2034,8 @@ pub fn get_keyboard_layout_code(fg_hwnd: isize) -> (String, String) {
 }
 
 fn apply_keyboard_layout_hkl(fg_hwnd: isize, target: HKL) {
+    // SAFETY: Activates keyboard layout via TSF COM profile manager / `ActivateKeyboardLayout`
+    // and posts `WM_INPUTLANGCHANGEREQUEST` asynchronously to valid foreground/focus windows.
     unsafe {
         if let Ok(mgr) = CoCreateInstance::<_, ITfInputProcessorProfileMgr>(
             &CLSID_TF_InputProcessorProfiles,
@@ -1728,6 +2120,7 @@ pub fn select_keyboard_layout_by_hkl(fg_hwnd: isize, hkl_hex: &str) -> Option<Ke
 }
 
 pub fn set_awake_keep_alive(active: bool) {
+    // SAFETY: `SetThreadExecutionState` takes plain bitflags and requires no pointers.
     unsafe {
         if active {
             SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
@@ -1739,6 +2132,7 @@ pub fn set_awake_keep_alive(active: bool) {
 
 /// Locks the active Windows user session immediately via Win32 `LockWorkStation`.
 pub fn lock_workstation() {
+    // SAFETY: `LockWorkStation` takes no arguments and safely locks the interactive session.
     unsafe {
         let _ = LockWorkStation();
     }
@@ -1746,6 +2140,7 @@ pub fn lock_workstation() {
 
 /// Puts the PC to sleep immediately via Win32 `SetSuspendState(false, false, false)`.
 pub fn sleep_system() {
+    // SAFETY: `SetSuspendState` takes plain boolean arguments requesting S3/Modern Standby sleep.
     unsafe {
         let _ = SetSuspendState(false, false, false);
     }
@@ -1753,6 +2148,7 @@ pub fn sleep_system() {
 
 /// Turns off attached displays via non-blocking `SendNotifyMessageW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, 2)`.
 pub fn turn_off_monitors() {
+    // SAFETY: Non-blocking `SendNotifyMessageW` broadcasts standard `SC_MONITORPOWER` off signal.
     unsafe {
         let _ = SendNotifyMessageW(
             HWND_BROADCAST,
@@ -1779,6 +2175,8 @@ pub fn trigger_power_command(restart: bool) {
 }
 
 #[cfg(test)]
+// Test assertions may use unwrap/expect/panic per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
@@ -1789,7 +2187,11 @@ mod tests {
         let trays = query_background_tray_apps(&HashSet::new());
         let mut names = HashSet::new();
         for t in &trays {
-            assert!(names.insert(t.name.to_ascii_lowercase()), "duplicate tray app {}", t.name);
+            assert!(
+                names.insert(t.name.to_ascii_lowercase()),
+                "duplicate tray app {}",
+                t.name
+            );
         }
     }
 
@@ -1807,7 +2209,10 @@ mod tests {
             "explorer",
             "aurora",
         ] {
-            assert!(!is_safe_to_terminate(critical), "{critical} must be blocked");
+            assert!(
+                !is_safe_to_terminate(critical),
+                "{critical} must be blocked"
+            );
         }
         assert!(is_safe_to_terminate("spotify"));
     }
@@ -1816,13 +2221,19 @@ mod tests {
     fn network_mbps_delta_computes_accurate_megabits_and_handles_wraps() {
         // 12,500,000 bytes in 1.0s = 100.0 Mbps; 625,000 bytes in 1.0s = 5.0 Mbps
         let (down, up) = compute_net_mbps(1_000_000, 500_000, 13_500_000, 1_125_000, 1.0);
-        assert!((down - 100.0).abs() < 0.01, "expected 100.0 Mbps, got {down}");
+        assert!(
+            (down - 100.0).abs() < 0.01,
+            "expected 100.0 Mbps, got {down}"
+        );
         assert!((up - 5.0).abs() < 0.01, "expected 5.0 Mbps, got {up}");
 
         // Counter reset / smaller cur than prev -> saturates cleanly to 0.0
         assert_eq!(compute_net_mbps(5_000, 5_000, 100, 100, 1.0), (0.0, 0.0));
         // Tiny/zero elapsed -> 0.0
-        assert_eq!(compute_net_mbps(0, 0, 1_000_000, 1_000_000, 0.0), (0.0, 0.0));
+        assert_eq!(
+            compute_net_mbps(0, 0, 1_000_000, 1_000_000, 0.0),
+            (0.0, 0.0)
+        );
     }
 
     #[test]
@@ -1833,7 +2244,9 @@ mod tests {
         );
         assert_eq!(extract_exe_stem("/opt/app/spotify.exe"), "spotify");
         assert_eq!(extract_exe_stem("notepad"), "notepad");
-        assert!(!is_safe_to_terminate(extract_exe_stem(r"C:\Windows\explorer.exe")));
+        assert!(!is_safe_to_terminate(extract_exe_stem(
+            r"C:\Windows\explorer.exe"
+        )));
     }
 
     #[test]
@@ -1842,24 +2255,52 @@ mod tests {
         const IF_TYPE_IEEE80211: u32 = 71;
 
         // Hardware Ethernet / Wi-Fi NICs (HardwareInterface=1, FilterInterface=0) -> counted
-        assert!(should_count_interface_row(true, IF_TYPE_ETHERNET_CSMACD, 0x01));
+        assert!(should_count_interface_row(
+            true,
+            IF_TYPE_ETHERNET_CSMACD,
+            0x01
+        ));
         assert!(should_count_interface_row(true, IF_TYPE_IEEE80211, 0x05)); // Hardware + ConnectorPresent
 
         // NDIS light-weight filter / overlay layers -> excluded even when HardwareInterface is set
-        assert!(!should_count_interface_row(true, IF_TYPE_ETHERNET_CSMACD, 0x02)); // FilterInterface only
-        assert!(!should_count_interface_row(true, IF_TYPE_ETHERNET_CSMACD, 0x03)); // Hardware + Filter
+        assert!(!should_count_interface_row(
+            true,
+            IF_TYPE_ETHERNET_CSMACD,
+            0x02
+        )); // FilterInterface only
+        assert!(!should_count_interface_row(
+            true,
+            IF_TYPE_ETHERNET_CSMACD,
+            0x03
+        )); // Hardware + Filter
         assert!(!should_count_interface_row(true, IF_TYPE_IEEE80211, 0x07)); // Hardware + Filter + ConnectorPresent
 
         // Non-hardware virtual interfaces -> excluded
-        assert!(!should_count_interface_row(true, IF_TYPE_ETHERNET_CSMACD, 0x00));
-        assert!(!should_count_interface_row(true, IF_TYPE_ETHERNET_CSMACD, 0x04)); // ConnectorPresent only
+        assert!(!should_count_interface_row(
+            true,
+            IF_TYPE_ETHERNET_CSMACD,
+            0x00
+        ));
+        assert!(!should_count_interface_row(
+            true,
+            IF_TYPE_ETHERNET_CSMACD,
+            0x04
+        )); // ConnectorPresent only
 
         // Loopback & tunnel -> excluded even if hardware flag is set
-        assert!(!should_count_interface_row(true, IF_TYPE_SOFTWARE_LOOPBACK, 0x01));
+        assert!(!should_count_interface_row(
+            true,
+            IF_TYPE_SOFTWARE_LOOPBACK,
+            0x01
+        ));
         assert!(!should_count_interface_row(true, IF_TYPE_TUNNEL, 0x01));
 
         // Down interface -> excluded
-        assert!(!should_count_interface_row(false, IF_TYPE_ETHERNET_CSMACD, 0x01));
+        assert!(!should_count_interface_row(
+            false,
+            IF_TYPE_ETHERNET_CSMACD,
+            0x01
+        ));
     }
 
     #[test]
@@ -1922,8 +2363,14 @@ mod tests {
     #[test]
     fn expand_known_folder_prefix_expands_case_insensitively_with_boundary() {
         let map = [
-            ("{6D809377-6AF0-444B-8957-A3773F02200E}", r"C:\Program Files"),
-            ("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", r"C:\Windows\System32\"),
+            (
+                "{6D809377-6AF0-444B-8957-A3773F02200E}",
+                r"C:\Program Files",
+            ),
+            (
+                "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}",
+                r"C:\Windows\System32\",
+            ),
         ];
         assert_eq!(
             expand_known_folder_prefix(
@@ -1940,7 +2387,10 @@ mod tests {
             r"C:\Windows\System32\SecurityHealthSystray.exe"
         );
         assert_eq!(
-            expand_known_folder_prefix(r"{6D809377-6AF0-444B-8957-A3773F02200E}extra\foo.exe", &map),
+            expand_known_folder_prefix(
+                r"{6D809377-6AF0-444B-8957-A3773F02200E}extra\foo.exe",
+                &map
+            ),
             r"{6D809377-6AF0-444B-8957-A3773F02200E}extra\foo.exe"
         );
         assert_eq!(
@@ -2000,5 +2450,242 @@ mod tests {
         );
         // Repeated stop() and Drop must be idempotent and never hang
         watcher.stop();
+    }
+
+    #[test]
+    fn metrics_sampler_skips_all_probes_when_undemanded_or_display_asleep() {
+        let mut sampler = MetricsSampler::new_lazy();
+        let t0 = Instant::now();
+        let mut cpu_calls = 0usize;
+        let mut mem_calls = 0usize;
+        let mut net_calls = 0usize;
+        let mut batt_calls = 0usize;
+        let mut proc_calls = 0usize;
+
+        // 1. Display asleep even with ALL_DATA set -> zero Win32 probes, returns None.
+        let asleep = sampler.sample_with_demand_using(
+            DataDemand::ALL_DATA,
+            t0,
+            || {
+                cpu_calls += 1;
+                (100, 200, 100)
+            },
+            || {
+                mem_calls += 1;
+                (50.0, 8.0, 16.0)
+            },
+            || {
+                net_calls += 1;
+                Some((1_000, 500))
+            },
+            || {
+                batt_calls += 1;
+                (true, 80, false)
+            },
+            || {
+                proc_calls += 1;
+                vec![TopProcessInfo {
+                    pid: 42,
+                    name: "demo".into(),
+                    memory_mb: 120,
+                }]
+            },
+        );
+        assert!(asleep.is_none());
+        assert_eq!(
+            (cpu_calls, mem_calls, net_calls, batt_calls, proc_calls),
+            (0, 0, 0, 0, 0)
+        );
+
+        // 2. Display awake, but only unrelated slices (WEATHER | MEDIA) -> zero Win32 probes.
+        let unrelated = sampler.sample_with_demand_using(
+            DataDemand::DISPLAY_AWAKE | DataDemand::WEATHER | DataDemand::MEDIA,
+            t0,
+            || {
+                cpu_calls += 1;
+                (100, 200, 100)
+            },
+            || {
+                mem_calls += 1;
+                (50.0, 8.0, 16.0)
+            },
+            || {
+                net_calls += 1;
+                Some((1_000, 500))
+            },
+            || {
+                batt_calls += 1;
+                (true, 80, false)
+            },
+            || {
+                proc_calls += 1;
+                vec![]
+            },
+        );
+        assert!(unrelated.is_none());
+        assert_eq!(
+            (cpu_calls, mem_calls, net_calls, batt_calls, proc_calls),
+            (0, 0, 0, 0, 0)
+        );
+
+        // 3. Only SYSTEM_METRICS demanded -> CPU + RAM probed, Toolhelp32/Net/Battery completely skipped!
+        let sys_only = sampler
+            .sample_with_demand_using(
+                DataDemand::DISPLAY_AWAKE | DataDemand::SYSTEM_METRICS,
+                t0,
+                || {
+                    cpu_calls += 1;
+                    (100, 200, 100)
+                },
+                || {
+                    mem_calls += 1;
+                    (42.0, 6.7, 16.0)
+                },
+                || {
+                    net_calls += 1;
+                    Some((1_000, 500))
+                },
+                || {
+                    batt_calls += 1;
+                    (true, 80, false)
+                },
+                || {
+                    proc_calls += 1;
+                    vec![TopProcessInfo {
+                        pid: 42,
+                        name: "demo".into(),
+                        memory_mb: 120,
+                    }]
+                },
+            )
+            .expect("SYSTEM_METRICS must produce a snapshot");
+        assert_eq!(
+            (cpu_calls, mem_calls, net_calls, batt_calls, proc_calls),
+            (1, 1, 0, 0, 0)
+        );
+        assert!((sys_only.ram_percent - 42.0).abs() < 0.01);
+        assert!(sys_only.top_processes.is_empty());
+
+        // 4. Only NETWORK_SPEED demanded -> Net probed, CPU/RAM/Toolhelp32 skipped!
+        let t1 = t0 + std::time::Duration::from_secs(1);
+        let net_base = sampler
+            .sample_with_demand_using(
+                DataDemand::DISPLAY_AWAKE | DataDemand::NETWORK_SPEED,
+                t0,
+                || {
+                    cpu_calls += 1;
+                    (200, 400, 200)
+                },
+                || {
+                    mem_calls += 1;
+                    (42.0, 6.7, 16.0)
+                },
+                || {
+                    net_calls += 1;
+                    Some((1_000_000, 500_000))
+                },
+                || {
+                    batt_calls += 1;
+                    (true, 80, false)
+                },
+                || {
+                    proc_calls += 1;
+                    vec![]
+                },
+            )
+            .expect("NETWORK_SPEED must produce a snapshot");
+        assert_eq!((net_base.net_down_mbps, net_base.net_up_mbps), (0.0, 0.0));
+        let net_next = sampler
+            .sample_with_demand_using(
+                DataDemand::DISPLAY_AWAKE | DataDemand::NETWORK_SPEED,
+                t1,
+                || {
+                    cpu_calls += 1;
+                    (200, 400, 200)
+                },
+                || {
+                    mem_calls += 1;
+                    (42.0, 6.7, 16.0)
+                },
+                || {
+                    net_calls += 1;
+                    Some((13_500_000, 1_125_000))
+                },
+                || {
+                    batt_calls += 1;
+                    (true, 80, false)
+                },
+                || {
+                    proc_calls += 1;
+                    vec![]
+                },
+            )
+            .expect("second NETWORK_SPEED sample must compute delta Mbps");
+        assert!((net_next.net_down_mbps - 100.0).abs() < 0.01);
+        assert!((net_next.net_up_mbps - 5.0).abs() < 0.01);
+        assert_eq!(
+            (cpu_calls, mem_calls, net_calls, batt_calls, proc_calls),
+            (1, 1, 2, 0, 0)
+        );
+
+        // 5. TOP_PROCESSES explicitly enabled -> Toolhelp32 invoked exactly once.
+        let procs_only = sampler
+            .sample_with_demand_using(
+                DataDemand::DISPLAY_AWAKE | DataDemand::TOP_PROCESSES,
+                t1,
+                || {
+                    cpu_calls += 1;
+                    (0, 0, 0)
+                },
+                || {
+                    mem_calls += 1;
+                    (0.0, 0.0, 0.0)
+                },
+                || {
+                    net_calls += 1;
+                    None
+                },
+                || {
+                    batt_calls += 1;
+                    (false, 100, true)
+                },
+                || {
+                    proc_calls += 1;
+                    vec![TopProcessInfo {
+                        pid: 99,
+                        name: "rust".into(),
+                        memory_mb: 256,
+                    }]
+                },
+            )
+            .expect("TOP_PROCESSES must produce a snapshot");
+        assert_eq!(procs_only.top_processes.len(), 1);
+        assert_eq!(procs_only.top_processes[0].name, "rust");
+        assert_eq!(
+            (cpu_calls, mem_calls, net_calls, batt_calls, proc_calls),
+            (1, 1, 2, 0, 1)
+        );
+    }
+
+    #[test]
+    fn metrics_sampler_live_backward_compatible_and_tracker_gated() {
+        let tracker = DemandTracker::new();
+        let mut sampler = MetricsSampler::new();
+        assert!(sampler.sample_with_tracker(&tracker).is_none());
+
+        tracker.enable(DataDemand::SYSTEM_METRICS);
+        let snap = sampler
+            .sample_with_tracker(&tracker)
+            .expect("demanded SYSTEM_METRICS must return snapshot");
+        assert!(snap.ram_total_gb > 0.0);
+        assert!(snap.top_processes.is_empty());
+
+        tracker.set_display_awake(false);
+        assert!(sampler.sample_with_tracker(&tracker).is_none());
+
+        // Legacy v8.4.9 sample(false) still works cleanly.
+        let legacy = sampler.sample(false);
+        assert!(legacy.ram_total_gb > 0.0);
+        assert!(legacy.top_processes.is_empty());
     }
 }

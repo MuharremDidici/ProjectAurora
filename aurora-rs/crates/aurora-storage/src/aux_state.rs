@@ -1,11 +1,11 @@
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use aurora_core::{
     AiProviderQuotaConfig, CountdownConfig, DesktopWidgetInstance, DockWidgetConfig,
     PinnedShortcut, ShellRuntimePreferences, TodoItem, WorkspaceProfile,
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use crate::{atomic_write_bytes, aurora_data_dir, read_json_or_rotate};
 
@@ -30,7 +30,8 @@ impl AuxiliaryStateStore {
     }
 
     pub fn load(&self) -> AuxiliaryState {
-        let scratchpad_text = std::fs::read_to_string(self.data_dir.join("scratchpad.txt")).unwrap_or_default();
+        let scratchpad_text =
+            std::fs::read_to_string(self.data_dir.join("scratchpad.txt")).unwrap_or_default();
         let agenda_notes: HashMap<String, String> =
             read_json_or_rotate(&self.data_dir.join("agenda_notes.json"), "aux_state");
         let drop_shelf_raw: Vec<String> =
@@ -160,6 +161,8 @@ impl StartupCrashSentinel {
 }
 
 #[cfg(test)]
+// Test-only assertions may unwrap setup I/O per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use aurora_core::{default_ai_quota_configs, default_countdown, default_workspace_profiles};

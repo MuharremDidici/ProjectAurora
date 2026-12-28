@@ -5,11 +5,15 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use aurora_core::{theme_by_id, Color, AURORA_VERSION};
-use aurora_render::{CompositionSurface, FontFamily, GpuContext, IconKind, Painter, RectF, TextAlign};
+use aurora_render::{
+    CompositionSurface, FontFamily, GpuContext, IconKind, Painter, RectF, TextAlign,
+};
 use aurora_win32::{enable_per_monitor_dpi_v2, restore_taskbar_standalone};
 use parking_lot::Mutex;
 use windows::core::{w, Interface, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Foundation::{
+    CloseHandle, HWND, LPARAM, LRESULT, POINT, WAIT_OBJECT_0, WPARAM,
+};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
@@ -19,17 +23,18 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegOpenKeyExW,
-    RegQueryValueExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE,
-    REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
+    RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
+    RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_DWORD,
+    REG_OPTION_NON_VOLATILE, REG_SZ,
 };
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
-    PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    PROCESS_TERMINATE,
+    PROCESS_NAME_FORMAT, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
-use windows::Win32::UI::Shell::{IShellLinkW, SHChangeNotify, ShellLink, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+use windows::Win32::UI::Shell::{
+    IShellLinkW, SHChangeNotify, ShellLink, SHCNE_ASSOCCHANGED, SHCNF_IDLIST,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GetSystemMetrics,
     GetWindowThreadProcessId, LoadCursorW, PeekMessageW, PostMessageW, PostQuitMessage,
@@ -40,8 +45,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 static EMBEDDED_ZST: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/aurora.exe.zst"));
-static EMBEDDED_WEBVIEW2_DLL_ZST: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/WebView2Loader.dll.zst"));
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WizardStage {
@@ -84,6 +87,8 @@ fn wait_for_pid_exit(pid: u32, timeout_ms: u32) {
     if pid == 0 || pid == std::process::id() {
         return;
     }
+    // SAFETY: `OpenProcess` takes plain value arguments; the returned synchronization handle is
+    // waited on synchronously and closed immediately via `CloseHandle`.
     unsafe {
         if let Ok(hp) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
             let _ = WaitForSingleObject(hp, timeout_ms);
@@ -105,6 +110,8 @@ fn is_existing_installation() -> bool {
     if install_dir().join("aurora.exe").exists() {
         return true;
     }
+    // SAFETY: `RegOpenKeyExW` opens the per-user uninstall key read-only into stack `hkey`,
+    // which is closed immediately before returning.
     unsafe {
         let mut hkey = HKEY::default();
         if RegOpenKeyExW(
@@ -127,6 +134,8 @@ fn detect_existing_auto_start_pref() -> bool {
     if !is_existing_installation() {
         return true;
     }
+    // SAFETY: Opens HKCU Run key read-only into stack `hkey`, queries existence of
+    // `"ProjectAurora"`, and closes `hkey` before returning.
     unsafe {
         let mut hkey = HKEY::default();
         if RegOpenKeyExW(
@@ -156,6 +165,8 @@ fn detect_existing_desktop_shortcut_pref() -> bool {
 
 fn main() {
     enable_per_monitor_dpi_v2();
+    // SAFETY: Initializes the main installer UI thread into a Win32 COM STA apartment once
+    // before invoking `IShellLinkW` / shell APIs.
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
 
     let args: Vec<String> = std::env::args().collect();
@@ -236,6 +247,8 @@ fn is_matching_aurora_image_path(image_path: &Path, expected_install_dir: &Path)
 }
 
 fn query_process_image_path(pid: u32) -> Option<PathBuf> {
+    // SAFETY: Opens `pid` with limited query rights, writes at most `buf.len()` UTF-16 code units
+    // into `buf`, and closes `hp` on every path.
     unsafe {
         let hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = vec![0u16; 1024];
@@ -256,12 +269,22 @@ fn query_process_image_path(pid: u32) -> Option<PathBuf> {
     }
 }
 
-unsafe extern "system" fn enum_close_matching_pid_windows(hwnd: HWND, lparam: LPARAM) -> windows::Win32::Foundation::BOOL {
-    let target_pids = &*(lparam.0 as *const Vec<u32>);
+unsafe extern "system" fn enum_close_matching_pid_windows(
+    hwnd: HWND,
+    lparam: LPARAM,
+) -> windows::Win32::Foundation::BOOL {
+    if lparam.0 == 0 {
+        return windows::Win32::Foundation::BOOL(0);
+    }
+    // SAFETY: `lparam` points to `target_pids: &Vec<u32>` owned by `stop_running_aurora_processes`
+    // for the synchronous duration of `EnumWindows`.
+    let target_pids = unsafe { &*(lparam.0 as *const Vec<u32>) };
     let mut wnd_pid = 0u32;
-    let _ = GetWindowThreadProcessId(hwnd, Some(&mut wnd_pid));
+    // SAFETY: `hwnd` is supplied by `EnumWindows` and `wnd_pid` is a valid stack mutable `u32`.
+    let _ = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut wnd_pid)) };
     if target_pids.contains(&wnd_pid) {
-        let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+        // SAFETY: Posting `WM_CLOSE` to a matching Aurora window is asynchronous and thread-safe.
+        let _ = unsafe { PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)) };
     }
     windows::Win32::Foundation::BOOL(1)
 }
@@ -271,18 +294,25 @@ fn stop_running_aurora_processes() {
     let expected_dir = install_dir();
     let mut target_pids = Vec::new();
 
+    // SAFETY: Creates a Toolhelp32 process snapshot, initializes `pe.dwSize` to exact struct size,
+    // enumerates processes, and closes `snap` before leaving the block.
     unsafe {
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return };
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return;
+        };
         let mut pe = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
         };
         if Process32FirstW(snap, &mut pe).is_ok() {
             loop {
-                let len = pe.szExeFile.iter().position(|&c| c == 0).unwrap_or(pe.szExeFile.len());
+                let len = pe
+                    .szExeFile
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(pe.szExeFile.len());
                 let name = String::from_utf16_lossy(&pe.szExeFile[..len]).to_ascii_lowercase();
-                if pe.th32ProcessID != own_pid
-                    && (name == "aurora.exe" || name == "aurora.app.exe")
+                if pe.th32ProcessID != own_pid && (name == "aurora.exe" || name == "aurora.app.exe")
                 {
                     if let Some(img) = query_process_image_path(pe.th32ProcessID) {
                         if is_matching_aurora_image_path(&img, &expected_dir) {
@@ -303,6 +333,7 @@ fn stop_running_aurora_processes() {
     }
 
     // Ask Aurora top-level windows to close gracefully first so SQLite WAL & taskbar state clean up.
+    // SAFETY: `target_pids` outlives the synchronous `EnumWindows` callback invocation.
     unsafe {
         let _ = EnumWindows(
             Some(enum_close_matching_pid_windows),
@@ -317,6 +348,7 @@ fn stop_running_aurora_processes() {
             .saturating_duration_since(std::time::Instant::now())
             .as_millis()
             .min(1500) as u32;
+        // SAFETY: Opens `pid` for synchronization wait and closes handle immediately.
         let exited_gracefully = unsafe {
             if let Ok(hp) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
                 let wait_res = WaitForSingleObject(hp, remaining_ms);
@@ -327,6 +359,7 @@ fn stop_running_aurora_processes() {
             }
         };
         if !exited_gracefully {
+            // SAFETY: Opens verified Aurora process `pid` for termination and closes handle immediately.
             unsafe {
                 if let Ok(hp) = OpenProcess(PROCESS_TERMINATE, false, pid) {
                     let _ = TerminateProcess(hp, 0);
@@ -370,7 +403,11 @@ fn write_binary_with_retry(target_exe: &Path, bytes: &[u8]) -> anyhow::Result<()
     ))
 }
 
-fn perform_install<F: Fn(u8)>(auto_start: bool, desktop_lnk: bool, on_progress: F) -> anyhow::Result<PathBuf> {
+fn perform_install<F: Fn(u8)>(
+    auto_start: bool,
+    desktop_lnk: bool,
+    on_progress: F,
+) -> anyhow::Result<PathBuf> {
     on_progress(10);
     stop_running_aurora_processes();
     restore_taskbar_standalone();
@@ -379,7 +416,7 @@ fn perform_install<F: Fn(u8)>(auto_start: bool, desktop_lnk: bool, on_progress: 
     let dir = install_dir();
     std::fs::create_dir_all(&dir)?;
 
-    // Clean legacy v2.x .NET/WebView2 binaries in Programs\ProjectAurora (user data in LocalAppData\ProjectAurora\data is untouched!)
+    // Clean legacy v2.x–v8.x binaries/DLLs in Programs\ProjectAurora (user data in LocalAppData\ProjectAurora\data is untouched!)
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for ent in entries.flatten() {
             let p = ent.path();
@@ -394,17 +431,13 @@ fn perform_install<F: Fn(u8)>(auto_start: bool, desktop_lnk: bool, on_progress: 
             }
         }
     }
+    cleanup_legacy_v8_webview2_artifacts(&dir);
 
     let target_exe = dir.join("aurora.exe");
 
     if !EMBEDDED_ZST.is_empty() {
         let decompressed = zstd::stream::decode_all(EMBEDDED_ZST)?;
         write_binary_with_retry(&target_exe, &decompressed)?;
-        if !EMBEDDED_WEBVIEW2_DLL_ZST.is_empty() {
-            let dll_bytes = zstd::stream::decode_all(EMBEDDED_WEBVIEW2_DLL_ZST)?;
-            let target_dll = dir.join("WebView2Loader.dll");
-            write_binary_with_retry(&target_dll, &dll_bytes)?;
-        }
     } else {
         // Fallback when running dev installer beside target/release/aurora.exe
         let beside_dir = std::env::current_exe()
@@ -414,11 +447,6 @@ fn perform_install<F: Fn(u8)>(auto_start: bool, desktop_lnk: bool, on_progress: 
         if let Some(src) = beside_exe.filter(|p| p.exists()) {
             let raw = std::fs::read(src)?;
             write_binary_with_retry(&target_exe, &raw)?;
-            if let Some(dll_src) = beside_dir.map(|d| d.join("WebView2Loader.dll")).filter(|p| p.exists()) {
-                let dll_raw = std::fs::read(dll_src)?;
-                let target_dll = dir.join("WebView2Loader.dll");
-                write_binary_with_retry(&target_dll, &dll_raw)?;
-            }
         } else {
             anyhow::bail!("Gömülü aurora.exe paketi bulunamadı.");
         }
@@ -442,7 +470,11 @@ fn perform_install<F: Fn(u8)>(auto_start: bool, desktop_lnk: bool, on_progress: 
     );
 
     // Create Start Menu & optional Desktop shortcuts via native COM IShellLinkW
-    let _ = create_shell_shortcut(&start_menu_shortcut_path(), &target_exe, "Project Aurora — Native Windows 11 Kabuğu");
+    let _ = create_shell_shortcut(
+        &start_menu_shortcut_path(),
+        &target_exe,
+        "Project Aurora — Pure Native Windows 11 Kabuğu",
+    );
     if desktop_lnk {
         let _ = create_shell_shortcut(&desktop_shortcut_path(), &target_exe, "Project Aurora");
     }
@@ -452,11 +484,31 @@ fn perform_install<F: Fn(u8)>(auto_start: bool, desktop_lnk: bool, on_progress: 
     write_hkcu_registry(&dir, &target_exe, auto_start);
     // Reset boot sentinel so an intentional install/update never counts as a crash on next launch.
     reset_boot_sentinel_if_present();
+    // SAFETY: Notifies Windows Explorer of refreshed shortcut/icon associations; null pointers
+    // are valid for `SHCNE_ASSOCCHANGED`.
     unsafe {
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
     }
     on_progress(100);
     Ok(target_exe)
+}
+
+fn cleanup_legacy_v8_webview2_artifacts_in(install_dir: &Path, user_root: &Path) {
+    // Remove leftover v8.x WebView2Loader.dll and WebView2 runtime/UI caches on upgrade to v9.0 Pure Native.
+    // User preferences, SQLite vaults, and notes under `user_root/data` are strictly preserved.
+    let _ = std::fs::remove_file(install_dir.join("WebView2Loader.dll"));
+    let cache_dir = user_root.join("cache");
+    let _ = std::fs::remove_dir_all(cache_dir.join("ui"));
+    let _ = std::fs::remove_dir_all(cache_dir.join("wv2_rs"));
+}
+
+fn cleanup_legacy_v8_webview2_artifacts(install_dir: &Path) {
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let user_root = PathBuf::from(local).join("ProjectAurora");
+        cleanup_legacy_v8_webview2_artifacts_in(install_dir, &user_root);
+    } else {
+        let _ = std::fs::remove_file(install_dir.join("WebView2Loader.dll"));
+    }
 }
 
 fn reset_boot_sentinel_in_data_dir(data_dir: &Path) {
@@ -483,6 +535,8 @@ fn perform_uninstall() -> anyhow::Result<()> {
     let _ = std::fs::remove_file(desktop_shortcut_path());
     let _ = std::fs::remove_file(start_menu_shortcut_path());
 
+    // SAFETY: Removes per-user Run value and Uninstall registry subtree (closing `hkey` on
+    // success) and broadcasts shell association update.
     unsafe {
         let mut hkey = HKEY::default();
         if RegOpenKeyExW(
@@ -505,8 +559,8 @@ fn perform_uninstall() -> anyhow::Result<()> {
     }
 
     let dir = install_dir();
+    cleanup_legacy_v8_webview2_artifacts(&dir);
     let _ = std::fs::remove_file(dir.join("aurora.exe"));
-    let _ = std::fs::remove_file(dir.join("WebView2Loader.dll"));
     let _ = std::fs::remove_file(dir.join("Windows-Gorev-Cubugunu-Geri-Getir.cmd"));
     let uninst_path = dir.join("uninstall.exe");
     if std::fs::remove_file(&uninst_path).is_err() && uninst_path.exists() {
@@ -539,6 +593,8 @@ fn create_shell_shortcut(lnk_path: &Path, target_exe: &Path, desc: &str) -> anyh
     if let Some(p) = lnk_path.parent() {
         std::fs::create_dir_all(p)?;
     }
+    // SAFETY: COM STA was initialized in `main()`; all `HSTRING` buffers remain alive across
+    // `IShellLinkW` and `IPersistFile::Save` calls.
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         let exe_h = HSTRING::from(target_exe.to_string_lossy().as_ref());
@@ -561,7 +617,13 @@ fn create_shell_shortcut(lnk_path: &Path, target_exe: &Path, desc: &str) -> anyh
 fn set_reg_sz(hkey: HKEY, name: &str, value: &str) {
     let n_w: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let v_w: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
-    let bytes: &[u8] = unsafe { std::slice::from_raw_parts(v_w.as_ptr() as *const u8, v_w.len() * 2) };
+    // SAFETY: `v_w` is a contiguous `Vec<u16>` of length `v_w.len()`; reinterpreting its backing
+    // storage as `v_w.len() * 2` initialized bytes (`align_of::<u8>() == 1`) is valid for the
+    // lifetime of `v_w`.
+    let bytes: &[u8] =
+        unsafe { std::slice::from_raw_parts(v_w.as_ptr() as *const u8, v_w.len() * 2) };
+    // SAFETY: `hkey` is an open writable registry handle, `n_w` is NUL-terminated UTF-16, and
+    // `bytes` contains NUL-terminated UTF-16 data matching `REG_SZ`.
     unsafe {
         let _ = RegSetValueExW(hkey, PCWSTR(n_w.as_ptr()), 0, REG_SZ, Some(bytes));
     }
@@ -569,7 +631,12 @@ fn set_reg_sz(hkey: HKEY, name: &str, value: &str) {
 
 fn write_hkcu_registry(dir: &Path, target_exe: &Path, auto_start: bool) {
     let exe_str = target_exe.to_string_lossy().to_string();
-    let uninst_cmd = format!("\"{}\" --uninstall", dir.join("uninstall.exe").to_string_lossy());
+    let uninst_cmd = format!(
+        "\"{}\" --uninstall",
+        dir.join("uninstall.exe").to_string_lossy()
+    );
+    // SAFETY: Creates/opens per-user Uninstall and Run registry keys with `KEY_SET_VALUE`,
+    // writes properly sized REG_SZ/REG_DWORD values, and closes both handles before returning.
     unsafe {
         let mut hkey = HKEY::default();
         if RegCreateKeyExW(
@@ -592,7 +659,13 @@ fn write_hkcu_registry(dir: &Path, target_exe: &Path, auto_start: bool) {
             set_reg_sz(hkey, "DisplayIcon", &format!("{exe_str},0"));
             set_reg_sz(hkey, "UninstallString", &uninst_cmd);
             let kb: u32 = 8192;
-            let _ = RegSetValueExW(hkey, w!("EstimatedSize"), 0, REG_DWORD, Some(&kb.to_le_bytes()));
+            let _ = RegSetValueExW(
+                hkey,
+                w!("EstimatedSize"),
+                0,
+                REG_DWORD,
+                Some(&kb.to_le_bytes()),
+            );
             let one: u32 = 1;
             let _ = RegSetValueExW(hkey, w!("NoModify"), 0, REG_DWORD, Some(&one.to_le_bytes()));
             let _ = RegSetValueExW(hkey, w!("NoRepair"), 0, REG_DWORD, Some(&one.to_le_bytes()));
@@ -684,6 +757,7 @@ fn run_installer_gui() -> anyhow::Result<()> {
     let gpu = GpuContext::new()?;
     let w = 540i32;
     let h = 360i32;
+    // SAFETY: `GetSystemMetrics` takes plain enum constants with no pointer arguments.
     let (sx, sy) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
     let x = (sx - w) / 2;
     let y = (sy - h) / 2;
@@ -691,6 +765,9 @@ fn run_installer_gui() -> anyhow::Result<()> {
     let events = Arc::new(Mutex::new(Vec::<GuiEvent>::new()));
     let ev_box = Box::into_raw(Box::new(events.clone()));
 
+    // SAFETY: Registers the installer window class on the UI thread, creates the popup window,
+    // attaches `ev_box` to `GWLP_USERDATA` (cleared and reclaimed via `Box::from_raw` after loop
+    // exit), and displays the window.
     let hwnd = unsafe {
         let hinst = GetModuleHandleW(None)?;
         let cls = w!("AuroraSetupWizardV3");
@@ -702,7 +779,9 @@ fn run_installer_gui() -> anyhow::Result<()> {
             ..Default::default()
         };
         let _ = RegisterClassW(&wc);
-        let title_h = HSTRING::from(format!("Project Aurora v{AURORA_VERSION} Kurulum"));
+        let title_h = HSTRING::from(format!(
+            "Project Aurora v{AURORA_VERSION} Pure Native Kurulum"
+        ));
         let hwnd = CreateWindowExW(
             WS_EX_NOREDIRECTIONBITMAP,
             cls,
@@ -730,7 +809,7 @@ fn run_installer_gui() -> anyhow::Result<()> {
         auto_start: detect_existing_auto_start_pref(),
         desktop_shortcut: detect_existing_desktop_shortcut_pref(),
         progress_pct: 0,
-        status_line: "Saf Rust Motoru • Paylaşımlı Ultra-Hafif Arayüz • Sıfır UAC".into(),
+        status_line: "Pure Native Rust + GPU • Sıfır WebView2 • Sıfır UAC".into(),
         hover_btn: None,
         close_requested: false,
     };
@@ -746,6 +825,7 @@ fn run_installer_gui() -> anyhow::Result<()> {
 
     let mut dirty = true;
     while !state.close_requested {
+        // SAFETY: Standard Win32 UI-thread message pump dispatching events to `setup_wnd_proc`.
         unsafe {
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
@@ -767,7 +847,12 @@ fn run_installer_gui() -> anyhow::Result<()> {
                     if vk == VK_ESCAPE.0 && state.stage != WizardStage::Installing {
                         state.close_requested = true;
                     } else if vk == VK_RETURN.0
-                        && trigger_primary_action(&mut state, &progress_atomic, &done_atomic, &err_msg)
+                        && trigger_primary_action(
+                            &mut state,
+                            &progress_atomic,
+                            &done_atomic,
+                            &err_msg,
+                        )
                     {
                         dirty = true;
                     }
@@ -829,7 +914,8 @@ fn run_installer_gui() -> anyhow::Result<()> {
                 } else {
                     state.stage = WizardStage::Done;
                     state.progress_pct = 100;
-                    state.status_line = "Kurulum tamamlandı! Önceki tüm verileriniz korundu.".into();
+                    state.status_line =
+                        "Kurulum tamamlandı! Önceki tüm verileriniz korundu.".into();
                 }
                 dirty = true;
             }
@@ -841,65 +927,200 @@ fn run_installer_gui() -> anyhow::Result<()> {
             {
                 let p = Painter::new(&surface.d2d_dc, &gpu);
                 let full = RectF::new(0.0, 0.0, w as f32, h as f32);
-                p.fill_linear_gradient_rounded(full, 20.0, theme.surface1_solid, Color::from_hex("#162038"), true);
+                p.fill_linear_gradient_rounded(
+                    full,
+                    20.0,
+                    theme.surface1_solid,
+                    Color::from_hex("#162038"),
+                    true,
+                );
                 p.fill_radial_glow(110.0, 40.0, 220.0, 150.0, theme.accent1.with_alpha(0.18));
                 p.stroke_rounded_rect(full, 20.0, Color::WHITE.with_alpha(0.24), 1.2, false);
 
                 // Brand Header
                 p.fill_circle(42.0, 44.0, 12.0, theme.accent1);
                 p.fill_radial_glow(42.0, 44.0, 24.0, 24.0, theme.accent_glow);
-                p.draw_text(&format!("Project Aurora v{AURORA_VERSION}"), RectF::new(66.0, 24.0, 340.0, 24.0), 18.0, 800, theme.text_primary, FontFamily::Ui, TextAlign::Left, true, false);
-                p.draw_text("Saf Rust Motorlu Modern Windows 11 Kabuğu", RectF::new(66.0, 48.0, 380.0, 18.0), 11.0, 500, theme.text_secondary, FontFamily::Ui, TextAlign::Left, true, false);
+                p.draw_text(
+                    &format!("Project Aurora v{AURORA_VERSION}"),
+                    RectF::new(66.0, 24.0, 340.0, 24.0),
+                    18.0,
+                    800,
+                    theme.text_primary,
+                    FontFamily::Ui,
+                    TextAlign::Left,
+                    true,
+                    false,
+                );
+                p.draw_text(
+                    "Pure Native Direct2D / DirectComposition Windows 11 Kabuğu",
+                    RectF::new(66.0, 48.0, 390.0, 18.0),
+                    11.0,
+                    500,
+                    theme.text_secondary,
+                    FontFamily::Ui,
+                    TextAlign::Left,
+                    true,
+                    false,
+                );
 
                 // Close button
-                p.fill_rounded_rect(btn_close, 9.0, if state.hover_btn == Some("close") { theme.danger.with_alpha(0.25) } else { theme.card_bg });
-                p.draw_icon(IconKind::Close, btn_close.center_x(), btn_close.center_y(), 12.0, theme.text_primary);
+                p.fill_rounded_rect(
+                    btn_close,
+                    9.0,
+                    if state.hover_btn == Some("close") {
+                        theme.danger.with_alpha(0.25)
+                    } else {
+                        theme.card_bg
+                    },
+                );
+                p.draw_icon(
+                    IconKind::Close,
+                    btn_close.center_x(),
+                    btn_close.center_y(),
+                    12.0,
+                    theme.text_primary,
+                );
 
                 // Highlights box
                 let info = RectF::new(28.0, 86.0, w as f32 - 56.0, 86.0);
                 p.fill_rounded_rect(info, 12.0, theme.inset_bg);
                 p.stroke_rounded_rect(info, 12.0, theme.border_subtle, 1.0, false);
-                let runtime_line = if EMBEDDED_WEBVIEW2_DLL_ZST.is_empty() {
-                    "• Saf Rust + Tek Paylaşımlı WebView2: Sıfır .NET 10, Sıfır Harici DLL"
-                } else {
-                    "• Saf Rust + Tek Paylaşımlı WebView2: Sıfır .NET 10, Tek Paket Kurulum"
-                };
-                p.draw_text(runtime_line, RectF::new(info.x + 14.0, info.y + 10.0, info.w - 28.0, 20.0), 11.0, 600, theme.text_primary, FontFamily::Ui, TextAlign::Left, true, false);
-                p.draw_text("• 21 Kabuk Mimarisi, 8 Ada Stili, 14 WCAG Tema, 19 Masaüstü & 15 Dock Widget'ı", RectF::new(info.x + 14.0, info.y + 34.0, info.w - 28.0, 20.0), 11.0, 500, theme.text_secondary, FontFamily::Ui, TextAlign::Left, true, false);
-                p.draw_text("• Yönetici izni (UAC) gerekmez • v2.x / v3.x+ verileriniz %100 korunur", RectF::new(info.x + 14.0, info.y + 56.0, info.w - 28.0, 20.0), 11.0, 500, theme.success, FontFamily::Ui, TextAlign::Left, true, false);
+                p.draw_text("• %100 Pure Native Rust + GPU: Sıfır WebView2, Sıfır .NET, Tek Dosya (zstd-19)", RectF::new(info.x + 14.0, info.y + 10.0, info.w - 28.0, 20.0), 11.0, 600, theme.text_primary, FontFamily::Ui, TextAlign::Left, true, false);
+                p.draw_text(
+                    "• 21 Kabuk Mimarisi, 8 Ada Stili, 17 Tema, 66 Dock/Ada & 19 Masaüstü Widget'ı",
+                    RectF::new(info.x + 14.0, info.y + 34.0, info.w - 28.0, 20.0),
+                    11.0,
+                    500,
+                    theme.text_secondary,
+                    FontFamily::Ui,
+                    TextAlign::Left,
+                    true,
+                    false,
+                );
+                p.draw_text(
+                    "• Yönetici izni (UAC) gerekmez • Önceki v8.x / v2.x verileriniz %100 korunur",
+                    RectF::new(info.x + 14.0, info.y + 56.0, info.w - 28.0, 20.0),
+                    11.0,
+                    500,
+                    theme.success,
+                    FontFamily::Ui,
+                    TextAlign::Left,
+                    true,
+                    false,
+                );
 
                 if state.stage == WizardStage::Ready {
                     for (r, checked, lbl) in [
-                        (chk_start, state.auto_start, "Windows açılışında Project Aurora'yı otomatik başlat"),
+                        (
+                            chk_start,
+                            state.auto_start,
+                            "Windows açılışında Project Aurora'yı otomatik başlat",
+                        ),
                         (chk_desk, state.desktop_shortcut, "Masaüstüne kısayol ekle"),
                     ] {
                         p.fill_rounded_rect(r, 9.0, theme.card_bg);
                         let box_r = RectF::new(r.x + 10.0, r.center_y() - 8.0, 16.0, 16.0);
-                        p.fill_rounded_rect(box_r, 4.0, if checked { theme.accent1 } else { theme.inset_bg });
-                        p.stroke_rounded_rect(box_r, 4.0, if checked { theme.accent1 } else { theme.border_rim }, 1.2, false);
+                        p.fill_rounded_rect(
+                            box_r,
+                            4.0,
+                            if checked {
+                                theme.accent1
+                            } else {
+                                theme.inset_bg
+                            },
+                        );
+                        p.stroke_rounded_rect(
+                            box_r,
+                            4.0,
+                            if checked {
+                                theme.accent1
+                            } else {
+                                theme.border_rim
+                            },
+                            1.2,
+                            false,
+                        );
                         if checked {
-                            p.draw_icon(IconKind::Check, box_r.center_x(), box_r.center_y(), 10.0, theme.accent_ink);
+                            p.draw_icon(
+                                IconKind::Check,
+                                box_r.center_x(),
+                                box_r.center_y(),
+                                10.0,
+                                theme.accent_ink,
+                            );
                         }
-                        p.draw_text(lbl, RectF::new(box_r.right() + 10.0, r.y, r.w - 44.0, r.h), 11.5, 600, theme.text_primary, FontFamily::Ui, TextAlign::Left, true, false);
+                        p.draw_text(
+                            lbl,
+                            RectF::new(box_r.right() + 10.0, r.y, r.w - 44.0, r.h),
+                            11.5,
+                            600,
+                            theme.text_primary,
+                            FontFamily::Ui,
+                            TextAlign::Left,
+                            true,
+                            false,
+                        );
                     }
                 } else {
                     let bar = RectF::new(28.0, 212.0, w as f32 - 56.0, 10.0);
                     p.fill_rounded_rect(bar, 5.0, theme.inset_bg);
                     let fw = (bar.w * (state.progress_pct as f32 / 100.0)).max(10.0);
-                    p.fill_linear_gradient_rounded(RectF::new(bar.x, bar.y, fw, bar.h), 5.0, theme.accent1, theme.accent2, false);
-                    p.draw_text(&format!("{}%", state.progress_pct), RectF::new(28.0, 228.0, w as f32 - 56.0, 20.0), 12.0, 700, theme.accent1, FontFamily::Mono, TextAlign::Right, true, false);
+                    p.fill_linear_gradient_rounded(
+                        RectF::new(bar.x, bar.y, fw, bar.h),
+                        5.0,
+                        theme.accent1,
+                        theme.accent2,
+                        false,
+                    );
+                    p.draw_text(
+                        &format!("{}%", state.progress_pct),
+                        RectF::new(28.0, 228.0, w as f32 - 56.0, 20.0),
+                        12.0,
+                        700,
+                        theme.accent1,
+                        FontFamily::Mono,
+                        TextAlign::Right,
+                        true,
+                        false,
+                    );
                 }
 
                 // Bottom Status + Action Button
-                p.draw_text(&state.status_line, RectF::new(28.0, h as f32 - 52.0, w as f32 - 236.0, 28.0), 10.5, 500, theme.text_secondary, FontFamily::Ui, TextAlign::Left, true, true);
+                p.draw_text(
+                    &state.status_line,
+                    RectF::new(28.0, h as f32 - 52.0, w as f32 - 236.0, 28.0),
+                    10.5,
+                    500,
+                    theme.text_secondary,
+                    FontFamily::Ui,
+                    TextAlign::Left,
+                    true,
+                    true,
+                );
                 let btn_lbl = match state.stage {
                     WizardStage::Ready => "Kurulumu Başlat",
                     WizardStage::Installing => "Kuruluyor...",
                     WizardStage::Done => "Aurora'yı Başlat ✓",
                     WizardStage::Error => "Kapat",
                 };
-                p.fill_linear_gradient_rounded(btn_primary, 19.0, theme.accent1, theme.accent2, false);
-                p.draw_text(btn_lbl, btn_primary, 12.5, 700, theme.accent_ink, FontFamily::Ui, TextAlign::Center, true, false);
+                p.fill_linear_gradient_rounded(
+                    btn_primary,
+                    19.0,
+                    theme.accent1,
+                    theme.accent2,
+                    false,
+                );
+                p.draw_text(
+                    btn_lbl,
+                    btn_primary,
+                    12.5,
+                    700,
+                    theme.accent_ink,
+                    FontFamily::Ui,
+                    TextAlign::Center,
+                    true,
+                    false,
+                );
             }
             let _ = surface.end_frame_and_present(&gpu, None);
         }
@@ -907,6 +1128,8 @@ fn run_installer_gui() -> anyhow::Result<()> {
         std::thread::sleep(std::time::Duration::from_millis(16));
     }
 
+    // SAFETY: Detaches `ev_box` from `GWLP_USERDATA` before freeing it via `Box::from_raw` so
+    // `setup_wnd_proc` can never dereference a dangling pointer during subsequent teardown.
     unsafe {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         drop(Box::from_raw(ev_box));
@@ -914,12 +1137,22 @@ fn run_installer_gui() -> anyhow::Result<()> {
     Ok(())
 }
 
-unsafe extern "system" fn setup_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let ptr = windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(hwnd, GWLP_USERDATA)
-        as *const Arc<Mutex<Vec<GuiEvent>>>;
+unsafe extern "system" fn setup_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: Reads `GWLP_USERDATA` installed by `run_installer_gui` (or 0 before attach / after
+    // detach). Non-null pointers reference a live `Box<Arc<Mutex<Vec<GuiEvent>>>>`.
+    let ptr = unsafe {
+        windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(hwnd, GWLP_USERDATA)
+            as *const Arc<Mutex<Vec<GuiEvent>>>
+    };
     match msg {
         WM_DESTROY => {
-            PostQuitMessage(0);
+            // SAFETY: Posts quit message to current UI thread queue.
+            unsafe { PostQuitMessage(0) };
             return LRESULT(0);
         }
         WM_NCHITTEST => {
@@ -928,7 +1161,8 @@ unsafe extern "system" fn setup_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, l
                 x: (raw & 0xFFFF) as i16 as i32,
                 y: ((raw >> 16) & 0xFFFF) as i16 as i32,
             };
-            if ScreenToClient(hwnd, &mut pt).as_bool()
+            // SAFETY: `hwnd` is the window receiving `WM_NCHITTEST` and `pt` is stack-owned.
+            if unsafe { ScreenToClient(hwnd, &mut pt) }.as_bool()
                 && pt.y >= 0
                 && pt.y <= 78
                 && pt.x >= 0
@@ -938,26 +1172,35 @@ unsafe extern "system" fn setup_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, l
             }
         }
         WM_KEYDOWN if !ptr.is_null() => {
-            (*ptr).lock().push(GuiEvent::Key(wparam.0 as u16));
+            // SAFETY: Non-null `ptr` is valid until `run_installer_gui` clears `GWLP_USERDATA` on
+            // the same UI thread.
+            unsafe { (*ptr).lock().push(GuiEvent::Key(wparam.0 as u16)) };
             return LRESULT(0);
         }
         WM_MOUSEMOVE | WM_LBUTTONDOWN if !ptr.is_null() => {
             let raw = lparam.0 as u32;
             let mx = (raw & 0xFFFF) as i16 as f32;
             let my = ((raw >> 16) & 0xFFFF) as i16 as f32;
-            (*ptr).lock().push(GuiEvent::Pointer {
-                mx,
-                my,
-                clicked: msg == WM_LBUTTONDOWN,
-            });
+            // SAFETY: Non-null `ptr` is valid until `run_installer_gui` clears `GWLP_USERDATA` on
+            // the same UI thread.
+            unsafe {
+                (*ptr).lock().push(GuiEvent::Pointer {
+                    mx,
+                    my,
+                    clicked: msg == WM_LBUTTONDOWN,
+                });
+            }
             return LRESULT(0);
         }
         _ => {}
     }
-    DefWindowProcW(hwnd, msg, wparam, lparam)
+    // SAFETY: Delegates unhandled messages to standard Win32 default window procedure.
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
 #[cfg(test)]
+// Test-only assertions may unwrap setup I/O per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
@@ -1009,15 +1252,56 @@ mod tests {
 
     #[test]
     fn reset_boot_sentinel_resets_unclean_boot_count_on_upgrade() {
-        let tmp = std::env::temp_dir().join(format!("aurora_setup_sentinel_{}", std::process::id()));
+        let tmp =
+            std::env::temp_dir().join(format!("aurora_setup_sentinel_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let sentinel = tmp.join("boot_sentinel.json");
-        std::fs::write(&sentinel, r#"{"consecutiveUncleanBoots":3,"lastBootUtc":"2026-12-04T00:00:00Z"}"#).unwrap();
+        std::fs::write(
+            &sentinel,
+            r#"{"consecutiveUncleanBoots":3,"lastBootUtc":"2026-12-04T00:00:00Z"}"#,
+        )
+        .unwrap();
 
         reset_boot_sentinel_in_data_dir(&tmp);
         let raw = std::fs::read_to_string(&sentinel).unwrap();
         assert_eq!(raw, r#"{"consecutiveUncleanBoots":0,"lastBootUtc":""}"#);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn cleanup_legacy_v8_webview2_artifacts_removes_old_caches_and_preserves_user_data() {
+        let tmp =
+            std::env::temp_dir().join(format!("aurora_setup_v8_clean_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let install_dir = tmp.join("Programs").join("ProjectAurora");
+        let user_root = tmp.join("ProjectAurora");
+        let ui_cache = user_root.join("cache").join("ui");
+        let wv2_cache = user_root.join("cache").join("wv2_rs");
+        let user_data = user_root.join("data");
+
+        std::fs::create_dir_all(&install_dir).unwrap();
+        std::fs::create_dir_all(&ui_cache).unwrap();
+        std::fs::create_dir_all(&wv2_cache).unwrap();
+        std::fs::create_dir_all(&user_data).unwrap();
+
+        let legacy_dll = install_dir.join("WebView2Loader.dll");
+        let keep_exe = install_dir.join("aurora.exe");
+        let keep_prefs = user_data.join("shell_settings.json");
+        std::fs::write(&legacy_dll, b"legacy-dll").unwrap();
+        std::fs::write(&keep_exe, b"v9-native").unwrap();
+        std::fs::write(ui_cache.join("dock.html"), b"<html></html>").unwrap();
+        std::fs::write(wv2_cache.join("EBWebView.dat"), b"profile").unwrap();
+        std::fs::write(&keep_prefs, br#"{"theme":"aurora-glass-dark"}"#).unwrap();
+
+        cleanup_legacy_v8_webview2_artifacts_in(&install_dir, &user_root);
+
+        assert!(!legacy_dll.exists());
+        assert!(!ui_cache.exists());
+        assert!(!wv2_cache.exists());
+        assert!(keep_exe.exists());
+        assert!(keep_prefs.exists());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

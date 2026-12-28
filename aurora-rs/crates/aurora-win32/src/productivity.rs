@@ -1,13 +1,15 @@
+use aurora_core::{
+    InstalledAppEntry, LanQrShareInfo, PhysicalRect, WeatherHourEntry, WeatherSnapshot,
+};
+use chrono::Timelike;
+use qrcode::QrCode;
+use serde::{Deserialize, Serialize};
 use std::io::BufReader;
 use std::net::{Ipv4Addr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use aurora_core::{InstalledAppEntry, LanQrShareInfo, PhysicalRect, WeatherHourEntry, WeatherSnapshot};
-use chrono::Timelike;
-use qrcode::QrCode;
-use serde::{Deserialize, Serialize};
 use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Security::Cryptography::CryptographicBuffer;
@@ -29,19 +31,110 @@ use windows::Win32::System::Memory::{
 /// Built-in Windows Settings & System Tools + Start Menu `.lnk` scanner (instant <100ms catalog!).
 pub fn build_installed_app_catalog() -> Vec<InstalledAppEntry> {
     let mut list = vec![
-        app_entry("set-display", "Ekran ve Parlaklık", "ms-settings:display", "Ayarlar", "ekran cozunurluk parlaklik monitor", "setting"),
-        app_entry("set-sound", "Ses Ayarları", "ms-settings:sound", "Ayarlar", "ses hoparlor kulaklik mikrofon", "setting"),
-        app_entry("set-bluetooth", "Bluetooth ve Cihazlar", "ms-settings:bluetooth", "Ayarlar", "bluetooth kulaklik fare klavye", "setting"),
-        app_entry("set-wifi", "Ağ ve Wi-Fi", "ms-settings:network-wifi", "Ayarlar", "wifi internet ag", "setting"),
-        app_entry("set-power", "Güç ve Pil", "ms-settings:powersleep", "Ayarlar", "guc pil uyku enerji", "setting"),
-        app_entry("set-apps", "Yüklü Uygulamalar", "ms-settings:appsfeatures", "Ayarlar", "uygulama kaldir program", "setting"),
-        app_entry("set-update", "Windows Update", "ms-settings:windowsupdate", "Ayarlar", "guncelleme windows update", "setting"),
-        app_entry("tool-calc", "Hesap Makinesi", "calc.exe", "Araçlar", "hesap makinesi calc", "tool"),
-        app_entry("tool-snip", "Ekran Alıntısı", "ms-screenclip:", "Araçlar", "ekran goruntusu snipping", "tool"),
-        app_entry("tool-wt", "Windows Terminal", "wt.exe", "Geliştirme", "terminal powershell cmd", "tool"),
-        app_entry("tool-taskmgr", "Görev Yöneticisi", "taskmgr.exe", "Sistem", "gorev yoneticisi cpu ram", "tool"),
-        app_entry("tool-explorer", "Dosya Gezgini", "explorer.exe", "Sistem", "dosya klasor explorer", "tool"),
-        app_entry("tool-notepad", "Not Defteri", "notepad.exe", "Araçlar", "not defteri notepad", "tool"),
+        app_entry(
+            "set-display",
+            "Ekran ve Parlaklık",
+            "ms-settings:display",
+            "Ayarlar",
+            "ekran cozunurluk parlaklik monitor",
+            "setting",
+        ),
+        app_entry(
+            "set-sound",
+            "Ses Ayarları",
+            "ms-settings:sound",
+            "Ayarlar",
+            "ses hoparlor kulaklik mikrofon",
+            "setting",
+        ),
+        app_entry(
+            "set-bluetooth",
+            "Bluetooth ve Cihazlar",
+            "ms-settings:bluetooth",
+            "Ayarlar",
+            "bluetooth kulaklik fare klavye",
+            "setting",
+        ),
+        app_entry(
+            "set-wifi",
+            "Ağ ve Wi-Fi",
+            "ms-settings:network-wifi",
+            "Ayarlar",
+            "wifi internet ag",
+            "setting",
+        ),
+        app_entry(
+            "set-power",
+            "Güç ve Pil",
+            "ms-settings:powersleep",
+            "Ayarlar",
+            "guc pil uyku enerji",
+            "setting",
+        ),
+        app_entry(
+            "set-apps",
+            "Yüklü Uygulamalar",
+            "ms-settings:appsfeatures",
+            "Ayarlar",
+            "uygulama kaldir program",
+            "setting",
+        ),
+        app_entry(
+            "set-update",
+            "Windows Update",
+            "ms-settings:windowsupdate",
+            "Ayarlar",
+            "guncelleme windows update",
+            "setting",
+        ),
+        app_entry(
+            "tool-calc",
+            "Hesap Makinesi",
+            "calc.exe",
+            "Araçlar",
+            "hesap makinesi calc",
+            "tool",
+        ),
+        app_entry(
+            "tool-snip",
+            "Ekran Alıntısı",
+            "ms-screenclip:",
+            "Araçlar",
+            "ekran goruntusu snipping",
+            "tool",
+        ),
+        app_entry(
+            "tool-wt",
+            "Windows Terminal",
+            "wt.exe",
+            "Geliştirme",
+            "terminal powershell cmd",
+            "tool",
+        ),
+        app_entry(
+            "tool-taskmgr",
+            "Görev Yöneticisi",
+            "taskmgr.exe",
+            "Sistem",
+            "gorev yoneticisi cpu ram",
+            "tool",
+        ),
+        app_entry(
+            "tool-explorer",
+            "Dosya Gezgini",
+            "explorer.exe",
+            "Sistem",
+            "dosya klasor explorer",
+            "tool",
+        ),
+        app_entry(
+            "tool-notepad",
+            "Not Defteri",
+            "notepad.exe",
+            "Araçlar",
+            "not defteri notepad",
+            "tool",
+        ),
     ];
 
     let mut seen = std::collections::HashSet::new();
@@ -64,7 +157,14 @@ pub fn build_installed_app_catalog() -> Vec<InstalledAppEntry> {
     list
 }
 
-fn app_entry(id: &str, name: &str, path: &str, cat: &str, kw: &str, kind: &str) -> InstalledAppEntry {
+fn app_entry(
+    id: &str,
+    name: &str,
+    path: &str,
+    cat: &str,
+    kw: &str,
+    kind: &str,
+) -> InstalledAppEntry {
     InstalledAppEntry {
         id: id.into(),
         name: name.into(),
@@ -76,25 +176,44 @@ fn app_entry(id: &str, name: &str, path: &str, cat: &str, kw: &str, kind: &str) 
     }
 }
 
-fn scan_lnk_recursive(dir: &Path, depth: usize, seen: &mut std::collections::HashSet<String>, out: &mut Vec<InstalledAppEntry>) {
+fn scan_lnk_recursive(
+    dir: &Path,
+    depth: usize,
+    seen: &mut std::collections::HashSet<String>,
+    out: &mut Vec<InstalledAppEntry>,
+) {
     if depth > 3 || out.len() >= 320 {
         return;
     }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in rd.flatten() {
         let path = entry.path();
         if path.is_dir() {
             scan_lnk_recursive(&path, depth + 1, seen, out);
-        } else if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("lnk")) {
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+        } else if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("lnk"))
+        {
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
             let low = stem.to_ascii_lowercase();
-            if low.contains("uninstall") || low.contains("kaldır") || low.contains("readme") || low.contains("help") {
+            if low.contains("uninstall")
+                || low.contains("kaldır")
+                || low.contains("readme")
+                || low.contains("help")
+            {
                 continue;
             }
             if !seen.insert(low.clone()) {
                 continue;
             }
-            let cat = aurora_core::classify_tidy_category(stem).label_tr().to_string();
+            let cat = aurora_core::classify_tidy_category(stem)
+                .label_tr()
+                .to_string();
             out.push(InstalledAppEntry {
                 id: format!("lnk-{}", out.len()),
                 name: stem.to_string(),
@@ -152,7 +271,9 @@ fn index_dir_entries(dir: &Path, depth: usize, out: &mut Vec<IndexedLocalFile>) 
     if depth > 2 || out.len() >= LOCAL_FILE_INDEX_MAX {
         return;
     }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.flatten() {
         if out.len() >= LOCAL_FILE_INDEX_MAX {
             break;
@@ -251,6 +372,9 @@ pub fn capture_screen_region_bgra(rect: PhysicalRect) -> Option<Vec<u8>> {
     let w = rect.width.min(8192);
     let h = rect.height.min(8192);
     let byte_len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    // SAFETY: Acquires screen DC, creates compatible DC and `w x h` bitmap, blits pixels into
+    // `bgra` (exact `w * h * 4` byte length), restores the original GDI selection, and releases
+    // every GDI object (`DeleteObject`, `DeleteDC`, `ReleaseDC`) on every exit path.
     unsafe {
         let h_screen = GetDC(None);
         if h_screen.0.is_null() {
@@ -269,7 +393,11 @@ pub fn capture_screen_region_bgra(rect: PhysicalRect) -> Option<Vec<u8>> {
         }
         let old = SelectObject(h_mem, h_bmp);
         let blt_ok = BitBlt(h_mem, 0, 0, w, h, h_screen, rect.x, rect.y, SRCCOPY).is_ok();
-        let mut bgra = if blt_ok { vec![0u8; byte_len] } else { Vec::new() };
+        let mut bgra = if blt_ok {
+            vec![0u8; byte_len]
+        } else {
+            Vec::new()
+        };
         let mut dib_ok = false;
         if blt_ok {
             let mut bmi = BITMAPINFO {
@@ -314,6 +442,7 @@ pub fn capture_screen_region_bgra(rect: PhysicalRect) -> Option<Vec<u8>> {
 
 /// Samples exact RGB hex at physical cursor coordinate for Eyedropper tool, returning `None` on `CLR_INVALID`.
 pub fn try_sample_screen_pixel_hex(x: i32, y: i32) -> Option<(u8, u8, u8, String)> {
+    // SAFETY: Acquires desktop DC, reads a single pixel via `GetPixel`, and releases `hdc`.
     unsafe {
         let hdc = GetDC(None);
         if hdc.0.is_null() {
@@ -375,7 +504,12 @@ pub fn recognize_screen_region_ocr(rect: PhysicalRect) -> Option<String> {
 }
 
 /// Native 10 FPS Bayer Animated GIF Recorder (zero external ffmpeg/deps!).
-pub fn record_gif_region(rect: PhysicalRect, max_seconds: u32, out_path: &Path, stop_flag: Arc<AtomicBool>) -> anyhow::Result<(u32, u64)> {
+pub fn record_gif_region(
+    rect: PhysicalRect,
+    max_seconds: u32,
+    out_path: &Path,
+    stop_flag: Arc<AtomicBool>,
+) -> anyhow::Result<(u32, u64)> {
     if rect.width <= 0 || rect.height <= 0 {
         anyhow::bail!("Geçersiz kayıt alanı.");
     }
@@ -389,7 +523,9 @@ pub fn record_gif_region(rect: PhysicalRect, max_seconds: u32, out_path: &Path, 
     let max_frames = max_seconds.clamp(1, 30) * 10;
     while frames < max_frames && !stop_flag.load(Ordering::Relaxed) {
         let t0 = std::time::Instant::now();
-        if let Some(bgra) = capture_screen_region_bgra(PhysicalRect::new(rect.x, rect.y, w as i32, h as i32)) {
+        if let Some(bgra) =
+            capture_screen_region_bgra(PhysicalRect::new(rect.x, rect.y, w as i32, h as i32))
+        {
             let mut rgba = Vec::with_capacity((w as usize) * (h as usize) * 4);
             for px in bgra.as_chunks::<4>().0 {
                 rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
@@ -431,6 +567,7 @@ impl Drop for LanQrShareServer {
 
 fn generate_csprng_token_128bit() -> anyhow::Result<String> {
     let mut buf = [0u8; 16];
+    // SAFETY: `buf` is a writable 16-byte stack slice filled by the OS CSPRNG.
     let status = unsafe { BCryptGenRandom(None, &mut buf, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
     if status.is_err() {
         anyhow::bail!("CSPRNG token üretilemedi: {status:?}");
@@ -487,7 +624,11 @@ impl LanQrShareServer {
                 .or_else(|_| tiny_http::Server::http("0.0.0.0:0"))
                 .map_err(|e| anyhow::anyhow!("{e}"))?,
         );
-        let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(8787);
+        let port = server
+            .server_addr()
+            .to_ip()
+            .map(|a| a.port())
+            .unwrap_or(8787);
         let token = generate_csprng_token_128bit()?;
         let url = format!("http://{lan_ip}:{port}/dl/{token}");
 
@@ -548,14 +689,15 @@ impl LanQrShareServer {
                                     let _guard = ActiveTransferGuard(xfer_c);
                                     match std::fs::File::open(&path_c) {
                                         Ok(file)
-                                            if file.metadata().map(|m| m.is_file()).unwrap_or(false) =>
+                                            if file
+                                                .metadata()
+                                                .map(|m| m.is_file())
+                                                .unwrap_or(false) =>
                                         {
                                             let safe_name: String = fname_c
                                                 .chars()
                                                 .map(|c| {
-                                                    if c.is_ascii_graphic()
-                                                        && c != '"'
-                                                        && c != '\\'
+                                                    if c.is_ascii_graphic() && c != '"' && c != '\\'
                                                     {
                                                         c
                                                     } else {
@@ -569,7 +711,10 @@ impl LanQrShareServer {
                                                     "Content-Type".as_bytes(),
                                                     "application/octet-stream".to_string(),
                                                 ),
-                                                ("X-Content-Type-Options".as_bytes(), "nosniff".into()),
+                                                (
+                                                    "X-Content-Type-Options".as_bytes(),
+                                                    "nosniff".into(),
+                                                ),
                                                 ("Cache-Control".as_bytes(), "no-store".into()),
                                                 (
                                                     "Content-Disposition".as_bytes(),
@@ -634,7 +779,8 @@ impl Drop for ActiveTransferGuard {
 pub fn zip_shelf_files(paths: &[String], out_zip: &Path) -> anyhow::Result<u64> {
     let file = std::fs::File::create(out_zip)?;
     let mut zip = zip::ZipWriter::new(file);
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
     for p in paths {
         let path = Path::new(p);
         if path.is_file() {
@@ -652,7 +798,8 @@ pub fn zip_shelf_files(paths: &[String], out_zip: &Path) -> anyhow::Result<u64> 
 
 pub(crate) unsafe fn open_clipboard_retry() -> bool {
     for attempt in 0..5 {
-        if OpenClipboard(None).is_ok() {
+        // SAFETY: `OpenClipboard(None)` associates the clipboard with the current task safely.
+        if unsafe { OpenClipboard(None) }.is_ok() {
             return true;
         }
         if attempt < 4 {
@@ -665,6 +812,9 @@ pub(crate) unsafe fn open_clipboard_retry() -> bool {
 pub fn set_clipboard_text(text: &str) -> bool {
     let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let byte_len = wide.len() * 2;
+    // SAFETY: Opens clipboard, allocates `byte_len` moveable global memory, copies `wide` into
+    // locked `ptr`, unlocks, transfers ownership to `SetClipboardData` (freeing on failure), and
+    // always closes the clipboard before returning.
     unsafe {
         if !open_clipboard_retry() {
             return false;
@@ -685,7 +835,11 @@ pub fn set_clipboard_text(text: &str) -> bool {
         }
         std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
         let _ = GlobalUnlock(hmem);
-        let ok = SetClipboardData(13 /* CF_UNICODETEXT */, windows::Win32::Foundation::HANDLE(hmem.0)).is_ok();
+        let ok = SetClipboardData(
+            13, /* CF_UNICODETEXT */
+            windows::Win32::Foundation::HANDLE(hmem.0),
+        )
+        .is_ok();
         if !ok {
             let _ = GlobalFree(hmem);
         }
@@ -695,29 +849,33 @@ pub fn set_clipboard_text(text: &str) -> bool {
 }
 
 pub fn get_clipboard_text() -> Option<String> {
+    // SAFETY: Opens clipboard, bounds UTF-16 scan to `GlobalSize / 2` (capped at 64k units)
+    // while `hglob` is locked, unlocks `hglob`, and always closes the clipboard before returning.
     unsafe {
         if !open_clipboard_retry() {
             return None;
         }
-        let res = GetClipboardData(13 /* CF_UNICODETEXT */).ok().and_then(|h| {
-            let hglob = windows::Win32::Foundation::HGLOBAL(h.0);
-            let global_bytes = GlobalSize(hglob);
-            let max_u16 = (global_bytes / 2).min(64_000);
-            if max_u16 == 0 {
-                return None;
-            }
-            let ptr = GlobalLock(hglob) as *const u16;
-            if ptr.is_null() {
-                return None;
-            }
-            let mut len = 0usize;
-            while len < max_u16 && *ptr.add(len) != 0 {
-                len += 1;
-            }
-            let s = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
-            let _ = GlobalUnlock(hglob);
-            Some(s)
-        });
+        let res = GetClipboardData(13 /* CF_UNICODETEXT */)
+            .ok()
+            .and_then(|h| {
+                let hglob = windows::Win32::Foundation::HGLOBAL(h.0);
+                let global_bytes = GlobalSize(hglob);
+                let max_u16 = (global_bytes / 2).min(64_000);
+                if max_u16 == 0 {
+                    return None;
+                }
+                let ptr = GlobalLock(hglob) as *const u16;
+                if ptr.is_null() {
+                    return None;
+                }
+                let mut len = 0usize;
+                while len < max_u16 && *ptr.add(len) != 0 {
+                    len += 1;
+                }
+                let s = String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len));
+                let _ = GlobalUnlock(hglob);
+                Some(s)
+            });
         let _ = CloseClipboard();
         res
     }
@@ -765,13 +923,26 @@ pub fn parse_open_meteo_geocoding(json: &serde_json::Value) -> Vec<WeatherCityCa
     };
     let mut out = Vec::with_capacity(arr.len());
     for item in arr {
-        let Some(name) = item.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) else {
+        let Some(name) = item
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
             continue;
         };
-        let Some(lat) = item.get("latitude").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) else {
+        let Some(lat) = item
+            .get("latitude")
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite())
+        else {
             continue;
         };
-        let Some(lon) = item.get("longitude").and_then(|v| v.as_f64()).filter(|v| v.is_finite()) else {
+        let Some(lon) = item
+            .get("longitude")
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite())
+        else {
             continue;
         };
         let country = item
@@ -858,7 +1029,9 @@ pub fn parse_open_meteo_weather_for_city(
         let len = times.len().min(temps.len()).min(codes.len());
         let mut started = false;
         for i in 0..len {
-            let Some(ts) = times[i].as_str() else { continue };
+            let Some(ts) = times[i].as_str() else {
+                continue;
+            };
             let hhmm = ts.split('T').nth(1).unwrap_or(ts);
             let hh = hhmm
                 .split(':')
@@ -871,7 +1044,9 @@ pub fn parse_open_meteo_weather_for_city(
             if !started {
                 continue;
             }
-            let Some(htemp) = temps[i].as_f64() else { continue };
+            let Some(htemp) = temps[i].as_f64() else {
+                continue;
+            };
             let hcode = codes[i].as_i64().unwrap_or(0);
             hourly_forecast.push(WeatherHourEntry {
                 hour: hhmm.chars().take(5).collect(),
@@ -910,7 +1085,10 @@ pub fn fetch_live_weather(city_name: &str, lat: f64, lon: f64) -> WeatherSnapsho
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={resolved_lat:.4}&longitude={resolved_lon:.4}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,weather_code&forecast_days=2&timezone=auto"
     );
-    let resp = match ureq::get(&url).timeout(std::time::Duration::from_secs(6)).call() {
+    let resp = match ureq::get(&url)
+        .timeout(std::time::Duration::from_secs(6))
+        .call()
+    {
         Ok(r) => r,
         Err(_) => {
             return WeatherSnapshot {
@@ -934,6 +1112,8 @@ pub fn fetch_live_weather(city_name: &str, lat: f64, lon: f64) -> WeatherSnapsho
 }
 
 fn detect_lan_ipv4_adapters() -> Option<String> {
+    // SAFETY: Two-pass `GetIpAddrTable` sizes `buf` before populating `MIB_IPADDRTABLE`; `rows`
+    // borrows `dwNumEntries` initialized entries inside `buf` for the duration of the loop.
     unsafe {
         let mut size = 0u32;
         let _ = GetIpAddrTable(None, &mut size, false);
@@ -956,7 +1136,11 @@ fn detect_lan_ipv4_adapters() -> Option<String> {
         for row in rows {
             let ip = Ipv4Addr::from(u32::from_be(row.dwAddr));
             // Skip disconnected/transient/loopback/APIPA addresses (MIB_IPADDR_DISCONNECTED = 0x0008, MIB_IPADDR_DELETED = 0x0004)
-            if (row.wType & 0x000C) != 0 || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified() {
+            if (row.wType & 0x000C) != 0
+                || ip.is_loopback()
+                || ip.is_link_local()
+                || ip.is_unspecified()
+            {
                 continue;
             }
             let s = ip.to_string();
@@ -1005,6 +1189,8 @@ pub fn format_size(bytes: u64) -> String {
 }
 
 #[cfg(test)]
+// Test assertions may use unwrap/expect/panic per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use std::io::{Read, Write};
@@ -1050,13 +1236,18 @@ mod tests {
         let mut srv = LanQrShareServer::default();
         let dir = std::env::temp_dir().join(format!("aurora_qr_sec_{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
-        assert!(srv.start_sharing(&dir).is_err(), "directories must be rejected");
+        assert!(
+            srv.start_sharing(&dir).is_err(),
+            "directories must be rejected"
+        );
 
         let file_path = dir.join("sample.bin");
         let payload = b"aurora-qr-bytes-payload";
         std::fs::write(&file_path, payload).unwrap();
 
-        let info = srv.start_sharing(&file_path).expect("QR server starts for file");
+        let info = srv
+            .start_sharing(&file_path)
+            .expect("QR server starts for file");
         let without_scheme = info.url.trim_start_matches("http://");
         let (host_port, req_path) = without_scheme.split_once('/').unwrap();
         let req_path = format!("/{req_path}");
@@ -1065,29 +1256,52 @@ mod tests {
         // Wrong method -> 405
         {
             let mut s = TcpStream::connect(&addr).unwrap();
-            let _ = write!(s, "POST {req_path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let _ = write!(
+                s,
+                "POST {req_path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            );
             let mut resp = String::new();
             let _ = s.read_to_string(&mut resp);
-            assert!(resp.starts_with("HTTP/1.1 405") || resp.starts_with("HTTP/1.0 405"), "{resp}");
+            assert!(
+                resp.starts_with("HTTP/1.1 405") || resp.starts_with("HTTP/1.0 405"),
+                "{resp}"
+            );
         }
         // Wrong token -> 404
         {
             let mut s = TcpStream::connect(&addr).unwrap();
-            let _ = write!(s, "GET /wrong-token HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let _ = write!(
+                s,
+                "GET /wrong-token HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            );
             let mut resp = String::new();
             let _ = s.read_to_string(&mut resp);
-            assert!(resp.starts_with("HTTP/1.1 404") || resp.starts_with("HTTP/1.0 404"), "{resp}");
+            assert!(
+                resp.starts_with("HTTP/1.1 404") || resp.starts_with("HTTP/1.0 404"),
+                "{resp}"
+            );
         }
         // Valid GET -> 200 + nosniff + attachment + download count increments
         {
             let mut s = TcpStream::connect(&addr).unwrap();
-            let _ = write!(s, "GET {req_path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let _ = write!(
+                s,
+                "GET {req_path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            );
             let mut resp = Vec::new();
             let _ = s.read_to_end(&mut resp);
             let txt = String::from_utf8_lossy(&resp);
             assert!(txt.contains("200 OK"), "{txt}");
-            assert!(txt.to_ascii_lowercase().contains("x-content-type-options: nosniff"), "{txt}");
-            assert!(txt.to_ascii_lowercase().contains("application/octet-stream"), "{txt}");
+            assert!(
+                txt.to_ascii_lowercase()
+                    .contains("x-content-type-options: nosniff"),
+                "{txt}"
+            );
+            assert!(
+                txt.to_ascii_lowercase()
+                    .contains("application/octet-stream"),
+                "{txt}"
+            );
             assert!(txt.contains("aurora-qr-bytes-payload"), "{txt}");
         }
         // `aurora-qr-xfer` increments `dl_c` right after `req.respond(resp).is_ok()`, which can trail client EOF by a millisecond on loaded runners.
@@ -1125,7 +1339,10 @@ mod tests {
         assert!((cities[0].lat - 39.92).abs() < 0.001);
 
         assert!(parse_open_meteo_geocoding(&serde_json::json!({})).is_empty());
-        assert_eq!(percent_encode_query("İzmir Çeşme"), "%C4%B0zmir%20%C3%87e%C5%9Fme");
+        assert_eq!(
+            percent_encode_query("İzmir Çeşme"),
+            "%C4%B0zmir%20%C3%87e%C5%9Fme"
+        );
 
         // Error state when temperature_2m missing
         let bad = parse_open_meteo_weather_for_city(&serde_json::json!({}), 12, "Ankara");
@@ -1167,7 +1384,10 @@ mod tests {
         std::fs::write(&f2, vec![42u8; 64 * 1024]).unwrap();
         let out = dir.join("out.zip");
         let bytes = zip_shelf_files(
-            &[f1.to_string_lossy().to_string(), f2.to_string_lossy().to_string()],
+            &[
+                f1.to_string_lossy().to_string(),
+                f2.to_string_lossy().to_string(),
+            ],
             &out,
         )
         .expect("zip_shelf_files should succeed");
@@ -1177,7 +1397,8 @@ mod tests {
 
     #[test]
     fn local_file_search_ignores_heavy_dirs_ranks_prefix_and_normalizes_turkish() {
-        let dir = std::env::temp_dir().join(format!("aurora_local_search_idx_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("aurora_local_search_idx_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(dir.join("node_modules/pkg"));
         let _ = std::fs::create_dir_all(dir.join("target/debug"));
@@ -1191,7 +1412,9 @@ mod tests {
         index_dir_entries(&dir, 0, &mut entries);
 
         // Ignored folders must never be indexed
-        assert!(entries.iter().all(|e| !e.name.contains("ignored") && !e.name.contains("target")));
+        assert!(entries
+            .iter()
+            .all(|e| !e.name.contains("ignored") && !e.name.contains("target")));
 
         // Prefix match ("Rapor_2026_Şubat.pdf") must rank ahead of substring match ("eski_rapor.txt")
         let hits = query_local_file_entries(&entries, "rapor", 10);

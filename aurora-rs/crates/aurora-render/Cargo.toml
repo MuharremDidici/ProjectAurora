@@ -5,8 +5,12 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 aurora-core.workspace = true
+aurora-design.workspace = true
 windows.workspace = true
 windows-core.workspace = true
 parking_lot.workspace = true

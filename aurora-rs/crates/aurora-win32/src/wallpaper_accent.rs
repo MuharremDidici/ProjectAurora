@@ -9,6 +9,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 /// (with fallback to `%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper`).
 pub fn current_wallpaper_path() -> Option<PathBuf> {
     let mut buf = [0u16; 2048];
+    // SAFETY: `buf` is a stack UTF-16 buffer of `buf.len()` code units matching `uiParam` passed
+    // to `SystemParametersInfoW(SPI_GETDESKWALLPAPER, ...)`.
     let ok = unsafe {
         SystemParametersInfoW(
             SPI_GETDESKWALLPAPER,
@@ -47,14 +49,19 @@ pub fn extract_wallpaper_accent_colors(surface_hex: &str) -> Option<(String, Str
 }
 
 pub fn extract_accent_from_image_path(path: &Path, surface_hex: &str) -> Option<(String, String)> {
-    let mut reader = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let mut reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(16_384);
     limits.max_image_height = Some(16_384);
     limits.max_alloc = Some(128 * 1024 * 1024);
     reader.limits(limits);
     let img = reader.decode().ok()?;
-    let small = img.resize_exact(64, 64, image::imageops::FilterType::Triangle).to_rgb8();
+    let small = img
+        .resize_exact(64, 64, image::imageops::FilterType::Triangle)
+        .to_rgb8();
 
     // 24 HSV hue bins (15 degrees each), accumulating weighted RGB sums
     let mut bin_weight = [0.0f64; 24];
@@ -83,7 +90,11 @@ pub fn extract_accent_from_image_path(path: &Path, surface_hex: &str) -> Option<
 
     let (r1, g1, b1) = if best_w > 1.0 {
         let (sr, sg, sb) = bin_rgb[best_bin];
-        ((sr / best_w) as u8, (sg / best_w) as u8, (sb / best_w) as u8)
+        (
+            (sr / best_w) as u8,
+            (sg / best_w) as u8,
+            (sb / best_w) as u8,
+        )
     } else {
         // Fallback for monochrome/grayscale wallpaper: clean Aurora ice blue + iris
         (56, 189, 248)

@@ -133,6 +133,7 @@ pub fn query_local_ai_status() -> LocalAiStatusSnapshot {
 /// Native Win32 `GetLogicalDrives` + `GetDiskFreeSpaceExW` fixed-drive health enumerator.
 pub fn query_disk_usages() -> Vec<DiskUsageEntry> {
     let mut out = Vec::new();
+    // SAFETY: `GetLogicalDrives` takes no pointers and returns a bitmask of mounted drive letters.
     let mask = unsafe { GetLogicalDrives() };
     for i in 0..26u32 {
         if (mask & (1u32 << i)) == 0 {
@@ -141,6 +142,7 @@ pub fn query_disk_usages() -> Vec<DiskUsageEntry> {
         let letter = (b'A' + i as u8) as char;
         let root = format!("{letter}:\\");
         let wide = HSTRING::from(&root);
+        // SAFETY: `wide` is a valid NUL-terminated UTF-16 drive root path (`"X:\\"`).
         let dtype = unsafe { GetDriveTypeW(&wide) };
         if dtype != DRIVE_FIXED_TYPE {
             continue;
@@ -148,6 +150,7 @@ pub fn query_disk_usages() -> Vec<DiskUsageEntry> {
         let mut free_avail = 0u64;
         let mut total_bytes = 0u64;
         let mut total_free = 0u64;
+        // SAFETY: `wide` is valid UTF-16 and all three `u64` out-parameters are stack-allocated.
         let ok = unsafe {
             GetDiskFreeSpaceExW(
                 &wide,
@@ -161,7 +164,8 @@ pub fn query_disk_usages() -> Vec<DiskUsageEntry> {
             let gb = 1024.0 * 1024.0 * 1024.0;
             let total_gb = ((total_bytes as f64 / gb) * 10.0).round() as f32 / 10.0;
             let free_gb = ((free_avail as f64 / gb) * 10.0).round() as f32 / 10.0;
-            let used_pct = (((total_bytes.saturating_sub(free_avail)) as f64 / total_bytes as f64) * 100.0)
+            let used_pct = (((total_bytes.saturating_sub(free_avail)) as f64 / total_bytes as f64)
+                * 100.0)
                 .round()
                 .clamp(0.0, 100.0) as u8;
             out.push(DiskUsageEntry {

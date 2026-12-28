@@ -1,0 +1,408 @@
+//! Topology bounds sync (1500 ms debounce + synthetic fallback guard), monitor-anchored
+//! flyout dispatch, missing Dock/Tray BGRA icon queuing, fullscreen/dodge refresh with
+//! work-area grace, and 1Hz maintenance timers.
+
+use std::time::{Duration, Instant};
+
+use aurora_core::{MonitorDescriptor, AURORA_VERSION};
+use aurora_ui::{DockEdge, FlyoutKind, FlyoutTarget, UiAction};
+use aurora_win32::{
+    analyze_fullscreen_and_dodge_with_grace, enumerate_monitors, enumerate_open_windows,
+    is_real_valid_monitor, is_tray_probe_active, toggle_show_desktop_preserving_widgets,
+    DataDemand,
+};
+use chrono::Timelike;
+
+use crate::commands::{dispatch_ui_action, CommandContext, CommandEffects, CommandStores};
+use crate::workers::BgCommand;
+
+use super::appbar_sync::{effective_tb_hidden, sync_taskbar_and_appbar};
+use super::event_loop::LoopContext;
+use super::fullscreen_sync::apply_fullscreen_sync_outcome;
+pub use super::icon_loader::{request_missing_dock_icons, request_missing_tray_icons};
+use super::node_map::map_flyout_target;
+use super::topology::{
+    compute_crown_bounds_tight, compute_dock_bounds_tight, update_dock_recreate_deadline,
+    DOCK_RECREATE_DEBOUNCE, WORK_AREA_GRACE,
+};
+
+/// Dispatches queued [`UiAction`]s and applies resulting monitor-anchored flyout/island/OSD effects.
+pub fn dispatch_actions_and_apply_effects(
+    ctx: &mut LoopContext<'_>,
+    ui_actions: Vec<UiAction>,
+    return_flyout_to_parent: bool,
+    now_ms: u64,
+) -> CommandEffects {
+    if return_flyout_to_parent {
+        ctx.surfaces
+            .return_flyout_to_parent(ctx.monitors, ctx.state);
+    }
+    if ui_actions.is_empty() {
+        return CommandEffects::default();
+    }
+    if ui_actions
+        .iter()
+        .any(|a| matches!(a, UiAction::FocusWindow { .. }))
+    {
+        if let Some(prev) = ctx.dwm_preview.as_mut() {
+            prev.hide();
+        }
+        ctx.surfaces.close_flyout(ctx.state);
+    }
+    let mut cmd_ctx = CommandContext {
+        state: ctx.state,
+        stores: CommandStores {
+            prefs: ctx.stores.prefs,
+            widgets: ctx.stores.widgets,
+            aurora_db: ctx.stores.aurora_db,
+            clip_db: ctx.stores.clip_db,
+            aux: ctx.stores.aux,
+            logger: ctx.stores.logger,
+        },
+        audio: ctx.audio,
+        qr_server: ctx.qr_server,
+        dwm_preview: ctx.dwm_preview,
+        bg_tx: &ctx.workers.bg_tx,
+        pending_tray_probes: &ctx.workers.pending_tray_probes,
+        now_ms,
+        effects: Default::default(),
+    };
+    for act in ui_actions {
+        dispatch_ui_action(&mut cmd_ctx, act);
+    }
+    let mut eff = cmd_ctx.effects;
+
+    if eff.rebake_icons {
+        ctx.surfaces.rebake_all_icons(ctx.state);
+        ctx.state.bump_dock();
+    }
+    if eff.dismiss_drop_chooser {
+        ctx.surfaces.crown.state.dismiss_drop_chooser();
+        ctx.state.bump_crown();
+    }
+    if let Some(paths) = eff.open_drop_chooser_paths.take() {
+        if crate::commands::drop_shelf_cmds::open_crown_drop_chooser(ctx.surfaces, ctx.state, paths)
+        {
+            eff.needs_demand_sync = true;
+        }
+    }
+    if eff.toggle_show_desktop {
+        let own = ctx.surfaces.collect_own_hwnds();
+        let _ = toggle_show_desktop_preserving_widgets(
+            &own,
+            &mut ctx.state.shell.show_desktop_minimized_hwnds,
+        );
+    }
+    if eff.toggle_island_expanded {
+        let next = ctx.surfaces.crown.state.on_pill_click();
+        ctx.state.crown_expanded = next;
+        ctx.state.bump_crown();
+        eff.needs_demand_sync = true;
+    }
+    if let Some(exp) = eff.set_island_expanded {
+        ctx.surfaces.crown.state.set_expanded(exp);
+        ctx.state.crown_expanded = exp;
+        ctx.state.bump_crown();
+        eff.needs_demand_sync = true;
+    }
+    if let Some(tab) = eff.switch_crown_tab {
+        ctx.surfaces.crown.state.set_active_tab(tab);
+        ctx.state.bump_crown();
+    }
+    if eff.return_flyout_to_parent {
+        ctx.surfaces
+            .return_flyout_to_parent(ctx.monitors, ctx.state);
+    }
+    if eff.close_overlay {
+        ctx.surfaces.close_flyout(ctx.state);
+    }
+
+    let dock_edge = DockEdge::from_pref(ctx.state.shell.prefs.effective_dock_edge());
+    if let Some(m0) = ctx.monitors.first().cloned() {
+        if eff.toggle_omni {
+            ctx.surfaces.open_or_toggle_omni(&m0, ctx.state, false);
+        } else if eff.close_omni && ctx.surfaces.omni.open {
+            ctx.surfaces.close_omni(ctx.state);
+        }
+        if let Some((target, anchor_opt)) = eff.open_flyout.take() {
+            match &target {
+                FlyoutTarget::FolderStack { folder_path } => {
+                    let _ = ctx.workers.bg_tx.try_send(BgCommand::ReadFolderStack {
+                        path: folder_path.clone(),
+                    });
+                }
+                FlyoutTarget::SystemTray => {
+                    request_missing_tray_icons(ctx.state, &ctx.workers.bg_tx)
+                }
+                FlyoutTarget::ClipboardVault => {
+                    ctx.state.widgets.clipboard_entries = ctx.stores.clip_db.list("all", "", 24);
+                    let _ = ctx.workers.bg_tx.try_send(BgCommand::CheckClipboard);
+                }
+                _ => {}
+            }
+            let kind = map_flyout_target(target, ctx.state);
+            let anchor =
+                anchor_opt.unwrap_or_else(|| ctx.surfaces.default_dock_anchor_px(ctx.monitors));
+            ctx.surfaces
+                .open_flyout_anchored(kind, anchor, dock_edge, ctx.monitors, ctx.state);
+        }
+        if let Some(anchor) = eff.open_dock_quick_menu.take() {
+            ctx.surfaces.open_flyout_anchored(
+                FlyoutKind::DockQuickMenu,
+                anchor,
+                dock_edge,
+                ctx.monitors,
+                ctx.state,
+            );
+        }
+        if let Some(req) = eff.open_dock_widget_menu.take() {
+            ctx.surfaces.open_flyout_anchored(
+                FlyoutKind::DockWidgetMenu {
+                    widget_id: req.widget_id,
+                    kind: req.kind,
+                    current_variant: req.current_variant,
+                    current_zone: req.current_zone,
+                },
+                req.anchor,
+                dock_edge,
+                ctx.monitors,
+                ctx.state,
+            );
+        }
+        if let Some((group_key, anchor)) = eff.open_app_context.take() {
+            ctx.surfaces.open_flyout_anchored(
+                FlyoutKind::AppContextMenu { group_key },
+                anchor,
+                dock_edge,
+                ctx.monitors,
+                ctx.state,
+            );
+        }
+        if let Some((app_key, anchor)) = eff.open_tray_context.take() {
+            ctx.surfaces.open_flyout_anchored(
+                FlyoutKind::TrayContextMenu { app_key },
+                anchor,
+                DockEdge::Right,
+                ctx.monitors,
+                ctx.state,
+            );
+        }
+        if let Some(ev) = ctx.state.media_audio.active_osd.take() {
+            ctx.surfaces.trigger_osd(&ev, &m0);
+        }
+    }
+    if eff.dismiss_osd {
+        ctx.surfaces.osd.dismiss();
+    }
+    eff
+}
+
+/// Refreshes live open windows, rebuilds stable Dock groups, requests missing BGRA icons,
+/// and evaluates fullscreen/dodge suppression respecting work-area and wake-settle grace windows.
+#[allow(clippy::too_many_arguments)]
+pub fn refresh_window_catalog_and_fullscreen(
+    ctx: &mut LoopContext<'_>,
+    now: Instant,
+    work_area_grace_until: &mut Option<Instant>,
+    display_wake_settle_until: Option<Instant>,
+    deferred_appbar_resync_after_fs: &mut bool,
+) {
+    let own = ctx.surfaces.collect_own_hwnds();
+    let wins = enumerate_open_windows(&own, &ctx.state.shell.attention_procs);
+    ctx.state.shell.open_windows = wins;
+    ctx.state.rebuild_dock_groups();
+    request_missing_dock_icons(ctx.state, &ctx.workers.bg_tx);
+
+    let mon_descs: Vec<MonitorDescriptor> =
+        ctx.monitors.iter().map(|m| m.descriptor.clone()).collect();
+    let in_grace = work_area_grace_until.is_some_and(|u| now < u)
+        || display_wake_settle_until.is_some_and(|u| now < u);
+    let (fs_mons, ov_mons) = analyze_fullscreen_and_dodge_with_grace(
+        &mon_descs,
+        &own,
+        ctx.state.shell.prefs.effective_dock_edge(),
+        in_grace,
+    );
+    ctx.state.widgets.canvas.set_occluded(!fs_mons.is_empty());
+    ctx.state.shell.fullscreen_monitors = fs_mons;
+    ctx.state.shell.overlapped_monitors = ov_mons;
+    let fs_out = ctx.surfaces.sync_fullscreen_visibility(ctx.state, false);
+    apply_fullscreen_sync_outcome(ctx.state, fs_out);
+
+    if *deferred_appbar_resync_after_fs
+        && ctx.state.shell.fullscreen_monitors.is_empty()
+        && ctx.state.shell.effective_native_taskbar_hidden()
+    {
+        *deferred_appbar_resync_after_fs = false;
+        if sync_taskbar_and_appbar(ctx.appbar, ctx.state, false, true, false, ctx.stores.logger) {
+            *work_area_grace_until = Some(now + WORK_AREA_GRACE);
+        }
+    }
+}
+
+/// Applies deferred Taskbar/AppBar sync and updates Crown/Dock/Desktop bounds while skipping
+/// synthetic `PRIMARY_FALLBACK` monitor coordinates and debouncing dock recreation at `1500 ms`.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_deferred_taskbar_and_bounds_sync(
+    ctx: &mut LoopContext<'_>,
+    now: Instant,
+    now_ms: u64,
+    peek_tray_until_ms: u64,
+    needs_taskbar_sync: bool,
+    force_appbar_reapply: bool,
+    mut needs_bounds_sync: bool,
+    needs_widgets_sync: &mut bool,
+    pending_reapply_autohide: &mut bool,
+    pending_dock_recreate_at: &mut Option<Instant>,
+    work_area_grace_until: &mut Option<Instant>,
+) {
+    if needs_taskbar_sync && !is_tray_probe_active() {
+        let peek_active = peek_tray_until_ms > now_ms;
+        let reapply = std::mem::take(pending_reapply_autohide);
+        if sync_taskbar_and_appbar(
+            ctx.appbar,
+            ctx.state,
+            peek_active,
+            force_appbar_reapply,
+            reapply,
+            ctx.stores.logger,
+        ) {
+            *work_area_grace_until = Some(now + WORK_AREA_GRACE);
+        }
+        *ctx.monitors = enumerate_monitors();
+        ctx.state.shell.monitors = ctx.monitors.iter().map(|m| m.descriptor.clone()).collect();
+        needs_bounds_sync = true;
+    }
+    if pending_dock_recreate_at.is_some_and(|due| now >= due) {
+        needs_bounds_sync = true;
+    }
+    if !needs_bounds_sync || ctx.monitors.is_empty() {
+        return;
+    }
+
+    let is_synthetic_fallback =
+        ctx.monitors.len() == 1 && !is_real_valid_monitor(&ctx.monitors[0].descriptor);
+    if is_synthetic_fallback {
+        return;
+    }
+
+    let p_mon = &ctx.monitors[0];
+    ctx.surfaces.crown.monitor_id = p_mon.descriptor.device_id.clone();
+    let crown_b = compute_crown_bounds_tight(
+        p_mon,
+        ctx.surfaces.crown.expanded_bounds_active,
+        ctx.surfaces.crown.maximized_bounds_active,
+    );
+    let _ = ctx.surfaces.crown.window.apply_bounds_and_dpi(
+        &ctx.surfaces.gpu,
+        crown_b,
+        p_mon.descriptor.scale_factor() as f32,
+    );
+    ctx.surfaces.crown.state.on_bounds_changed(now_ms);
+
+    let edge = ctx.state.shell.prefs.effective_dock_edge();
+    let tb_hidden = effective_tb_hidden(ctx.appbar, ctx.state);
+    if update_dock_recreate_deadline(
+        pending_dock_recreate_at,
+        ctx.surfaces.docks.len(),
+        ctx.monitors.len(),
+        now,
+        DOCK_RECREATE_DEBOUNCE,
+    ) {
+        ctx.surfaces
+            .recreate_docks(ctx.monitors, ctx.state, tb_hidden, false);
+    } else if ctx.surfaces.docks.len() == ctx.monitors.len() {
+        for (d, mon) in ctx.surfaces.docks.iter_mut().zip(ctx.monitors.iter()) {
+            d.monitor_id = mon.descriptor.device_id.clone();
+            let db = compute_dock_bounds_tight(
+                mon,
+                edge,
+                tb_hidden,
+                ctx.state.shell.prefs.dock_scale_percent,
+                false,
+            );
+            let _ = d.window.apply_bounds_and_dpi(
+                &ctx.surfaces.gpu,
+                db,
+                mon.descriptor.scale_factor() as f32,
+            );
+        }
+    }
+    let fs_out = ctx.surfaces.sync_fullscreen_visibility(ctx.state, false);
+    apply_fullscreen_sync_outcome(ctx.state, fs_out);
+    *needs_widgets_sync = true;
+    ctx.state.bump_all();
+}
+
+/// Executes 1Hz lightweight maintenance (clock revision, Pomodoro, alert expiry, demand-gated slow polls).
+#[allow(clippy::too_many_arguments)]
+pub fn tick_one_hz_maintenance(
+    ctx: &mut LoopContext<'_>,
+    cur_sec: i64,
+    now: Instant,
+    now_ms: u64,
+    display_awake: bool,
+    last_slow_poll: &mut Instant,
+    update_checked_once: &mut bool,
+) {
+    if ctx.state.shell.prefs.show_clock_seconds || cur_sec % 60 == 0 {
+        ctx.state.bump_dock();
+        ctx.state.bump_widgets();
+    }
+    if ctx.state.shell.gif_recording {
+        ctx.state.shell.gif_elapsed_secs = ctx.state.shell.gif_elapsed_secs.saturating_add(1);
+    }
+    if ctx.state.widgets.tick_pomodoro_second() {
+        ctx.state.bump_all();
+    }
+    if display_awake && cur_sec % 2 == 0 {
+        let _ = ctx.workers.bg_tx.try_send(BgCommand::CheckClipboard);
+    }
+    if display_awake && last_slow_poll.elapsed() >= Duration::from_secs(120) {
+        *last_slow_poll = now;
+        let eff_d = ctx.workers.demand.effective();
+        if eff_d.contains(DataDemand::AI_QUOTA) {
+            let _ = ctx.workers.bg_tx.try_send(BgCommand::RefreshAiQuota(
+                ctx.state.widgets.ai_configs.clone(),
+            ));
+            let _ = ctx
+                .workers
+                .bg_tx
+                .try_send(BgCommand::RefreshLocalAiAndDisks);
+        }
+        if eff_d.contains(DataDemand::MARKET) {
+            let _ = ctx.workers.bg_tx.try_send(BgCommand::RefreshMarket);
+        }
+        if !*update_checked_once && ctx.state.shell.prefs.auto_check_updates_enabled {
+            *update_checked_once = true;
+            let _ = ctx
+                .workers
+                .bg_tx
+                .try_send(BgCommand::CheckUpdates(AURORA_VERSION.into()));
+        }
+        if ctx.state.shell.prefs.auto_day_night_theme {
+            let target = ctx
+                .state
+                .shell
+                .resolve_day_night_theme_for_hour(chrono::Local::now().hour());
+            if target != ctx.state.shell.theme_id {
+                ctx.state.shell.theme_id = target;
+                ctx.surfaces.sync_theme(ctx.state, false);
+                ctx.state.bump_all();
+            }
+        }
+    }
+    if ctx.state.notifications.active_island_toast.is_some()
+        && now_ms >= ctx.state.notifications.island_toast_until_ms
+    {
+        ctx.state.notifications.active_island_toast = None;
+        ctx.state.bump_crown();
+    }
+    if ctx.state.media_audio.active_bt_popin.is_some()
+        && now_ms >= ctx.state.media_audio.bt_popin_until_ms
+    {
+        ctx.state.media_audio.active_bt_popin = None;
+        ctx.state.bump_crown();
+    }
+    let _ = ctx.surfaces.glass_policy.poll_trial_now();
+}

@@ -85,7 +85,9 @@ impl WidgetsLayoutStore {
                 if dw.kind == "weather" && dw.variant == "pill" {
                     dw.variant = "studio".into();
                 }
-                if dw.kind == "clock" && (dw.variant == "classic" || dw.variant == "default" || dw.variant.is_empty()) {
+                if dw.kind == "clock"
+                    && (dw.variant == "classic" || dw.variant == "default" || dw.variant.is_empty())
+                {
                     dw.variant = "editorial-2line".into();
                 }
             }
@@ -265,6 +267,8 @@ pub fn heal_turkish_mojibake(s: &str) -> String {
 }
 
 #[cfg(test)]
+// Test-only assertions may unwrap setup I/O per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
@@ -275,10 +279,25 @@ mod tests {
         let store = WidgetsLayoutStore::new(Some(tmp.clone()));
 
         let initial = store.load();
-        assert_eq!(initial.widgets.len(), 2, "First run should seed 2 starter widgets");
-        assert_eq!(initial.ai_configs.len(), 3, "All 3 AI providers (openai/gemini/claude) present");
-        assert_eq!(initial.dock_widgets.len(), 16, "All 16 Pro bottom Dock micro-widgets seeded");
-        assert_eq!(initial.dock_widgets_schema_ver, CURRENT_DOCK_WIDGETS_SCHEMA_VER);
+        assert_eq!(
+            initial.widgets.len(),
+            2,
+            "First run should seed 2 starter widgets"
+        );
+        assert_eq!(
+            initial.ai_configs.len(),
+            3,
+            "All 3 AI providers (openai/gemini/claude) present"
+        );
+        assert_eq!(
+            initial.dock_widgets.len(),
+            16,
+            "All 16 Pro bottom Dock micro-widgets seeded"
+        );
+        assert_eq!(
+            initial.dock_widgets_schema_ver,
+            CURRENT_DOCK_WIDGETS_SCHEMA_VER
+        );
 
         let mut modified = initial.clone();
         modified.widgets.push(DesktopWidgetInstance {
@@ -336,7 +355,11 @@ mod tests {
         store.save(&doc);
 
         let loaded = store.load();
-        let ai = loaded.dock_widgets.iter().find(|w| w.kind == "ai-quota").unwrap();
+        let ai = loaded
+            .dock_widgets
+            .iter()
+            .find(|w| w.kind == "ai-quota")
+            .unwrap();
         assert!(ai.enabled);
         assert_eq!(ai.zone, "before-apps");
         assert_eq!(ai.slot, "left");
@@ -369,14 +392,30 @@ mod tests {
         let med = doc.dock_widgets.iter().find(|w| w.kind == "media").unwrap();
         assert_eq!(med.variant, "studio-bar");
         assert_eq!(med.style_mode, "clean");
-        let wth = doc.dock_widgets.iter().find(|w| w.kind == "weather").unwrap();
+        let wth = doc
+            .dock_widgets
+            .iter()
+            .find(|w| w.kind == "weather")
+            .unwrap();
         assert_eq!(wth.variant, "studio");
 
         // User changes style back to pill afterwards -> schema_ver == 2 preserves override!
-        doc.dock_widgets.iter_mut().find(|w| w.kind == "media").unwrap().style_mode = "pill".into();
+        doc.dock_widgets
+            .iter_mut()
+            .find(|w| w.kind == "media")
+            .unwrap()
+            .style_mode = "pill".into();
         store.save(&doc);
         let reloaded = store.load();
-        assert_eq!(reloaded.dock_widgets.iter().find(|w| w.kind == "media").unwrap().style_mode, "pill");
+        assert_eq!(
+            reloaded
+                .dock_widgets
+                .iter()
+                .find(|w| w.kind == "media")
+                .unwrap()
+                .style_mode,
+            "pill"
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -404,19 +443,43 @@ mod tests {
 
         // Bordered legacy pills cleaned & crowded extras trimmed for 1280px+ displays
         for w in &doc.dock_widgets {
-            assert_eq!(w.style_mode, "clean", "{} should be polished to clean", w.kind);
+            assert_eq!(
+                w.style_mode, "clean",
+                "{} should be polished to clean",
+                w.kind
+            );
         }
-        assert_eq!(doc.dock_widgets.iter().find(|w| w.kind == "clock").unwrap().variant, "editorial-2line");
-        let enabled_kinds: Vec<&str> = doc.dock_widgets.iter().filter(|w| w.enabled).map(|w| w.kind.as_str()).collect();
+        assert_eq!(
+            doc.dock_widgets
+                .iter()
+                .find(|w| w.kind == "clock")
+                .unwrap()
+                .variant,
+            "editorial-2line"
+        );
+        let enabled_kinds: Vec<&str> = doc
+            .dock_widgets
+            .iter()
+            .filter(|w| w.enabled)
+            .map(|w| w.kind.as_str())
+            .collect();
         assert_eq!(enabled_kinds, vec!["media", "weather", "clock"]);
 
         // Re-enabling quick-tools with custom style after schema v2 is preserved across reloads
-        let qt = doc.dock_widgets.iter_mut().find(|w| w.kind == "quick-tools").unwrap();
+        let qt = doc
+            .dock_widgets
+            .iter_mut()
+            .find(|w| w.kind == "quick-tools")
+            .unwrap();
         qt.enabled = true;
         qt.style_mode = "tinted".into();
         store.save(&doc);
         let reloaded = store.load();
-        let qt2 = reloaded.dock_widgets.iter().find(|w| w.kind == "quick-tools").unwrap();
+        let qt2 = reloaded
+            .dock_widgets
+            .iter()
+            .find(|w| w.kind == "quick-tools")
+            .unwrap();
         assert!(qt2.enabled);
         assert_eq!(qt2.style_mode, "tinted");
 
@@ -448,7 +511,11 @@ mod tests {
 
         // 2. Corrupt JSON in ShellPreferencesStore
         let prefs_path = dir.join("shell_settings.json");
-        for bogus in ["{bad", "null", r#"{"dockScalePercent":"nan","dockEdge":999}"#] {
+        for bogus in [
+            "{bad",
+            "null",
+            r#"{"dockScalePercent":"nan","dockEdge":999}"#,
+        ] {
             let _ = std::fs::write(&prefs_path, bogus);
             let prefs = ShellPreferencesStore::new(Some(prefs_path.clone())).load();
             assert_eq!(prefs.effective_dock_edge(), "Bottom");
@@ -482,8 +549,14 @@ mod tests {
             heal_turkish_mojibake("Ä°stanbul Ã‡aÄŸrÄ± ÅŸafak Ã¶zÃ¼r gÃ¼nÃ¼"),
             "İstanbul Çağrı şafak özür günü"
         );
-        assert_eq!(heal_turkish_mojibake("Yeni Yıl 2027 🎉"), "Yeni Yıl 2027 🎉");
-        assert_eq!(heal_turkish_mojibake("Lansman & Kontrol"), "Lansman & Kontrol");
+        assert_eq!(
+            heal_turkish_mojibake("Yeni Yıl 2027 🎉"),
+            "Yeni Yıl 2027 🎉"
+        );
+        assert_eq!(
+            heal_turkish_mojibake("Lansman & Kontrol"),
+            "Lansman & Kontrol"
+        );
 
         let pid = std::process::id();
         let tmp = std::env::temp_dir().join(format!("aurora_mojibake_{pid}"));
@@ -550,9 +623,15 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().to_string())
             .filter(|n| n.contains(".corrupt.") && n.ends_with(".bak"))
             .collect();
-        assert!(baks.iter().any(|n| n.starts_with("shell_settings.json.corrupt.")));
-        assert!(baks.iter().any(|n| n.starts_with("widgets_layout.json.corrupt.")));
-        assert!(baks.iter().any(|n| n.starts_with("agenda_notes.json.corrupt.")));
+        assert!(baks
+            .iter()
+            .any(|n| n.starts_with("shell_settings.json.corrupt.")));
+        assert!(baks
+            .iter()
+            .any(|n| n.starts_with("widgets_layout.json.corrupt.")));
+        assert!(baks
+            .iter()
+            .any(|n| n.starts_with("agenda_notes.json.corrupt.")));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -582,7 +661,10 @@ mod tests {
         assert_eq!(doc.widgets[0].kind, "media");
         assert_eq!(doc.widgets[0].variant, "studio-strip");
         assert_eq!(doc.widgets[1].kind, "countdown");
-        assert_eq!(doc.widgets[1].countdown_title.as_deref(), Some("Lansman Günü"));
+        assert_eq!(
+            doc.widgets[1].countdown_title.as_deref(),
+            Some("Lansman Günü")
+        );
         assert_eq!(doc.widgets[1].countdown_date.as_deref(), Some("2027-06-01"));
         assert_eq!(doc.widgets[2].kind, "focus-rings");
         assert_eq!(doc.widgets[2].variant, "compact");

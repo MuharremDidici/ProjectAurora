@@ -1,3 +1,8 @@
+#![forbid(unsafe_code)]
+// AGENTS.md §2.1 exempts `#[cfg(test)]` code from unwrap/expect/panic lints;
+// production code remains strictly denied via `[workspace.lints]`.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+
 pub mod calc;
 pub mod models;
 pub mod spring;

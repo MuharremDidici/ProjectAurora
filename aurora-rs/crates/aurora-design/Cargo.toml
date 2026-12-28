@@ -1,0 +1,13 @@
+[package]
+name = "aurora-design"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aurora-core.workspace = true
+serde.workspace = true

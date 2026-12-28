@@ -4,12 +4,13 @@ use std::path::{Path, PathBuf};
 
 use aurora_core::InstalledAppEntry;
 use base64::Engine;
-use windows::core::{Interface, HSTRING, PCWSTR};
+use windows::core::{Interface, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HGLOBAL, SIZE};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP,
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP,
+    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HBITMAP, HDC,
 };
+use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
     CLSCTX_INPROC_SERVER, CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
@@ -17,34 +18,67 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData};
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW,
     RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE,
     REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-    KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_LWIN, VK_RIGHT, VK_TAB,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+    VIRTUAL_KEY, VK_CONTROL, VK_LEFT, VK_LWIN, VK_RIGHT, VK_TAB,
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    ApplicationActivationManager, FileOpenDialog, FileSaveDialog, IApplicationActivationManager,
-    IEnumShellItems, IFileOpenDialog, IFileSaveDialog, ILCreateFromPathW, ILFree, IShellItem,
-    IShellItemImageFactory, SHCreateItemFromParsingName, SHGetKnownFolderItem,
-    SHOpenFolderAndSelectItems, ShellExecuteW, AO_NONE, BHID_EnumItems, FOLDERID_AppsFolder,
-    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, KF_FLAG_DEFAULT,
-    SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK,
-    SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT,
+    ApplicationActivationManager, BHID_EnumItems, FOLDERID_AppsFolder, FileOpenDialog,
+    FileSaveDialog, IApplicationActivationManager, IEnumShellItems, IFileOpenDialog,
+    IFileSaveDialog, ILCreateFromPathW, ILFree, IShellItem, IShellItemImageFactory,
+    SHCreateItemFromParsingName, SHGetFileInfoW, SHGetKnownFolderItem, SHOpenFolderAndSelectItems,
+    ShellExecuteW, AO_NONE, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS,
+    KF_FLAG_DEFAULT, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SIGDN_FILESYSPATH,
+    SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+    SIIGBF_RESIZETOFIT,
 };
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{
+    DestroyIcon, GetIconInfo, HICON, ICONINFO, SW_SHOWNORMAL,
+};
 
 use crate::productivity::{format_size, open_clipboard_retry};
 use crate::windows_catalog::extract_icon_bgra;
+
+/// Raw premultiplied-alpha BGRA pixel buffer for direct GPU upload into `aurora-render::IconAtlas`
+/// (`DXGI_FORMAT_B8G8R8A8_UNORM`, `D2D1_ALPHA_MODE_PREMULTIPLIED`) with zero PNG/base64 overhead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BgraIcon {
+    pub width: u32,
+    pub height: u32,
+    /// Top-down premultiplied BGRA pixels (`width * height * 4` bytes; `b, g, r <= a`).
+    pub pixels: Vec<u8>,
+}
+
+impl BgraIcon {
+    #[inline]
+    pub fn byte_len(&self) -> usize {
+        self.pixels.len()
+    }
+
+    #[inline]
+    pub fn is_valid(&self) -> bool {
+        self.width > 0
+            && self.height > 0
+            && (self.width as usize)
+                .checked_mul(self.height as usize)
+                .and_then(|px| px.checked_mul(4))
+                == Some(self.pixels.len())
+    }
+}
 
 struct ComGuard(bool);
 
 impl ComGuard {
     unsafe fn init_sta() -> Self {
-        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // SAFETY: Initializes an STA COM apartment on the calling thread; `hr.is_ok()` covers
+        // both `S_OK` and `S_FALSE` (both require balanced `CoUninitialize`), while `RPC_E_CHANGED_MODE`
+        // returns `Err` and must not uninitialize.
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         Self(hr.is_ok())
     }
 }
@@ -52,7 +86,137 @@ impl ComGuard {
 impl Drop for ComGuard {
     fn drop(&mut self) {
         if self.0 {
+            // SAFETY: Balanced with the successful `CoInitializeEx` call on this thread.
             unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// Deterministic RAII guard for owned GDI `HBITMAP` handles.
+struct OwnedHbitmap(HBITMAP);
+
+impl OwnedHbitmap {
+    #[inline]
+    fn new(hbm: HBITMAP) -> Option<Self> {
+        if hbm.0.is_null() {
+            None
+        } else {
+            Some(Self(hbm))
+        }
+    }
+
+    #[inline]
+    fn raw(&self) -> HBITMAP {
+        self.0
+    }
+}
+
+impl Drop for OwnedHbitmap {
+    fn drop(&mut self) {
+        if !self.0 .0.is_null() {
+            // SAFETY: `self.0` is an owned GDI bitmap handle not currently selected into any DC.
+            unsafe {
+                let _ = DeleteObject(self.0);
+            }
+        }
+    }
+}
+
+/// Deterministic RAII guard for owned memory `HDC` handles created via `CreateCompatibleDC`.
+struct OwnedHdc(HDC);
+
+impl OwnedHdc {
+    #[inline]
+    fn new_memory_dc() -> Option<Self> {
+        // SAFETY: `CreateCompatibleDC(None)` allocates a screen-compatible memory DC owned by caller.
+        let hdc = unsafe { CreateCompatibleDC(None) };
+        if hdc.0.is_null() {
+            None
+        } else {
+            Some(Self(hdc))
+        }
+    }
+
+    #[inline]
+    fn raw(&self) -> HDC {
+        self.0
+    }
+}
+
+impl Drop for OwnedHdc {
+    fn drop(&mut self) {
+        if !self.0 .0.is_null() {
+            // SAFETY: `self.0` was created via `CreateCompatibleDC` and is exclusively owned.
+            unsafe {
+                let _ = DeleteDC(self.0);
+            }
+        }
+    }
+}
+
+/// Deterministic RAII guard for owned Win32 `HICON` handles returned by `SHGetFileInfoW`.
+struct OwnedHicon(HICON);
+
+impl OwnedHicon {
+    #[inline]
+    fn new(hicon: HICON) -> Option<Self> {
+        if hicon.0.is_null() {
+            None
+        } else {
+            Some(Self(hicon))
+        }
+    }
+
+    #[inline]
+    fn raw(&self) -> HICON {
+        self.0
+    }
+}
+
+impl Drop for OwnedHicon {
+    fn drop(&mut self) {
+        if !self.0 .0.is_null() {
+            // SAFETY: `self.0` is an owned icon handle created by `SHGetFileInfoW`.
+            unsafe {
+                let _ = DestroyIcon(self.0);
+            }
+        }
+    }
+}
+
+/// Deterministic RAII guard for owned Win32 registry `HKEY` handles.
+struct OwnedHkey(HKEY);
+
+impl OwnedHkey {
+    fn open_read(root: HKEY, subkey: &str) -> Option<Self> {
+        let wide = HSTRING::from(subkey);
+        Self::open_read_wide(root, PCWSTR(wide.as_ptr()))
+    }
+
+    fn open_read_wide(root: HKEY, subkey: PCWSTR) -> Option<Self> {
+        let mut hk = HKEY::default();
+        // SAFETY: `subkey` is a valid NUL-terminated UTF-16 string; returned `hk` is closed on Drop.
+        if unsafe { RegOpenKeyExW(root, subkey, 0, KEY_READ, &mut hk) }.is_ok() && !hk.is_invalid()
+        {
+            Some(Self(hk))
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn raw(&self) -> HKEY {
+        self.0
+    }
+}
+
+impl Drop for OwnedHkey {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: `self.0` is an owned `HKEY` opened via `RegOpenKeyExW`.
+            unsafe {
+                let _ = RegCloseKey(self.0);
+            }
         }
     }
 }
@@ -78,97 +242,416 @@ const NOISE_KEYWORDS: &[&str] = &[
     "application verifier",
 ];
 
-const PRIORITY_KEYWORDS: &[&str] = &[
-    "Dosya Gezgini",
-    "Brave",
-    "Chrome",
-    "Opera",
-    "Firefox",
-    "Edge",
-    "ChatGPT",
-    "Claude",
-    "Visual Studio",
-    "Code",
-    "Antigravity",
-    "Android Studio",
-    "Cursor",
-    "Discord",
-    "Spotify",
-    "Steam",
-    "Teams",
-    "WhatsApp",
-    "Telegram",
-    "Ayarlar",
-    "Görev Yöneticisi",
-    "Ekran Alıntısı",
-    "Hesap Makinesi",
-    "Not Defteri",
-    "PowerShell",
-    "Terminal",
-    "Fotoğraflar",
-    "Microsoft Store",
-    "Word",
-    "Excel",
-    "PowerPoint",
-    "Paint",
+const PRIORITY_KEYWORDS_LOWER: &[&str] = &[
+    "dosya gezgini",
+    "brave",
+    "chrome",
+    "opera",
+    "firefox",
+    "edge",
+    "chatgpt",
+    "claude",
+    "visual studio",
+    "code",
+    "antigravity",
+    "android studio",
+    "cursor",
+    "discord",
+    "spotify",
+    "steam",
+    "teams",
+    "whatsapp",
+    "telegram",
+    "ayarlar",
+    "görev yöneticisi",
+    "ekran alıntısı",
+    "hesap makinesi",
+    "not defteri",
+    "powershell",
+    "terminal",
+    "fotoğraflar",
+    "microsoft store",
+    "word",
+    "excel",
+    "powerpoint",
+    "paint",
 ];
 
 const BUILTIN_SETTINGS_AND_TOOLS: &[(&str, &str, &str, &str, &str)] = &[
-    ("Dosya Gezgini", "explorer.exe", "Sistem", "file explorer klasor dosyalar bilgisayarim this pc", "app"),
-    ("Windows Ayarları", "ms-settings:", "Ayarlar", "settings sistem ayarlar denetim", "setting"),
-    ("Görev Yöneticisi", "taskmgr.exe", "Sistem", "task manager performans cpu ram islemler", "tool"),
-    ("Ekran Alıntısı Al", "ms-screenclip:", "Araçlar", "snipping tool screenshot ekran goruntusu kirp", "tool"),
-    ("Hesap Makinesi", "calc.exe", "Araçlar", "calculator hesapla matematik", "app"),
-    ("Not Defteri", "notepad.exe", "Araçlar", "notepad metin not text", "app"),
+    (
+        "Dosya Gezgini",
+        "explorer.exe",
+        "Sistem",
+        "file explorer klasor dosyalar bilgisayarim this pc",
+        "app",
+    ),
+    (
+        "Windows Ayarları",
+        "ms-settings:",
+        "Ayarlar",
+        "settings sistem ayarlar denetim",
+        "setting",
+    ),
+    (
+        "Görev Yöneticisi",
+        "taskmgr.exe",
+        "Sistem",
+        "task manager performans cpu ram islemler",
+        "tool",
+    ),
+    (
+        "Ekran Alıntısı Al",
+        "ms-screenclip:",
+        "Araçlar",
+        "snipping tool screenshot ekran goruntusu kirp",
+        "tool",
+    ),
+    (
+        "Hesap Makinesi",
+        "calc.exe",
+        "Araçlar",
+        "calculator hesapla matematik",
+        "app",
+    ),
+    (
+        "Not Defteri",
+        "notepad.exe",
+        "Araçlar",
+        "notepad metin not text",
+        "app",
+    ),
     ("Paint", "mspaint.exe", "Araçlar", "resim cizim boya", "app"),
-    ("Denetim Masası", "control.exe", "Sistem", "control panel klasik ayarlar", "tool"),
-    ("Komut İstemi (CMD)", "cmd.exe", "Geliştirme", "command prompt terminal konsol", "tool"),
-    ("PowerShell", "powershell.exe", "Geliştirme", "terminal ps komut kabuk", "tool"),
-    ("Windows Terminal", "wt.exe", "Geliştirme", "terminal powershell cmd wt", "app"),
-    ("Ekran & Çözünürlük Ayarları", "ms-settings:display", "Ayarlar", "monitor parlaklik cozunurluk olcek gece isigi hdr hz", "setting"),
-    ("Ses & Mikrofon Ayarları", "ms-settings:sound", "Ayarlar", "audio hoparlor kulaklik mikrofon volume ses", "setting"),
-    ("Wi-Fi & Kablosuz Ağ", "ms-settings:network-wifi", "Ayarlar", "internet wifi kablosuz ag baglanti", "setting"),
-    ("Ağ ve İnternet Ayarları", "ms-settings:network-status", "Ayarlar", "ethernet lan dns ip network", "setting"),
-    ("Bluetooth ve Cihazlar", "ms-settings:bluetooth", "Ayarlar", "kulaklik fare klavye eslestir bluetooth", "setting"),
-    ("Yüklü Uygulamalar & Kaldır", "ms-settings:appsfeatures", "Ayarlar", "program kaldir apps features uninstall", "setting"),
-    ("Başlangıç Uygulamaları", "ms-settings:startupapps", "Ayarlar", "startup acilis otomatik baslat", "setting"),
-    ("Depolama & Disk Alanı", "ms-settings:storagesense", "Ayarlar", "storage disk temizle alan ssd", "setting"),
-    ("Güç, Uyku ve Pil", "ms-settings:powersleep", "Ayarlar", "battery power uyku ekran suresi enerji", "setting"),
-    ("Windows Update (Güncelleme)", "ms-settings:windowsupdate", "Ayarlar", "guncelleme update yama", "setting"),
-    ("Kişiselleştirme & Duvar Kağıdı", "ms-settings:personalization", "Ayarlar", "wallpaper arka plan tema personalization", "setting"),
-    ("Renkler & Koyu/Açık Mod", "ms-settings:colors", "Ayarlar", "dark light tema renk accent", "setting"),
-    ("Saat, Tarih ve Dil", "ms-settings:dateandtime", "Ayarlar", "clock time saat tarih bolge klavye dil", "setting"),
-    ("Fare & Dokunmatik Yüzey", "ms-settings:mousetouchpad", "Ayarlar", "mouse imlec hiz touchpad", "setting"),
-    ("Gizlilik ve Güvenlik", "ms-settings:privacy", "Ayarlar", "privacy kamera mikrofon konum izin", "setting"),
-    ("Windows Güvenliği (Defender)", "windowsdefender:", "Ayarlar", "antivirus virus guvenlik duvari firewall", "setting"),
-    ("Sistem Hakkında (Özellikler)", "ms-settings:about", "Ayarlar", "about bilgisayar adi ram islemci sistem ozellikleri", "setting"),
-    ("Bildirim Ayarları", "ms-settings:notifications", "Ayarlar", "notifications odak rahatsiz etme", "setting"),
-    ("VPN Ayarları", "ms-settings:network-vpn", "Ayarlar", "vpn baglanti ozel ag", "setting"),
-    ("Proxy Ayarları", "ms-settings:network-proxy", "Ayarlar", "proxy vekil sunucu", "setting"),
-    ("Oyun Modu", "ms-settings:gaming-gamemode", "Ayarlar", "game mode oyun performans", "setting"),
-    ("Geliştirici Ayarları", "ms-settings:developers", "Ayarlar", "developer mode gelistirici sudo", "setting"),
-    ("Varsayılan Uygulamalar", "ms-settings:defaultapps", "Ayarlar", "default browser varsayilan tarayici", "setting"),
-    ("Yazıcılar ve Tarayıcılar", "ms-settings:printers", "Ayarlar", "printer yazici tarayici", "setting"),
-    ("Hesaplar ve Oturum", "ms-settings:yourinfo", "Ayarlar", "account hesap parola pin", "setting"),
-    ("Cihaz Yöneticisi", "devmgmt.msc", "Sistem", "device manager surucu driver donanim", "tool"),
-    ("Hizmetler (Services)", "services.msc", "Sistem", "services servisler arka plan", "tool"),
-    ("Disk Yönetimi", "diskmgmt.msc", "Sistem", "disk management bolum partition surucu", "tool"),
-    ("Kayıt Defteri (Regedit)", "regedit.exe", "Sistem", "registry editor kayit defteri", "tool"),
-    ("Sistem Bilgisi (msinfo32)", "msinfo32.exe", "Sistem", "system information bios anakart donanim", "tool"),
-    ("DirectX Tanılama (dxdiag)", "dxdiag.exe", "Sistem", "gpu ekran karti directx", "tool"),
-    ("Program Ekle veya Kaldır", "appwiz.cpl", "Sistem", "klasik program kaldir", "tool"),
-    ("Ağ Bağlantıları (ncpa.cpl)", "ncpa.cpl", "Sistem", "adapter ethernet wifi dns", "tool"),
-    ("Uzak Masaüstü (RDP)", "mstsc.exe", "Araçlar", "remote desktop uzak baglanti rdp", "tool"),
-    ("Kaynak İzleyici", "resmon.exe", "Sistem", "resource monitor cpu disk ag izle", "tool"),
-    ("Windows Sürümü (winver)", "winver.exe", "Sistem", "build version surum", "tool"),
-    ("Ortam Değişkenleri", "rundll32.exe|sysdm.cpl,EditEnvironmentVariables", "Geliştirme", "path environment variables env", "tool"),
+    (
+        "Denetim Masası",
+        "control.exe",
+        "Sistem",
+        "control panel klasik ayarlar",
+        "tool",
+    ),
+    (
+        "Komut İstemi (CMD)",
+        "cmd.exe",
+        "Geliştirme",
+        "command prompt terminal konsol",
+        "tool",
+    ),
+    (
+        "PowerShell",
+        "powershell.exe",
+        "Geliştirme",
+        "terminal ps komut kabuk",
+        "tool",
+    ),
+    (
+        "Windows Terminal",
+        "wt.exe",
+        "Geliştirme",
+        "terminal powershell cmd wt",
+        "app",
+    ),
+    (
+        "Ekran & Çözünürlük Ayarları",
+        "ms-settings:display",
+        "Ayarlar",
+        "monitor parlaklik cozunurluk olcek gece isigi hdr hz",
+        "setting",
+    ),
+    (
+        "Ses & Mikrofon Ayarları",
+        "ms-settings:sound",
+        "Ayarlar",
+        "audio hoparlor kulaklik mikrofon volume ses",
+        "setting",
+    ),
+    (
+        "Wi-Fi & Kablosuz Ağ",
+        "ms-settings:network-wifi",
+        "Ayarlar",
+        "internet wifi kablosuz ag baglanti",
+        "setting",
+    ),
+    (
+        "Ağ ve İnternet Ayarları",
+        "ms-settings:network-status",
+        "Ayarlar",
+        "ethernet lan dns ip network",
+        "setting",
+    ),
+    (
+        "Bluetooth ve Cihazlar",
+        "ms-settings:bluetooth",
+        "Ayarlar",
+        "kulaklik fare klavye eslestir bluetooth",
+        "setting",
+    ),
+    (
+        "Yüklü Uygulamalar & Kaldır",
+        "ms-settings:appsfeatures",
+        "Ayarlar",
+        "program kaldir apps features uninstall",
+        "setting",
+    ),
+    (
+        "Başlangıç Uygulamaları",
+        "ms-settings:startupapps",
+        "Ayarlar",
+        "startup acilis otomatik baslat",
+        "setting",
+    ),
+    (
+        "Depolama & Disk Alanı",
+        "ms-settings:storagesense",
+        "Ayarlar",
+        "storage disk temizle alan ssd",
+        "setting",
+    ),
+    (
+        "Güç, Uyku ve Pil",
+        "ms-settings:powersleep",
+        "Ayarlar",
+        "battery power uyku ekran suresi enerji",
+        "setting",
+    ),
+    (
+        "Windows Update (Güncelleme)",
+        "ms-settings:windowsupdate",
+        "Ayarlar",
+        "guncelleme update yama",
+        "setting",
+    ),
+    (
+        "Kişiselleştirme & Duvar Kağıdı",
+        "ms-settings:personalization",
+        "Ayarlar",
+        "wallpaper arka plan tema personalization",
+        "setting",
+    ),
+    (
+        "Renkler & Koyu/Açık Mod",
+        "ms-settings:colors",
+        "Ayarlar",
+        "dark light tema renk accent",
+        "setting",
+    ),
+    (
+        "Saat, Tarih ve Dil",
+        "ms-settings:dateandtime",
+        "Ayarlar",
+        "clock time saat tarih bolge klavye dil",
+        "setting",
+    ),
+    (
+        "Fare & Dokunmatik Yüzey",
+        "ms-settings:mousetouchpad",
+        "Ayarlar",
+        "mouse imlec hiz touchpad",
+        "setting",
+    ),
+    (
+        "Gizlilik ve Güvenlik",
+        "ms-settings:privacy",
+        "Ayarlar",
+        "privacy kamera mikrofon konum izin",
+        "setting",
+    ),
+    (
+        "Windows Güvenliği (Defender)",
+        "windowsdefender:",
+        "Ayarlar",
+        "antivirus virus guvenlik duvari firewall",
+        "setting",
+    ),
+    (
+        "Sistem Hakkında (Özellikler)",
+        "ms-settings:about",
+        "Ayarlar",
+        "about bilgisayar adi ram islemci sistem ozellikleri",
+        "setting",
+    ),
+    (
+        "Bildirim Ayarları",
+        "ms-settings:notifications",
+        "Ayarlar",
+        "notifications odak rahatsiz etme",
+        "setting",
+    ),
+    (
+        "VPN Ayarları",
+        "ms-settings:network-vpn",
+        "Ayarlar",
+        "vpn baglanti ozel ag",
+        "setting",
+    ),
+    (
+        "Proxy Ayarları",
+        "ms-settings:network-proxy",
+        "Ayarlar",
+        "proxy vekil sunucu",
+        "setting",
+    ),
+    (
+        "Oyun Modu",
+        "ms-settings:gaming-gamemode",
+        "Ayarlar",
+        "game mode oyun performans",
+        "setting",
+    ),
+    (
+        "Geliştirici Ayarları",
+        "ms-settings:developers",
+        "Ayarlar",
+        "developer mode gelistirici sudo",
+        "setting",
+    ),
+    (
+        "Varsayılan Uygulamalar",
+        "ms-settings:defaultapps",
+        "Ayarlar",
+        "default browser varsayilan tarayici",
+        "setting",
+    ),
+    (
+        "Yazıcılar ve Tarayıcılar",
+        "ms-settings:printers",
+        "Ayarlar",
+        "printer yazici tarayici",
+        "setting",
+    ),
+    (
+        "Hesaplar ve Oturum",
+        "ms-settings:yourinfo",
+        "Ayarlar",
+        "account hesap parola pin",
+        "setting",
+    ),
+    (
+        "Cihaz Yöneticisi",
+        "devmgmt.msc",
+        "Sistem",
+        "device manager surucu driver donanim",
+        "tool",
+    ),
+    (
+        "Hizmetler (Services)",
+        "services.msc",
+        "Sistem",
+        "services servisler arka plan",
+        "tool",
+    ),
+    (
+        "Disk Yönetimi",
+        "diskmgmt.msc",
+        "Sistem",
+        "disk management bolum partition surucu",
+        "tool",
+    ),
+    (
+        "Kayıt Defteri (Regedit)",
+        "regedit.exe",
+        "Sistem",
+        "registry editor kayit defteri",
+        "tool",
+    ),
+    (
+        "Sistem Bilgisi (msinfo32)",
+        "msinfo32.exe",
+        "Sistem",
+        "system information bios anakart donanim",
+        "tool",
+    ),
+    (
+        "DirectX Tanılama (dxdiag)",
+        "dxdiag.exe",
+        "Sistem",
+        "gpu ekran karti directx",
+        "tool",
+    ),
+    (
+        "Program Ekle veya Kaldır",
+        "appwiz.cpl",
+        "Sistem",
+        "klasik program kaldir",
+        "tool",
+    ),
+    (
+        "Ağ Bağlantıları (ncpa.cpl)",
+        "ncpa.cpl",
+        "Sistem",
+        "adapter ethernet wifi dns",
+        "tool",
+    ),
+    (
+        "Uzak Masaüstü (RDP)",
+        "mstsc.exe",
+        "Araçlar",
+        "remote desktop uzak baglanti rdp",
+        "tool",
+    ),
+    (
+        "Kaynak İzleyici",
+        "resmon.exe",
+        "Sistem",
+        "resource monitor cpu disk ag izle",
+        "tool",
+    ),
+    (
+        "Windows Sürümü (winver)",
+        "winver.exe",
+        "Sistem",
+        "build version surum",
+        "tool",
+    ),
+    (
+        "Ortam Değişkenleri",
+        "rundll32.exe|sysdm.cpl,EditEnvironmentVariables",
+        "Geliştirme",
+        "path environment variables env",
+        "tool",
+    ),
 ];
+
+/// Fast metadata-only Windows 11 installed app catalog (`v9.0 Pure Native` startup path).
+///
+/// Discovers 300+ Win32, MSIX/Store, and curated Windows 11 Settings/Tools entries using pure
+/// Win32 Registry (`AppModel\Repository\Packages`, `Windows.Launch`, `App Paths`) plus Start
+/// Menu & Desktop shortcuts — completely bypassing slow out-of-proc `shell:AppsFolder` COM
+/// MUI activation and performing ZERO eager icon extraction or base64 PNG encoding
+/// (`icon_base64` is always `None`, targeting `< 15 ms`).
+///
+/// Icons are decoded lazily on demand as raw premultiplied BGRA via
+/// [`extract_icon_bgra_premultiplied`].
+pub fn build_fast_installed_app_catalog() -> Vec<InstalledAppEntry> {
+    // Run Win32 Registry MSIX/AppPaths scans and Start Menu/Desktop shortcut scans concurrently
+    // so registry + NTFS metadata latency overlap cleanly.
+    let (msix_apps, mut by_name) = std::thread::scope(|s| {
+        let msix_handle = s.spawn(enumerate_msix_apps_fast_registry);
+        let mut shortcuts: HashMap<String, InstalledAppEntry> = HashMap::with_capacity(512);
+        merge_shortcuts_from_roots(&mut shortcuts, false);
+        merge_app_paths_fast_registry(&mut shortcuts);
+        let msix = msix_handle.join().unwrap_or_default();
+        (msix, shortcuts)
+    });
+
+    for app in msix_apps {
+        let low = app.name.to_ascii_lowercase();
+        if app.name.len() < 2 || NOISE_KEYWORDS.iter().any(|k| low.contains(k)) {
+            continue;
+        }
+        // Prefer MSIX `appsfolder:<AUMID>` launch target over `.lnk` when both exist for same app.
+        by_name.insert(low, app);
+    }
+
+    // 48 curated Windows 11 Settings pages & Admin Power Tools
+    merge_builtin_settings_and_tools(&mut by_name, false);
+
+    sort_installed_app_catalog(by_name)
+}
 
 /// Full Windows 11 Installed Apps catalog via native `shell:AppsFolder` COM (discovers ALL UWP,
 /// MSIX, Store, WhatsApp, Photos, Settings, Terminal, Electron & Win32 apps WITH crisp PNG icons!)
 /// plus Desktop/Start Menu shortcuts and 48 curated Windows 11 Settings & Power Tools.
 pub fn build_full_installed_app_catalog(include_icons: bool) -> Vec<InstalledAppEntry> {
-    let mut by_name: HashMap<String, InstalledAppEntry> = HashMap::new();
+    let mut by_name: HashMap<String, InstalledAppEntry> = HashMap::with_capacity(512);
 
     // 1. Native shell:AppsFolder COM enumeration (UWP + MSIX + Store + Win32)
     for app in enumerate_shell_apps_folder(include_icons) {
@@ -183,11 +666,22 @@ pub fn build_full_installed_app_catalog(include_icons: bool) -> Vec<InstalledApp
     merge_shortcuts_from_roots(&mut by_name, include_icons);
 
     // 3. Merge 48 curated Windows 11 Settings pages & Admin Power Tools
+    merge_builtin_settings_and_tools(&mut by_name, include_icons);
+
+    sort_installed_app_catalog(by_name)
+}
+
+fn merge_builtin_settings_and_tools(
+    by_name: &mut HashMap<String, InstalledAppEntry>,
+    include_icons: bool,
+) {
     let mut seen_settings_icon: Option<String> = None;
     if include_icons {
         seen_settings_icon = by_name
             .values()
-            .find(|a| a.name.eq_ignore_ascii_case("Ayarlar") || a.name.eq_ignore_ascii_case("Settings"))
+            .find(|a| {
+                a.name.eq_ignore_ascii_case("Ayarlar") || a.name.eq_ignore_ascii_case("Settings")
+            })
             .and_then(|a| a.icon_base64.clone());
     }
 
@@ -221,26 +715,470 @@ pub fn build_full_installed_app_catalog(include_icons: bool) -> Vec<InstalledApp
             },
         );
     }
+}
 
+fn sort_installed_app_catalog(
+    by_name: HashMap<String, InstalledAppEntry>,
+) -> Vec<InstalledAppEntry> {
     let mut list: Vec<InstalledAppEntry> = by_name.into_values().collect();
-    list.sort_by(|a, b| {
-        let a_app = a.kind == "app";
-        let b_app = b.kind == "app";
-        let a_pri = PRIORITY_KEYWORDS.iter().any(|p| a.name.to_ascii_lowercase().contains(&p.to_ascii_lowercase()));
-        let b_pri = PRIORITY_KEYWORDS.iter().any(|p| b.name.to_ascii_lowercase().contains(&p.to_ascii_lowercase()));
-        let a_ic = a.icon_base64.is_some();
-        let b_ic = b.icon_base64.is_some();
-        b_app
-            .cmp(&a_app)
-            .then(b_pri.cmp(&a_pri))
-            .then(b_ic.cmp(&a_ic))
-            .then(a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+    list.sort_by_cached_key(|a| {
+        let low = a.name.to_ascii_lowercase();
+        let is_app = a.kind == "app";
+        let is_pri = PRIORITY_KEYWORDS_LOWER.iter().any(|p| low.contains(p));
+        let has_ic = a.icon_base64.is_some();
+        (!is_app, !is_pri, !has_ic, low)
     });
     list
 }
 
+/// Derives `PackageFamilyName` (`<Name>_<PublisherId>`) from an AppX `PackageFullName`
+/// (`<Name>_<Version>_<Arch>_<ResourceId>_<PublisherId>`).
+pub(crate) fn package_full_name_to_family_name(full_name: &str) -> Option<String> {
+    let trimmed = full_name.trim();
+    if trimmed.split('_').count() < 5 {
+        return None;
+    }
+    let name = trimmed.split('_').next()?;
+    let publisher_id = trimmed.rsplit('_').next()?;
+    if name.is_empty() || publisher_id.len() != 13 {
+        return None;
+    }
+    Some(format!("{name}_{publisher_id}"))
+}
+
+fn should_skip_msix_package(full_name: &str) -> bool {
+    let low = full_name.to_ascii_lowercase();
+    low.contains("_neutral_split.")
+        || low.contains(".vclibs.")
+        || low.contains(".ui.xaml.")
+        || low.contains(".net.native.")
+        || low.contains(".winappruntime.")
+        || low.contains(".windowsappruntime.")
+        || low.contains(".services.store.")
+        || low.contains("languageexperiencepack")
+        || low.contains("extension_")
+        || low.contains("codec")
+        || low.contains("directx")
+        || low.starts_with("microsoft.advertising.")
+        || low.starts_with("microsoft.aad.")
+        || low.starts_with("microsoft.accounts")
+        || low.starts_with("microsoft.asynctextservice")
+        || low.starts_with("microsoft.bioenrollment")
+        || low.starts_with("microsoft.creddialoghost")
+        || low.starts_with("microsoft.ecapp")
+        || low.starts_with("microsoft.lockapp")
+        || low.starts_with("microsoft.win32webviewhost")
+        || low.starts_with("microsoft.windows.shellexperiencehost")
+        || low.starts_with("microsoft.windows.startmenuexperiencehost")
+        || low.starts_with("microsoft.windows.search")
+        || low.starts_with("microsoft.windows.oobe")
+        || low.starts_with("microsoft.windows.cloudexperiencehost")
+        || low.starts_with("microsoft.windows.parentalcontrols")
+        || low.starts_with("microsoft.windows.peopleexperiencehost")
+        || low.starts_with("microsoft.windows.pinningconfirmationdialog")
+        || low.starts_with("microsoft.windows.sechealthui")
+        || low.starts_with("microsoft.windows.xgpuejectdialog")
+        || low.starts_with("windows.cbs")
+        || low.starts_with("windows.printdialog")
+}
+
+/// Produces a crisp human-readable app label from a registry `DisplayName`/`ApplicationName`
+/// without invoking slow MUI resource DLL loads (`SHLoadIndirectString`).
+pub(crate) fn humanize_msix_display_name(
+    raw_display: Option<&str>,
+    pkg_full_name: &str,
+) -> Option<String> {
+    if let Some(raw) = raw_display.map(str::trim) {
+        if !raw.is_empty()
+            && !raw.starts_with('@')
+            && !raw.to_ascii_lowercase().starts_with("ms-resource:")
+        {
+            return Some(raw.to_string());
+        }
+    }
+
+    let pkg_name = pkg_full_name.split('_').next().unwrap_or(pkg_full_name);
+    let low = pkg_name.to_ascii_lowercase();
+    let known = match low.as_str() {
+        "microsoft.windowscalculator" => Some("Hesap Makinesi"),
+        "microsoft.windowsterminal" => Some("Windows Terminal"),
+        "microsoft.windowsstore" => Some("Microsoft Store"),
+        "microsoft.windows.photos" => Some("Fotoğraflar"),
+        "microsoft.screensketch" => Some("Ekran Alıntısı Aracı"),
+        "microsoft.windowsnotepad" => Some("Not Defteri"),
+        "microsoft.paint" => Some("Paint"),
+        "microsoft.windowscamera" => Some("Kamera"),
+        "microsoft.windowsalarms" => Some("Saat"),
+        "microsoft.windowssoundrecorder" => Some("Ses Kaydedicisi"),
+        "microsoft.bingweather" => Some("Hava Durumu"),
+        "microsoft.bingnews" => Some("Haberler"),
+        "microsoft.yourphone" => Some("Telefon Bağlantısı"),
+        "microsoft.zunemusic" => Some("Medya Oynatıcı"),
+        "microsoft.zunevideo" => Some("Filmler ve TV"),
+        "microsoft.outlookforwindows" => Some("Outlook"),
+        "microsoft.todos" => Some("Microsoft To Do"),
+        "microsoft.microsoftstickynotes" => Some("Yapışkan Notlar"),
+        "microsoft.gamingapp" => Some("Xbox"),
+        "microsoft.powerautomate" => Some("Power Automate"),
+        "microsoft.copilot" => Some("Copilot"),
+        "microsoft.whiteboard" => Some("Microsoft Whiteboard"),
+        "msteams" => Some("Microsoft Teams"),
+        "clipchamp.clipchamp" => Some("Clipchamp"),
+        "spotifyab.spotifymusic" => Some("Spotify"),
+        _ => None,
+    };
+    if let Some(label) = known {
+        return Some(label.to_string());
+    }
+
+    let tail = pkg_name.rsplit('.').next().unwrap_or(pkg_name).trim();
+    if tail.len() < 2 || tail.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return None;
+    }
+    let cleaned = tail
+        .strip_prefix("Windows")
+        .filter(|rest| rest.len() >= 3)
+        .unwrap_or(tail);
+    let mut spaced = String::with_capacity(cleaned.len() + 4);
+    for (i, ch) in cleaned.chars().enumerate() {
+        if i > 0 && ch.is_uppercase() && spaced.chars().last().is_some_and(|p| p.is_lowercase()) {
+            spaced.push(' ');
+        }
+        spaced.push(ch);
+    }
+    let out = spaced.trim().to_string();
+    (out.len() >= 2).then_some(out)
+}
+
+fn read_reg_sz_value(hk: &OwnedHkey, value_name: &str) -> Option<String> {
+    let w_name = HSTRING::from(value_name);
+    let mut reg_type = REG_VALUE_TYPE::default();
+    let mut buf = [0u16; 320];
+    let mut sz = (buf.len() * 2) as u32;
+    let name_ptr = if value_name.is_empty() {
+        PCWSTR::null()
+    } else {
+        PCWSTR(w_name.as_ptr())
+    };
+    // SAFETY: `hk.raw()` is a valid open `HKEY`; `buf` is stack-allocated with exact byte length `sz`.
+    let rc = unsafe {
+        RegQueryValueExW(
+            hk.raw(),
+            name_ptr,
+            None,
+            Some(&mut reg_type),
+            Some(buf.as_mut_ptr() as *mut u8),
+            Some(&mut sz),
+        )
+    };
+    if rc.is_err() || sz < 2 || (reg_type != REG_SZ && reg_type != REG_EXPAND_SZ) {
+        return None;
+    }
+    let u16_len = (sz as usize / 2).min(buf.len());
+    let end = buf[..u16_len]
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(u16_len);
+    let s = String::from_utf16_lossy(&buf[..end]).trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+fn enumerate_msix_apps_fast_registry() -> Vec<InstalledAppEntry> {
+    let mut results = Vec::with_capacity(128);
+    let mut seen_aumids: HashSet<String> = HashSet::with_capacity(128);
+
+    // Source A: AppModel Repository packages containing `<AppId>\Capabilities` (MSIX/Store apps).
+    if let Some(repo_hk) = OwnedHkey::open_read(
+        HKEY_CURRENT_USER,
+        r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages",
+    ) {
+        let mut idx = 0u32;
+        let mut pkg_buf = [0u16; 260];
+        let mut app_buf = [0u16; 128];
+        let cap_w = HSTRING::from("Capabilities");
+        loop {
+            let mut pkg_len = pkg_buf.len() as u32;
+            // SAFETY: `repo_hk.raw()` is valid; `pkg_buf` has `pkg_len` UTF-16 code units.
+            let rc = unsafe {
+                RegEnumKeyExW(
+                    repo_hk.raw(),
+                    idx,
+                    PWSTR(pkg_buf.as_mut_ptr()),
+                    &mut pkg_len,
+                    None,
+                    PWSTR::null(),
+                    None,
+                    None,
+                )
+            };
+            if rc.is_err() {
+                break;
+            }
+            idx += 1;
+            let pkg_full = String::from_utf16_lossy(&pkg_buf[..pkg_len as usize]);
+            if should_skip_msix_package(&pkg_full) {
+                continue;
+            }
+            let Some(family) = package_full_name_to_family_name(&pkg_full) else {
+                continue;
+            };
+            let Some(pkg_hk) = OwnedHkey::open_read_wide(repo_hk.raw(), PCWSTR(pkg_buf.as_ptr()))
+            else {
+                continue;
+            };
+
+            let mut sub_idx = 0u32;
+            let mut pkg_disp_cached: Option<Option<String>> = None;
+            loop {
+                let mut app_len = app_buf.len() as u32;
+                // SAFETY: `pkg_hk.raw()` is valid; `app_buf` has `app_len` UTF-16 code units.
+                let rc2 = unsafe {
+                    RegEnumKeyExW(
+                        pkg_hk.raw(),
+                        sub_idx,
+                        PWSTR(app_buf.as_mut_ptr()),
+                        &mut app_len,
+                        None,
+                        PWSTR::null(),
+                        None,
+                        None,
+                    )
+                };
+                if rc2.is_err() {
+                    break;
+                }
+                sub_idx += 1;
+                let Some(app_hk) =
+                    OwnedHkey::open_read_wide(pkg_hk.raw(), PCWSTR(app_buf.as_ptr()))
+                else {
+                    continue;
+                };
+                let Some(cap_hk) = OwnedHkey::open_read_wide(app_hk.raw(), PCWSTR(cap_w.as_ptr()))
+                else {
+                    continue;
+                };
+
+                let app_id = String::from_utf16_lossy(&app_buf[..app_len as usize]);
+                let aumid = format!("{family}!{app_id}");
+                if !seen_aumids.insert(aumid.to_ascii_lowercase()) {
+                    continue;
+                }
+
+                let cap_name = read_reg_sz_value(&cap_hk, "ApplicationName");
+                let pkg_disp = pkg_disp_cached
+                    .get_or_insert_with(|| read_reg_sz_value(&pkg_hk, "DisplayName"))
+                    .as_deref();
+                let raw_name = cap_name
+                    .as_deref()
+                    .filter(|s| {
+                        !s.starts_with('@') && !s.to_ascii_lowercase().starts_with("ms-resource:")
+                    })
+                    .or(pkg_disp);
+                let Some(display_name) = humanize_msix_display_name(raw_name, &pkg_full) else {
+                    continue;
+                };
+
+                let category = aurora_core::classify_tidy_category(&display_name)
+                    .label_tr()
+                    .to_string();
+                let keywords = format!(
+                    "{} {}",
+                    display_name.to_ascii_lowercase(),
+                    aumid.to_ascii_lowercase()
+                );
+                results.push(InstalledAppEntry {
+                    id: format!("msix-{}", results.len()),
+                    name: display_name,
+                    launch_path: format!("appsfolder:{aumid}"),
+                    category,
+                    keywords,
+                    kind: "app".into(),
+                    icon_base64: None,
+                });
+            }
+        }
+    }
+
+    // Source B: `Windows.Launch\PackageId` catches Store apps registered without `Capabilities`.
+    if let Some(launch_hk) = OwnedHkey::open_read(
+        HKEY_CURRENT_USER,
+        r"Software\Classes\Extensions\ContractId\Windows.Launch\PackageId",
+    ) {
+        let mut idx = 0u32;
+        let mut pkg_buf = [0u16; 260];
+        let mut cls_buf = [0u16; 128];
+        let ac_w = HSTRING::from("ActivatableClassId");
+        loop {
+            let mut pkg_len = pkg_buf.len() as u32;
+            // SAFETY: `launch_hk.raw()` is valid; `pkg_buf` has `pkg_len` UTF-16 code units.
+            if unsafe {
+                RegEnumKeyExW(
+                    launch_hk.raw(),
+                    idx,
+                    PWSTR(pkg_buf.as_mut_ptr()),
+                    &mut pkg_len,
+                    None,
+                    PWSTR::null(),
+                    None,
+                    None,
+                )
+            }
+            .is_err()
+            {
+                break;
+            }
+            idx += 1;
+            let pkg_full = String::from_utf16_lossy(&pkg_buf[..pkg_len as usize]);
+            if should_skip_msix_package(&pkg_full) {
+                continue;
+            }
+            let Some(family) = package_full_name_to_family_name(&pkg_full) else {
+                continue;
+            };
+            let Some(pkg_hk) = OwnedHkey::open_read_wide(launch_hk.raw(), PCWSTR(pkg_buf.as_ptr()))
+            else {
+                continue;
+            };
+            let Some(ac_hk) = OwnedHkey::open_read_wide(pkg_hk.raw(), PCWSTR(ac_w.as_ptr())) else {
+                continue;
+            };
+
+            let mut c_idx = 0u32;
+            loop {
+                let mut cls_len = cls_buf.len() as u32;
+                // SAFETY: `ac_hk.raw()` is valid; `cls_buf` has `cls_len` UTF-16 code units.
+                if unsafe {
+                    RegEnumKeyExW(
+                        ac_hk.raw(),
+                        c_idx,
+                        PWSTR(cls_buf.as_mut_ptr()),
+                        &mut cls_len,
+                        None,
+                        PWSTR::null(),
+                        None,
+                        None,
+                    )
+                }
+                .is_err()
+                {
+                    break;
+                }
+                c_idx += 1;
+                let app_id = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+                let aumid = format!("{family}!{app_id}");
+                if !seen_aumids.insert(aumid.to_ascii_lowercase()) {
+                    continue;
+                }
+                let disp = OwnedHkey::open_read_wide(ac_hk.raw(), PCWSTR(cls_buf.as_ptr()))
+                    .and_then(|hk| read_reg_sz_value(&hk, "DisplayName"));
+                let Some(display_name) = humanize_msix_display_name(disp.as_deref(), &pkg_full)
+                else {
+                    continue;
+                };
+                let category = aurora_core::classify_tidy_category(&display_name)
+                    .label_tr()
+                    .to_string();
+                let keywords = format!(
+                    "{} {}",
+                    display_name.to_ascii_lowercase(),
+                    aumid.to_ascii_lowercase()
+                );
+                results.push(InstalledAppEntry {
+                    id: format!("msix-{}", results.len()),
+                    name: display_name,
+                    launch_path: format!("appsfolder:{aumid}"),
+                    category,
+                    keywords,
+                    kind: "app".into(),
+                    icon_base64: None,
+                });
+            }
+        }
+    }
+
+    results
+}
+
+fn merge_app_paths_fast_registry(by_name: &mut HashMap<String, InstalledAppEntry>) {
+    const SUBKEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths";
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        let Some(root_hk) = OwnedHkey::open_read(root, SUBKEY) else {
+            continue;
+        };
+        let mut idx = 0u32;
+        let mut name_buf = [0u16; 160];
+        loop {
+            let mut name_len = name_buf.len() as u32;
+            // SAFETY: `root_hk.raw()` is valid; `name_buf` has `name_len` UTF-16 code units.
+            if unsafe {
+                RegEnumKeyExW(
+                    root_hk.raw(),
+                    idx,
+                    PWSTR(name_buf.as_mut_ptr()),
+                    &mut name_len,
+                    None,
+                    PWSTR::null(),
+                    None,
+                    None,
+                )
+            }
+            .is_err()
+            {
+                break;
+            }
+            idx += 1;
+            let key_name = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+            let stem = key_name
+                .trim_end_matches(".exe")
+                .trim_end_matches(".EXE")
+                .trim();
+            let low = stem.to_ascii_lowercase();
+            if stem.len() < 2
+                || by_name.contains_key(&low)
+                || NOISE_KEYWORDS.iter().any(|k| low.contains(k))
+            {
+                continue;
+            }
+            let Some(item_hk) = OwnedHkey::open_read_wide(root_hk.raw(), PCWSTR(name_buf.as_ptr()))
+            else {
+                continue;
+            };
+            let Some(raw_path) = read_reg_sz_value(&item_hk, "") else {
+                continue;
+            };
+            let cleaned = expand_env_vars(raw_path.trim_matches('"'));
+            if cleaned.is_empty() {
+                continue;
+            }
+            let mut ch = stem.chars();
+            let pretty = match ch.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), ch.as_str()),
+                None => continue,
+            };
+            let cat = aurora_core::classify_tidy_category(&pretty)
+                .label_tr()
+                .to_string();
+            let id = format!("apppath-{}", by_name.len());
+            by_name.insert(
+                low.clone(),
+                InstalledAppEntry {
+                    id,
+                    name: pretty,
+                    launch_path: cleaned,
+                    category: cat.clone(),
+                    keywords: format!("{low} {}", cat.to_ascii_lowercase()),
+                    kind: "app".into(),
+                    icon_base64: None,
+                },
+            );
+        }
+    }
+}
+
 fn enumerate_shell_apps_folder(include_icons: bool) -> Vec<InstalledAppEntry> {
-    let mut results = Vec::with_capacity(256);
+    let mut results = Vec::with_capacity(320);
+    // SAFETY: `ComGuard::init_sta()` guarantees STA COM lifetime for `SHGetKnownFolderItem`
+    // and `IEnumShellItems`; every returned `PWSTR` is immediately freed via `CoTaskMemFree`.
     unsafe {
         let _com = ComGuard::init_sta();
         let Ok(folder): windows::core::Result<IShellItem> =
@@ -255,52 +1193,66 @@ fn enumerate_shell_apps_folder(include_icons: bool) -> Vec<InstalledAppEntry> {
         };
 
         let mut idx = 0usize;
+        const BATCH_SIZE: usize = 32;
+        const MAX_APPS_FOLDER_ITEMS: usize = 512;
         loop {
-            let mut batch: [Option<IShellItem>; 1] = [None];
+            let mut batch: [Option<IShellItem>; BATCH_SIZE] = [const { None }; BATCH_SIZE];
             let mut fetched = 0u32;
             if enumerator.Next(&mut batch, Some(&mut fetched)).is_err() || fetched == 0 {
                 break;
             }
-            let Some(item) = batch[0].take() else {
-                break;
-            };
+            let count = (fetched as usize).min(BATCH_SIZE);
+            for slot in &mut batch[..count] {
+                let Some(item) = slot.take() else {
+                    continue;
+                };
 
-            let name = item
-                .GetDisplayName(SIGDN_NORMALDISPLAY)
-                .ok()
-                .and_then(|pw| pwstr_to_string_and_free(pw));
-            let app_id = item
-                .GetDisplayName(SIGDN_PARENTRELATIVEPARSING)
-                .ok()
-                .and_then(|pw| pwstr_to_string_and_free(pw));
+                let name = item
+                    .GetDisplayName(SIGDN_NORMALDISPLAY)
+                    .ok()
+                    .and_then(|pw| pwstr_to_string_and_free(pw));
+                let app_id = item
+                    .GetDisplayName(SIGDN_PARENTRELATIVEPARSING)
+                    .ok()
+                    .and_then(|pw| pwstr_to_string_and_free(pw));
 
-            let (Some(name), Some(app_id)) = (name, app_id) else {
-                continue;
-            };
-            let name = name.trim().to_string();
-            let app_id = app_id.trim().to_string();
-            if name.is_empty() || app_id.is_empty() {
-                continue;
+                let (Some(name), Some(app_id)) = (name, app_id) else {
+                    continue;
+                };
+                let name = name.trim().to_string();
+                let app_id = app_id.trim().to_string();
+                if name.is_empty() || app_id.is_empty() {
+                    continue;
+                }
+
+                let icon_base64 = if include_icons {
+                    extract_shell_item_icon_base64(&item, 32)
+                } else {
+                    None
+                };
+                let category = aurora_core::classify_tidy_category(&name)
+                    .label_tr()
+                    .to_string();
+                let keywords = format!(
+                    "{} {}",
+                    name.to_ascii_lowercase(),
+                    app_id.to_ascii_lowercase()
+                );
+                results.push(InstalledAppEntry {
+                    id: format!("appsfolder-{idx}"),
+                    name,
+                    launch_path: format!("appsfolder:{app_id}"),
+                    category,
+                    keywords,
+                    kind: "app".into(),
+                    icon_base64,
+                });
+                idx += 1;
+                if idx >= MAX_APPS_FOLDER_ITEMS {
+                    return results;
+                }
             }
-
-            let icon_base64 = if include_icons {
-                extract_shell_item_icon_base64(&item, 32)
-            } else {
-                None
-            };
-            let category = aurora_core::classify_tidy_category(&name).label_tr().to_string();
-            let keywords = format!("{} {}", name.to_ascii_lowercase(), app_id.to_ascii_lowercase());
-            results.push(InstalledAppEntry {
-                id: format!("appsfolder-{idx}"),
-                name,
-                launch_path: format!("appsfolder:{app_id}"),
-                category,
-                keywords,
-                kind: "app".into(),
-                icon_base64,
-            });
-            idx += 1;
-            if idx >= 400 {
+            if count < BATCH_SIZE {
                 break;
             }
         }
@@ -308,7 +1260,10 @@ fn enumerate_shell_apps_folder(include_icons: bool) -> Vec<InstalledAppEntry> {
     results
 }
 
-fn merge_shortcuts_from_roots(by_name: &mut HashMap<String, InstalledAppEntry>, include_icons: bool) {
+fn merge_shortcuts_from_roots(
+    by_name: &mut HashMap<String, InstalledAppEntry>,
+    include_icons: bool,
+) {
     let mut roots: Vec<(PathBuf, &str, usize)> = Vec::new();
     if let Some(up) = std::env::var_os("USERPROFILE") {
         roots.push((PathBuf::from(&up).join("Desktop"), "Masaüstü", 0));
@@ -317,10 +1272,18 @@ fn merge_shortcuts_from_roots(by_name: &mut HashMap<String, InstalledAppEntry>, 
         roots.push((PathBuf::from(pub_dir).join("Desktop"), "Masaüstü", 0));
     }
     if let Some(ad) = std::env::var_os("APPDATA") {
-        roots.push((PathBuf::from(ad).join(r"Microsoft\Windows\Start Menu\Programs"), "Uygulama", 3));
+        roots.push((
+            PathBuf::from(ad).join(r"Microsoft\Windows\Start Menu\Programs"),
+            "Uygulama",
+            3,
+        ));
     }
     if let Some(pd) = std::env::var_os("ProgramData") {
-        roots.push((PathBuf::from(pd).join(r"Microsoft\Windows\Start Menu\Programs"), "Uygulama", 3));
+        roots.push((
+            PathBuf::from(pd).join(r"Microsoft\Windows\Start Menu\Programs"),
+            "Uygulama",
+            3,
+        ));
     }
 
     for (root, default_cat, max_depth) in roots {
@@ -336,17 +1299,27 @@ fn scan_shortcut_dir(
     by_name: &mut HashMap<String, InstalledAppEntry>,
     include_icons: bool,
 ) {
-    if depth > max_depth || by_name.len() >= 480 {
+    if depth > max_depth || by_name.len() >= 560 {
         return;
     }
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for entry in rd.flatten() {
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
         let p = entry.path();
-        if p.is_dir() {
+        if is_dir {
             if depth < max_depth {
                 let s = p.to_string_lossy();
                 if !s.contains("Windows Kits") && !s.contains("Maintenance") {
-                    scan_shortcut_dir(&p, default_cat, depth + 1, max_depth, by_name, include_icons);
+                    scan_shortcut_dir(
+                        &p,
+                        default_cat,
+                        depth + 1,
+                        max_depth,
+                        by_name,
+                        include_icons,
+                    );
                 }
             }
             continue;
@@ -355,10 +1328,13 @@ fn scan_shortcut_dir(
         if !ext.eq_ignore_ascii_case("lnk") && !ext.eq_ignore_ascii_case("url") {
             continue;
         }
-        let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else { continue };
+        let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
         let name = stem.trim();
         let low = name.to_ascii_lowercase();
-        if name.len() < 2 || name.starts_with('$') || NOISE_KEYWORDS.iter().any(|k| low.contains(k)) {
+        if name.len() < 2 || name.starts_with('$') || NOISE_KEYWORDS.iter().any(|k| low.contains(k))
+        {
             continue;
         }
         if by_name.contains_key(&low) {
@@ -366,14 +1342,17 @@ fn scan_shortcut_dir(
         }
         let path_str = p.to_string_lossy().to_string();
         let icon_base64 = if include_icons {
-            extract_shell_path_icon_base64(&path_str, 32).or_else(|| extract_icon_png_base64(None, &path_str, None))
+            extract_shell_path_icon_base64(&path_str, 32)
+                .or_else(|| extract_icon_png_base64(None, &path_str, None))
         } else {
             None
         };
         let cat = if default_cat == "Masaüstü" {
             "Masaüstü".to_string()
         } else {
-            aurora_core::classify_tidy_category(name).label_tr().to_string()
+            aurora_core::classify_tidy_category(name)
+                .label_tr()
+                .to_string()
         };
         let id = format!("lnk-{}", by_name.len());
         by_name.insert(
@@ -395,30 +1374,40 @@ pub(crate) unsafe fn pwstr_to_string_and_free(pw: windows::core::PWSTR) -> Optio
     if pw.0.is_null() {
         return None;
     }
-    let s = pw.to_string().ok();
-    CoTaskMemFree(Some(pw.0 as *const _));
-    s
+    // SAFETY: Caller passes a COM task-allocated NUL-terminated UTF-16 `PWSTR`; converted to a
+    // Rust `String` and immediately freed with `CoTaskMemFree`.
+    unsafe {
+        let s = pw.to_string().ok();
+        CoTaskMemFree(Some(pw.0 as *const _));
+        s
+    }
 }
 
 /// Extracts a crisp transparent ARGB PNG (base64) directly from an `IShellItem` via `IShellItemImageFactory`.
 unsafe fn extract_shell_item_icon_base64(item: &IShellItem, size: i32) -> Option<String> {
     let factory: IShellItemImageFactory = item.cast().ok()?;
-    let hbm = factory
-        .GetImage(
-            SIZE { cx: size, cy: size },
-            SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK,
-        )
-        .or_else(|_| factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT))
-        .ok()?;
-    let res = hbitmap_to_png_base64(hbm);
-    let _ = DeleteObject(hbm);
-    res
+    // SAFETY: Caller has initialized COM on this thread (`ComGuard`); the returned `HBITMAP`
+    // is wrapped immediately in `OwnedHbitmap` so `DeleteObject` runs on all paths.
+    let raw_hbm = unsafe {
+        factory
+            .GetImage(
+                SIZE { cx: size, cy: size },
+                SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK,
+            )
+            .or_else(|_| factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT))
+            .ok()?
+    };
+    let hbm = OwnedHbitmap::new(raw_hbm)?;
+    // SAFETY: `hbm.raw()` is a valid owned `HBITMAP` not selected into any DC.
+    unsafe { hbitmap_to_png_base64(hbm.raw()) }
 }
 
 pub fn extract_shell_path_icon_base64(path: &str, size: i32) -> Option<String> {
     if path.trim().is_empty() {
         return None;
     }
+    // SAFETY: STA COM apartment initialized via `ComGuard`; `SHCreateItemFromParsingName`
+    // returns an owned COM `IShellItem` dropped cleanly on scope exit.
     unsafe {
         let _com = ComGuard::init_sta();
         let wide = HSTRING::from(path);
@@ -429,15 +1418,20 @@ pub fn extract_shell_path_icon_base64(path: &str, size: i32) -> Option<String> {
 
 unsafe fn hbitmap_to_png_base64(hbm: HBITMAP) -> Option<String> {
     let mut bm = BITMAP::default();
-    if GetObjectW(hbm, std::mem::size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as *mut _)) == 0 {
+    // SAFETY: `hbm` is a valid `HBITMAP` passed by caller; `&mut bm` has exact `BITMAP` size.
+    if unsafe {
+        GetObjectW(
+            hbm,
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as *mut _),
+        )
+    } == 0
+    {
         return None;
     }
     let w = bm.bmWidth.clamp(1, 512);
     let h = bm.bmHeight.abs().clamp(1, 512);
-    let hdc = CreateCompatibleDC(None);
-    if hdc.0.is_null() {
-        return None;
-    }
+    let hdc = OwnedHdc::new_memory_dc()?;
     let mut bmi = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -452,9 +1446,19 @@ unsafe fn hbitmap_to_png_base64(hbm: HBITMAP) -> Option<String> {
     };
     let byte_len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
     let mut bgra = vec![0u8; byte_len];
-    // MSDN: HBITMAP must NOT be selected into the DC when calling GetDIBits.
-    let lines = GetDIBits(hdc, hbm, 0, h as u32, Some(bgra.as_mut_ptr() as *mut _), &mut bmi, DIB_RGB_COLORS);
-    let _ = DeleteDC(hdc);
+    // SAFETY: MSDN requires `hbm` NOT to be selected into `hdc.raw()` during `GetDIBits`;
+    // `bgra` is sized to exact `w * h * 4` bytes matching `bmiHeader`.
+    let lines = unsafe {
+        GetDIBits(
+            hdc.raw(),
+            hbm,
+            0,
+            h as u32,
+            Some(bgra.as_mut_ptr() as *mut _),
+            &mut bmi,
+            DIB_RGB_COLORS,
+        )
+    };
     if lines <= 0 {
         return None;
     }
@@ -464,7 +1468,11 @@ unsafe fn hbitmap_to_png_base64(hbm: HBITMAP) -> Option<String> {
         let mut visible = 0usize;
         for px in bgra.as_chunks::<4>().0 {
             let a = if !any_alpha {
-                if px[0] != 0 || px[1] != 0 || px[2] != 0 { 255 } else { 0 }
+                if px[0] != 0 || px[1] != 0 || px[2] != 0 {
+                    255
+                } else {
+                    0
+                }
             } else {
                 px[3]
             };
@@ -477,13 +1485,534 @@ unsafe fn hbitmap_to_png_base64(hbm: HBITMAP) -> Option<String> {
             return None;
         }
         let img = image::RgbaImage::from_raw(w as u32, h as u32, rgba)?;
-        let resized = image::DynamicImage::ImageRgba8(img)
-            .resize_exact(128, 128, image::imageops::FilterType::Lanczos3);
+        let resized = image::DynamicImage::ImageRgba8(img).resize_exact(
+            128,
+            128,
+            image::imageops::FilterType::Lanczos3,
+        );
         let mut out = Cursor::new(Vec::with_capacity(2048));
         resized.write_to(&mut out, image::ImageFormat::Png).ok()?;
         return Some(base64::engine::general_purpose::STANDARD.encode(out.into_inner()));
     }
     encode_bgra_to_png_base64(w as u32, h as u32, &bgra, false)
+}
+
+#[inline]
+pub(crate) fn premultiply_channel(c: u8, a: u8) -> u8 {
+    ((u16::from(c) * u16::from(a) + 127) / 255) as u8
+}
+
+/// Converts straight-alpha RGBA bytes (`w * h * 4`) to a premultiplied-alpha [`BgraIcon`],
+/// resizing to `target_size_px` when needed and rejecting completely transparent/blank icons.
+pub(crate) fn rgba_to_premultiplied_bgra_icon(
+    w: u32,
+    h: u32,
+    rgba: &[u8],
+    target_size_px: u32,
+) -> Option<BgraIcon> {
+    let target = target_size_px.clamp(16, 256);
+    let expected = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    if w == 0 || h == 0 || rgba.len() < expected {
+        return None;
+    }
+
+    let resized_rgba: Vec<u8> = if w != target || h != target {
+        let img = image::RgbaImage::from_raw(w, h, rgba[..expected].to_vec())?;
+        image::DynamicImage::ImageRgba8(img)
+            .resize_exact(target, target, image::imageops::FilterType::Lanczos3)
+            .to_rgba8()
+            .into_raw()
+    } else {
+        rgba[..expected].to_vec()
+    };
+
+    let out_len = (target as usize)
+        .checked_mul(target as usize)?
+        .checked_mul(4)?;
+    let mut pixels = Vec::with_capacity(out_len);
+    let mut visible_pixels = 0usize;
+    for px in resized_rgba.as_chunks::<4>().0 {
+        let a = px[3];
+        if a >= 16 {
+            visible_pixels += 1;
+        }
+        pixels.push(premultiply_channel(px[2], a)); // B
+        pixels.push(premultiply_channel(px[1], a)); // G
+        pixels.push(premultiply_channel(px[0], a)); // R
+        pixels.push(a); // A
+    }
+    if visible_pixels < 12 {
+        return None;
+    }
+    Some(BgraIcon {
+        width: target,
+        height: target,
+        pixels,
+    })
+}
+
+/// Converts a 32-bpp straight-alpha BGRA DIB buffer (with optional Win32 AND mask for legacy
+/// zero-alpha icons) into a premultiplied [`BgraIcon`] sized to `target_size_px`.
+pub(crate) fn straight_bgra_to_premultiplied_icon(
+    w: u32,
+    h: u32,
+    bgra: &[u8],
+    mask_bgra: Option<&[u8]>,
+    target_size_px: u32,
+) -> Option<BgraIcon> {
+    let expected = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    if w == 0 || h == 0 || bgra.len() < expected {
+        return None;
+    }
+    let slice = &bgra[..expected];
+    let any_alpha = slice.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
+    let mut rgba = Vec::with_capacity(expected);
+    let mut visible_pixels = 0usize;
+    for (idx, px) in slice.as_chunks::<4>().0.iter().enumerate() {
+        let a = if !any_alpha {
+            let opaque = if let Some(mask) = mask_bgra.filter(|m| m.len() >= (idx + 1) * 4) {
+                // In Win32 AND masks, 0 = opaque pixel and 255 = transparent pixel.
+                mask[idx * 4] == 0
+            } else {
+                px[0] != 0 || px[1] != 0 || px[2] != 0
+            };
+            if opaque {
+                255
+            } else {
+                0
+            }
+        } else {
+            px[3]
+        };
+        if a >= 16 {
+            visible_pixels += 1;
+        }
+        rgba.push(px[2]); // R
+        rgba.push(px[1]); // G
+        rgba.push(px[0]); // B
+        rgba.push(a); // A
+    }
+    if visible_pixels < 12 {
+        return None;
+    }
+    rgba_to_premultiplied_bgra_icon(w, h, &rgba, target_size_px)
+}
+
+/// Resizes an already-premultiplied BGRA icon cleanly to `target_size_px` while strictly
+/// preserving the Direct2D premultiplied invariant (`b, g, r <= a`).
+fn resize_premultiplied_bgra_icon(
+    w: u32,
+    h: u32,
+    premul_bgra: Vec<u8>,
+    target_size_px: u32,
+) -> Option<BgraIcon> {
+    let target = target_size_px.clamp(16, 256);
+    let expected = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    if w == 0 || h == 0 || premul_bgra.len() < expected {
+        return None;
+    }
+    if w == target && h == target && premul_bgra.len() == expected {
+        let mut pixels = premul_bgra;
+        let mut visible = 0usize;
+        for px in pixels.as_chunks_mut::<4>().0 {
+            let a = px[3];
+            px[0] = px[0].min(a);
+            px[1] = px[1].min(a);
+            px[2] = px[2].min(a);
+            if a >= 16 {
+                visible += 1;
+            }
+        }
+        return (visible >= 12).then_some(BgraIcon {
+            width: target,
+            height: target,
+            pixels,
+        });
+    }
+    // Un-premultiply to straight RGBA, high-quality Lanczos3 resize, then re-premultiply.
+    let mut straight_rgba = Vec::with_capacity(expected);
+    for px in premul_bgra[..expected].as_chunks::<4>().0 {
+        let a = px[3];
+        if a > 0 && a < 255 {
+            let inv = 255.0 / f32::from(a);
+            straight_rgba.push((f32::from(px[2]) * inv).min(255.0) as u8);
+            straight_rgba.push((f32::from(px[1]) * inv).min(255.0) as u8);
+            straight_rgba.push((f32::from(px[0]) * inv).min(255.0) as u8);
+            straight_rgba.push(a);
+        } else {
+            straight_rgba.push(px[2]);
+            straight_rgba.push(px[1]);
+            straight_rgba.push(px[0]);
+            straight_rgba.push(a);
+        }
+    }
+    rgba_to_premultiplied_bgra_icon(w, h, &straight_rgba, target)
+}
+
+fn hbitmap_to_bgra_premultiplied(hbm: &OwnedHbitmap, size_px: u32) -> Option<BgraIcon> {
+    let mut bm = BITMAP::default();
+    // SAFETY: `hbm.raw()` is a valid owned `HBITMAP`; `&mut bm` has exact `BITMAP` size.
+    if unsafe {
+        GetObjectW(
+            hbm.raw(),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as *mut _),
+        )
+    } == 0
+    {
+        return None;
+    }
+    let w = bm.bmWidth.clamp(1, 512);
+    let h = bm.bmHeight.saturating_abs().clamp(1, 512);
+    let hdc = OwnedHdc::new_memory_dc()?;
+    let mut bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h, // top-down
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let byte_len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    let mut bgra = vec![0u8; byte_len];
+    // SAFETY: `hbm.raw()` is not selected into `hdc.raw()`; `bgra` has exact `w * h * 4` capacity.
+    let lines = unsafe {
+        GetDIBits(
+            hdc.raw(),
+            hbm.raw(),
+            0,
+            h as u32,
+            Some(bgra.as_mut_ptr() as *mut _),
+            &mut bmi,
+            DIB_RGB_COLORS,
+        )
+    };
+    if lines <= 0 {
+        return None;
+    }
+    straight_bgra_to_premultiplied_icon(w as u32, h as u32, &bgra, None, size_px)
+}
+
+fn hicon_to_bgra_premultiplied(hicon: &OwnedHicon, size_px: u32) -> Option<BgraIcon> {
+    let mut info = ICONINFO::default();
+    // SAFETY: `hicon.raw()` is a valid owned `HICON`; `GetIconInfo` allocates owned `hbmColor`
+    // and `hbmMask` bitmaps that we wrap immediately in `OwnedHbitmap` RAII guards.
+    if unsafe { GetIconInfo(hicon.raw(), &mut info) }.is_err() {
+        return None;
+    }
+    let hbm_color = OwnedHbitmap::new(info.hbmColor);
+    let hbm_mask = OwnedHbitmap::new(info.hbmMask);
+    let color = hbm_color.as_ref()?;
+
+    let mut bm = BITMAP::default();
+    // SAFETY: `color.raw()` is a valid owned `HBITMAP`.
+    let (w, h) = if unsafe {
+        GetObjectW(
+            color.raw(),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as *mut _),
+        )
+    } != 0
+    {
+        (
+            bm.bmWidth.clamp(16, 512),
+            bm.bmHeight.saturating_abs().clamp(16, 512),
+        )
+    } else {
+        (32, 32)
+    };
+
+    let hdc = OwnedHdc::new_memory_dc()?;
+    let mut bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let byte_len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    let mut bgra = vec![0u8; byte_len];
+    // SAFETY: `color.raw()` is not selected into `hdc.raw()`; `bgra` matches `bmiHeader` dimensions.
+    let lines = unsafe {
+        GetDIBits(
+            hdc.raw(),
+            color.raw(),
+            0,
+            h as u32,
+            Some(bgra.as_mut_ptr() as *mut _),
+            &mut bmi,
+            DIB_RGB_COLORS,
+        )
+    };
+    if lines <= 0 {
+        return None;
+    }
+
+    let any_alpha = bgra.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
+    let mask_buf = if !any_alpha {
+        hbm_mask.as_ref().and_then(|mask| {
+            let mut m = vec![0u8; byte_len];
+            let mut mask_bmi = bmi;
+            // SAFETY: `mask.raw()` is not selected into `hdc.raw()`; `m` matches `mask_bmi`.
+            let ml = unsafe {
+                GetDIBits(
+                    hdc.raw(),
+                    mask.raw(),
+                    0,
+                    h as u32,
+                    Some(m.as_mut_ptr() as *mut _),
+                    &mut mask_bmi,
+                    DIB_RGB_COLORS,
+                )
+            };
+            (ml > 0).then_some(m)
+        })
+    } else {
+        None
+    };
+
+    straight_bgra_to_premultiplied_icon(w as u32, h as u32, &bgra, mask_buf.as_deref(), size_px)
+}
+
+fn extract_shell_path_icon_bgra_premultiplied(path: &str, size_px: u32) -> Option<BgraIcon> {
+    if path.trim().is_empty() {
+        return None;
+    }
+    let size = size_px.clamp(16, 256) as i32;
+    // SAFETY: STA COM apartment initialized via `ComGuard`; returned `HBITMAP` is immediately
+    // wrapped in `OwnedHbitmap` for deterministic GDI cleanup.
+    let hbm = unsafe {
+        let _com = ComGuard::init_sta();
+        let wide = HSTRING::from(path);
+        let item: IShellItem = SHCreateItemFromParsingName(&wide, None).ok()?;
+        let factory: IShellItemImageFactory = item.cast().ok()?;
+        let raw_hbm = factory
+            .GetImage(
+                SIZE { cx: size, cy: size },
+                SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT | SIIGBF_BIGGERSIZEOK,
+            )
+            .or_else(|_| factory.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT))
+            .ok()?;
+        OwnedHbitmap::new(raw_hbm)?
+    };
+    hbitmap_to_bgra_premultiplied(&hbm, size_px)
+}
+
+fn extract_shgetfileinfo_icon_bgra_premultiplied(path: &str, size_px: u32) -> Option<BgraIcon> {
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut shfi = SHFILEINFOW::default();
+    // SAFETY: `wide` is NUL-terminated UTF-16; `shfi` has exact struct size; any returned `hIcon`
+    // is wrapped immediately in `OwnedHicon` so `DestroyIcon` always runs.
+    let ret = unsafe {
+        SHGetFileInfoW(
+            PCWSTR(wide.as_ptr()),
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            Some(&mut shfi),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        )
+    };
+    if ret == 0 {
+        return None;
+    }
+    let hicon = OwnedHicon::new(shfi.hIcon)?;
+    hicon_to_bgra_premultiplied(&hicon, size_px)
+}
+
+fn looks_like_bare_aumid(s: &str) -> bool {
+    s.contains('!')
+        && !s.contains('\\')
+        && !s.contains('/')
+        && !s.to_ascii_lowercase().starts_with("http://")
+        && !s.to_ascii_lowercase().starts_with("https://")
+        && !s.to_ascii_lowercase().starts_with("ms-settings:")
+}
+
+fn extract_windowsapps_manifest_logo_bgra(exe_path: &str, size_px: u32) -> Option<BgraIcon> {
+    let mut cur = Path::new(exe_path).parent()?;
+    let mut pkg_root = None;
+    for _ in 0..4 {
+        if cur.join("AppxManifest.xml").is_file() {
+            pkg_root = Some(cur.to_path_buf());
+            break;
+        }
+        let Some(p) = cur.parent() else { break };
+        cur = p;
+    }
+    let root = pkg_root?;
+    let xml = std::fs::read_to_string(root.join("AppxManifest.xml")).ok()?;
+    let candidates = [
+        extract_xml_attr(&xml, "Square44x44Logo"),
+        extract_xml_attr(&xml, "Square150x150Logo"),
+        extract_xml_tag(&xml, "Logo"),
+    ];
+    let target = size_px.clamp(16, 256);
+    for rel in candidates.into_iter().flatten() {
+        let rel_clean = rel.replace('/', "\\");
+        let full = root.join(&rel_clean);
+        let Some(parent) = full.parent() else {
+            continue;
+        };
+        let Some(stem) = full.file_stem().map(|s| s.to_string_lossy().to_string()) else {
+            continue;
+        };
+        let ext = full.extension().and_then(|s| s.to_str()).unwrap_or("png");
+        let try_names = [
+            format!("{stem}.targetsize-{target}_altform-unplated.{ext}"),
+            format!("{stem}.targetsize-48_altform-unplated.{ext}"),
+            format!("{stem}.targetsize-48.{ext}"),
+            format!("{stem}.scale-200.{ext}"),
+            format!("{stem}.scale-150.{ext}"),
+            format!("{stem}.scale-125.{ext}"),
+            format!("{stem}.scale-100.{ext}"),
+            format!("{stem}.{ext}"),
+        ];
+        for name in try_names {
+            let cand = parent.join(name);
+            if cand.is_file() {
+                if let Ok(img) = image::open(&cand) {
+                    let rgba = img.to_rgba8();
+                    if let Some(icon) = rgba_to_premultiplied_bgra_icon(
+                        rgba.width(),
+                        rgba.height(),
+                        rgba.as_raw(),
+                        target,
+                    ) {
+                        return Some(icon);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Extracts a raw premultiplied-alpha BGRA icon (`width == size_px`, `height == size_px`,
+/// `pixels.len() == width * height * 4`) directly from a Win32 executable path, `.lnk` shortcut,
+/// `appsfolder:<AUMID>`, `shell:AppsFolder\<AUMID>`, bare MSIX AUMID, or `ms-settings:` URI.
+///
+/// Designed for direct GPU upload into `aurora-render::IconAtlas` with zero PNG encoding,
+/// zero base64 conversion, and deterministic RAII `HICON`/`HBITMAP`/`HDC` cleanup.
+pub fn extract_icon_bgra_premultiplied(path_or_aumid: &str, size_px: u32) -> Option<BgraIcon> {
+    extract_icon_bgra_premultiplied_for_hwnd(None, path_or_aumid, None, size_px)
+}
+
+/// Extended premultiplied BGRA icon extractor supporting an optional live `HWND` and explicit `aumid_opt`.
+pub fn extract_icon_bgra_premultiplied_for_hwnd(
+    hwnd_opt: Option<isize>,
+    path_or_aumid: &str,
+    aumid_opt: Option<&str>,
+    size_px: u32,
+) -> Option<BgraIcon> {
+    let target = size_px.clamp(16, 256);
+    let trimmed = path_or_aumid.trim();
+    let lower = trimmed.to_ascii_lowercase();
+
+    // 0. Priority #1: explicit native MSIX / UWP / Store AUMID
+    if let Some(aumid) = aumid_opt.map(str::trim).filter(|s| !s.is_empty()) {
+        let shell_uri = format!(r"shell:AppsFolder\{aumid}");
+        if let Some(icon) = extract_shell_path_icon_bgra_premultiplied(&shell_uri, target) {
+            return Some(icon);
+        }
+    }
+
+    // 1. Direct `appsfolder:<AUMID>`, `shell:AppsFolder\<AUMID>`, bare AUMID, `ms-settings:`, or Windows Terminal
+    if let Some(aumid) = trimmed
+        .strip_prefix("appsfolder:")
+        .or_else(|| trimmed.strip_prefix("APPSFOLDER:"))
+    {
+        let shell_uri = format!(r"shell:AppsFolder\{}", aumid.trim());
+        if let Some(icon) = extract_shell_path_icon_bgra_premultiplied(&shell_uri, target) {
+            return Some(icon);
+        }
+    }
+    if lower.starts_with(r"shell:appsfolder\") {
+        if let Some(icon) = extract_shell_path_icon_bgra_premultiplied(trimmed, target) {
+            return Some(icon);
+        }
+    }
+    if looks_like_bare_aumid(trimmed) {
+        let shell_uri = format!(r"shell:AppsFolder\{trimmed}");
+        if let Some(icon) = extract_shell_path_icon_bgra_premultiplied(&shell_uri, target) {
+            return Some(icon);
+        }
+    }
+    if lower.starts_with("ms-settings:") {
+        if let Some(icon) = extract_shell_path_icon_bgra_premultiplied(
+            r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+            target,
+        ) {
+            return Some(icon);
+        }
+    }
+    if lower == "wt"
+        || lower == "wt.exe"
+        || lower.ends_with(r"\wt.exe")
+        || lower.ends_with(r"\windowsterminal.exe")
+    {
+        if let Some(icon) = extract_shell_path_icon_bgra_premultiplied(
+            r"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+            target,
+        ) {
+            return Some(icon);
+        }
+    }
+
+    // 1b. ACL-protected `\WindowsApps\<PackageFullName>\...`: read manifest PNG or live HWND icon only.
+    if lower.contains(r"\windowsapps\") {
+        if let Some(icon) = extract_windowsapps_manifest_logo_bgra(trimmed, target) {
+            return Some(icon);
+        }
+        if let Some(h) = hwnd_opt {
+            if let Some((w, h_px, premul)) = extract_icon_bgra(Some(h), "") {
+                if let Some(icon) = resize_premultiplied_bgra_icon(w, h_px, premul, target) {
+                    return Some(icon);
+                }
+            }
+        }
+        return None;
+    }
+
+    // 2. Resolve bare filenames (`notepad.exe`, `powershell.exe`, etc.) to full paths
+    let resolved = resolve_executable_path(trimmed);
+    let best_path = resolved.as_deref().unwrap_or(trimmed);
+    let is_app_frame_host = best_path
+        .to_ascii_lowercase()
+        .ends_with(r"\applicationframehost.exe");
+
+    // 3. Sharpest high-DPI native Windows 11 shell icon (`IShellItemImageFactory`)
+    if !best_path.is_empty() && !is_app_frame_host && Path::new(best_path).exists() {
+        if let Some(icon) = extract_shell_path_icon_bgra_premultiplied(best_path, target) {
+            return Some(icon);
+        }
+    }
+
+    // 4. Live HWND icon fallback (UWP ApplicationFrameHost & custom PWA windows)
+    if let Some(h) = hwnd_opt {
+        if let Some((w, h_px, premul)) = extract_icon_bgra(Some(h), best_path) {
+            if let Some(icon) = resize_premultiplied_bgra_icon(w, h_px, premul, target) {
+                return Some(icon);
+            }
+        }
+    }
+
+    // 5. Fallback via `SHGetFileInfoW` (`OwnedHicon` -> `OwnedHbitmap` -> `OwnedHdc`)
+    if !best_path.is_empty() && !is_app_frame_host && Path::new(best_path).exists() {
+        if let Some(icon) = extract_shgetfileinfo_icon_bgra_premultiplied(best_path, target) {
+            return Some(icon);
+        }
+    }
+
+    None
 }
 
 pub(crate) fn expand_env_vars(raw: &str) -> String {
@@ -522,6 +2051,8 @@ fn query_app_paths_registry(exe_name: &str) -> Option<String> {
     let subkey = format!(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{key_name}");
     let w_sub = HSTRING::from(&subkey);
     for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        // SAFETY: Opens HKCU/HKLM `App Paths` subkey read-only, queries into a sized `Vec<u16>`,
+        // and closes `hk` unconditionally via `RegCloseKey`.
         unsafe {
             let mut hk = HKEY::default();
             if RegOpenKeyExW(root, PCWSTR(w_sub.as_ptr()), 0, KEY_READ, &mut hk).is_ok() {
@@ -617,7 +2148,11 @@ pub(crate) fn resolve_executable_path(raw: &str) -> Option<String> {
 
 /// Extracts a crisp high-DPI PNG (base64) icon for any running HWND, executable path, native MSIX `aumid_opt`,
 /// `appsfolder:<AUMID>`, or `ms-settings:` URI — guaranteed never to return a blank or generic WindowsApps `.exe` placeholder!
-pub fn extract_icon_png_base64(hwnd_opt: Option<isize>, exe_path: &str, aumid_opt: Option<&str>) -> Option<String> {
+pub fn extract_icon_png_base64(
+    hwnd_opt: Option<isize>,
+    exe_path: &str,
+    aumid_opt: Option<&str>,
+) -> Option<String> {
     let trimmed = exe_path.trim();
     let lower = trimmed.to_ascii_lowercase();
 
@@ -647,7 +2182,11 @@ pub fn extract_icon_png_base64(hwnd_opt: Option<isize>, exe_path: &str, aumid_op
             return Some(b64);
         }
     }
-    if lower == "wt" || lower == "wt.exe" || lower.ends_with(r"\wt.exe") || lower.ends_with(r"\windowsterminal.exe") {
+    if lower == "wt"
+        || lower == "wt.exe"
+        || lower.ends_with(r"\wt.exe")
+        || lower.ends_with(r"\windowsterminal.exe")
+    {
         if let Some(b64) = extract_shell_path_icon_base64(
             r"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
             48,
@@ -750,7 +2289,10 @@ fn extract_xml_tag(xml: &str, tag: &str) -> Option<String> {
 fn load_best_scaled_png_base64(base_path: &Path) -> Option<String> {
     let parent = base_path.parent()?;
     let stem = base_path.file_stem()?.to_string_lossy().to_string();
-    let ext = base_path.extension().and_then(|s| s.to_str()).unwrap_or("png");
+    let ext = base_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("png");
     let try_names = [
         format!("{stem}.targetsize-48_altform-unplated.{ext}"),
         format!("{stem}.targetsize-48.{ext}"),
@@ -767,7 +2309,9 @@ fn load_best_scaled_png_base64(base_path: &Path) -> Option<String> {
                 let resized = img.resize_exact(48, 48, image::imageops::FilterType::Lanczos3);
                 let mut out = Cursor::new(Vec::with_capacity(2048));
                 if resized.write_to(&mut out, image::ImageFormat::Png).is_ok() {
-                    return Some(base64::engine::general_purpose::STANDARD.encode(out.into_inner()));
+                    return Some(
+                        base64::engine::general_purpose::STANDARD.encode(out.into_inner()),
+                    );
                 }
             }
         }
@@ -775,7 +2319,12 @@ fn load_best_scaled_png_base64(base_path: &Path) -> Option<String> {
     None
 }
 
-pub fn encode_bgra_to_png_base64(w: u32, h: u32, bgra: &[u8], premultiplied: bool) -> Option<String> {
+pub fn encode_bgra_to_png_base64(
+    w: u32,
+    h: u32,
+    bgra: &[u8],
+    premultiplied: bool,
+) -> Option<String> {
     if w == 0 || h == 0 || bgra.len() < (w * h * 4) as usize {
         return None;
     }
@@ -784,7 +2333,11 @@ pub fn encode_bgra_to_png_base64(w: u32, h: u32, bgra: &[u8], premultiplied: boo
     let mut visible_pixels = 0usize;
     for px in bgra.as_chunks::<4>().0 {
         let a = if !any_alpha {
-            if px[0] != 0 || px[1] != 0 || px[2] != 0 { 255 } else { 0 }
+            if px[0] != 0 || px[1] != 0 || px[2] != 0 {
+                255
+            } else {
+                0
+            }
         } else {
             px[3]
         };
@@ -820,6 +2373,7 @@ pub fn activate_aumid(aumid: &str, args: &str) -> Result<(), String> {
     }
 
     // Primary path: Official Windows COM IApplicationActivationManager (works reliably for Store/MSIX/Electron AUMIDs)
+    // SAFETY: Initializes COM STA via `ComGuard` and invokes `ActivateApplication` with valid `HSTRING`s.
     let com_ok = unsafe {
         let _com = ComGuard::init_sta();
         let mgr_res: windows::core::Result<IApplicationActivationManager> =
@@ -845,7 +2399,17 @@ pub fn activate_aumid(aumid: &str, args: &str) -> Result<(), String> {
     // Secondary path: ShellExecuteW on shell:AppsFolder\<id>
     let shell_uri = format!("shell:AppsFolder\\{id}");
     let w_uri = HSTRING::from(&shell_uri);
-    let h = unsafe { ShellExecuteW(None, PCWSTR::null(), &w_uri, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+    // SAFETY: `w_uri` stays alive for the synchronous `ShellExecuteW` call.
+    let h = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR::null(),
+            &w_uri,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
     if h.0 as isize > 32 {
         return Ok(());
     }
@@ -861,7 +2425,11 @@ pub fn activate_aumid(aumid: &str, args: &str) -> Result<(), String> {
 /// Checks Windows `App Paths` registry keys (HKCU + HKLM) to resolve bare app names like `chrome.exe`.
 fn resolve_app_paths_registry(exe_name: &str) -> Option<String> {
     let trimmed = exe_name.trim().trim_matches('"');
-    if trimmed.is_empty() || trimmed.contains('\\') || trimmed.contains('/') || trimmed.contains(':') {
+    if trimmed.is_empty()
+        || trimmed.contains('\\')
+        || trimmed.contains('/')
+        || trimmed.contains(':')
+    {
         return None;
     }
     query_app_paths_registry(trimmed)
@@ -1015,6 +2583,8 @@ pub fn reveal_local_path(raw_path: &str) -> Result<(), String> {
     if clean_path.starts_with(r"\\") {
         return Err("UNC ağ yolları engellendi.".into());
     }
+    // SAFETY: Initializes COM STA via `ComGuard`, creates a PIDL from `w_path`, selects it in
+    // Explorer, and frees `pidl` deterministically via `ILFree`.
     unsafe {
         let _com = ComGuard::init_sta();
         let w_path = HSTRING::from(clean_path);
@@ -1060,7 +2630,10 @@ pub fn launch_target_with_args(raw_target: &str, extra_args: &str) -> Result<(),
     }
 
     // 1. UWP / MSIX / Store AppsFolder AUMID (COM IApplicationActivationManager!)
-    if let Some(app_id) = target.strip_prefix("appsfolder:").or_else(|| target.strip_prefix("APPSFOLDER:")) {
+    if let Some(app_id) = target
+        .strip_prefix("appsfolder:")
+        .or_else(|| target.strip_prefix("APPSFOLDER:"))
+    {
         return activate_aumid(app_id, extra_args);
     }
 
@@ -1117,8 +2690,20 @@ pub fn launch_target_with_args(raw_target: &str, extra_args: &str) -> Result<(),
         .parent()
         .filter(|d| d.is_dir())
         .map(|d| HSTRING::from(d.to_string_lossy().as_ref()));
-    let dir_ptr = w_dir.as_ref().map_or(PCWSTR::null(), |s| PCWSTR(s.as_ptr()));
-    let h = unsafe { ShellExecuteW(None, PCWSTR::null(), &w_target, args_ptr, dir_ptr, SW_SHOWNORMAL) };
+    let dir_ptr = w_dir
+        .as_ref()
+        .map_or(PCWSTR::null(), |s| PCWSTR(s.as_ptr()));
+    // SAFETY: `w_target`, `w_args`, and `w_dir` stay alive across the synchronous `ShellExecuteW` call.
+    let h = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR::null(),
+            &w_target,
+            args_ptr,
+            dir_ptr,
+            SW_SHOWNORMAL,
+        )
+    };
     let code = h.0 as isize;
     if code > 32 {
         return Ok(());
@@ -1131,8 +2716,20 @@ pub fn launch_target_with_args(raw_target: &str, extra_args: &str) -> Result<(),
             .parent()
             .filter(|d| d.is_dir())
             .map(|d| HSTRING::from(d.to_string_lossy().as_ref()));
-        let rdir_ptr = w_rdir.as_ref().map_or(PCWSTR::null(), |s| PCWSTR(s.as_ptr()));
-        let h2 = unsafe { ShellExecuteW(None, PCWSTR::null(), &w_reg, args_ptr, rdir_ptr, SW_SHOWNORMAL) };
+        let rdir_ptr = w_rdir
+            .as_ref()
+            .map_or(PCWSTR::null(), |s| PCWSTR(s.as_ptr()));
+        // SAFETY: `w_reg`, `w_args`, and `w_rdir` stay alive across the synchronous `ShellExecuteW` call.
+        let h2 = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR::null(),
+                &w_reg,
+                args_ptr,
+                rdir_ptr,
+                SW_SHOWNORMAL,
+            )
+        };
         if h2.0 as isize > 32 {
             return Ok(());
         }
@@ -1159,37 +2756,47 @@ pub fn pick_file_dialog(title: &str) -> Option<String> {
 }
 
 /// Native Windows COM Save File Picker (`IFileSaveDialog`) for Backup Export.
-pub fn save_file_dialog(title: &str, default_name: &str, filter_label: &str, filter_pattern: &str) -> Option<String> {
+pub fn save_file_dialog(
+    title: &str,
+    default_name: &str,
+    filter_label: &str,
+    filter_pattern: &str,
+) -> Option<String> {
     let title_owned = title.to_string();
     let def_owned = default_name.to_string();
     let label_owned = filter_label.to_string();
     let pat_owned = filter_pattern.to_string();
-    std::thread::spawn(move || unsafe {
-        let _com = ComGuard::init_sta();
-        let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        let mut opts = dialog.GetOptions().unwrap_or_default();
-        opts |= FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT;
-        let _ = dialog.SetOptions(opts);
-        let w_title = HSTRING::from(title_owned);
-        let _ = dialog.SetTitle(&w_title);
-        let w_def = HSTRING::from(def_owned);
-        let _ = dialog.SetFileName(&w_def);
-        if !label_owned.is_empty() && !pat_owned.is_empty() {
-            let w_lbl = HSTRING::from(label_owned);
-            let w_pat = HSTRING::from(pat_owned);
-            let spec = [COMDLG_FILTERSPEC {
-                pszName: PCWSTR(w_lbl.as_ptr()),
-                pszSpec: PCWSTR(w_pat.as_ptr()),
-            }];
-            let _ = dialog.SetFileTypes(&spec);
-            let _ = dialog.SetDefaultExtension(&HSTRING::from("json"));
+    std::thread::spawn(move || {
+        // SAFETY: Dedicated STA thread initializes COM via `ComGuard`, displays `IFileSaveDialog`,
+        // and frees any returned `PWSTR` path via `pwstr_to_string_and_free`.
+        unsafe {
+            let _com = ComGuard::init_sta();
+            let dialog: IFileSaveDialog =
+                CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+            let mut opts = dialog.GetOptions().unwrap_or_default();
+            opts |= FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT;
+            let _ = dialog.SetOptions(opts);
+            let w_title = HSTRING::from(title_owned);
+            let _ = dialog.SetTitle(&w_title);
+            let w_def = HSTRING::from(def_owned);
+            let _ = dialog.SetFileName(&w_def);
+            if !label_owned.is_empty() && !pat_owned.is_empty() {
+                let w_lbl = HSTRING::from(label_owned);
+                let w_pat = HSTRING::from(pat_owned);
+                let spec = [COMDLG_FILTERSPEC {
+                    pszName: PCWSTR(w_lbl.as_ptr()),
+                    pszSpec: PCWSTR(w_pat.as_ptr()),
+                }];
+                let _ = dialog.SetFileTypes(&spec);
+                let _ = dialog.SetDefaultExtension(&HSTRING::from("json"));
+            }
+            if dialog.Show(None).is_err() {
+                return None;
+            }
+            let item = dialog.GetResult().ok()?;
+            let pw = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            pwstr_to_string_and_free(pw)
         }
-        if dialog.Show(None).is_err() {
-            return None;
-        }
-        let item = dialog.GetResult().ok()?;
-        let pw = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        pwstr_to_string_and_free(pw)
     })
     .join()
     .ok()
@@ -1198,24 +2805,29 @@ pub fn save_file_dialog(title: &str, default_name: &str, filter_label: &str, fil
 
 fn pick_shell_dialog(title: &str, folder_only: bool) -> Option<String> {
     let title_owned = title.to_string();
-    // Run on dedicated STA thread so COM dialog never clashes with WebView2 pump!
-    std::thread::spawn(move || unsafe {
-        let _com = ComGuard::init_sta();
-        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        let mut opts = dialog.GetOptions().unwrap_or_default();
-        opts |= FOS_FORCEFILESYSTEM;
-        if folder_only {
-            opts |= FOS_PICKFOLDERS;
+    // Run on dedicated STA thread so COM dialog never clashes with the shell UI message pump!
+    std::thread::spawn(move || {
+        // SAFETY: Dedicated STA thread initializes COM via `ComGuard`, displays `IFileOpenDialog`,
+        // and frees any returned `PWSTR` path via `pwstr_to_string_and_free`.
+        unsafe {
+            let _com = ComGuard::init_sta();
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+            let mut opts = dialog.GetOptions().unwrap_or_default();
+            opts |= FOS_FORCEFILESYSTEM;
+            if folder_only {
+                opts |= FOS_PICKFOLDERS;
+            }
+            let _ = dialog.SetOptions(opts);
+            let w_title = HSTRING::from(title_owned);
+            let _ = dialog.SetTitle(&w_title);
+            if dialog.Show(None).is_err() {
+                return None;
+            }
+            let item = dialog.GetResult().ok()?;
+            let pw = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            pwstr_to_string_and_free(pw)
         }
-        let _ = dialog.SetOptions(opts);
-        let w_title = HSTRING::from(title_owned);
-        let _ = dialog.SetTitle(&w_title);
-        if dialog.Show(None).is_err() {
-            return None;
-        }
-        let item = dialog.GetResult().ok()?;
-        let pw = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        pwstr_to_string_and_free(pw)
     })
     .join()
     .ok()
@@ -1255,7 +2867,10 @@ pub fn read_folder_stack_entries_full(folder_path: &str, limit: usize) -> Vec<Fo
     for ent in rd.flatten().take(1024) {
         let p = ent.path();
         let name = ent.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') || name.eq_ignore_ascii_case("desktop.ini") || name.eq_ignore_ascii_case("thumbs.db") {
+        if name.starts_with('.')
+            || name.eq_ignore_ascii_case("desktop.ini")
+            || name.eq_ignore_ascii_case("thumbs.db")
+        {
             continue;
         }
         let meta = ent.metadata().ok();
@@ -1288,6 +2903,7 @@ pub fn read_folder_stack_entries_full(folder_path: &str, limit: usize) -> Vec<Fo
 
 /// Checks whether Project Aurora is registered in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 pub fn is_startup_enabled() -> bool {
+    // SAFETY: Opens HKCU Run key read-only, checks value existence, and closes `hkey`.
     unsafe {
         let sub = HSTRING::from(r"Software\Microsoft\Windows\CurrentVersion\Run");
         let val = HSTRING::from("ProjectAurora");
@@ -1304,6 +2920,8 @@ pub fn is_startup_enabled() -> bool {
 
 /// Registers or removes Project Aurora from Windows User Startup cleanly (zero UAC).
 pub fn set_startup_enabled(enabled: bool) -> bool {
+    // SAFETY: Creates/opens HKCU Run key, writes NUL-terminated UTF-16 byte slice or deletes
+    // value, and closes `hkey` before returning.
     unsafe {
         let sub = HSTRING::from(r"Software\Microsoft\Windows\CurrentVersion\Run");
         let val = HSTRING::from("ProjectAurora");
@@ -1353,11 +2971,16 @@ pub fn convert_image_file(src_path: &str, target_format: &str) -> Result<String,
         "bmp" => ("bmp", image::ImageFormat::Bmp),
         _ => ("png", image::ImageFormat::Png),
     };
-    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("converted");
+    let stem = src
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("converted");
     let parent = src.parent().unwrap_or_else(|| Path::new("."));
     let out = parent.join(format!("{stem}_aurora.{ext}"));
     if fmt == image::ImageFormat::Jpeg {
-        img.to_rgb8().save_with_format(&out, fmt).map_err(|e| e.to_string())?;
+        img.to_rgb8()
+            .save_with_format(&out, fmt)
+            .map_err(|e| e.to_string())?;
     } else {
         img.save_with_format(&out, fmt).map_err(|e| e.to_string())?;
     }
@@ -1389,8 +3012,16 @@ pub fn render_qr_svg(modules: &[bool], size: usize) -> String {
 
 pub fn open_recycle_bin() {
     let w = HSTRING::from("shell:RecycleBinFolder");
+    // SAFETY: `w` is a valid NUL-terminated `HSTRING` for the synchronous `ShellExecuteW` call.
     unsafe {
-        let _ = ShellExecuteW(None, PCWSTR::null(), &w, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+        let _ = ShellExecuteW(
+            None,
+            PCWSTR::null(),
+            &w,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
     }
 }
 
@@ -1448,6 +3079,7 @@ pub fn switch_virtual_desktop_to_index(current: u32, target: u32) {
     }
     seq.push(make(VK_LWIN, true, false));
     seq.push(make(VK_CONTROL, true, false));
+    // SAFETY: `seq` holds valid `INPUT_KEYBOARD` structs passed with exact `size_of::<INPUT>()`.
     unsafe {
         let _ = SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
     }
@@ -1463,7 +3095,11 @@ fn send_key_combo(keys: &[VIRTUAL_KEY]) {
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
                 wVk: vk,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    Default::default()
+                },
                 ..Default::default()
             },
         },
@@ -1475,6 +3111,7 @@ fn send_key_combo(keys: &[VIRTUAL_KEY]) {
     for &k in keys.iter().rev() {
         seq.push(make(k, true));
     }
+    // SAFETY: `seq` holds valid `INPUT_KEYBOARD` structs passed with exact `size_of::<INPUT>()`.
     unsafe {
         let _ = SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
     }
@@ -1507,6 +3144,8 @@ pub fn try_get_clipboard_image_png() -> Option<(i32, i32, Vec<u8>, String)> {
     const BI_RGB_U32: u32 = 0;
     const BI_BITFIELDS_U32: u32 = 3;
 
+    // SAFETY: Opens clipboard, bounds DIB header/pixel reads against `GlobalSize`, unlocks
+    // `hglob`, and always closes the clipboard before returning.
     let copied = unsafe {
         if !open_clipboard_retry() {
             return None;
@@ -1554,7 +3193,8 @@ pub fn try_get_clipboard_image_png() -> Option<(i32, i32, Vec<u8>, String)> {
                     .checked_mul(bpp as usize)
                     .map(|bits| bits.div_ceil(32) * 4);
                 let pixel_bytes = stride.and_then(|s| s.checked_mul(h_abs as usize));
-                let required = header_bytes.and_then(|hb| pixel_bytes.and_then(|pb| hb.checked_add(pb)));
+                let required =
+                    header_bytes.and_then(|hb| pixel_bytes.and_then(|pb| hb.checked_add(pb)));
                 if let (Some(hb), Some(pb), Some(req), Some(stride_val)) =
                     (header_bytes, pixel_bytes, required, stride)
                 {
@@ -1597,10 +3237,14 @@ pub fn try_get_clipboard_image_png() -> Option<(i32, i32, Vec<u8>, String)> {
     let img = image::RgbaImage::from_raw(w as u32, h_abs as u32, rgba)?;
     let dyn_img = image::DynamicImage::ImageRgba8(img);
     let mut full_png = Cursor::new(Vec::new());
-    dyn_img.write_to(&mut full_png, image::ImageFormat::Png).ok()?;
+    dyn_img
+        .write_to(&mut full_png, image::ImageFormat::Png)
+        .ok()?;
     let thumb = dyn_img.thumbnail(140, 84);
     let mut thumb_png = Cursor::new(Vec::new());
-    thumb.write_to(&mut thumb_png, image::ImageFormat::Png).ok()?;
+    thumb
+        .write_to(&mut thumb_png, image::ImageFormat::Png)
+        .ok()?;
     let thumb_b64 = base64::engine::general_purpose::STANDARD.encode(thumb_png.into_inner());
     Some((w, h_abs, full_png.into_inner(), thumb_b64))
 }
@@ -1612,7 +3256,10 @@ pub fn effective_dock_folders(configured: Option<&[String]>) -> Vec<String> {
     if let Some(paths) = configured {
         for p in paths {
             let trimmed = p.trim();
-            if !trimmed.is_empty() && Path::new(trimmed).is_dir() && seen.insert(trimmed.to_ascii_lowercase()) {
+            if !trimmed.is_empty()
+                && Path::new(trimmed).is_dir()
+                && seen.insert(trimmed.to_ascii_lowercase())
+            {
                 out.push(trimmed.to_string());
             }
         }
@@ -1630,25 +3277,47 @@ pub fn effective_dock_folders(configured: Option<&[String]>) -> Vec<String> {
 }
 
 #[cfg(test)]
+// Test assertions may use unwrap/expect/panic per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
     #[test]
     fn catalog_contains_settings_tools_and_apps() {
+        // SAFETY: Initializes COM STA on this test thread before enumerating AppsFolder.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let items = build_full_installed_app_catalog(false);
-        assert!(items.len() >= 48, "Expected at least 48 settings/tools/apps, got {}", items.len());
-        assert!(items.iter().any(|a| a.kind == "setting"), "Missing Windows 11 Settings entries");
-        assert!(items.iter().any(|a| a.kind == "tool"), "Missing Windows Admin Tools entries");
-        assert!(items.iter().any(|a| a.kind == "app"), "Missing installed apps from AppsFolder/StartMenu");
+        assert!(
+            items.len() >= 48,
+            "Expected at least 48 settings/tools/apps, got {}",
+            items.len()
+        );
+        assert!(
+            items.iter().any(|a| a.kind == "setting"),
+            "Missing Windows 11 Settings entries"
+        );
+        assert!(
+            items.iter().any(|a| a.kind == "tool"),
+            "Missing Windows Admin Tools entries"
+        );
+        assert!(
+            items.iter().any(|a| a.kind == "app"),
+            "Missing installed apps from AppsFolder/StartMenu"
+        );
     }
 
     #[test]
     fn title_progress_and_helpers_work() {
-        assert_eq!(extract_title_progress_percent("Downloading 74% — Chrome"), Some(74));
+        assert_eq!(
+            extract_title_progress_percent("Downloading 74% — Chrome"),
+            Some(74)
+        );
         assert_eq!(extract_title_progress_percent("Project Aurora"), None);
         assert_eq!(friendly_folder_name(r"C:\Users\Demo\Documents"), "Belgeler");
-        assert_eq!(friendly_folder_name(r"C:\Users\Demo\Downloads"), "İndirilenler");
+        assert_eq!(
+            friendly_folder_name(r"C:\Users\Demo\Downloads"),
+            "İndirilenler"
+        );
         let svg = render_qr_svg(&[true, false, false, true], 2);
         assert!(svg.starts_with("<svg") && svg.contains("<rect"));
         assert_eq!(compute_virtual_desktop_steps(1, 1), (true, 0));
@@ -1660,7 +3329,9 @@ mod tests {
     #[test]
     fn external_uri_allowlist_blocks_dangerous_schemes_and_unc() {
         assert!(is_safe_external_uri("ms-settings:bluetooth"));
-        assert!(is_safe_external_uri("https://github.com/MuharremDidici/ProjectAurora"));
+        assert!(is_safe_external_uri(
+            "https://github.com/MuharremDidici/ProjectAurora"
+        ));
         assert!(is_safe_external_uri("mailto:team@aurora.local"));
         assert!(!is_safe_external_uri("ms-msdt:id PCWDiagnostic"));
         assert!(!is_safe_external_uri("search-ms:query=secret"));
@@ -1669,5 +3340,134 @@ mod tests {
         assert!(!is_safe_external_uri("file:///C:/Windows/System32/cmd.exe"));
         assert!(!is_safe_external_uri("cmdrun:calc"));
         assert!(!is_safe_external_uri(r"\\attacker-smb\share\payload.exe"));
+    }
+
+    #[test]
+    fn fast_installed_app_catalog_is_metadata_only_and_complete() {
+        assert_eq!(
+            package_full_name_to_family_name(
+                "5319275A.WhatsAppDesktop_2.2649.103.0_x64__cv1g1gvanyjgm"
+            )
+            .as_deref(),
+            Some("5319275A.WhatsAppDesktop_cv1g1gvanyjgm")
+        );
+        assert_eq!(
+            humanize_msix_display_name(
+                Some("WhatsApp"),
+                "5319275A.WhatsAppDesktop_2.2649.103.0_x64__cv1g1gvanyjgm"
+            )
+            .as_deref(),
+            Some("WhatsApp")
+        );
+        assert_eq!(
+            humanize_msix_display_name(
+                Some("ms-resource:AppStoreName"),
+                "Microsoft.WindowsCalculator_11.2607.0.0_x64__8wekyb3d8bbwe"
+            )
+            .as_deref(),
+            Some("Hesap Makinesi")
+        );
+
+        // Warm second pass reflects steady-state OS metadata cache; log both cold and warm times.
+        let started_cold = std::time::Instant::now();
+        let items = build_fast_installed_app_catalog();
+        let cold_ms = started_cold.elapsed().as_secs_f64() * 1000.0;
+        let started_warm = std::time::Instant::now();
+        let items_warm = build_fast_installed_app_catalog();
+        let warm_ms = started_warm.elapsed().as_secs_f64() * 1000.0;
+        eprintln!(
+            "FAST_CATALOG: count={} cold_ms={cold_ms:.2} warm_ms={warm_ms:.2}",
+            items.len()
+        );
+        assert_eq!(items.len(), items_warm.len());
+        assert!(
+            items.len() >= 48,
+            "Expected >= 48 metadata entries, got {}",
+            items.len()
+        );
+        assert!(items.iter().any(|a| a.kind == "setting"));
+        assert!(items.iter().any(|a| a.kind == "tool"));
+        assert!(items.iter().any(|a| a.kind == "app"));
+        assert!(
+            items.iter().all(|a| a.icon_base64.is_none()),
+            "build_fast_installed_app_catalog must never eagerly encode base64 icons"
+        );
+    }
+
+    #[test]
+    fn straight_bgra_to_premultiplied_enforces_premultiplied_invariant_and_rejects_blank() {
+        // 16x16 semi-transparent bright red-blue icon in straight BGRA (B=200, G=100, R=250, A=128)
+        let mut straight = Vec::with_capacity(16 * 16 * 4);
+        for _ in 0..(16 * 16) {
+            straight.extend_from_slice(&[200, 100, 250, 128]);
+        }
+        let icon = straight_bgra_to_premultiplied_icon(16, 16, &straight, None, 16)
+            .expect("valid semi-transparent icon must convert");
+        assert!(icon.is_valid());
+        assert_eq!((icon.width, icon.height), (16, 16));
+        for px in icon.pixels.as_chunks::<4>().0 {
+            assert_eq!(px[3], 128);
+            assert!(px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3]);
+            assert_eq!(px[0], premultiply_channel(200, 128));
+            assert_eq!(px[1], premultiply_channel(100, 128));
+            assert_eq!(px[2], premultiply_channel(250, 128));
+        }
+
+        // Completely transparent 16x16 icon -> rejected cleanly as None
+        let blank = vec![0u8; 16 * 16 * 4];
+        assert!(straight_bgra_to_premultiplied_icon(16, 16, &blank, None, 16).is_none());
+
+        // Legacy 0-alpha icon with Win32 AND mask (top half opaque=0, bottom half transparent=255)
+        let mut legacy = Vec::with_capacity(16 * 16 * 4);
+        let mut mask = Vec::with_capacity(16 * 16 * 4);
+        for row in 0..16 {
+            for _ in 0..16 {
+                legacy.extend_from_slice(&[10, 20, 30, 0]);
+                let m = if row < 8 { 0u8 } else { 255u8 };
+                mask.extend_from_slice(&[m, m, m, 0]);
+            }
+        }
+        let masked = straight_bgra_to_premultiplied_icon(16, 16, &legacy, Some(&mask), 16)
+            .expect("legacy masked icon must convert cleanly");
+        assert_eq!(&masked.pixels[0..4], &[10, 20, 30, 255]);
+        let bottom_off = 12 * 16 * 4;
+        assert_eq!(&masked.pixels[bottom_off..bottom_off + 4], &[0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn extract_icon_bgra_premultiplied_extracts_live_win32_and_rejects_bogus_windowsapps() {
+        let icon32 = extract_icon_bgra_premultiplied(r"C:\Windows\System32\notepad.exe", 32)
+            .expect("notepad.exe 32px BGRA icon must extract cleanly");
+        assert!(icon32.is_valid());
+        assert_eq!((icon32.width, icon32.height), (32, 32));
+        assert_eq!(icon32.byte_len(), 32 * 32 * 4);
+        for px in icon32.pixels.as_chunks::<4>().0 {
+            assert!(
+                px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3],
+                "every pixel must satisfy premultiplied alpha invariant (b,g,r <= a): {px:?}"
+            );
+        }
+
+        let icon48 = extract_icon_bgra_premultiplied("notepad.exe", 48)
+            .expect("bare notepad.exe 48px BGRA icon must resolve and extract");
+        assert!(icon48.is_valid());
+        assert_eq!((icon48.width, icon48.height), (48, 48));
+
+        if std::env::var_os("GITHUB_ACTIONS").is_none() {
+            let settings = extract_icon_bgra_premultiplied(
+                "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel",
+                48,
+            )
+            .expect("bare Store Settings AUMID must extract BGRA icon cleanly");
+            assert!(settings.is_valid());
+            assert_eq!((settings.width, settings.height), (48, 48));
+        }
+
+        // Unreadable/missing WindowsApps sandbox binary must NEVER return a bogus generic icon.
+        assert!(extract_icon_bgra_premultiplied(
+            r"C:\Program Files\WindowsApps\Fake.MissingPkg_1.0\WhatsApp.Root.exe",
+            48
+        )
+        .is_none());
     }
 }

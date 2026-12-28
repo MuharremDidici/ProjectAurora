@@ -1,4 +1,3 @@
-use std::path::{Path, PathBuf};
 use aurora_core::{
     default_workspace_profiles, normalize_tr, PinnedShortcut, SystemToastNotification,
     WorkspaceProfile,
@@ -7,6 +6,7 @@ use chrono::Utc;
 use parking_lot::Mutex;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 use crate::{aurora_data_dir, storage_logger};
 
@@ -73,7 +73,11 @@ impl AuroraDb {
             }
             backup_and_clean_corrupt_sqlite(&db.db_path);
             if let Err(err) = db.init_pooled_connection() {
-                log_db_err("DB_REOPEN_FAILED", "Failed to re-init aurora.db after recovery", &err);
+                log_db_err(
+                    "DB_REOPEN_FAILED",
+                    "Failed to re-init aurora.db after recovery",
+                    &err,
+                );
             }
         }
         db
@@ -107,7 +111,11 @@ impl AuroraDb {
                 }
             };
             if let Err(err) = Self::ensure_schema_on(&conn) {
-                log_db_err("DB_SCHEMA_FAILED", "Failed to ensure aurora.db schema", &err);
+                log_db_err(
+                    "DB_SCHEMA_FAILED",
+                    "Failed to ensure aurora.db schema",
+                    &err,
+                );
             }
             *guard = Some(conn);
         }
@@ -149,7 +157,11 @@ impl AuroraDb {
              );",
         )?;
         let ver: i64 = conn
-            .query_row("SELECT COALESCE(MAX(Version), 0) FROM SchemaMigrations;", [], |r| r.get(0))
+            .query_row(
+                "SELECT COALESCE(MAX(Version), 0) FROM SchemaMigrations;",
+                [],
+                |r| r.get(0),
+            )
             .unwrap_or(0);
         if ver < 1 {
             conn.execute(
@@ -264,7 +276,9 @@ impl AuroraDb {
 
     pub fn load_workspace_profiles(&self) -> Vec<WorkspaceProfile> {
         self.with_conn(|conn| {
-            let Ok(mut stmt) = conn.prepare("SELECT JsonPayload FROM WorkspaceProfiles ORDER BY OrderIndex ASC;") else {
+            let Ok(mut stmt) =
+                conn.prepare("SELECT JsonPayload FROM WorkspaceProfiles ORDER BY OrderIndex ASC;")
+            else {
                 return default_workspace_profiles();
             };
             let rows = stmt
@@ -436,18 +450,33 @@ impl AuroraDb {
             let tx = match conn.transaction() {
                 Ok(t) => t,
                 Err(err) => {
-                    log_db_err("DB_TX_FAILED", "delete_notifications_by_app transaction failed", &err);
+                    log_db_err(
+                        "DB_TX_FAILED",
+                        "delete_notifications_by_app transaction failed",
+                        &err,
+                    );
                     return;
                 }
             };
             for id in ids {
-                if let Err(err) = tx.execute("DELETE FROM NotificationHistory WHERE Id = ?1;", params![id]) {
-                    log_db_err("DB_EXEC_FAILED", "delete_notifications_by_app delete failed", &err);
+                if let Err(err) = tx.execute(
+                    "DELETE FROM NotificationHistory WHERE Id = ?1;",
+                    params![id],
+                ) {
+                    log_db_err(
+                        "DB_EXEC_FAILED",
+                        "delete_notifications_by_app delete failed",
+                        &err,
+                    );
                     return;
                 }
             }
             if let Err(err) = tx.commit() {
-                log_db_err("DB_COMMIT_FAILED", "delete_notifications_by_app commit failed", &err);
+                log_db_err(
+                    "DB_COMMIT_FAILED",
+                    "delete_notifications_by_app commit failed",
+                    &err,
+                );
             }
         });
     }
@@ -455,7 +484,11 @@ impl AuroraDb {
     pub fn clear_notification_history(&self) {
         let _ = self.with_conn(|conn| {
             if let Err(err) = conn.execute("DELETE FROM NotificationHistory;", []) {
-                log_db_err("DB_EXEC_FAILED", "clear_notification_history delete failed", &err);
+                log_db_err(
+                    "DB_EXEC_FAILED",
+                    "clear_notification_history delete failed",
+                    &err,
+                );
             }
         });
     }
@@ -467,7 +500,10 @@ fn notification_row_id(item: &SystemToastNotification) -> String {
     } else if !item.primary_id.trim().is_empty() {
         format!("pid:{}:{}", item.app_name, item.primary_id)
     } else {
-        format!("ts:{}:{}:{}", item.arrived_at_utc, item.app_name, item.title)
+        format!(
+            "ts:{}:{}:{}",
+            item.arrived_at_utc, item.app_name, item.title
+        )
     }
 }
 
@@ -484,7 +520,11 @@ pub(crate) fn backup_and_clean_corrupt_sqlite(db_path: &Path) {
             &format!(".recovery.{}.bak", Utc::now().format("%Y%m%d%H%M%S")),
         );
         if let Err(err) = std::fs::rename(db_path, &bak) {
-            log_db_err("DB_RECOVERY_RENAME_FAILED", "Failed to rotate corrupt SQLite file", &err);
+            log_db_err(
+                "DB_RECOVERY_RENAME_FAILED",
+                "Failed to rotate corrupt SQLite file",
+                &err,
+            );
         } else {
             storage_logger().warn(
                 "aurora_db",
@@ -538,6 +578,8 @@ pub fn default_pinned_shortcuts() -> Vec<PinnedShortcut> {
 }
 
 #[cfg(test)]
+// Test-only assertions may unwrap setup I/O per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
@@ -582,7 +624,11 @@ mod tests {
             for i in 1..=260i64 {
                 batch.push(SystemToastNotification {
                     notification_id: i,
-                    app_name: if i % 2 == 0 { "WhatsApp".into() } else { "Discord".into() },
+                    app_name: if i % 2 == 0 {
+                        "WhatsApp".into()
+                    } else {
+                        "Discord".into()
+                    },
                     title: format!("Çağrı #{i}"),
                     body: format!("Mesaj gövdesi {i}"),
                     arrived_at_utc: format!("2026-12-01T10:{:02}:{:02}Z", (i / 60) % 60, i % 60),

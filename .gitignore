@@ -16,6 +16,9 @@ target/
 dist/
 *.aurora-backup
 
+## Temporary research, audit & benchmark scratch reports
+.reports/
+
 ## OS files
 Thumbs.db
 Desktop.ini

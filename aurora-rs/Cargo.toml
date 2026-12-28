@@ -2,24 +2,45 @@
 resolver = "2"
 members = [
     "crates/aurora-core",
+    "crates/aurora-design",
     "crates/aurora-storage",
     "crates/aurora-win32",
     "crates/aurora-render",
+    "crates/aurora-ui",
+    "crates/aurora-widgets",
+    "crates/aurora-settings",
     "crates/aurora-app",
     "crates/aurora-setup",
+    "crates/aurora-xtask",
 ]
 
 [workspace.package]
-version = "8.4.9"
+version = "9.0.0"
 edition = "2021"
 authors = ["Muharrem Didici • Project Aurora"]
 license = "MIT"
 
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+undocumented_unsafe_blocks = "deny"
+
 [workspace.dependencies]
 aurora-core = { path = "crates/aurora-core" }
+aurora-design = { path = "crates/aurora-design" }
 aurora-storage = { path = "crates/aurora-storage" }
 aurora-win32 = { path = "crates/aurora-win32" }
 aurora-render = { path = "crates/aurora-render" }
+aurora-ui = { path = "crates/aurora-ui" }
+aurora-widgets = { path = "crates/aurora-widgets" }
+aurora-settings = { path = "crates/aurora-settings" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -38,7 +59,6 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 zstd = "0.13"
 winresource = "0.1"
-webview2-com = "0.34"
 base64 = "0.22"
 
 [workspace.dependencies.windows]
@@ -50,7 +70,11 @@ features = [
     "Foundation_Numerics",
     "Storage_Streams",
     "Security_Cryptography",
+    "Graphics_Effects",
     "Graphics_Imaging",
+    "UI_Composition",
+    "UI_Composition_Desktop",
+    "UI_Composition_Effects",
     "Media_Control",
     "Media_Ocr",
     "Globalization",
@@ -66,6 +90,7 @@ features = [
     "Win32_System_ProcessStatus",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
     "Win32_System_Power",
     "Win32_System_RemoteDesktop",
     "Win32_System_Shutdown",
@@ -76,6 +101,9 @@ features = [
     "Win32_System_Performance",
     "Win32_System_Variant",
     "Win32_System_WinRT",
+    "Win32_System_WinRT_Composition",
+    "Win32_System_WinRT_Direct3D11",
+    "Win32_System_WinRT_Graphics_Direct2D",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Controls",
     "Win32_UI_Shell",

@@ -1,20 +1,18 @@
-use std::io::Read;
-use std::path::{Path, PathBuf};
 use aurora_core::{
     ReleaseManifest, AURORA_VERSION, DEFAULT_GITHUB_API_LATEST_URL, DEFAULT_GITHUB_MANIFEST_URL,
 };
 use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use crate::storage_logger;
 
-pub const OFFICIAL_GITHUB_RELEASE_PREFIX: &str =
-    "https://github.com/MuharremDidici/ProjectAurora/";
+pub const OFFICIAL_GITHUB_RELEASE_PREFIX: &str = "https://github.com/MuharremDidici/ProjectAurora/";
 pub const OFFICIAL_GITHUB_API_PREFIX: &str =
     "https://api.github.com/repos/MuharremDidici/ProjectAurora/";
 pub const OFFICIAL_GITHUB_RAW_PREFIX: &str =
     "https://raw.githubusercontent.com/MuharremDidici/ProjectAurora/";
-pub const OFFICIAL_GITHUB_OBJECTS_PREFIX: &str =
-    "https://objects.githubusercontent.com/";
+pub const OFFICIAL_GITHUB_OBJECTS_PREFIX: &str = "https://objects.githubusercontent.com/";
 pub const OFFICIAL_GITHUB_RELEASE_ASSETS_PREFIX: &str =
     "https://release-assets.githubusercontent.com/";
 pub const OFFICIAL_GITHUB_RELEASES_CDN_PREFIX: &str =
@@ -144,6 +142,9 @@ mod wintrust_ffi {
         };
 
         let invalid_handle = (-1isize) as *mut c_void;
+        // SAFETY: `action_guid` and `trust_data` are stack-allocated with exact Win32 ABI sizes,
+        // `file_info.pcwsz_file_path` points to NUL-terminated UTF-16 `wide` live through both calls,
+        // and `WTD_STATEACTION_VERIFY` is paired with `WTD_STATEACTION_CLOSE` below.
         let status = unsafe {
             WinVerifyTrust(
                 invalid_handle,
@@ -152,6 +153,7 @@ mod wintrust_ffi {
             )
         };
         trust_data.dw_state_action = WTD_STATEACTION_CLOSE;
+        // SAFETY: Closes WinVerifyTrust state data allocated by the preceding VERIFY call.
         unsafe {
             let _ = WinVerifyTrust(
                 invalid_handle,
@@ -175,7 +177,10 @@ pub fn verify_authenticode_signature(path: &Path) -> anyhow::Result<Authenticode
             storage_logger().info(
                 "updater",
                 "AUTHENTICODE_VALID",
-                &format!("Installer Authenticode signature verified: {:?}", path.file_name()),
+                &format!(
+                    "Installer Authenticode signature verified: {:?}",
+                    path.file_name()
+                ),
             );
             Ok(AuthenticodeStatus::Valid)
         } else if status == wintrust_ffi::TRUST_E_NOSIGNATURE {
@@ -236,7 +241,11 @@ pub fn compare_semver(a: &str, b: &str) -> std::cmp::Ordering {
         let clean = s.trim().trim_start_matches(['v', 'V']);
         let main = clean.split(['-', '+']).next().unwrap_or("0.0.0");
         let mut it = main.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
-        (it.next().unwrap_or(0), it.next().unwrap_or(0), it.next().unwrap_or(0))
+        (
+            it.next().unwrap_or(0),
+            it.next().unwrap_or(0),
+            it.next().unwrap_or(0),
+        )
     };
     parse(a).cmp(&parse(b))
 }
@@ -301,7 +310,10 @@ pub fn extract_github_asset_sha256(asset: &serde_json::Value) -> String {
         .and_then(|x| x.as_str())
         .unwrap_or_default()
         .trim();
-    if raw.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("sha256:")) {
+    if raw
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("sha256:"))
+    {
         if let Some(hex) = raw.get(7..).map(str::trim) {
             if is_valid_sha256_hex(hex) {
                 return hex.to_ascii_uppercase();
@@ -540,11 +552,7 @@ where
     Ok(out_path)
 }
 
-fn verify_staged_hash(
-    tmp_path: &Path,
-    actual_hex: &str,
-    expected_hex: &str,
-) -> anyhow::Result<()> {
+fn verify_staged_hash(tmp_path: &Path, actual_hex: &str, expected_hex: &str) -> anyhow::Result<()> {
     if actual_hex != expected_hex {
         let _ = std::fs::remove_file(tmp_path);
         anyhow::bail!("SHA-256 doğrulama hatası! İndirilen dosya reddedildi.");
@@ -585,6 +593,8 @@ fn verify_and_finalize_downloaded_file(
 }
 
 #[cfg(test)]
+// Test-only assertions may unwrap setup I/O per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use crate::{AuroraDb, ClipboardVaultDb, ShellPreferencesStore};
@@ -691,11 +701,17 @@ mod tests {
         assert!(shortcuts.len() >= 5);
 
         let vault = ClipboardVaultDb::open(Some(dir.clone()));
-        let e1 = vault.record_text("https://aurora.local", Some("Opera")).unwrap();
-        let _e2 = vault.record_text("https://aurora.local", Some("Opera")).unwrap();
+        let e1 = vault
+            .record_text("https://aurora.local", Some("Opera"))
+            .unwrap();
+        let _e2 = vault
+            .record_text("https://aurora.local", Some("Opera"))
+            .unwrap();
         assert_eq!(vault.total_count(), 1);
         assert!(vault.toggle_pin(e1.id));
-        let _e3 = vault.record_text("İkinci pano kaydı", Some("Antigravity")).unwrap();
+        let _e3 = vault
+            .record_text("İkinci pano kaydı", Some("Antigravity"))
+            .unwrap();
         assert_eq!(vault.clear_unpinned(), 1);
         assert_eq!(vault.total_count(), 1);
 
@@ -704,11 +720,24 @@ mod tests {
 
     #[test]
     fn zero_panic_manifest_and_semver_parsing_handles_malformed_inputs() {
-        for bad in ["", "   ", "{bad", "null", "[]", r#"{"tag_name":"","assets":"oops"}"#] {
+        for bad in [
+            "",
+            "   ",
+            "{bad",
+            "null",
+            "[]",
+            r#"{"tag_name":"","assets":"oops"}"#,
+        ] {
             assert!(parse_manifest_or_github_api(bad).is_none());
         }
-        assert_eq!(compare_semver("v7.3.0-beta.1", "7.3.0"), std::cmp::Ordering::Equal);
-        assert_eq!(compare_semver("invalid", "0.0.0"), std::cmp::Ordering::Equal);
+        assert_eq!(
+            compare_semver("v7.3.0-beta.1", "7.3.0"),
+            std::cmp::Ordering::Equal
+        );
+        assert_eq!(
+            compare_semver("invalid", "0.0.0"),
+            std::cmp::Ordering::Equal
+        );
         assert!(compare_semver("99999999999999999999.0.0", "1.0.0").is_lt());
     }
 
@@ -749,9 +778,15 @@ mod tests {
         assert!(is_allowed_release_url(
             "https://github-releases.githubusercontent.com/1234/asset.exe"
         ));
-        assert!(!is_allowed_release_url("https://github.com/other/ProjectAurora/releases/latest"));
-        assert!(!is_allowed_release_url("https://api.github.com/repos/other/ProjectAurora/releases/latest"));
-        assert!(!is_allowed_release_url("https://raw.githubusercontent.com/other/ProjectAurora/main/release-manifest.json"));
+        assert!(!is_allowed_release_url(
+            "https://github.com/other/ProjectAurora/releases/latest"
+        ));
+        assert!(!is_allowed_release_url(
+            "https://api.github.com/repos/other/ProjectAurora/releases/latest"
+        ));
+        assert!(!is_allowed_release_url(
+            "https://raw.githubusercontent.com/other/ProjectAurora/main/release-manifest.json"
+        ));
         assert!(!is_allowed_release_url(
             "http://release-assets.githubusercontent.com/github-production-release-asset/1468393046/asset.exe"
         ));
@@ -792,8 +827,18 @@ mod tests {
         }
 
         // 3. Path traversal / non-SemVer version strings are rejected
-        for bad_ver in ["../../evil", "9.0.0/evil", "9.0.0\\evil", "v9.0", "9.0.0..1", ""] {
-            assert!(!is_valid_semver_version(bad_ver), "expected invalid: {bad_ver}");
+        for bad_ver in [
+            "../../evil",
+            "9.0.0/evil",
+            "9.0.0\\evil",
+            "v9.0",
+            "9.0.0..1",
+            "",
+        ] {
+            assert!(
+                !is_valid_semver_version(bad_ver),
+                "expected invalid: {bad_ver}"
+            );
             let m_bad_ver = ReleaseManifest {
                 version: bad_ver.into(),
                 published_at_utc: String::new(),
@@ -876,11 +921,9 @@ mod tests {
             Path::new(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
             Path::new(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
         ];
-        if let Some(signed_bin) = signed_candidates
-            .iter()
-            .copied()
-            .find(|p| p.exists() && verify_authenticode_signature(p).ok() == Some(AuthenticodeStatus::Valid))
-        {
+        if let Some(signed_bin) = signed_candidates.iter().copied().find(|p| {
+            p.exists() && verify_authenticode_signature(p).ok() == Some(AuthenticodeStatus::Valid)
+        }) {
             assert_eq!(
                 verify_installer_authenticode(signed_bin).unwrap(),
                 AuthenticodeStatus::Valid
@@ -908,7 +951,10 @@ mod tests {
         let tmp = dir.join("setup.exe.tmp");
         let out = dir.join("setup.exe");
         std::fs::write(&tmp, b"corrupt-bytes").unwrap();
-        assert!(verify_and_finalize_downloaded_file(&tmp, &out, &"0".repeat(64), &"F".repeat(64)).is_err());
+        assert!(
+            verify_and_finalize_downloaded_file(&tmp, &out, &"0".repeat(64), &"F".repeat(64))
+                .is_err()
+        );
         assert!(!tmp.exists(), "failed hash check must remove .tmp file");
         assert!(!out.exists(), "failed hash check must not create final exe");
 
@@ -923,7 +969,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn staged_authenticode_failure_preserves_existing_installer_and_removes_tmp() {
-        let dir = std::env::temp_dir().join(format!("aurora_upd_stage_auth_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("aurora_upd_stage_auth_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 

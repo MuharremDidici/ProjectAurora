@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 8.4.9)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 9.0.0)'
         required: true
-        default: '8.4.9'
+        default: '9.0.0'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v8.4.9: Olay güdümlü CoreAudio eCapture (eConsole + eCommunications) anlık mikrofon senkronu, sıfır-boşta-CPU RegNotifyChangeKeyValue gizlilik izleyicisi, giriş cihazı/seviye kontrolü ve 6 durumlu Dock/Crown mikrofon arayüzü eklendi.'
+        default: 'Project Aurora v9.0.0: %100 Saf Native Rust GPU mimarisine geçiş (sıfır WebView2/Chromium), Aurora Crystal v9 görsel dili, 89 yerel GPU widget (66 Dock/Ada + 23 Masaüstü), 10 lüks Dock Medya stili, 10 saatçilik Masaüstü Saati, 3 seçenekli Dinamik Ada sürükle-bırak ve isteğe bağlı 0 MB Ayarlar Stüdyosu.'
 
 permissions:
   contents: write
@@ -134,8 +134,8 @@ jobs:
             [void]$bodySb.AppendLine($sectionMarkdown)
           }
           [void]$bodySb.AppendLine("")
-          [void]$bodySb.AppendLine("### Tek Tık Kurulum (Windows 11 x64 — ~3.7 MB)")
-          [void]$bodySb.AppendLine("- Aşağıdaki **`Aurora-Kurulum-v*-x64.exe`** dosyasını indirip çalıştırın (sıfır .NET 10, sıfır UAC, MSVC x64 tek dosya).")
+          [void]$bodySb.AppendLine("### Tek Tık Kurulum (Windows 11 x64 — ~4.5 MB)")
+          [void]$bodySb.AppendLine("- Aşağıdaki **`Aurora-Kurulum-v*-x64.exe`** dosyasını indirip çalıştırın (sıfır WebView2, sıfır .NET, sıfır UAC, MSVC x64 tek dosya).")
           [void]$bodySb.AppendLine("- Mevcut v2.x (.NET) ve v3.x–v8.x (Rust) kullanıcıları tüm ayarlarını, pano kasasını ve ajandasını kaybetmeden uygulama içi SHA-256 doğrulamalı güncelleme veya tek tık kurulumla doğrudan yükseltebilir.")
           [System.IO.File]::WriteAllText($releaseBodyPath, $bodySb.ToString(), [System.Text.UTF8Encoding]::new($false))
 

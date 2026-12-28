@@ -1,5 +1,31 @@
 # Project Aurora — Sürüm Notları
 
+## v9.0.0
+> Summary: %100 Saf Native Rust GPU mimarisine geçiş (Direct3D 11 + Direct2D 1.3 + DirectWrite + DirectComposition + WinRT Composition — sıfır WebView2/Chromium), Aurora Crystal v9 görsel dili, 89 yerel GPU widget (66 Dock/Ada + 23 Masaüstü), 10 lüks Dock Medya stili, 10 saatçilik Masaüstü Saati, 3 seçenekli Dinamik Ada sürükle-bırak ve isteğe bağlı 0 MB Ayarlar Stüdyosu.
+
+### Saf Native GPU Motoru & Sıfır WebView2
+- **11-Crate Saf Rust Workspace (`aurora-rs/`):** `aurora-core`, `aurora-design`, `aurora-storage`, `aurora-win32`, `aurora-render`, `aurora-ui`, `aurora-widgets`, `aurora-settings`, `aurora-app`, `aurora-setup` ve `aurora-xtask` üzerine taşındı.
+- **Sıfır Tarayıcı Yükü:** `webview2-com`, Chromium (`msedgewebview2.exe`), `WebView2Loader.dll` ve legacy `ui/*.html` dosyaları tamamen kaldırıldı (`0` `msedgewebview2.exe`, `0` bayt HTML/CSS/JS ve disk önbelleği).
+- **Optik GPU Altyapısı:** Tek paylaşımlı `GpuContext`, `WinRT Windows.UI.Composition` canlı arka plan camı, `GlassCrashGuard` otomatik opak yedekleme, sınırlı GPU `IconAtlas`, OpenType `tnum` destekli `TextLayoutCache`, `DXGI_ERROR_DEVICE_REMOVED` kurtarma ve kapalı-form analitik yay fiziği (`aurora-core::spring`).
+
+### Aurora Crystal v9, 21 Kabuk Mimarisi, 8 Ada Silueti & 17 WCAG AA+/AAA Tema
+- **Canlı Stüdyo & Senkronizasyon:** Ayrı süreç olarak açılan `aurora.exe --studio` kapatıldığında **`0.00 MB`** bellek tüketir; değişiklikler `<16 ms` içinde canlı kabuğa yansır ve masaüstünde silinen/düzenlenen widget'lar `"AuroraV9WidgetsChanged"` yayınıyla açık Stüdyo'ya geri senkronize edilir.
+- **Kabuk ve Görünüm Çeşitliliği:** 21 kabuk mimarisi, 3 Dock bölme düzeni (`3 Ayrı Ada` / `Tek Gövde` / `Tam Genişlik`), 8 Ada silueti (yazısız `Gizli Ufuk` çizgi ada ve titreşimsiz üst kenar hover köprüsü dahil), 17 WCAG AA+/AAA tema, 6 ikon görünümü ve 6 masaüstü widget teması.
+
+### 89 Yerel GPU Widget, 10 Lüks Dock Medya Stili & 10 Saatçilik Masaüstü Saati
+- **Her Zaman Görünür Dock Medya (10 Stil):** Dock medya widget'ı boşta/duraklatılmış hâlde de görünür kalır; canlı GSMTC albüm kapağı, doğrudan `⏮ ⏯ ⏭` alt kontrolleri ve 2 sütunlu sağ tık menüsüyle 10 stil sunar (`Stüdyo Kapsül`, `Vinil Disk`, `Tam Kontrollü`, `Canlı Dalga`, `Braun Kaset`, `Minimal Rozet`, `Kristal CD Kutusu`, `B&O Kadran`, `Analog VU Metre`, `Sahne Camı`).
+- **12 Özel `WidgetDetail` Paneli & Masaüstü Atölyesi:** Dock widget tıklamaları doğrudan kendi panelini açar; 23 Masaüstü widget'ının her biri 3–5 stil destekler ve saat widget'ı 10 saatçilik stili içerir (`Editoryal`, `Braun AW10`, `Türkçe Kelime Saati`, `Mekanik Flip`, `Yörünge Kronograf`, `İsviçre Garı SBB`, `Mekanik Kronograf`, `Nixie Vakum Tüpü`, `LED Matris`, `Güneş Ufku`).
+- **Etkileşim & Çakışmasız Yerleşim:** Etkileşimli Takvim & Ajanda, gerçek SQLite Pano Kasası, sıfır-kaydırmalı yeni widget yerleşimi ve gerçek monitör çalışma alanı DIP hizalaması.
+
+### Dinamik Ada 3 Seçenekli Sürükle-Bırak & Görev Çubuğu Güvenliği
+- **Canlı COM `IDropTarget` + `WM_DROPFILES`:** Ada'ya dosya/klasör sürüklendiğinde 3 akıllı yuva (**Süper Rafa Ekle**, **QR ile Telefona Gönder / LAN AirDrop**, **Hızlı Dönüştür / ZIP**) açılır; görsellerde tek tık `PNG/JPG/WebP/ICO/ZIP` dönüşümü ve orijinali koruyan yerel dönüştürücü bulunur.
+- **3 Katmanlı Güvenlik & `Win+D` Koruması:** Yönetici izni (`UAC`) gerektirmeden (`asInvoker`) çalışır; `explorer.exe` enjeksiyonu yoktur. Dock çift tık `ShowDesktop` ve `SHELLDLL_DefView` sahipliğiyle `Win+D` sonrası bile masaüstü widget'ları görünür kalır; süreç içi + `--watchdog-pid` + `--restore-taskbar` / `--safe-mode` kurtarma korunur.
+
+### Gerçek Windows 11 Ölçümleri (`RTX 3070 Ti · 2560×1440`)
+- **Standart Kabuk (8 sn kararlı ölçüm):** **`17.13 MB` Görev Yöneticisi Özel RAM** (`60.18 MB` toplam WS; `43.51 MB` paylaşımlı OS/NVIDIA DLL), **`%0.0293` boşta CPU** (`v8.4.9`'dan 1.8× düşük), `575` tutamaç, **`0` `msedgewebview2.exe`**.
+- **89 Canlı Widget (`66 Dock + 23 Masaüstü`):** **`27.23 MB` Özel RAM** (`+10.10 MB` = `~116 KB`/widget, `74.24 MB` toplam WS), **`%0.1465` canlı telemetri CPU**, `597` tutamaç (`+22`), `266.25 ms` ilk kare.
+- **İsteğe Bağlı Stüdyo & Paket Boyutu:** Kapalı Stüdyo **`0.00 MB`**, `aurora.exe` **`8.94 MiB`**, tek dosya `zstd -19` kurulum **`4.48 MiB`**.
+
 ## v8.4.9
 > Summary: Olay güdümlü CoreAudio `eCapture` (`eConsole` + `eCommunications`) anlık mikrofon senkronu, boşta %0 CPU tüketen `RegNotifyChangeKeyValue` gizlilik izleyicisi (`PrivacyWatcher`), giriş cihazı seçimi/seviye kontrolü ve 6 durumlu Dock/Crown mikrofon arayüzü eklendi.
 

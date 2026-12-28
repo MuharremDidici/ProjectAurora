@@ -3,6 +3,9 @@ pub mod appbar;
 pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
+pub mod demand;
+pub mod desktop_host;
+pub mod drop_target;
 pub mod hardware_osd;
 pub mod hooks_and_overlays;
 pub mod jump_lists;
@@ -23,6 +26,9 @@ pub use appbar::*;
 pub use audio::*;
 pub use bluetooth::*;
 pub use brightness::*;
+pub use demand::*;
+pub use desktop_host::*;
+pub use drop_target::*;
 pub use hardware_osd::*;
 pub use hooks_and_overlays::*;
 pub use jump_lists::*;
@@ -39,6 +45,8 @@ pub use wallpaper_accent::*;
 pub use windows_catalog::*;
 
 #[cfg(test)]
+// Test assertions may use unwrap/expect/panic per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use aurora_core::PhysicalRect;
@@ -59,8 +67,13 @@ mod tests {
 
     #[test]
     fn safe_process_terminator_blocks_critical_system_processes() {
-        for critical in ["explorer", "csrss", "wininit", "lsass", "dwm", "aurora", "System"] {
-            assert!(!is_safe_to_terminate(critical), "{critical} must never be terminatable");
+        for critical in [
+            "explorer", "csrss", "wininit", "lsass", "dwm", "aurora", "System",
+        ] {
+            assert!(
+                !is_safe_to_terminate(critical),
+                "{critical} must never be terminatable"
+            );
         }
         assert!(is_safe_to_terminate("notepad"));
     }
@@ -81,7 +94,9 @@ mod tests {
         let tmp = std::env::temp_dir().join("aurora_v3_qr_test.txt");
         std::fs::write(&tmp, b"Aurora v3 QR payload").unwrap();
         let mut srv = LanQrShareServer::default();
-        let info = srv.start_sharing(&tmp).expect("QR share server should start");
+        let info = srv
+            .start_sharing(&tmp)
+            .expect("QR share server should start");
         assert!(info.url.starts_with("http://"));
         assert!(info.matrix_size >= 21);
         assert_eq!(info.modules.len(), info.matrix_size * info.matrix_size);
@@ -93,7 +108,10 @@ mod tests {
     fn dedicated_low_level_keyboard_hook_starts_and_stops_cleanly() {
         let (tx, _rx) = crossbeam_channel::bounded(8);
         let mut hook = LowLevelKeyboardHook::new();
-        assert!(hook.start(tx, 0, true, true, false), "WH_KEYBOARD_LL thread must install cleanly");
+        assert!(
+            hook.start(tx, 0, true, true, false),
+            "WH_KEYBOARD_LL thread must install cleanly"
+        );
         hook.update_flags(true, false, true);
         hook.stop();
     }
@@ -127,7 +145,10 @@ mod tests {
             "MultitaskingViewFrame",
             "Shell_InputSwitchTopLevelWindow",
         ] {
-            assert!(is_forbidden_alt_drag_class(cls), "{cls} must be excluded from Alt+Drag");
+            assert!(
+                is_forbidden_alt_drag_class(cls),
+                "{cls} must be excluded from Alt+Drag"
+            );
         }
         assert!(!is_forbidden_alt_drag_class("Chrome_WidgetWin_1"));
     }
@@ -154,7 +175,10 @@ mod tests {
                 "Store Settings AUMID icon must extract cleanly via shell:AppsFolder"
             );
         } else if let Some(s) = settings_icon.as_deref() {
-            assert!(s.len() > 200, "Store Settings AUMID icon returned invalid PNG");
+            assert!(
+                s.len() > 200,
+                "Store Settings AUMID icon returned invalid PNG"
+            );
         }
 
         // Verify nonexistent WindowsApps exe never returns a bogus generic white placeholder
@@ -163,7 +187,10 @@ mod tests {
             r"C:\Program Files\WindowsApps\Fake.MissingPkg_1.0\WhatsApp.Root.exe",
             None,
         );
-        assert!(bogus.is_none(), "Unreadable WindowsApps exe without AUMID must never cache generic exe icon");
+        assert!(
+            bogus.is_none(),
+            "Unreadable WindowsApps exe without AUMID must never cache generic exe icon"
+        );
     }
 
     #[test]
@@ -193,7 +220,9 @@ mod tests {
         let healed = repair_corrupted_windows_path(&stripped);
         let _ = std::fs::remove_dir_all(&base);
         assert!(
-            healed.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&canonical)),
+            healed
+                .as_deref()
+                .is_some_and(|h| h.eq_ignore_ascii_case(&canonical)),
             "expected '{canonical}', got '{healed:?}' from '{stripped}'"
         );
     }
@@ -201,6 +230,7 @@ mod tests {
     #[test]
     fn media_session_query_from_sta_thread_never_deadlocks_or_fails() {
         let handle = std::thread::spawn(|| {
+            // SAFETY: Initializes COM STA on this dedicated test thread before querying media.
             unsafe {
                 let _ = windows::Win32::System::Com::CoInitializeEx(
                     None,
@@ -209,7 +239,9 @@ mod tests {
             }
             query_media_session()
         });
-        let snap = handle.join().expect("STA caller thread must never panic or deadlock");
+        let snap = handle
+            .join()
+            .expect("STA caller thread must never panic or deadlock");
         eprintln!(
             "LIVE_MEDIA_SNAP: has_session={} playing={} app='{}' title='{}' artist='{}' has_art={}",
             snap.has_session,
@@ -227,20 +259,42 @@ mod tests {
         let work_reserved = PhysicalRect::new(0, 0, 2560, 1388); // 52px fixed Dock reserved
 
         // 1. Normal maximized browser/IDE in Fixed-Bar mode -> MUST NOT hide Dock!
-        assert!(!is_window_fullscreen_on_monitor(work_reserved, mon, work_reserved, true, false));
+        assert!(!is_window_fullscreen_on_monitor(
+            work_reserved,
+            mon,
+            work_reserved,
+            true,
+            false
+        ));
         // 2. Normal maximized browser/IDE in Floating/AutoHide mode (work_area == bounds) -> MUST NOT hide Dock!
         assert!(!is_window_fullscreen_on_monitor(mon, mon, mon, true, false));
         // 3. Fullscreen YouTube in Opera/Chrome/Edge/Firefox (Fixed-Bar mode) -> MUST hide Dock + Crown!
-        assert!(is_window_fullscreen_on_monitor(mon, mon, work_reserved, false, false));
+        assert!(is_window_fullscreen_on_monitor(
+            mon,
+            mon,
+            work_reserved,
+            false,
+            false
+        ));
         // 4. Fullscreen YouTube in Opera/Chrome/Edge/Firefox (Floating mode) -> MUST hide Dock + Crown!
         assert!(is_window_fullscreen_on_monitor(mon, mon, mon, false, false));
         // 5. Fullscreen video/app covering reserved Dock even if WS_MAXIMIZE lingered -> MUST hide Dock + Crown!
-        assert!(is_window_fullscreen_on_monitor(mon, mon, work_reserved, true, false));
+        assert!(is_window_fullscreen_on_monitor(
+            mon,
+            mon,
+            work_reserved,
+            true,
+            false
+        ));
         // 6. D3D exclusive fullscreen game -> MUST hide Dock + Crown!
         assert!(is_window_fullscreen_on_monitor(mon, mon, mon, true, true));
         // 7. Borderless fullscreen (no WS_CAPTION/WS_THICKFRAME) with lingering WS_MAXIMIZE when work_area == mon -> MUST hide Dock!
-        assert!(is_window_fullscreen_on_monitor_with_style(mon, mon, mon, true, false, true));
+        assert!(is_window_fullscreen_on_monitor_with_style(
+            mon, mon, mon, true, false, true
+        ));
         // 8. Normal maximized window (is_borderless_fullscreen == false) when work_area == mon -> MUST NOT hide Dock!
-        assert!(!is_window_fullscreen_on_monitor_with_style(mon, mon, mon, true, false, false));
+        assert!(!is_window_fullscreen_on_monitor_with_style(
+            mon, mon, mon, true, false, false
+        ));
     }
 }

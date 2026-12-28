@@ -1,7 +1,7 @@
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, AtomicU8, Ordering};
 use aurora_core::PhysicalRect;
 use crossbeam_channel::Sender;
 use parking_lot::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, AtomicU8, Ordering};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows::Win32::System::SystemInformation::GetTickCount64;
@@ -39,8 +39,14 @@ pub const WM_AURORA_WAKE: u32 = WM_APP + 1;
 
 pub fn post_wake_ui(wake_hwnd: isize) {
     if wake_hwnd != 0 {
+        // SAFETY: `PostMessageW` is thread-safe and silently fails if `wake_hwnd` is no longer valid.
         unsafe {
-            let _ = PostMessageW(HWND(wake_hwnd as *mut _), WM_AURORA_WAKE, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(
+                HWND(wake_hwnd as *mut _),
+                WM_AURORA_WAKE,
+                WPARAM(0),
+                LPARAM(0),
+            );
         }
     }
 }
@@ -178,7 +184,10 @@ impl Default for LowLevelKeyboardHook {
 
 impl LowLevelKeyboardHook {
     pub fn new() -> Self {
-        Self { thread_id: None, join: None }
+        Self {
+            thread_id: None,
+            join: None,
+        }
     }
 
     pub fn start(
@@ -201,18 +210,23 @@ impl LowLevelKeyboardHook {
         let (ready_tx, ready_rx) = crossbeam_channel::bounded::<(u32, bool)>(1);
         let handle = std::thread::Builder::new()
             .name("aurora-kbd-hook".into())
-            .spawn(move || unsafe {
-                let tid = GetCurrentThreadId();
-                // Create the Win32 thread message queue upfront so stop()'s PostThreadMessageW(WM_QUIT)
-                // can never race ahead of GetMessageW and get dropped.
-                let mut msg = MSG::default();
-                let _ = PeekMessageW(&mut msg, HWND::default(), 0, 0, PM_NOREMOVE);
-                let hhook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_kbd_proc), None, 0).ok();
-                let ok = hhook.is_some_and(|h| !h.0.is_null());
-                let _ = ready_tx.send((tid, ok));
-                if let Some(h) = hhook.filter(|h| !h.0.is_null()) {
-                    while GetMessageW(&mut msg, None, 0, 0).0 > 0 {}
-                    let _ = UnhookWindowsHookEx(h);
+            .spawn(move || {
+                // SAFETY: Dedicated hook thread creates a Win32 message queue, installs
+                // `WH_KEYBOARD_LL` with `ll_kbd_proc`, pumps messages until `WM_QUIT`, and
+                // unhooks deterministically before thread exit.
+                unsafe {
+                    let tid = GetCurrentThreadId();
+                    // Create the Win32 thread message queue upfront so stop()'s PostThreadMessageW(WM_QUIT)
+                    // can never race ahead of GetMessageW and get dropped.
+                    let mut msg = MSG::default();
+                    let _ = PeekMessageW(&mut msg, HWND::default(), 0, 0, PM_NOREMOVE);
+                    let hhook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_kbd_proc), None, 0).ok();
+                    let ok = hhook.is_some_and(|h| !h.0.is_null());
+                    let _ = ready_tx.send((tid, ok));
+                    if let Some(h) = hhook.filter(|h| !h.0.is_null()) {
+                        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {}
+                        let _ = UnhookWindowsHookEx(h);
+                    }
                 }
             });
 
@@ -243,6 +257,7 @@ impl LowLevelKeyboardHook {
 
     pub fn stop(&mut self) {
         if let Some(tid) = self.thread_id.take() {
+            // SAFETY: Signals the dedicated hook thread (`tid`) to exit its `GetMessageW` loop.
             unsafe {
                 let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0));
             }
@@ -317,12 +332,15 @@ pub(crate) fn build_start_menu_mask_inputs(
 /// SearchHost never fires; returning `false` falls back to `CallNextHookEx` so Win never sticks!
 unsafe fn suppress_native_start_menu_mask(win_vk: u32, scan_code: u16, extended: bool) -> bool {
     let seq = build_start_menu_mask_inputs(win_vk, scan_code, extended);
-    SendInput(&seq, std::mem::size_of::<INPUT>() as i32) == seq.len() as u32
+    // SAFETY: `seq` is a stack array of 3 valid `INPUT` structs passed with exact element size.
+    unsafe { SendInput(&seq, std::mem::size_of::<INPUT>() as i32) == seq.len() as u32 }
 }
 
 unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 && lparam.0 != 0 {
-        let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+        // SAFETY: When `code >= 0`, `WH_KEYBOARD_LL` guarantees `lparam` points to a valid
+        // `KBDLLHOOKSTRUCT` for the duration of this hook callback.
+        let kb = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         let msg = wparam.0 as u32;
         let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
         let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
@@ -331,7 +349,8 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
 
         // Fast-exit injected non-volume keys (<0.1 µs) so SendInput can NEVER re-enter or stall!
         if is_injected && !matches!(vk, VK_VOLUME_UP | VK_VOLUME_DOWN | VK_VOLUME_MUTE) {
-            return CallNextHookEx(None, code, wparam, lparam);
+            // SAFETY: Forwards unmodified hook parameters to the next hook in the chain.
+            return unsafe { CallNextHookEx(None, code, wparam, lparam) };
         }
 
         // 1. Intercept physical & driver-injected volume keys (Lenovo Fn, Logitech G HUB) -> 0ms Aurora OSD!
@@ -354,7 +373,8 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
 
         // 2. CapsLock / NumLock live OSD (non-blocking try_lock, never swallows!)
         if is_down && !is_injected && (vk == VK_CAPITAL.0 as u32 || vk == VK_NUMLOCK.0 as u32) {
-            let next_on = (GetKeyState(vk as i32) & 1) == 0;
+            // SAFETY: `GetKeyState` reads the current toggle bit for a plain virtual-key code.
+            let next_on = (unsafe { GetKeyState(vk as i32) } & 1) == 0;
             if let Some(guard) = HOOK_TX.try_lock() {
                 if let Some(tx) = guard.as_ref() {
                     let _ = tx.try_send(LowLevelKeyEvent::ToggleIndicatorKey { vk, next_on });
@@ -365,8 +385,13 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
 
         // 3. Fallback Alt+Space interception ONLY when RegisterHotKey could not claim Alt+Space
         if LL_OMNI_FALLBACK.load(Ordering::Relaxed) && !is_injected && vk == 0x20 {
-            let ctrl_down = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
-            let now = GetTickCount64();
+            // SAFETY: `GetAsyncKeyState` and `GetTickCount64` take only scalar/no arguments.
+            let (ctrl_down, now) = unsafe {
+                (
+                    (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0,
+                    GetTickCount64(),
+                )
+            };
             if is_down && !ctrl_down && (kb.flags.0 & LLKHF_ALTDOWN) != 0 {
                 let is_repeat = ALT_SPACE_SWALLOWED.swap(true, Ordering::Relaxed);
                 ALT_SPACE_TICK.store(now, Ordering::Relaxed);
@@ -399,14 +424,18 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
             let is_win_key = vk == VK_LWIN || vk == VK_RWIN;
             if is_win_key || (is_down && WIN_DOWN_MASK.load(Ordering::Relaxed) != 0) {
                 let (other_mod, async_win_mask, now) = if is_win_key {
-                    let other_mod = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0
-                        || (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0
-                        || (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0
-                        || (kb.flags.0 & LLKHF_ALTDOWN) != 0;
-                    let async_lwin = (GetAsyncKeyState(VK_LWIN as i32) as u16 & 0x8000) != 0;
-                    let async_rwin = (GetAsyncKeyState(VK_RWIN as i32) as u16 & 0x8000) != 0;
-                    let async_mask = (u8::from(async_lwin)) | (u8::from(async_rwin) << 1);
-                    (other_mod, async_mask, GetTickCount64())
+                    // SAFETY: `GetAsyncKeyState` and `GetTickCount64` take only scalar/no arguments.
+                    unsafe {
+                        let other_mod = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000)
+                            != 0
+                            || (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0
+                            || (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0
+                            || (kb.flags.0 & LLKHF_ALTDOWN) != 0;
+                        let async_lwin = (GetAsyncKeyState(VK_LWIN as i32) as u16 & 0x8000) != 0;
+                        let async_rwin = (GetAsyncKeyState(VK_RWIN as i32) as u16 & 0x8000) != 0;
+                        let async_mask = (u8::from(async_lwin)) | (u8::from(async_rwin) << 1);
+                        (other_mod, async_mask, GetTickCount64())
+                    }
                 } else {
                     (false, 0, 0)
                 };
@@ -417,11 +446,14 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
                 tracker.store_to_globals();
 
                 if decision.suppress_start_menu {
-                    let masked_and_released = suppress_native_start_menu_mask(
-                        vk,
-                        kb.scanCode as u16,
-                        (kb.flags.0 & LLKHF_EXTENDED) != 0,
-                    );
+                    // SAFETY: Injects the synthetic 3-input Start-menu suppression mask sequence.
+                    let masked_and_released = unsafe {
+                        suppress_native_start_menu_mask(
+                            vk,
+                            kb.scanCode as u16,
+                            (kb.flags.0 & LLKHF_EXTENDED) != 0,
+                        )
+                    };
                     if decision.emit_single_win_tap {
                         if let Some(guard) = HOOK_TX.try_lock() {
                             if let Some(tx) = guard.as_ref() {
@@ -437,14 +469,17 @@ unsafe extern "system" fn ll_kbd_proc(code: i32, wparam: WPARAM, lparam: LPARAM)
             }
         }
     }
-    CallNextHookEx(None, code, wparam, lparam)
+    // SAFETY: Forwards unmodified hook parameters to the next hook in the chain.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
 pub fn is_caps_lock_on() -> bool {
+    // SAFETY: `GetKeyState` takes a plain virtual-key integer constant.
     unsafe { (GetKeyState(VK_CAPITAL.0 as i32) & 1) != 0 }
 }
 
 pub fn is_num_lock_on() -> bool {
+    // SAFETY: `GetKeyState` takes a plain virtual-key integer constant.
     unsafe { (GetKeyState(VK_NUMLOCK.0 as i32) & 1) != 0 }
 }
 
@@ -459,6 +494,7 @@ pub fn try_suppress_win11_shell_overlay(
     if (!suppress_osd && !suppress_toasts) || hwnd.0.is_null() {
         return None;
     }
+    // SAFETY: `hwnd` is non-null; all string/rect out-buffers are stack-allocated with exact sizes.
     unsafe {
         // Never touch XamlExplorerHostIslandWindow / CoreWindow while Alt is held (Alt+Tab switcher).
         if (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0 {
@@ -508,7 +544,13 @@ pub fn try_suppress_win11_shell_overlay(
         }
 
         let mut rc = RECT::default();
-        if DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut rc as *mut _ as *mut _, 16).is_err()
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut rc as *mut _ as *mut _,
+            16,
+        )
+        .is_err()
             && GetWindowRect(hwnd, &mut rc).is_err()
         {
             return None;
@@ -521,7 +563,9 @@ pub fn try_suppress_win11_shell_overlay(
             let _ = ShowWindowAsync(hwnd, SW_HIDE);
             return Some("osd");
         }
-        if suppress_toasts && is_native_toast_banner_match_scaled(&title, w_rect, monitors, dpi_scale) {
+        if suppress_toasts
+            && is_native_toast_banner_match_scaled(&title, w_rect, monitors, dpi_scale)
+        {
             let _ = ShowWindowAsync(hwnd, SW_HIDE);
             return Some("toast");
         }
@@ -564,7 +608,11 @@ pub fn is_compact_osd_geometry_scaled(
     false
 }
 
-pub fn is_native_toast_banner_match(title: &str, r: PhysicalRect, monitors: &[PhysicalRect]) -> bool {
+pub fn is_native_toast_banner_match(
+    title: &str,
+    r: PhysicalRect,
+    monitors: &[PhysicalRect],
+) -> bool {
     is_native_toast_banner_match_scaled(title, r, monitors, 1.0)
 }
 
@@ -815,6 +863,7 @@ mod tests {
         );
 
         let seq = build_start_menu_mask_inputs(VK_LWIN, 0x5B, true);
+        // SAFETY: All 3 `INPUT` elements were initialized with `r#type == INPUT_KEYBOARD` (`ki` active).
         unsafe {
             assert_eq!(seq[0].Anonymous.ki.wVk, VIRTUAL_KEY(VK_MENU_MASK));
             assert_eq!(seq[0].Anonymous.ki.dwFlags, Default::default());
@@ -835,7 +884,9 @@ mod tests {
         // At 200% DPI, a 360x110 logical toast is 720x220 physical pixels near bottom-right.
         let toast_200 = PhysicalRect::new(3840 - 720 - 32, 2160 - 220 - 120, 720, 220);
         assert!(!is_native_toast_banner_match("", toast_200, &mon_4k));
-        assert!(is_native_toast_banner_match_scaled("", toast_200, &mon_4k, 2.0));
+        assert!(is_native_toast_banner_match_scaled(
+            "", toast_200, &mon_4k, 2.0
+        ));
 
         // At 200% DPI, a 300x90 logical OSD is 600x180 physical pixels centered near bottom.
         let osd_200 = PhysicalRect::new((3840 - 600) / 2, 2160 - 180 - 120, 600, 180);

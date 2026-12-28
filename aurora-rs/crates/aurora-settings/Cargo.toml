@@ -1,0 +1,24 @@
+[package]
+name = "aurora-settings"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aurora-core.workspace = true
+aurora-design.workspace = true
+aurora-render.workspace = true
+aurora-storage.workspace = true
+aurora-widgets.workspace = true
+aurora-win32.workspace = true
+windows.workspace = true
+windows-core.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+anyhow.workspace = true

@@ -1,9 +1,9 @@
-use std::fs::OpenOptions;
-use std::io::Write;
-use std::path::{Path, PathBuf};
 use chrono::{NaiveDate, Utc};
 use parking_lot::Mutex;
 use serde::Serialize;
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use crate::aurora_logs_dir;
 
@@ -85,7 +85,10 @@ fn prune_old_logs(logs_dir: &Path, retention_days: i64) {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        let Some(stem) = name.strip_prefix("aurora-").and_then(|s| s.strip_suffix(".jsonl")) else {
+        let Some(stem) = name
+            .strip_prefix("aurora-")
+            .and_then(|s| s.strip_suffix(".jsonl"))
+        else {
             continue;
         };
         if let Ok(file_date) = NaiveDate::parse_from_str(stem, "%Y%m%d") {
@@ -97,6 +100,8 @@ fn prune_old_logs(logs_dir: &Path, retention_days: i64) {
 }
 
 #[cfg(test)]
+// Test-only assertions may unwrap setup I/O per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use chrono::Duration;

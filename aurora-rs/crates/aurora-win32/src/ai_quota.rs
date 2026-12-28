@@ -16,6 +16,9 @@ pub fn dpapi_protect(plain: &[u8]) -> Option<Vec<u8>> {
         return Some(Vec::new());
     }
     let cb_in = u32::try_from(plain.len()).ok()?;
+    // SAFETY: `in_blob` borrows `plain` for the synchronous `CryptProtectData` call; on success
+    // `out_blob.pbData` is non-null with `cbData` initialized bytes allocated by DPAPI, copied
+    // into a Rust `Vec` and immediately freed with `LocalFree`.
     unsafe {
         let in_blob = CRYPT_INTEGER_BLOB {
             cbData: cb_in,
@@ -51,6 +54,9 @@ pub fn dpapi_unprotect(cipher: &[u8]) -> Option<Vec<u8>> {
         return Some(Vec::new());
     }
     let cb_in = u32::try_from(cipher.len()).ok()?;
+    // SAFETY: `in_blob` borrows `cipher` for the synchronous `CryptUnprotectData` call; on
+    // success `out_blob.pbData` is non-null with `cbData` initialized bytes allocated by DPAPI,
+    // copied into a Rust `Vec` and immediately freed with `LocalFree`.
     unsafe {
         let in_blob = CRYPT_INTEGER_BLOB {
             cbData: cb_in,
@@ -84,11 +90,16 @@ fn default_vault_path() -> PathBuf {
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    local.join("ProjectAurora").join("data").join("ai_vault.dpapi")
+    local
+        .join("ProjectAurora")
+        .join("data")
+        .join("ai_vault.dpapi")
 }
 
 /// Loads all DPAPI-protected AI API keys, returning an error if an existing vault cannot be read/decrypted.
-pub fn try_load_all_ai_api_keys(custom_path: Option<&Path>) -> anyhow::Result<HashMap<String, String>> {
+pub fn try_load_all_ai_api_keys(
+    custom_path: Option<&Path>,
+) -> anyhow::Result<HashMap<String, String>> {
     let path = custom_path
         .map(Path::to_path_buf)
         .unwrap_or_else(default_vault_path);
@@ -100,8 +111,8 @@ pub fn try_load_all_ai_api_keys(custom_path: Option<&Path>) -> anyhow::Result<Ha
     if cipher.is_empty() {
         return Ok(HashMap::new());
     }
-    let plain = dpapi_unprotect(&cipher)
-        .ok_or_else(|| anyhow::anyhow!("DPAPI kasa şifresi çözülemedi"))?;
+    let plain =
+        dpapi_unprotect(&cipher).ok_or_else(|| anyhow::anyhow!("DPAPI kasa şifresi çözülemedi"))?;
     let map = serde_json::from_slice(&plain)?;
     Ok(map)
 }
@@ -120,8 +131,12 @@ pub fn save_ai_api_key(provider: &str, api_key: &str, custom_path: Option<&Path>
     } else {
         map.insert(provider.to_string(), key_clean.to_string());
     }
-    let Ok(json_bytes) = serde_json::to_vec(&map) else { return false };
-    let Some(cipher) = dpapi_protect(&json_bytes) else { return false };
+    let Ok(json_bytes) = serde_json::to_vec(&map) else {
+        return false;
+    };
+    let Some(cipher) = dpapi_protect(&json_bytes) else {
+        return false;
+    };
     if let Some(parent) = path.parent() {
         if std::fs::create_dir_all(parent).is_err() {
             return false;
@@ -144,7 +159,11 @@ pub struct LocalCliUsageStats {
 
 /// Parses a local JSONL transcript file (Claude Code `~/.claude/projects/**/*.jsonl` or Codex CLI)
 /// counting real assistant responses & input/output tokens within the rolling window and today.
-pub fn parse_cli_jsonl_usage(content: &str, window_secs: i64, now_epoch: i64) -> LocalCliUsageStats {
+pub fn parse_cli_jsonl_usage(
+    content: &str,
+    window_secs: i64,
+    now_epoch: i64,
+) -> LocalCliUsageStats {
     let cutoff_win = now_epoch.saturating_sub(window_secs.max(60));
     let cutoff_day = now_epoch.saturating_sub(86_400);
     let mut stats = LocalCliUsageStats::default();
@@ -183,7 +202,10 @@ pub fn parse_cli_jsonl_usage(content: &str, window_secs: i64, now_epoch: i64) ->
 
         let is_assistant = v.get("type").and_then(|x| x.as_str()) == Some("assistant")
             || v.get("role").and_then(|x| x.as_str()) == Some("assistant")
-            || v.get("message").and_then(|m| m.get("role")).and_then(|r| r.as_str()) == Some("assistant")
+            || v.get("message")
+                .and_then(|m| m.get("role"))
+                .and_then(|r| r.as_str())
+                == Some("assistant")
             || usage.is_some();
 
         let tok = if let Some(u) = usage {
@@ -219,7 +241,12 @@ pub fn parse_cli_jsonl_usage(content: &str, window_secs: i64, now_epoch: i64) ->
     stats
 }
 
-fn scan_recent_jsonl_dir(dir: &Path, window_secs: i64, now_epoch: i64, depth: u8) -> LocalCliUsageStats {
+fn scan_recent_jsonl_dir(
+    dir: &Path,
+    window_secs: i64,
+    now_epoch: i64,
+    depth: u8,
+) -> LocalCliUsageStats {
     let mut total = LocalCliUsageStats::default();
     if depth > 4 || !dir.is_dir() {
         return total;
@@ -257,7 +284,11 @@ fn scan_recent_jsonl_dir(dir: &Path, window_secs: i64, now_epoch: i64, depth: u8
     total
 }
 
-fn scan_local_cli_for_provider(provider: &str, window_secs: i64, now_epoch: i64) -> LocalCliUsageStats {
+fn scan_local_cli_for_provider(
+    provider: &str,
+    window_secs: i64,
+    now_epoch: i64,
+) -> LocalCliUsageStats {
     let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
         return LocalCliUsageStats::default();
     };
@@ -407,7 +438,11 @@ fn query_live_api_usage(provider: &str, api_key: &str, budget_usd: f64) -> Optio
     }
 }
 
-pub fn format_reset_countdown_tr(window_started_epoch: i64, window_minutes: u32, now_epoch: i64) -> String {
+pub fn format_reset_countdown_tr(
+    window_started_epoch: i64,
+    window_minutes: u32,
+    now_epoch: i64,
+) -> String {
     if window_started_epoch <= 0 {
         return format!("{} dk pencere hazır", window_minutes);
     }
@@ -537,7 +572,8 @@ pub fn resolve_provider_quota_snapshot(
     }
 
     // Layer 3: Smart rolling-window web subscription tracker
-    let expired = cfg.window_started_epoch > 0 && now_epoch >= cfg.window_started_epoch + window_secs;
+    let expired =
+        cfg.window_started_epoch > 0 && now_epoch >= cfg.window_started_epoch + window_secs;
     let used = if expired { 0 } else { cfg.manual_used as u64 };
     let rem_pct = ((1.0 - (used as f64 / limit as f64)).clamp(0.0, 1.0) * 100.0).round() as u8;
     let reset_str = if expired {
@@ -579,19 +615,14 @@ pub fn query_ai_quota_snapshots(configs: &[AiProviderQuotaConfig]) -> Vec<AiProv
             let live = api_key_opt
                 .and_then(|key| query_live_api_usage(&cfg.provider, key, cfg.monthly_budget_usd));
             let cli = scan_local_cli_for_provider(&cfg.provider, window_secs, now_epoch);
-            resolve_provider_quota_snapshot(
-                cfg,
-                live,
-                cli,
-                api_key_opt.is_some(),
-                now_epoch,
-                &hhmm,
-            )
+            resolve_provider_quota_snapshot(cfg, live, cli, api_key_opt.is_some(), now_epoch, &hhmm)
         })
         .collect()
 }
 
 #[cfg(test)]
+// Test assertions may use unwrap/expect/panic per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 
@@ -604,15 +635,23 @@ mod tests {
             }
             panic!("DPAPI CryptProtectData should succeed");
         };
-        assert_ne!(cipher.as_slice(), secret, "Ciphertext must not contain plaintext");
+        assert_ne!(
+            cipher.as_slice(),
+            secret,
+            "Ciphertext must not contain plaintext"
+        );
         let plain = dpapi_unprotect(&cipher).expect("DPAPI CryptUnprotectData should succeed");
         assert_eq!(plain.as_slice(), secret);
 
         // Full vault file roundtrip
-        let tmp = std::env::temp_dir().join(format!("aurora_dpapi_test_{}.bin", std::process::id()));
+        let tmp =
+            std::env::temp_dir().join(format!("aurora_dpapi_test_{}.bin", std::process::id()));
         assert!(save_ai_api_key("openai", "sk-demo-1234", Some(&tmp)));
         let loaded = load_all_ai_api_keys(Some(&tmp));
-        assert_eq!(loaded.get("openai").map(String::as_str), Some("sk-demo-1234"));
+        assert_eq!(
+            loaded.get("openai").map(String::as_str),
+            Some("sk-demo-1234")
+        );
         assert!(save_ai_api_key("openai", "", Some(&tmp)));
         assert!(load_all_ai_api_keys(Some(&tmp)).is_empty());
         let _ = std::fs::remove_file(&tmp);
@@ -623,9 +662,12 @@ mod tests {
         let now = 1_760_000_000i64;
         let sample = format!(
             concat!(
-                r#"{{"type":"assistant","timestamp":{},"message":{{"role":"assistant","usage":{{"input_tokens":1200,"output_tokens":300}}}}}}"#, "\n",
-                r#"{{"type":"assistant","timestamp":{},"message":{{"role":"assistant","usage":{{"input_tokens":500,"output_tokens":500}}}}}}"#, "\n",
-                r#"{{"type":"assistant","timestamp":{},"message":{{"role":"assistant","usage":{{"input_tokens":9999,"output_tokens":1}}}}}}"#, "\n"
+                r#"{{"type":"assistant","timestamp":{},"message":{{"role":"assistant","usage":{{"input_tokens":1200,"output_tokens":300}}}}}}"#,
+                "\n",
+                r#"{{"type":"assistant","timestamp":{},"message":{{"role":"assistant","usage":{{"input_tokens":500,"output_tokens":500}}}}}}"#,
+                "\n",
+                r#"{{"type":"assistant","timestamp":{},"message":{{"role":"assistant","usage":{{"input_tokens":9999,"output_tokens":1}}}}}}"#,
+                "\n"
             ),
             now - 120,     // inside 5h window & today
             now - 25_000,  // outside 5h window (18000s), inside 24h today
@@ -640,8 +682,14 @@ mod tests {
     #[test]
     fn window_countdown_formats_cleanly() {
         let now = 1_760_000_000i64;
-        assert_eq!(format_reset_countdown_tr(now - 3600, 180, now), "Yenilenmeye 2s 0dk");
-        assert_eq!(format_reset_countdown_tr(now - 12000, 180, now), "Pencere yenilendi");
+        assert_eq!(
+            format_reset_countdown_tr(now - 3600, 180, now),
+            "Yenilenmeye 2s 0dk"
+        );
+        assert_eq!(
+            format_reset_countdown_tr(now - 12000, 180, now),
+            "Pencere yenilendi"
+        );
         assert_eq!(format_compact_tokens(184_200), "184K token");
     }
 
@@ -650,9 +698,12 @@ mod tests {
         let now = 1_760_000_000i64;
         let sample = format!(
             concat!(
-                r#"{{"type":"assistant","message":{{"role":"assistant","usage":{{"input_tokens":5000,"output_tokens":1000}}}}}}"#, "\n",
-                r#"{{"type":"assistant","timestamp":"not-a-timestamp","message":{{"role":"assistant","usage":{{"input_tokens":3000,"output_tokens":1000}}}}}}"#, "\n",
-                r#"{{"type":"assistant","timestamp":{},"message":{{"role":"assistant","usage":{{"input_tokens":200,"output_tokens":50}}}}}}"#, "\n"
+                r#"{{"type":"assistant","message":{{"role":"assistant","usage":{{"input_tokens":5000,"output_tokens":1000}}}}}}"#,
+                "\n",
+                r#"{{"type":"assistant","timestamp":"not-a-timestamp","message":{{"role":"assistant","usage":{{"input_tokens":3000,"output_tokens":1000}}}}}}"#,
+                "\n",
+                r#"{{"type":"assistant","timestamp":{},"message":{{"role":"assistant","usage":{{"input_tokens":200,"output_tokens":50}}}}}}"#,
+                "\n"
             ),
             now - 60,
         );

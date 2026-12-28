@@ -1,9 +1,9 @@
-use std::path::{Path, PathBuf};
 use aurora_core::ClipboardVaultEntry;
 use chrono::Utc;
 use parking_lot::Mutex;
 use rusqlite::{params, Connection};
 use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
 
 use crate::aurora_data_dir;
 use crate::aurora_db::backup_and_clean_corrupt_sqlite;
@@ -179,7 +179,9 @@ impl ClipboardVaultDb {
                   ORDER BY IsPinned DESC, LastCopiedUtc DESC LIMIT ?2;",
         };
         self.with_conn(|conn| {
-            let Ok(mut stmt) = conn.prepare(sql) else { return vec![] };
+            let Ok(mut stmt) = conn.prepare(sql) else {
+                return vec![];
+            };
             stmt.query_map(params![q_like, limit as i64], Self::map_row)
                 .ok()
                 .into_iter()
@@ -204,10 +206,16 @@ impl ClipboardVaultDb {
     pub fn delete(&self, id: i64) -> bool {
         self.with_conn(|conn| {
             let img: Option<String> = conn
-                .query_row("SELECT ImagePath FROM ClipboardItems WHERE Id = ?1;", params![id], |r| r.get(0))
+                .query_row(
+                    "SELECT ImagePath FROM ClipboardItems WHERE Id = ?1;",
+                    params![id],
+                    |r| r.get(0),
+                )
                 .ok()
                 .flatten();
-            let ok = conn.execute("DELETE FROM ClipboardItems WHERE Id = ?1;", params![id]).is_ok();
+            let ok = conn
+                .execute("DELETE FROM ClipboardItems WHERE Id = ?1;", params![id])
+                .is_ok();
             if let Some(p) = img {
                 let _ = std::fs::remove_file(p);
             }
@@ -238,9 +246,11 @@ impl ClipboardVaultDb {
 
     pub fn total_count(&self) -> usize {
         self.with_conn(|conn| {
-            conn.query_row("SELECT COUNT(*) FROM ClipboardItems;", [], |r| r.get::<_, i64>(0))
-                .unwrap_or(0)
-                .max(0) as usize
+            conn.query_row("SELECT COUNT(*) FROM ClipboardItems;", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap_or(0)
+            .max(0) as usize
         })
         .unwrap_or(0)
     }
@@ -253,9 +263,11 @@ impl ClipboardVaultDb {
             )
             .ok()
             .and_then(|mut s| {
-                s.query_map(params![MAX_UNPINNED_ENTRIES], |r| Ok((r.get(0)?, r.get(1)?)))
-                    .ok()
-                    .map(|rows| rows.filter_map(|r| r.ok()).collect())
+                s.query_map(params![MAX_UNPINNED_ENTRIES], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .ok()
+                .map(|rows| rows.filter_map(|r| r.ok()).collect())
             })
             .unwrap_or_default();
         for (id, img) in stale {
@@ -308,10 +320,7 @@ fn escape_like(s: &str) -> String {
 }
 
 fn build_preview(trimmed: &str) -> String {
-    let single: String = trimmed
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let single: String = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out: String = single.chars().take(110).collect();
     if single.chars().count() > 110 {
         out.push('…');
@@ -326,6 +335,8 @@ fn sha256_hex(data: &[u8]) -> String {
 }
 
 #[cfg(test)]
+// Test-only assertions may unwrap setup I/O per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use crate::aurora_db::sqlite_sidecar_path;
@@ -355,7 +366,9 @@ mod tests {
             assert_eq!(under_hits.len(), 1);
 
             // 2. Image record & delete removes backing png file
-            let img = vault.record_image(&[1, 2, 3, 4], None, 10, 10, Some("Snip")).unwrap();
+            let img = vault
+                .record_image(&[1, 2, 3, 4], None, 10, 10, Some("Snip"))
+                .unwrap();
             let img_path = PathBuf::from(img.image_path.clone().unwrap());
             assert!(img_path.exists());
             assert!(vault.delete(img.id));

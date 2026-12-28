@@ -6,7 +6,6 @@ use crossbeam_channel::Sender;
 use parking_lot::Mutex;
 use windows::core::{implement, IUnknown, Interface, GUID, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::{
     IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl,
 };
@@ -17,9 +16,8 @@ use windows::Win32::Media::Audio::{
     ISimpleAudioVolume, MMDeviceEnumerator, AUDIO_VOLUME_NOTIFICATION_DATA, DEVICE_STATE,
     DEVICE_STATE_ACTIVE,
 };
-use windows::Win32::System::Com::{
-    CoCreateInstance, CLSCTX_ALL, CLSCTX_INPROC_SERVER, STGM_READ,
-};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL, CLSCTX_INPROC_SERVER, STGM_READ};
+use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
 
 use crate::bluetooth::{collect_bluetooth_container_ids, parse_guid_bytes};
 use crate::hardware_osd::post_wake_ui;
@@ -50,8 +48,15 @@ const AURORA_AUDIO_CTX_GUID: GUID = GUID::from_u128(0x9A4F2C1E_7B83_4D6A_B1E5_3F
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioNotifyEvent {
-    VolumeChanged { percent: u8, muted: bool },
-    MicChanged { percent: u8, muted: bool, external: bool },
+    VolumeChanged {
+        percent: u8,
+        muted: bool,
+    },
+    MicChanged {
+        percent: u8,
+        muted: bool,
+        external: bool,
+    },
     DevicesChanged,
 }
 
@@ -112,7 +117,11 @@ pub(crate) fn resolve_effective_mic_state(
                     Some(c)
                 }
             } else {
-                let firing_vol = if event_from_comms == Some(true) { m.1 } else { c.1 };
+                let firing_vol = if event_from_comms == Some(true) {
+                    m.1
+                } else {
+                    c.1
+                };
                 Some((false, firing_vol))
             }
         }
@@ -132,11 +141,16 @@ struct VolumeNotifyCallback {
 impl IAudioEndpointVolumeCallback_Impl for VolumeNotifyCallback_Impl {
     fn OnNotify(&self, pnotify: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> windows::core::Result<()> {
         if !pnotify.is_null() {
+            // SAFETY: CoreAudio passes a valid non-null `AUDIO_VOLUME_NOTIFICATION_DATA` pointer
+            // for the synchronous duration of `OnNotify`.
             unsafe {
                 let d = &*pnotify;
                 let pct = scalar_to_percent(d.fMasterVolume);
                 let muted = d.bMuted.as_bool();
-                let _ = self.tx.try_send(AudioNotifyEvent::VolumeChanged { percent: pct, muted });
+                let _ = self.tx.try_send(AudioNotifyEvent::VolumeChanged {
+                    percent: pct,
+                    muted,
+                });
                 post_wake_ui(self.wake_hwnd);
             }
         }
@@ -157,6 +171,8 @@ impl IAudioEndpointVolumeCallback_Impl for MicVolumeNotifyCallback_Impl {
         if pnotify.is_null() {
             return Ok(());
         }
+        // SAFETY: CoreAudio passes a valid non-null `AUDIO_VOLUME_NOTIFICATION_DATA` pointer for
+        // the synchronous duration of `OnNotify`.
         let (pct, muted, external) = unsafe {
             let d = &*pnotify;
             (
@@ -177,8 +193,7 @@ impl IAudioEndpointVolumeCallback_Impl for MicVolumeNotifyCallback_Impl {
             let prev_muted = state.endpoints[pos].muted;
             state.endpoints[pos].muted = muted;
             state.endpoints[pos].volume_percent = pct;
-            let is_comms_only =
-                state.endpoints[pos].is_comms && !state.endpoints[pos].is_console;
+            let is_comms_only = state.endpoints[pos].is_comms && !state.endpoints[pos].is_console;
             let mute_changed = prev_muted != muted;
 
             let mut console_state = None;
@@ -333,17 +348,24 @@ impl CoreAudioController {
         self.invalidate_bt_cache();
         self.notify_tx = Some(tx.clone());
         self.notify_wake_hwnd = wake_hwnd;
+        // SAFETY: Creates CoreAudio `IMMDeviceEnumerator` via COM and registers a reference-counted
+        // `IMMNotificationClient` callback unregistered deterministically in `stop_volume_callback`.
         unsafe {
-            if let Ok(enumerator) =
-                CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)
-            {
+            if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                &MMDeviceEnumerator,
+                None,
+                CLSCTX_INPROC_SERVER,
+            ) {
                 let dev_cb: IMMNotificationClient = AudioDeviceNotifyClient {
                     tx: tx.clone(),
                     wake_hwnd,
                     bt_cache: Arc::clone(&self.bt_container_cache),
                 }
                 .into();
-                if enumerator.RegisterEndpointNotificationCallback(&dev_cb).is_ok() {
+                if enumerator
+                    .RegisterEndpointNotificationCallback(&dev_cb)
+                    .is_ok()
+                {
                     self.registered_enumerator = Some(enumerator);
                     self.registered_dev_cb = Some(dev_cb);
                 }
@@ -362,6 +384,8 @@ impl CoreAudioController {
             return;
         };
         let wake_hwnd = self.notify_wake_hwnd;
+        // SAFETY: Queries default CoreAudio render/capture endpoints and registers COM volume
+        // callbacks unregistered deterministically via `clear_registered_*` and `Drop`.
         unsafe {
             let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)
@@ -383,13 +407,19 @@ impl CoreAudioController {
                 if !unchanged {
                     self.clear_registered_volume();
                     if let Ok(ep_vol) = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
-                        let cb: IAudioEndpointVolumeCallback =
-                            VolumeNotifyCallback { tx: tx.clone(), wake_hwnd }.into();
+                        let cb: IAudioEndpointVolumeCallback = VolumeNotifyCallback {
+                            tx: tx.clone(),
+                            wake_hwnd,
+                        }
+                        .into();
                         if ep_vol.RegisterControlChangeNotify(&cb).is_ok() {
                             self.registered_vol = Some(ep_vol);
                             self.registered_cb = Some(cb);
-                            self.registered_device_id =
-                                if cur_id.is_empty() { None } else { Some(cur_id) };
+                            self.registered_device_id = if cur_id.is_empty() {
+                                None
+                            } else {
+                                Some(cur_id)
+                            };
                         }
                     }
                 }
@@ -400,15 +430,13 @@ impl CoreAudioController {
             // 2. Capture endpoint callbacks for eConsole AND eCommunications (deduplicated, BT HFP guarded)
             let desired = self.collect_eligible_capture_endpoints(&enumerator, allow_bt_hfp_mic);
             let mics_unchanged = self.registered_mics.len() == desired.len()
-                && self
-                    .registered_mics
-                    .iter()
-                    .zip(desired.iter())
-                    .all(|(reg, (id, is_con, is_com, _))| {
+                && self.registered_mics.iter().zip(desired.iter()).all(
+                    |(reg, (id, is_con, is_com, _))| {
                         reg.id.eq_ignore_ascii_case(id)
                             && reg.is_console == *is_con
                             && reg.is_comms == *is_com
-                    });
+                    },
+                );
             if !mics_unchanged {
                 self.clear_registered_mics();
                 let mut new_states = Vec::with_capacity(desired.len());
@@ -456,26 +484,36 @@ impl CoreAudioController {
         allow_bt_hfp_mic: bool,
     ) -> Vec<(String, bool, bool, IMMDevice)> {
         let mut out: Vec<(String, bool, bool, IMMDevice)> = Vec::with_capacity(2);
-        for (role, is_console, is_comms) in [
-            (eConsole, true, false),
-            (eCommunications, false, true),
-        ] {
-            let Ok(dev) = enumerator.GetDefaultAudioEndpoint(eCapture, role) else {
+        for (role, is_console, is_comms) in
+            [(eConsole, true, false), (eCommunications, false, true)]
+        {
+            // SAFETY: `enumerator` is a valid COM `IMMDeviceEnumerator` on a COM-initialized thread.
+            let Ok(dev) = (unsafe { enumerator.GetDefaultAudioEndpoint(eCapture, role) }) else {
                 continue;
             };
-            let id = read_device_id(&dev);
+            // SAFETY: `dev` is a live COM `IMMDevice` interface.
+            let id = unsafe { read_device_id(&dev) };
             if id.is_empty() {
                 continue;
             }
-            if let Some(existing) = out.iter_mut().find(|(eid, _, _, _)| eid.eq_ignore_ascii_case(&id)) {
+            if let Some(existing) = out
+                .iter_mut()
+                .find(|(eid, _, _, _)| eid.eq_ignore_ascii_case(&id))
+            {
                 existing.1 |= is_console;
                 existing.2 |= is_comms;
                 continue;
             }
-            if !allow_bt_hfp_mic
-                && is_bluetooth_handsfree_device_with_cache(&dev, || self.get_bt_containers_cached())
-            {
-                continue;
+            if !allow_bt_hfp_mic {
+                // SAFETY: `dev` is a live COM `IMMDevice` interface.
+                let is_bt = unsafe {
+                    is_bluetooth_handsfree_device_with_cache(&dev, || {
+                        self.get_bt_containers_cached()
+                    })
+                };
+                if is_bt {
+                    continue;
+                }
             }
             out.push((id, is_console, is_comms, dev));
         }
@@ -484,6 +522,7 @@ impl CoreAudioController {
 
     fn clear_registered_volume(&mut self) {
         if let (Some(vol), Some(cb)) = (self.registered_vol.take(), self.registered_cb.take()) {
+            // SAFETY: Unregisters the previously registered COM volume callback before dropping it.
             unsafe {
                 let _ = vol.UnregisterControlChangeNotify(&cb);
             }
@@ -493,6 +532,7 @@ impl CoreAudioController {
 
     fn clear_registered_mics(&mut self) {
         for entry in self.registered_mics.drain(..) {
+            // SAFETY: Unregisters the previously registered capture volume callback before dropping it.
             unsafe {
                 let _ = entry.vol.UnregisterControlChangeNotify(&entry.cb);
             }
@@ -507,6 +547,7 @@ impl CoreAudioController {
             self.registered_enumerator.take(),
             self.registered_dev_cb.take(),
         ) {
+            // SAFETY: Unregisters the previously registered COM device notification callback.
             unsafe {
                 let _ = enumerator.UnregisterEndpointNotificationCallback(&dev_cb);
             }
@@ -519,8 +560,14 @@ impl CoreAudioController {
         self.get_snapshot_opts(true, false)
     }
 
-    pub fn get_snapshot_opts(&self, include_sessions: bool, allow_bt_hfp_mic: bool) -> AudioStateSnapshot {
+    pub fn get_snapshot_opts(
+        &self,
+        include_sessions: bool,
+        allow_bt_hfp_mic: bool,
+    ) -> AudioStateSnapshot {
         let mut snap = AudioStateSnapshot::default();
+        // SAFETY: Enumerates CoreAudio render/capture endpoints and optional audio sessions read-only;
+        // every `PWSTR` returned by `IMMDevice::GetId` is freed via `CoTaskMemFree`.
         unsafe {
             let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)
@@ -552,17 +599,25 @@ impl CoreAudioController {
                             let count = sess_enum.GetCount().unwrap_or(0);
                             let mut seen_pids = std::collections::HashSet::new();
                             for i in 0..count {
-                                let Ok(ctrl) = sess_enum.GetSession(i) else { continue };
+                                let Ok(ctrl) = sess_enum.GetSession(i) else {
+                                    continue;
+                                };
                                 if ctrl.GetState().is_ok_and(|s| s == AudioSessionStateExpired) {
                                     continue;
                                 }
-                                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else { continue };
+                                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                                    continue;
+                                };
                                 let pid = ctrl2.GetProcessId().unwrap_or(0);
                                 if pid == 0 || !seen_pids.insert(pid) {
                                     continue;
                                 }
-                                let Ok(sav) = ctrl.cast::<ISimpleAudioVolume>() else { continue };
-                                let vol = (sav.GetMasterVolume().unwrap_or(1.0).clamp(0.0, 1.0) * 100.0).round() as u8;
+                                let Ok(sav) = ctrl.cast::<ISimpleAudioVolume>() else {
+                                    continue;
+                                };
+                                let vol = (sav.GetMasterVolume().unwrap_or(1.0).clamp(0.0, 1.0)
+                                    * 100.0)
+                                    .round() as u8;
                                 let muted = sav.GetMute().map(|m| m.as_bool()).unwrap_or(false);
                                 let (pname, _) = query_process_image(pid);
                                 if pname.is_empty() || pname.eq_ignore_ascii_case("aurora") {
@@ -597,7 +652,11 @@ impl CoreAudioController {
                         .unwrap_or_default();
                     let name = read_device_friendly_name(&dev);
                     let is_default = id.eq_ignore_ascii_case(&snap.default_output_id);
-                    snap.outputs.push(AudioDeviceInfo { id, name, is_default });
+                    snap.outputs.push(AudioDeviceInfo {
+                        id,
+                        name,
+                        is_default,
+                    });
                 }
             }
 
@@ -605,7 +664,9 @@ impl CoreAudioController {
             // and NEVER Activate IAudioEndpointVolume on Bluetooth HFP/AG endpoints unless explicitly
             // allowed — otherwise Windows may renegotiate A2DP -> HFP and drop audio!
             let console_mic = enumerator.GetDefaultAudioEndpoint(eCapture, eConsole).ok();
-            let comms_mic = enumerator.GetDefaultAudioEndpoint(eCapture, eCommunications).ok();
+            let comms_mic = enumerator
+                .GetDefaultAudioEndpoint(eCapture, eCommunications)
+                .ok();
             if let Some(ref mic_dev) = console_mic {
                 snap.default_input_id = read_device_id(mic_dev);
                 snap.default_input_name = read_capture_device_friendly_name(mic_dev);
@@ -615,7 +676,9 @@ impl CoreAudioController {
                 if console_is_bt && !allow_bt_hfp_mic {
                     snap.mic_bt_hfp_guarded = true;
                     snap.mic_supported = false;
-                } else if let Ok(mic_vol) = mic_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                } else if let Ok(mic_vol) =
+                    mic_dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+                {
                     let console_muted = mic_vol.GetMute().map(|m| m.as_bool()).unwrap_or(false);
                     let console_pct = mic_vol
                         .GetMasterVolumeLevelScalar()
@@ -633,7 +696,9 @@ impl CoreAudioController {
                                     self.get_bt_containers_cached()
                                 }))
                         {
-                            if let Ok(cvol) = cdev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                            if let Ok(cvol) =
+                                cdev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+                            {
                                 let cm = cvol.GetMute().map(|m| m.as_bool()).unwrap_or(false);
                                 let cp = cvol
                                     .GetMasterVolumeLevelScalar()
@@ -669,7 +734,11 @@ impl CoreAudioController {
                     let name = read_capture_device_friendly_name(&dev);
                     let is_default = !snap.default_input_id.is_empty()
                         && id.eq_ignore_ascii_case(&snap.default_input_id);
-                    snap.inputs.push(AudioDeviceInfo { id, name, is_default });
+                    snap.inputs.push(AudioDeviceInfo {
+                        id,
+                        name,
+                        is_default,
+                    });
                 }
             }
         }
@@ -677,8 +746,13 @@ impl CoreAudioController {
     }
 
     pub fn set_master_volume(&self, pct: u8) {
+        // SAFETY: Activates default CoreAudio render endpoint and sets scalar master volume.
         unsafe {
-            if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) {
+            if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                &MMDeviceEnumerator,
+                None,
+                CLSCTX_INPROC_SERVER,
+            ) {
                 if let Ok(dev) = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) {
                     if let Ok(ep) = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
                         let scalar = (pct.min(100) as f32) / 100.0;
@@ -693,8 +767,13 @@ impl CoreAudioController {
     }
 
     pub fn toggle_master_mute(&self) -> bool {
+        // SAFETY: Activates default CoreAudio render endpoint and toggles its mute flag.
         unsafe {
-            if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) {
+            if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                &MMDeviceEnumerator,
+                None,
+                CLSCTX_INPROC_SERVER,
+            ) {
                 if let Ok(dev) = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) {
                     if let Ok(ep) = dev.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
                         let next = !ep.GetMute().map(|m| m.as_bool()).unwrap_or(false);
@@ -708,8 +787,14 @@ impl CoreAudioController {
     }
 
     pub fn toggle_mic_mute(&self, allow_bt_hfp_mic: bool) -> Option<bool> {
+        // SAFETY: Activates eligible CoreAudio capture endpoints and toggles their mute state.
         unsafe {
-            let enumerator = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER).ok()?;
+            let enumerator = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                &MMDeviceEnumerator,
+                None,
+                CLSCTX_INPROC_SERVER,
+            )
+            .ok()?;
             let endpoints = self.collect_eligible_capture_endpoints(&enumerator, allow_bt_hfp_mic);
             let mut activated = Vec::with_capacity(endpoints.len());
             for (_, _, _, dev) in endpoints {
@@ -729,15 +814,25 @@ impl CoreAudioController {
                     applied = true;
                 }
             }
-            if applied { Some(next) } else { None }
+            if applied {
+                Some(next)
+            } else {
+                None
+            }
         }
     }
 
     pub fn set_mic_volume(&self, pct: u8, allow_bt_hfp_mic: bool) -> Option<(u8, bool)> {
         let clamped = pct.min(100);
         let scalar = (clamped as f32) / 100.0;
+        // SAFETY: Activates eligible CoreAudio capture endpoints and sets scalar mic volume.
         unsafe {
-            let enumerator = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER).ok()?;
+            let enumerator = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                &MMDeviceEnumerator,
+                None,
+                CLSCTX_INPROC_SERVER,
+            )
+            .ok()?;
             let endpoints = self.collect_eligible_capture_endpoints(&enumerator, allow_bt_hfp_mic);
             let mut activated = Vec::with_capacity(endpoints.len());
             for (_, _, _, dev) in endpoints {
@@ -751,7 +846,10 @@ impl CoreAudioController {
             let mut applied = false;
             let mut any_unmuted = false;
             for ep in &activated {
-                if ep.SetMasterVolumeLevelScalar(scalar, &AURORA_AUDIO_CTX_GUID).is_ok() {
+                if ep
+                    .SetMasterVolumeLevelScalar(scalar, &AURORA_AUDIO_CTX_GUID)
+                    .is_ok()
+                {
                     applied = true;
                 }
                 if clamped > 0 {
@@ -770,20 +868,36 @@ impl CoreAudioController {
     }
 
     pub fn set_app_volume(&self, target_pid: u32, pct: u8) {
+        // SAFETY: Enumerates active render audio sessions and updates volume for `target_pid`.
         unsafe {
-            let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER) else {
+            let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                &MMDeviceEnumerator,
+                None,
+                CLSCTX_INPROC_SERVER,
+            ) else {
                 return;
             };
-            let Ok(dev) = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) else { return };
-            let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { return };
-            let Ok(sess_enum) = mgr.GetSessionEnumerator() else { return };
+            let Ok(dev) = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) else {
+                return;
+            };
+            let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+                return;
+            };
+            let Ok(sess_enum) = mgr.GetSessionEnumerator() else {
+                return;
+            };
             let count = sess_enum.GetCount().unwrap_or(0);
             for i in 0..count {
-                let Ok(ctrl) = sess_enum.GetSession(i) else { continue };
-                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else { continue };
+                let Ok(ctrl) = sess_enum.GetSession(i) else {
+                    continue;
+                };
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
                 if ctrl2.GetProcessId().unwrap_or(0) == target_pid {
                     if let Ok(sav) = ctrl.cast::<ISimpleAudioVolume>() {
-                        let _ = sav.SetMasterVolume((pct.min(100) as f32) / 100.0, &AURORA_AUDIO_CTX_GUID);
+                        let _ = sav
+                            .SetMasterVolume((pct.min(100) as f32) / 100.0, &AURORA_AUDIO_CTX_GUID);
                         if pct > 0 {
                             let _ = sav.SetMute(false, &AURORA_AUDIO_CTX_GUID);
                         }
@@ -794,17 +908,26 @@ impl CoreAudioController {
     }
 
     pub fn toggle_app_mute(&self, target_pid: u32) -> Option<bool> {
+        // SAFETY: Enumerates active render audio sessions and toggles mute for `target_pid`.
         unsafe {
             let enumerator: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER).ok()?;
-            let dev = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
-            let mgr = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None).ok()?;
+            let dev = enumerator
+                .GetDefaultAudioEndpoint(eRender, eMultimedia)
+                .ok()?;
+            let mgr = dev
+                .Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
+                .ok()?;
             let sess_enum = mgr.GetSessionEnumerator().ok()?;
             let count = sess_enum.GetCount().unwrap_or(0);
             let mut result = None;
             for i in 0..count {
-                let Ok(ctrl) = sess_enum.GetSession(i) else { continue };
-                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else { continue };
+                let Ok(ctrl) = sess_enum.GetSession(i) else {
+                    continue;
+                };
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
                 if ctrl2.GetProcessId().unwrap_or(0) == target_pid {
                     if let Ok(sav) = ctrl.cast::<ISimpleAudioVolume>() {
                         let next = !sav.GetMute().map(|m| m.as_bool()).unwrap_or(false);
@@ -818,20 +941,30 @@ impl CoreAudioController {
     }
 
     pub fn adjust_app_volume(&self, target_pid: u32, delta: i8) -> Option<(u8, bool)> {
+        // SAFETY: Enumerates active render audio sessions and adjusts volume for `target_pid`.
         unsafe {
             let enumerator: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER).ok()?;
-            let dev = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
-            let mgr = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None).ok()?;
+            let dev = enumerator
+                .GetDefaultAudioEndpoint(eRender, eMultimedia)
+                .ok()?;
+            let mgr = dev
+                .Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
+                .ok()?;
             let sess_enum = mgr.GetSessionEnumerator().ok()?;
             let count = sess_enum.GetCount().unwrap_or(0);
             let mut result = None;
             for i in 0..count {
-                let Ok(ctrl) = sess_enum.GetSession(i) else { continue };
-                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else { continue };
+                let Ok(ctrl) = sess_enum.GetSession(i) else {
+                    continue;
+                };
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
                 if ctrl2.GetProcessId().unwrap_or(0) == target_pid {
                     if let Ok(sav) = ctrl.cast::<ISimpleAudioVolume>() {
-                        let cur = (sav.GetMasterVolume().unwrap_or(1.0).clamp(0.0, 1.0) * 100.0).round() as i16;
+                        let cur = (sav.GetMasterVolume().unwrap_or(1.0).clamp(0.0, 1.0) * 100.0)
+                            .round() as i16;
                         let next = (cur + delta as i16).clamp(0, 100) as u8;
                         let _ = sav.SetMasterVolume(next as f32 / 100.0, &AURORA_AUDIO_CTX_GUID);
                         let muted = if next > 0 {
@@ -892,6 +1025,8 @@ fn set_default_endpoint(device_id: &str) -> bool {
     let clsid = windows::core::GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
     let iid = windows::core::GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
     let wide: Vec<u16> = device_id.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: Queries Windows `IPolicyConfig` COM interface by exact CLSID/IID, invokes
+    // `SetDefaultEndpoint` (vtable slot 13) with NUL-terminated `wide`, and releases `raw_ptr`.
     unsafe {
         let mut raw_ptr: *mut std::ffi::c_void = std::ptr::null_mut();
         let ok = raw_co_create_policy_config(&clsid, &iid, &mut raw_ptr);
@@ -911,32 +1046,39 @@ fn set_default_endpoint(device_id: &str) -> bool {
 }
 
 unsafe fn read_device_id(dev: &IMMDevice) -> String {
-    dev.GetId()
-        .ok()
-        .map(|p| {
-            let s = p.to_string().unwrap_or_default();
-            windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
-            s
-        })
-        .unwrap_or_default()
+    // SAFETY: Caller supplies a live `IMMDevice`; the returned `PWSTR` is immediately freed via
+    // `CoTaskMemFree` after UTF-16 conversion.
+    unsafe {
+        dev.GetId()
+            .ok()
+            .map(|p| {
+                let s = p.to_string().unwrap_or_default();
+                windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+                s
+            })
+            .unwrap_or_default()
+    }
 }
 
 unsafe fn has_active_capture_session(dev: &IMMDevice) -> bool {
-    let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
-        return false;
-    };
-    let Ok(sess_enum) = mgr.GetSessionEnumerator() else {
-        return false;
-    };
-    let count = sess_enum.GetCount().unwrap_or(0);
-    for i in 0..count {
-        if let Ok(ctrl) = sess_enum.GetSession(i) {
-            if ctrl.GetState().is_ok_and(|s| s == AudioSessionStateActive) {
-                return true;
+    // SAFETY: Caller supplies a live capture `IMMDevice` on a COM-initialized thread.
+    unsafe {
+        let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+            return false;
+        };
+        let Ok(sess_enum) = mgr.GetSessionEnumerator() else {
+            return false;
+        };
+        let count = sess_enum.GetCount().unwrap_or(0);
+        for i in 0..count {
+            if let Ok(ctrl) = sess_enum.GetSession(i) {
+                if ctrl.GetState().is_ok_and(|s| s == AudioSessionStateActive) {
+                    return true;
+                }
             }
         }
+        false
     }
-    false
 }
 
 unsafe fn raw_co_create_policy_config(
@@ -944,10 +1086,13 @@ unsafe fn raw_co_create_policy_config(
     iid: &windows::core::GUID,
     out: &mut *mut std::ffi::c_void,
 ) -> bool {
-    let Ok(unk) = CoCreateInstance::<_, IUnknown>(clsid, None, CLSCTX_ALL) else {
-        return false;
-    };
-    unk.query(iid, out).is_ok() && !out.is_null()
+    // SAFETY: Caller supplies valid CLSID/IID references and an out-pointer for the queried COM interface.
+    unsafe {
+        let Ok(unk) = CoCreateInstance::<_, IUnknown>(clsid, None, CLSCTX_ALL) else {
+            return false;
+        };
+        unk.query(iid, out).is_ok() && !out.is_null()
+    }
 }
 
 impl Drop for CoreAudioController {
@@ -957,13 +1102,16 @@ impl Drop for CoreAudioController {
 }
 
 unsafe fn read_device_raw_name(dev: &IMMDevice) -> String {
-    let Ok(store) = dev.OpenPropertyStore(STGM_READ) else {
-        return String::new();
-    };
-    let Ok(prop) = store.GetValue(&PKEY_Device_FriendlyName) else {
-        return String::new();
-    };
-    prop.to_string()
+    // SAFETY: Caller supplies a live `IMMDevice`; opens its read-only property store.
+    unsafe {
+        let Ok(store) = dev.OpenPropertyStore(STGM_READ) else {
+            return String::new();
+        };
+        let Ok(prop) = store.GetValue(&PKEY_Device_FriendlyName) else {
+            return String::new();
+        };
+        prop.to_string()
+    }
 }
 
 pub fn is_bluetooth_handsfree_name(raw: &str) -> bool {
@@ -986,53 +1134,60 @@ unsafe fn is_bluetooth_handsfree_device_with_cache<F>(dev: &IMMDevice, get_conta
 where
     F: FnOnce() -> HashSet<[u8; 16]>,
 {
-    if let Ok(store) = dev.OpenPropertyStore(STGM_READ) {
-        if let Ok(cid_prop) = store.GetValue(&PKEY_DEVICE_CONTAINER_ID) {
-            let cid_str = cid_prop.to_string();
-            if let Some(cid_bytes) = parse_guid_bytes(&cid_str) {
-                let bt_containers = get_containers();
-                if bt_containers.contains(&cid_bytes) {
-                    return true;
+    // SAFETY: Caller supplies a live `IMMDevice`; property store is opened read-only and any
+    // `PWSTR` returned by `GetId()` is freed via `CoTaskMemFree`.
+    unsafe {
+        if let Ok(store) = dev.OpenPropertyStore(STGM_READ) {
+            if let Ok(cid_prop) = store.GetValue(&PKEY_DEVICE_CONTAINER_ID) {
+                let cid_str = cid_prop.to_string();
+                if let Some(cid_bytes) = parse_guid_bytes(&cid_str) {
+                    let bt_containers = get_containers();
+                    if bt_containers.contains(&cid_bytes) {
+                        return true;
+                    }
+                }
+            }
+            for key in [
+                &PKEY_Device_FriendlyName,
+                &PKEY_DEVICE_DEVICE_DESC,
+                &PKEY_DEVICE_INTERFACE_FRIENDLY_NAME,
+                &PKEY_DEVICE_ENUMERATOR_NAME,
+                &PKEY_DEVICE_INSTANCE_ID,
+            ] {
+                if let Ok(prop) = store.GetValue(key) {
+                    let val = prop.to_string();
+                    if !val.is_empty() && is_bluetooth_handsfree_name(&val) {
+                        return true;
+                    }
                 }
             }
         }
-        for key in [
-            &PKEY_Device_FriendlyName,
-            &PKEY_DEVICE_DEVICE_DESC,
-            &PKEY_DEVICE_INTERFACE_FRIENDLY_NAME,
-            &PKEY_DEVICE_ENUMERATOR_NAME,
-            &PKEY_DEVICE_INSTANCE_ID,
-        ] {
-            if let Ok(prop) = store.GetValue(key) {
-                let val = prop.to_string();
-                if !val.is_empty() && is_bluetooth_handsfree_name(&val) {
-                    return true;
-                }
+        if let Ok(id_pw) = dev.GetId() {
+            let id = id_pw.to_string().unwrap_or_default();
+            windows::Win32::System::Com::CoTaskMemFree(Some(id_pw.0 as *const _));
+            if is_bluetooth_handsfree_name(&id) {
+                return true;
             }
         }
+        false
     }
-    if let Ok(id_pw) = dev.GetId() {
-        let id = id_pw.to_string().unwrap_or_default();
-        windows::Win32::System::Com::CoTaskMemFree(Some(id_pw.0 as *const _));
-        if is_bluetooth_handsfree_name(&id) {
-            return true;
-        }
-    }
-    false
 }
 
 #[allow(dead_code)]
 unsafe fn is_bluetooth_handsfree_device(dev: &IMMDevice) -> bool {
-    is_bluetooth_handsfree_device_with_cache(dev, collect_bluetooth_container_ids)
+    // SAFETY: Forwards live `IMMDevice` reference to `is_bluetooth_handsfree_device_with_cache`.
+    unsafe { is_bluetooth_handsfree_device_with_cache(dev, collect_bluetooth_container_ids) }
 }
 
 unsafe fn read_device_friendly_name(dev: &IMMDevice) -> String {
-    let raw = read_device_raw_name(dev);
+    // SAFETY: Caller supplies a live `IMMDevice`.
+    let raw = unsafe { read_device_raw_name(dev) };
     short_audio_name(&raw)
 }
 
 unsafe fn read_capture_device_friendly_name(dev: &IMMDevice) -> String {
-    let raw = read_device_raw_name(dev);
+    // SAFETY: Caller supplies a live `IMMDevice`.
+    let raw = unsafe { read_device_raw_name(dev) };
     if raw.trim().is_empty() {
         "Mikrofon".into()
     } else {
@@ -1083,72 +1238,148 @@ mod tests {
 
     #[test]
     fn is_bluetooth_handsfree_name_detects_hfp_and_allows_stereo_or_usb() {
-        assert!(is_bluetooth_handsfree_name("Kulaklık (JBL Tune Hands-Free AG Audio)"));
-        assert!(is_bluetooth_handsfree_name("Headset (WH-1000XM5 Hands-Free)"));
+        assert!(is_bluetooth_handsfree_name(
+            "Kulaklık (JBL Tune Hands-Free AG Audio)"
+        ));
+        assert!(is_bluetooth_handsfree_name(
+            "Headset (WH-1000XM5 Hands-Free)"
+        ));
         assert!(is_bluetooth_handsfree_name("BTHHFENUM\\Dev_001122"));
         assert!(is_bluetooth_handsfree_name("Sony BT HFP Capture"));
         assert!(!is_bluetooth_handsfree_name("Kulaklık (WH-1000XM5 Stereo)"));
         assert!(!is_bluetooth_handsfree_name("Mikrofon (HyperX SoloCast)"));
-        assert!(!is_bluetooth_handsfree_name("Hoparlör (Realtek High Definition Audio)"));
+        assert!(!is_bluetooth_handsfree_name(
+            "Hoparlör (Realtek High Definition Audio)"
+        ));
     }
 
     #[test]
     fn resolve_effective_mic_state_handles_single_dual_comms_active_and_callback_roles() {
         // Empty
-        assert_eq!(resolve_effective_mic_state(None, None, None, None, false), None);
+        assert_eq!(
+            resolve_effective_mic_state(None, None, None, None, false),
+            None
+        );
         // Single console (or deduplicated console == comms)
-        assert_eq!(resolve_effective_mic_state(Some((true, 42)), None, None, Some(false), true), Some((true, 42)));
+        assert_eq!(
+            resolve_effective_mic_state(Some((true, 42)), None, None, Some(false), true),
+            Some((true, 42))
+        );
         // Single comms (e.g. console BT HFP guarded)
-        assert_eq!(resolve_effective_mic_state(None, Some((false, 77)), None, Some(true), true), Some((false, 77)));
+        assert_eq!(
+            resolve_effective_mic_state(None, Some((false, 77)), None, Some(true), true),
+            Some((false, 77))
+        );
         // Both endpoints agree on mute state -> prefer firing endpoint volume
         assert_eq!(
-            resolve_effective_mic_state(Some((false, 60)), Some((false, 85)), None, Some(true), false),
+            resolve_effective_mic_state(
+                Some((false, 60)),
+                Some((false, 85)),
+                None,
+                Some(true),
+                false
+            ),
             Some((false, 85))
         );
         assert_eq!(
-            resolve_effective_mic_state(Some((true, 40)), Some((true, 85)), None, Some(false), false),
+            resolve_effective_mic_state(
+                Some((true, 40)),
+                Some((true, 85)),
+                None,
+                Some(false),
+                false
+            ),
             Some((true, 40))
         );
         // Snapshot with agreeing mute state prefers comms volume only when comms session is active
         assert_eq!(
-            resolve_effective_mic_state(Some((false, 60)), Some((false, 85)), Some(true), None, false),
+            resolve_effective_mic_state(
+                Some((false, 60)),
+                Some((false, 85)),
+                Some(true),
+                None,
+                false
+            ),
             Some((false, 85))
         );
         assert_eq!(
-            resolve_effective_mic_state(Some((false, 60)), Some((false, 85)), Some(false), None, false),
+            resolve_effective_mic_state(
+                Some((false, 60)),
+                Some((false, 85)),
+                Some(false),
+                None,
+                false
+            ),
             Some((false, 60))
         );
         // Snapshot with differing mute states: active comms session wins so live call mic is never misreported
         assert_eq!(
-            resolve_effective_mic_state(Some((true, 60)), Some((false, 85)), Some(true), None, false),
+            resolve_effective_mic_state(
+                Some((true, 60)),
+                Some((false, 85)),
+                Some(true),
+                None,
+                false
+            ),
             Some((false, 85))
         );
         assert_eq!(
-            resolve_effective_mic_state(Some((true, 60)), Some((false, 85)), Some(false), None, false),
+            resolve_effective_mic_state(
+                Some((true, 60)),
+                Some((false, 85)),
+                Some(false),
+                None,
+                false
+            ),
             Some((true, 60))
         );
         // Callback with differing mute states and mute bit changed follows the firing endpoint
         assert_eq!(
-            resolve_effective_mic_state(Some((true, 60)), Some((false, 85)), None, Some(true), true),
+            resolve_effective_mic_state(
+                Some((true, 60)),
+                Some((false, 85)),
+                None,
+                Some(true),
+                true
+            ),
             Some((false, 85))
         );
         assert_eq!(
-            resolve_effective_mic_state(Some((false, 60)), Some((true, 85)), None, Some(false), true),
+            resolve_effective_mic_state(
+                Some((false, 60)),
+                Some((true, 85)),
+                None,
+                Some(false),
+                true
+            ),
             Some((false, 60))
         );
         // Callback with differing mute states and only volume changed stays fail-safe unmuted with firing volume
         assert_eq!(
-            resolve_effective_mic_state(Some((true, 60)), Some((false, 85)), None, Some(false), false),
+            resolve_effective_mic_state(
+                Some((true, 60)),
+                Some((false, 85)),
+                None,
+                Some(false),
+                false
+            ),
             Some((false, 60))
         );
         assert_eq!(
-            resolve_effective_mic_state(Some((true, 60)), Some((false, 85)), None, Some(true), false),
+            resolve_effective_mic_state(
+                Some((true, 60)),
+                Some((false, 85)),
+                None,
+                Some(true),
+                false
+            ),
             Some((false, 85))
         );
     }
 
     #[test]
     fn audio_controller_event_callbacks_start_rebind_and_stop_cleanly() {
+        // SAFETY: Initializes COM STA on this test thread; paired with `CoUninitialize` below if Ok.
         let com_hr = unsafe {
             windows::Win32::System::Com::CoInitializeEx(
                 None,
@@ -1172,6 +1403,7 @@ mod tests {
         assert!(ctrl.registered_vol.is_none());
         assert!(ctrl.mic_sync_state.lock().endpoints.is_empty());
         if com_hr.is_ok() {
+            // SAFETY: Balanced with `CoInitializeEx` above on this exact test thread.
             unsafe { windows::Win32::System::Com::CoUninitialize() };
         }
     }

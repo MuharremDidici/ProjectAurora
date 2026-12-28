@@ -1,24 +1,22 @@
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU8, Ordering};
-use std::sync::OnceLock;
 use aurora_core::PhysicalRect;
 use crossbeam_channel::Sender;
 use parking_lot::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU8, Ordering};
+use std::sync::OnceLock;
 use windows::core::w;
 use windows::Win32::Foundation::{
-    CloseHandle, BOOL, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
+    CloseHandle, BOOL, COLORREF, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{
     DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmSetWindowAttribute,
     DwmUnregisterThumbnail, DwmUpdateThumbnailProperties, DWMWA_WINDOW_CORNER_PREFERENCE,
-    DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY,
-    DWM_TNP_VISIBLE, DWMWCP_ROUND,
+    DWMWCP_ROUND, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION,
+    DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
 };
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
-use windows::Win32::Security::{
-    GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
-};
+use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, RegisterClipboardFormatW,
 };
@@ -41,16 +39,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup,
     GetMessageW, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
     IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed, PeekMessageW,
-    PostThreadMessageW, RegisterClassW, SetForegroundWindow, SetWindowPos, SetWindowsHookExW,
-    ShowWindow, ShowWindowAsync, SwitchToThisWindow, UnhookWindowsHookEx, ASFW_ANY,
-    EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE,
-    EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
-    EVENT_SYSTEM_MOVESIZESTART, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE, GW_OWNER, HHOOK,
-    HWND_NOTOPMOST, HWND_TOPMOST, MSLLHOOKSTRUCT, MSG, PM_NOREMOVE, SWP_ASYNCWINDOWPOS,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW,
-    WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASSW,
+    PostThreadMessageW, RegisterClassW, SetForegroundWindow, SetLayeredWindowAttributes,
+    SetWindowPos, SetWindowsHookExW, ShowWindow, ShowWindowAsync, SwitchToThisWindow,
+    UnhookWindowsHookEx, ASFW_ANY, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_SHOW,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
+    EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE,
+    GW_OWNER, HHOOK, HTTRANSPARENT, HWND_NOTOPMOST, HWND_TOPMOST, LWA_ALPHA, MA_NOACTIVATE, MSG,
+    MSLLHOOKSTRUCT, PM_NOREMOVE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SW_HIDE, SW_RESTORE, SW_SHOW, WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_NCHITTEST, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
@@ -58,14 +57,39 @@ use crate::hardware_osd::post_wake_ui;
 
 #[derive(Debug, Clone)]
 pub enum ShellHookEvent {
-    WindowCatalogChanged { foreground_hwnd: isize },
-    ObjectShown { hwnd: isize },
-    MoveSizeStarted { hwnd: isize },
-    MoveSizeEnded { hwnd: isize },
-    ShiftDragMoved { hwnd: isize, px: i32, py: i32 },
-    ShiftDragDropped { hwnd: isize, px: i32, py: i32 },
-    AltDragMove { hwnd: isize, x: i32, y: i32, w: i32, h: i32 },
-    ExternalMouseClick { px: i32, py: i32 },
+    WindowCatalogChanged {
+        foreground_hwnd: isize,
+    },
+    ObjectShown {
+        hwnd: isize,
+    },
+    MoveSizeStarted {
+        hwnd: isize,
+    },
+    MoveSizeEnded {
+        hwnd: isize,
+    },
+    ShiftDragMoved {
+        hwnd: isize,
+        px: i32,
+        py: i32,
+    },
+    ShiftDragDropped {
+        hwnd: isize,
+        px: i32,
+        py: i32,
+    },
+    AltDragMove {
+        hwnd: isize,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+    },
+    ExternalMouseClick {
+        px: i32,
+        py: i32,
+    },
 }
 
 const WM_SYNC_MOUSE_HOOK: u32 = WM_APP + 1;
@@ -158,7 +182,10 @@ impl AltDragState {
         let next_rect = [nx, ny, nw, nh];
         if next_rect != self.last_sent && time.wrapping_sub(prev_tick) >= 8 {
             self.last_sent = next_rect;
-            AltMoveStep::Move { hwnd: self.hwnd, rect: next_rect }
+            AltMoveStep::Move {
+                hwnd: self.hwnd,
+                rect: next_rect,
+            }
         } else {
             AltMoveStep::Throttled
         }
@@ -191,7 +218,12 @@ static ALT_STATE: Mutex<AltDragState> = Mutex::new(AltDragState {
     hwnd: 0,
     start_x: 0,
     start_y: 0,
-    orig_rc: RECT { left: 0, top: 0, right: 0, bottom: 0 },
+    orig_rc: RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    },
     last_sent: [0; 4],
 });
 
@@ -224,6 +256,7 @@ pub fn is_mouse_move_fast_path_bypass(msg: u32, alt_drag_active: bool) -> bool {
 fn sync_mouse_hook_state() {
     let tid = MOUSE_HOOK_TID.load(Ordering::Acquire);
     if tid != 0 {
+        // SAFETY: Signals the dedicated mouse-hook thread (`tid`) to synchronize its hook handle.
         unsafe {
             let _ = PostThreadMessageW(tid, WM_SYNC_MOUSE_HOOK, WPARAM(0), LPARAM(0));
         }
@@ -234,13 +267,15 @@ unsafe fn sync_hook_handle(hhook: &mut Option<HHOOK>) -> bool {
     let want = should_install_mouse_hook();
     match (want, *hhook) {
         (true, None) => {
-            *hhook = SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_proc), None, 0)
+            // SAFETY: Installs `WH_MOUSE_LL` on the dedicated message-pumping hook thread.
+            *hhook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(low_level_mouse_proc), None, 0) }
                 .ok()
                 .filter(|h| !h.0.is_null());
             hhook.is_some()
         }
         (false, Some(h)) => {
-            let _ = UnhookWindowsHookEx(h);
+            // SAFETY: Unhooks the previously installed `WH_MOUSE_LL` handle owned by this thread.
+            let _ = unsafe { UnhookWindowsHookEx(h) };
             *hhook = None;
             true
         }
@@ -295,6 +330,8 @@ impl ShellEventHooks {
             (EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE),
             (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
         ];
+        // SAFETY: Registers out-of-context WinEvent hooks on the UI thread; handles are stored in
+        // `win_hooks` and deterministically removed via `UnhookWinEvent` in `Drop`.
         unsafe {
             for (lo, hi) in ranges {
                 let h = SetWinEventHook(
@@ -319,29 +356,34 @@ impl ShellEventHooks {
 
         if let Ok(jh) = std::thread::Builder::new()
             .name("aurora-mouse-hook".into())
-            .spawn(move || unsafe {
-                // Elevate priority so high-rate BT/2.4GHz mouse move packets are never starved by UI/background load.
-                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-                let tid = GetCurrentThreadId();
-                // Create the Win32 thread message queue upfront so PostThreadMessageW never races after ready_tx.
-                let mut msg = MSG::default();
-                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+            .spawn(move || {
+                // SAFETY: Dedicated mouse-hook thread elevates thread priority, creates a Win32
+                // message queue, manages its `WH_MOUSE_LL` handle via `sync_hook_handle`, and
+                // unhooks deterministically on `WM_QUIT`.
+                unsafe {
+                    // Elevate priority so high-rate BT/2.4GHz mouse move packets are never starved by UI/background load.
+                    let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+                    let tid = GetCurrentThreadId();
+                    // Create the Win32 thread message queue upfront so PostThreadMessageW never races after ready_tx.
+                    let mut msg = MSG::default();
+                    let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
 
-                let mut hhook = None;
-                let ok = sync_hook_handle(&mut hhook);
-                if ok {
-                    MOUSE_HOOK_TID.store(tid, Ordering::Release);
-                }
-                let _ = ready_tx.send((tid, ok));
-                if ok {
-                    while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-                        if msg.message == WM_SYNC_MOUSE_HOOK {
-                            let _ = sync_hook_handle(&mut hhook);
-                        }
+                    let mut hhook = None;
+                    let ok = sync_hook_handle(&mut hhook);
+                    if ok {
+                        MOUSE_HOOK_TID.store(tid, Ordering::Release);
                     }
-                    MOUSE_HOOK_TID.store(0, Ordering::Release);
-                    if let Some(h) = hhook.take() {
-                        let _ = UnhookWindowsHookEx(h);
+                    let _ = ready_tx.send((tid, ok));
+                    if ok {
+                        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                            if msg.message == WM_SYNC_MOUSE_HOOK {
+                                let _ = sync_hook_handle(&mut hhook);
+                            }
+                        }
+                        MOUSE_HOOK_TID.store(0, Ordering::Release);
+                        if let Some(h) = hhook.take() {
+                            let _ = UnhookWindowsHookEx(h);
+                        }
                     }
                 }
             })
@@ -360,13 +402,19 @@ impl ShellEventHooks {
             }
         }
 
-        Self { win_hooks, mouse_tid, mouse_join, mouse_hook_ok }
+        Self {
+            win_hooks,
+            mouse_tid,
+            mouse_join,
+            mouse_hook_ok,
+        }
     }
 }
 
 impl Drop for ShellEventHooks {
     fn drop(&mut self) {
         MOUSE_HOOK_TID.store(0, Ordering::Release);
+        // SAFETY: Unhooks every owned `HWINEVENTHOOK` and posts `WM_QUIT` to the mouse-hook thread.
         unsafe {
             for h in self.win_hooks.drain(..) {
                 let _ = UnhookWinEvent(h);
@@ -401,14 +449,24 @@ unsafe extern "system" fn win_event_proc(
     // - Also wake fullscreen/dodge detector (throttled to 120ms) when the foreground window resizes
     //   so entering/exiting fullscreen YouTube/Netflix/VLC hides & restores Dock instantaneously!
     if event == EVENT_OBJECT_LOCATIONCHANGE {
-        if SHIFT_DRAG_HWND.load(Ordering::Relaxed) == h && SNAP_ZONES_ENABLED.load(Ordering::Relaxed) {
-            let shift_down = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
+        if SHIFT_DRAG_HWND.load(Ordering::Relaxed) == h
+            && SNAP_ZONES_ENABLED.load(Ordering::Relaxed)
+        {
+            // SAFETY: `GetAsyncKeyState` takes a plain virtual-key integer constant.
+            let shift_down = (unsafe { GetAsyncKeyState(VK_SHIFT.0 as i32) } as u16 & 0x8000) != 0;
             if shift_down {
                 if let Some(guard) = EVENT_TX.try_lock() {
                     if let Some(tx) = guard.as_ref() {
                         let mut pt = POINT::default();
-                        let _ = windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt);
-                        let _ = tx.try_send(ShellHookEvent::ShiftDragMoved { hwnd: h, px: pt.x, py: pt.y });
+                        // SAFETY: `pt` is a stack-allocated `POINT` out-parameter.
+                        let _ = unsafe {
+                            windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt)
+                        };
+                        let _ = tx.try_send(ShellHookEvent::ShiftDragMoved {
+                            hwnd: h,
+                            px: pt.x,
+                            py: pt.y,
+                        });
                     }
                 }
             }
@@ -416,9 +474,11 @@ unsafe extern "system" fn win_event_proc(
         }
         // Filter non-foreground windows immediately, then bypass the 120ms throttle on sudden
         // size jumps (>=120px width/height, e.g. Chromium SC_RESTORE -> fullscreen resize).
-        if hwnd == GetForegroundWindow() {
+        // SAFETY: `GetForegroundWindow` takes no pointer arguments.
+        if hwnd == unsafe { GetForegroundWindow() } {
             let mut rc = RECT::default();
-            if GetWindowRect(hwnd, &mut rc).is_ok() {
+            // SAFETY: `hwnd` is non-null and `rc` is a stack-allocated `RECT` out-parameter.
+            if unsafe { GetWindowRect(hwnd, &mut rc) }.is_ok() {
                 let rect_arr = [rc.left, rc.top, rc.right, rc.bottom];
                 let prev_tick = LAST_FG_LOC_TICK.load(Ordering::Relaxed);
                 let elapsed = _time.wrapping_sub(prev_tick);
@@ -426,7 +486,8 @@ unsafe extern "system" fn win_event_proc(
                     .try_lock()
                     .map(|mut guard| {
                         let (prev_hwnd, prev_rc) = *guard;
-                        if should_emit_fg_location_change(elapsed, prev_hwnd, prev_rc, h, rect_arr) {
+                        if should_emit_fg_location_change(elapsed, prev_hwnd, prev_rc, h, rect_arr)
+                        {
                             *guard = (h, rect_arr);
                             true
                         } else {
@@ -438,7 +499,9 @@ unsafe extern "system" fn win_event_proc(
                     LAST_FG_LOC_TICK.store(_time, Ordering::Relaxed);
                     if let Some(guard) = EVENT_TX.try_lock() {
                         if let Some(tx) = guard.as_ref() {
-                            let _ = tx.try_send(ShellHookEvent::WindowCatalogChanged { foreground_hwnd: h });
+                            let _ = tx.try_send(ShellHookEvent::WindowCatalogChanged {
+                                foreground_hwnd: h,
+                            });
                             post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
                         }
                     }
@@ -447,7 +510,9 @@ unsafe extern "system" fn win_event_proc(
         }
         return;
     }
-    let Some(guard) = EVENT_TX.try_lock() else { return };
+    let Some(guard) = EVENT_TX.try_lock() else {
+        return;
+    };
     let Some(tx) = guard.as_ref() else { return };
     match event {
         EVENT_SYSTEM_FOREGROUND => {
@@ -503,32 +568,37 @@ pub fn should_emit_fg_location_change(
 static SELF_ELEVATED: OnceLock<bool> = OnceLock::new();
 
 unsafe fn is_handle_token_elevated(hproc: windows::Win32::Foundation::HANDLE) -> Option<bool> {
-    let mut htok = windows::Win32::Foundation::HANDLE::default();
-    if OpenProcessToken(hproc, TOKEN_QUERY, &mut htok).is_err() {
-        return None;
+    // SAFETY: Caller passes a valid process handle with query rights; `htok` is unconditionally
+    // closed via `CloseHandle` after `GetTokenInformation` writes into stack `TOKEN_ELEVATION`.
+    unsafe {
+        let mut htok = windows::Win32::Foundation::HANDLE::default();
+        if OpenProcessToken(hproc, TOKEN_QUERY, &mut htok).is_err() {
+            return None;
+        }
+        let mut elev = TOKEN_ELEVATION::default();
+        let mut out_len = 0u32;
+        let res = if GetTokenInformation(
+            htok,
+            TokenElevation,
+            Some(&mut elev as *mut _ as *mut _),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut out_len,
+        )
+        .is_ok()
+        {
+            Some(elev.TokenIsElevated != 0)
+        } else {
+            None
+        };
+        let _ = CloseHandle(htok);
+        res
     }
-    let mut elev = TOKEN_ELEVATION::default();
-    let mut out_len = 0u32;
-    let res = if GetTokenInformation(
-        htok,
-        TokenElevation,
-        Some(&mut elev as *mut _ as *mut _),
-        std::mem::size_of::<TOKEN_ELEVATION>() as u32,
-        &mut out_len,
-    )
-    .is_ok()
-    {
-        Some(elev.TokenIsElevated != 0)
-    } else {
-        None
-    };
-    let _ = CloseHandle(htok);
-    res
 }
 
 fn is_self_process_elevated() -> bool {
-    *SELF_ELEVATED.get_or_init(|| unsafe {
-        is_handle_token_elevated(GetCurrentProcess()).unwrap_or(false)
+    *SELF_ELEVATED.get_or_init(|| {
+        // SAFETY: `GetCurrentProcess` returns the pseudo-handle for the current process.
+        unsafe { is_handle_token_elevated(GetCurrentProcess()).unwrap_or(false) }
     })
 }
 
@@ -539,6 +609,8 @@ fn is_target_uipi_blocked_for_alt_drag(target_pid: u32) -> bool {
     if target_pid == 0 || is_self_process_elevated() {
         return false;
     }
+    // SAFETY: Opens `target_pid` with limited query rights, inspects its elevation token, and
+    // unconditionally closes `hp`.
     unsafe {
         let Ok(hp) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, target_pid) else {
             return true;
@@ -551,108 +623,132 @@ fn is_target_uipi_blocked_for_alt_drag(target_pid: u32) -> bool {
 
 #[inline]
 unsafe fn is_pure_left_alt_now() -> bool {
-    let lalt_down = (GetAsyncKeyState(VK_LMENU.0 as i32) as u16 & 0x8000) != 0;
-    if !lalt_down {
-        return false;
+    // SAFETY: `GetAsyncKeyState` takes plain virtual-key integer constants.
+    unsafe {
+        let lalt_down = (GetAsyncKeyState(VK_LMENU.0 as i32) as u16 & 0x8000) != 0;
+        if !lalt_down {
+            return false;
+        }
+        let ralt_down = (GetAsyncKeyState(VK_RMENU.0 as i32) as u16 & 0x8000) != 0;
+        let ctrl_down = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
+        is_pure_left_alt_drag(true, ralt_down, ctrl_down)
     }
-    let ralt_down = (GetAsyncKeyState(VK_RMENU.0 as i32) as u16 & 0x8000) != 0;
-    let ctrl_down = (GetAsyncKeyState(VK_CONTROL.0 as i32) as u16 & 0x8000) != 0;
-    is_pure_left_alt_drag(true, ralt_down, ctrl_down)
 }
 
-unsafe extern "system" fn low_level_mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code >= 0 && lparam.0 != 0 {
-        let msg = wparam.0 as u32;
+unsafe extern "system" fn low_level_mouse_proc(
+    code: i32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // SAFETY: When `code >= 0`, `WH_MOUSE_LL` guarantees `lparam` points to a valid
+    // `MSLLHOOKSTRUCT` for this hook callback; all Win32 queries are non-blocking and stack-buffered.
+    unsafe {
+        if code >= 0 && lparam.0 != 0 {
+            let msg = wparam.0 as u32;
 
-        // <50ns lock-free fast-path: normal WM_MOUSEMOVE (and wheel/aux events) bypass ALL
-        // GetAsyncKeyState syscalls and mutexes when no Left-Alt drag is active!
-        if is_mouse_move_fast_path_bypass(msg, ALT_DRAG_ACTIVE.load(Ordering::Relaxed)) {
-            return CallNextHookEx(None, code, wparam, lparam);
-        }
-        if msg != WM_MOUSEMOVE
-            && msg != WM_LBUTTONDOWN
-            && msg != WM_RBUTTONDOWN
-            && msg != WM_LBUTTONUP
-            && msg != WM_RBUTTONUP
-        {
-            return CallNextHookEx(None, code, wparam, lparam);
-        }
-
-        let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
-
-        // 0. Read-only click observation while a Crown popup is open (NEVER swallows the click!).
-        //    Allows 1-click outside-dismiss even when Windows Foreground Lock blocked SetForegroundWindow!
-        if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN)
-            && WATCH_EXTERNAL_CLICKS.load(Ordering::Relaxed)
-        {
-            if let Some(guard) = EVENT_TX.try_lock() {
-                if let Some(tx) = guard.as_ref() {
-                    let _ = tx.try_send(ShellHookEvent::ExternalMouseClick {
-                        px: info.pt.x,
-                        py: info.pt.y,
-                    });
-                    post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
-                }
+            // <50ns lock-free fast-path: normal WM_MOUSEMOVE (and wheel/aux events) bypass ALL
+            // GetAsyncKeyState syscalls and mutexes when no Left-Alt drag is active!
+            if is_mouse_move_fast_path_bypass(msg, ALT_DRAG_ACTIVE.load(Ordering::Relaxed)) {
+                return CallNextHookEx(None, code, wparam, lparam);
             }
-        }
+            if msg != WM_MOUSEMOVE
+                && msg != WM_LBUTTONDOWN
+                && msg != WM_RBUTTONDOWN
+                && msg != WM_LBUTTONUP
+                && msg != WM_RBUTTONUP
+            {
+                return CallNextHookEx(None, code, wparam, lparam);
+            }
 
-        // 1. Shift+Drag drop detection for Snap Zones (non-blocking, NEVER swallows WM_LBUTTONUP!)
-        if msg == WM_LBUTTONUP && SHIFT_DRAG_HWND.load(Ordering::Relaxed) != 0 {
-            let drag_hwnd = SHIFT_DRAG_HWND.swap(0, Ordering::Relaxed);
-            if drag_hwnd != 0 && SNAP_ZONES_ENABLED.load(Ordering::Relaxed) {
-                let shift_down = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
+            let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+
+            // 0. Read-only click observation while a Crown popup is open (NEVER swallows the click!).
+            //    Allows 1-click outside-dismiss even when Windows Foreground Lock blocked SetForegroundWindow!
+            if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN)
+                && WATCH_EXTERNAL_CLICKS.load(Ordering::Relaxed)
+            {
                 if let Some(guard) = EVENT_TX.try_lock() {
                     if let Some(tx) = guard.as_ref() {
-                        if shift_down {
-                            let _ = tx.try_send(ShellHookEvent::ShiftDragDropped {
-                                hwnd: drag_hwnd,
-                                px: info.pt.x,
-                                py: info.pt.y,
-                            });
-                        } else {
-                            let _ = tx.try_send(ShellHookEvent::MoveSizeEnded { hwnd: drag_hwnd });
-                        }
+                        let _ = tx.try_send(ShellHookEvent::ExternalMouseClick {
+                            px: info.pt.x,
+                            py: info.pt.y,
+                        });
                         post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
                     }
                 }
             }
-        }
 
-        // 2. Industrial-safe Left-Alt+Drag ONLY (STRICTLY excludes Turkish AltGr / VK_RMENU & Ctrl+Alt!).
-        //    ZERO blocking SetWindowPos inside WH_MOUSE_LL; NEVER swallows clicks if AltGr/Ctrl is active!
-        if ALT_DRAG_ENABLED.load(Ordering::Relaxed) {
-            match msg {
-                WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
-                    if is_pure_left_alt_now() {
-                        let target = windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(info.pt);
-                        let root = GetAncestor(target, GA_ROOT);
-                        if !root.0.is_null() && !IsZoomed(root).as_bool() {
-                            let mut pid = 0u32;
-                            GetWindowThreadProcessId(root, Some(&mut pid));
-                            if pid != 0 && pid != std::process::id() {
-                                let mut cls_buf = [0u16; 64];
-                                let clen = GetClassNameW(root, &mut cls_buf) as usize;
-                                let cls = String::from_utf16_lossy(&cls_buf[..clen]);
-                                if !is_forbidden_alt_drag_class(&cls) {
-                                    let mut rc = RECT::default();
-                                    if GetWindowRect(root, &mut rc).is_ok() {
-                                        // Never intercept Left-Alt+Click on borderless fullscreen windows/games!
-                                        let hmon = MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST);
-                                        let mut mi = MONITORINFO {
-                                            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                                            ..Default::default()
-                                        };
-                                        let is_fullscreen = GetMonitorInfoW(hmon, &mut mi).as_bool()
-                                            && rc.left <= mi.rcMonitor.left + 2
-                                            && rc.top <= mi.rcMonitor.top + 2
-                                            && rc.right >= mi.rcMonitor.right - 2
-                                            && rc.bottom >= mi.rcMonitor.bottom - 2;
-                                        if !is_fullscreen && !is_target_uipi_blocked_for_alt_drag(pid) {
-                                            if let Some(mut st) = ALT_STATE.try_lock() {
-                                                let btn = if msg == WM_LBUTTONDOWN { 1 } else { 2 };
-                                                st.begin(btn, root.0 as isize, info.pt.x, info.pt.y, rc);
-                                                sync_alt_atomics(&st);
-                                                return LRESULT(1);
+            // 1. Shift+Drag drop detection for Snap Zones (non-blocking, NEVER swallows WM_LBUTTONUP!)
+            if msg == WM_LBUTTONUP && SHIFT_DRAG_HWND.load(Ordering::Relaxed) != 0 {
+                let drag_hwnd = SHIFT_DRAG_HWND.swap(0, Ordering::Relaxed);
+                if drag_hwnd != 0 && SNAP_ZONES_ENABLED.load(Ordering::Relaxed) {
+                    let shift_down = (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
+                    if let Some(guard) = EVENT_TX.try_lock() {
+                        if let Some(tx) = guard.as_ref() {
+                            if shift_down {
+                                let _ = tx.try_send(ShellHookEvent::ShiftDragDropped {
+                                    hwnd: drag_hwnd,
+                                    px: info.pt.x,
+                                    py: info.pt.y,
+                                });
+                            } else {
+                                let _ =
+                                    tx.try_send(ShellHookEvent::MoveSizeEnded { hwnd: drag_hwnd });
+                            }
+                            post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
+                        }
+                    }
+                }
+            }
+
+            // 2. Industrial-safe Left-Alt+Drag ONLY (STRICTLY excludes Turkish AltGr / VK_RMENU & Ctrl+Alt!).
+            //    ZERO blocking SetWindowPos inside WH_MOUSE_LL; NEVER swallows clicks if AltGr/Ctrl is active!
+            if ALT_DRAG_ENABLED.load(Ordering::Relaxed) {
+                match msg {
+                    WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
+                        if is_pure_left_alt_now() {
+                            let target =
+                                windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(info.pt);
+                            let root = GetAncestor(target, GA_ROOT);
+                            if !root.0.is_null() && !IsZoomed(root).as_bool() {
+                                let mut pid = 0u32;
+                                GetWindowThreadProcessId(root, Some(&mut pid));
+                                if pid != 0 && pid != std::process::id() {
+                                    let mut cls_buf = [0u16; 64];
+                                    let clen = GetClassNameW(root, &mut cls_buf) as usize;
+                                    let cls = String::from_utf16_lossy(&cls_buf[..clen]);
+                                    if !is_forbidden_alt_drag_class(&cls) {
+                                        let mut rc = RECT::default();
+                                        if GetWindowRect(root, &mut rc).is_ok() {
+                                            // Never intercept Left-Alt+Click on borderless fullscreen windows/games!
+                                            let hmon =
+                                                MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST);
+                                            let mut mi = MONITORINFO {
+                                                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                                                ..Default::default()
+                                            };
+                                            let is_fullscreen = GetMonitorInfoW(hmon, &mut mi)
+                                                .as_bool()
+                                                && rc.left <= mi.rcMonitor.left + 2
+                                                && rc.top <= mi.rcMonitor.top + 2
+                                                && rc.right >= mi.rcMonitor.right - 2
+                                                && rc.bottom >= mi.rcMonitor.bottom - 2;
+                                            if !is_fullscreen
+                                                && !is_target_uipi_blocked_for_alt_drag(pid)
+                                            {
+                                                if let Some(mut st) = ALT_STATE.try_lock() {
+                                                    let btn =
+                                                        if msg == WM_LBUTTONDOWN { 1 } else { 2 };
+                                                    st.begin(
+                                                        btn,
+                                                        root.0 as isize,
+                                                        info.pt.x,
+                                                        info.pt.y,
+                                                        rc,
+                                                    );
+                                                    sync_alt_atomics(&st);
+                                                    return LRESULT(1);
+                                                }
                                             }
                                         }
                                     }
@@ -660,73 +756,76 @@ unsafe extern "system" fn low_level_mouse_proc(code: i32, wparam: WPARAM, lparam
                             }
                         }
                     }
-                }
-                WM_MOUSEMOVE => {
-                    let pure_left_alt = is_pure_left_alt_now();
-                    if let Some(mut st) = ALT_STATE.try_lock() {
-                        let btn_still_down = match st.mode {
-                            1 => (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0,
-                            2 => (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0,
-                            _ => false,
-                        };
-                        let prev_tick = LAST_ALT_MOVE_TICK.load(Ordering::Relaxed);
-                        match st.step_move(
-                            info.pt.x,
-                            info.pt.y,
-                            info.time,
-                            prev_tick,
-                            pure_left_alt,
-                            btn_still_down,
-                        ) {
-                            AltMoveStep::Inactive | AltMoveStep::Cancelled => {
-                                sync_alt_atomics(&st);
-                            }
-                            AltMoveStep::Throttled => {}
-                            AltMoveStep::Move { hwnd: drag_hwnd, rect: [nx, ny, nw, nh] } => {
-                                LAST_ALT_MOVE_TICK.store(info.time, Ordering::Relaxed);
-                                drop(st);
-                                // Dispatch window move off the WH_MOUSE_LL hook thread (<1 µs hook return!)
-                                if let Some(guard) = EVENT_TX.try_lock() {
-                                    if let Some(tx) = guard.as_ref() {
-                                        let _ = tx.try_send(ShellHookEvent::AltDragMove {
-                                            hwnd: drag_hwnd,
-                                            x: nx,
-                                            y: ny,
-                                            w: nw,
-                                            h: nh,
-                                        });
-                                        post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
+                    WM_MOUSEMOVE => {
+                        let pure_left_alt = is_pure_left_alt_now();
+                        if let Some(mut st) = ALT_STATE.try_lock() {
+                            let btn_still_down = match st.mode {
+                                1 => (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0,
+                                2 => (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0,
+                                _ => false,
+                            };
+                            let prev_tick = LAST_ALT_MOVE_TICK.load(Ordering::Relaxed);
+                            match st.step_move(
+                                info.pt.x,
+                                info.pt.y,
+                                info.time,
+                                prev_tick,
+                                pure_left_alt,
+                                btn_still_down,
+                            ) {
+                                AltMoveStep::Inactive | AltMoveStep::Cancelled => {
+                                    sync_alt_atomics(&st);
+                                }
+                                AltMoveStep::Throttled => {}
+                                AltMoveStep::Move {
+                                    hwnd: drag_hwnd,
+                                    rect: [nx, ny, nw, nh],
+                                } => {
+                                    LAST_ALT_MOVE_TICK.store(info.time, Ordering::Relaxed);
+                                    drop(st);
+                                    // Dispatch window move off the WH_MOUSE_LL hook thread (<1 µs hook return!)
+                                    if let Some(guard) = EVENT_TX.try_lock() {
+                                        if let Some(tx) = guard.as_ref() {
+                                            let _ = tx.try_send(ShellHookEvent::AltDragMove {
+                                                hwnd: drag_hwnd,
+                                                x: nx,
+                                                y: ny,
+                                                w: nw,
+                                                h: nh,
+                                            });
+                                            post_wake_ui(MOUSE_WAKE_HWND.load(Ordering::Relaxed));
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
-                WM_LBUTTONUP | WM_RBUTTONUP
-                    if ALT_DRAG_ACTIVE.load(Ordering::Relaxed)
-                        || ALT_SWALLOWED_BTN.load(Ordering::Relaxed) != 0 =>
-                {
-                    if let Some(mut st) = ALT_STATE.try_lock() {
-                        let up_btn = if msg == WM_LBUTTONUP { 1 } else { 2 };
-                        let swallow = st.handle_button_up(up_btn, || is_pure_left_alt_now());
-                        sync_alt_atomics(&st);
-                        if swallow {
-                            return LRESULT(1);
+                    WM_LBUTTONUP | WM_RBUTTONUP
+                        if ALT_DRAG_ACTIVE.load(Ordering::Relaxed)
+                            || ALT_SWALLOWED_BTN.load(Ordering::Relaxed) != 0 =>
+                    {
+                        if let Some(mut st) = ALT_STATE.try_lock() {
+                            let up_btn = if msg == WM_LBUTTONUP { 1 } else { 2 };
+                            let swallow = st.handle_button_up(up_btn, || is_pure_left_alt_now());
+                            sync_alt_atomics(&st);
+                            if swallow {
+                                return LRESULT(1);
+                            }
                         }
                     }
+                    _ => {}
                 }
-                _ => {}
-            }
-        } else if ALT_DRAG_ACTIVE.load(Ordering::Relaxed)
-            || ALT_SWALLOWED_BTN.load(Ordering::Relaxed) != 0
-        {
-            if let Some(mut st) = ALT_STATE.try_lock() {
-                st.reset_all();
-                sync_alt_atomics(&st);
+            } else if ALT_DRAG_ACTIVE.load(Ordering::Relaxed)
+                || ALT_SWALLOWED_BTN.load(Ordering::Relaxed) != 0
+            {
+                if let Some(mut st) = ALT_STATE.try_lock() {
+                    st.reset_all();
+                    sync_alt_atomics(&st);
+                }
             }
         }
+        CallNextHookEx(None, code, wparam, lparam)
     }
-    CallNextHookEx(None, code, wparam, lparam)
 }
 
 /// Global Hotkey IDs registered on Aurora's primary message HWND.
@@ -738,6 +837,7 @@ pub const HOTKEY_GIF_RECORDER: i32 = 0xA005;
 
 pub fn register_aurora_hotkeys(hwnd: HWND, omni_preset: &str) -> Vec<(&'static str, bool)> {
     unregister_aurora_hotkeys(hwnd);
+    // SAFETY: Registers process-owned global hotkeys on Aurora's UI message HWND.
     unsafe {
         let (mods, vk): (HOT_KEY_MODIFIERS, u32) = match omni_preset {
             "Ctrl+Space" => (MOD_CONTROL | MOD_NOREPEAT, 0x20),
@@ -745,24 +845,48 @@ pub fn register_aurora_hotkeys(hwnd: HWND, omni_preset: &str) -> Vec<(&'static s
             _ => (MOD_ALT | MOD_NOREPEAT, 0x20),
         };
         let r_omni = RegisterHotKey(hwnd, HOTKEY_OMNI_SEARCH, mods, vk).is_ok();
-        let r_deck = RegisterHotKey(hwnd, HOTKEY_CROWN_DECK, MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, b'A' as u32).is_ok();
-        let r_ocr = RegisterHotKey(hwnd, HOTKEY_OCR_SNIP, MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, b'S' as u32).is_ok();
-        let r_eye = RegisterHotKey(hwnd, HOTKEY_EYEDROPPER, MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, b'C' as u32).is_ok();
-        let (gif_label, r_gif) =
-            if RegisterHotKey(hwnd, HOTKEY_GIF_RECORDER, MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, b'R' as u32).is_ok() {
-                ("GifRec", true)
-            } else if RegisterHotKey(
-                hwnd,
-                HOTKEY_GIF_RECORDER,
-                MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
-                b'R' as u32,
-            )
-            .is_ok()
-            {
-                ("GifRec(Ctrl+Alt+Shift+R)", true)
-            } else {
-                ("GifRec", false)
-            };
+        let r_deck = RegisterHotKey(
+            hwnd,
+            HOTKEY_CROWN_DECK,
+            MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+            b'A' as u32,
+        )
+        .is_ok();
+        let r_ocr = RegisterHotKey(
+            hwnd,
+            HOTKEY_OCR_SNIP,
+            MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+            b'S' as u32,
+        )
+        .is_ok();
+        let r_eye = RegisterHotKey(
+            hwnd,
+            HOTKEY_EYEDROPPER,
+            MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+            b'C' as u32,
+        )
+        .is_ok();
+        let (gif_label, r_gif) = if RegisterHotKey(
+            hwnd,
+            HOTKEY_GIF_RECORDER,
+            MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+            b'R' as u32,
+        )
+        .is_ok()
+        {
+            ("GifRec", true)
+        } else if RegisterHotKey(
+            hwnd,
+            HOTKEY_GIF_RECORDER,
+            MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+            b'R' as u32,
+        )
+        .is_ok()
+        {
+            ("GifRec(Ctrl+Alt+Shift+R)", true)
+        } else {
+            ("GifRec", false)
+        };
         vec![
             ("OmniSearch", r_omni),
             ("CrownDeck", r_deck),
@@ -786,6 +910,9 @@ pub fn is_clipboard_history_value_excluded(
 /// `CanIncludeInClipboardHistory`) so password managers and sensitive copies are never captured into
 /// `clipboard_vault.db`.
 pub fn clipboard_has_excluded_format() -> bool {
+    // SAFETY: Queries standard registered Windows clipboard privacy formats read-only; if the
+    // clipboard is opened to inspect `CanIncludeInClipboardHistory`, `GlobalUnlock` and
+    // `CloseClipboard` run before returning.
     unsafe {
         let fmt_exclude =
             RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
@@ -853,11 +980,14 @@ pub fn is_window_owned_by(hwnd_raw: isize, owner: HWND) -> bool {
     if hwnd == owner {
         return true;
     }
+    // SAFETY: `GetAncestor` and `GetWindow` safely handle arbitrary window handles read-only.
     unsafe {
         if GetAncestor(hwnd, GA_ROOTOWNER) == owner {
             return true;
         }
-        GetWindow(hwnd, GW_OWNER).map(|o| o == owner).unwrap_or(false)
+        GetWindow(hwnd, GW_OWNER)
+            .map(|o| o == owner)
+            .unwrap_or(false)
     }
 }
 
@@ -866,6 +996,7 @@ pub fn is_point_inside_window_or_owned(px: i32, py: i32, owner: HWND) -> bool {
     if owner.0.is_null() {
         return false;
     }
+    // SAFETY: `WindowFromPoint` and `GetAncestor` are read-only Win32 window queries.
     unsafe {
         let hit = windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(POINT { x: px, y: py });
         if hit.0.is_null() {
@@ -886,6 +1017,7 @@ pub fn is_point_inside_window_or_owned(px: i32, py: i32, owner: HWND) -> bool {
 /// Resolves the actual activatable window target: if `hwnd` has a visible, enabled modal popup
 /// (e.g. Java `SunAwtDialog` owned by `SunAwtFrame`), returns that popup instead of the blocked parent.
 pub fn resolve_active_popup_target(hwnd: HWND) -> HWND {
+    // SAFETY: Validates `hwnd` and its popup with `IsWindow` before querying visibility/enabled state.
     unsafe {
         if hwnd.0.is_null() || !IsWindow(hwnd).as_bool() {
             return hwnd;
@@ -937,7 +1069,10 @@ unsafe fn any_modifier_physically_down() -> bool {
         VK_RWIN.0 as i32,
     ]
     .into_iter()
-    .any(|vk| (GetAsyncKeyState(vk) as u16 & 0x8000) != 0)
+    .any(|vk| {
+        // SAFETY: `GetAsyncKeyState` takes plain virtual-key integer constants.
+        (unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000) != 0
+    })
 }
 
 /// 5-Stage Deadlock-Free Industrial Foreground & Z-Order Engine (v8.3.4):
@@ -949,6 +1084,8 @@ unsafe fn any_modifier_physically_down() -> bool {
 /// - Falls back to menu-masked `SendInput` (`VK_MENU` + `0xE8`) + `SwitchToThisWindow(target, true)`
 ///   ONLY if Windows Foreground Lock (`WS_EX_NOACTIVATE` Dock clicks) still rejects activation.
 pub fn force_foreground_window(hwnd: HWND) {
+    // SAFETY: Validates `hwnd` and resolved modal popup via `IsWindow` before performing non-deadlocking
+    // restore, Z-order lift, foreground transfer, and balanced 4-event `SendInput` fallback.
     unsafe {
         if hwnd.0.is_null() || !IsWindow(hwnd).as_bool() {
             return;
@@ -1041,8 +1178,15 @@ pub fn force_foreground_window(hwnd: HWND) {
 }
 
 pub fn unregister_aurora_hotkeys(hwnd: HWND) {
+    // SAFETY: Unregisters Aurora's fixed set of hotkey IDs from `hwnd`.
     unsafe {
-        for id in [HOTKEY_OMNI_SEARCH, HOTKEY_CROWN_DECK, HOTKEY_OCR_SNIP, HOTKEY_EYEDROPPER, HOTKEY_GIF_RECORDER] {
+        for id in [
+            HOTKEY_OMNI_SEARCH,
+            HOTKEY_CROWN_DECK,
+            HOTKEY_OCR_SNIP,
+            HOTKEY_EYEDROPPER,
+            HOTKEY_GIF_RECORDER,
+        ] {
             let _ = UnregisterHotKey(hwnd, id);
         }
     }
@@ -1051,6 +1195,8 @@ pub fn unregister_aurora_hotkeys(hwnd: HWND) {
 /// Extracts dropped file paths from a `WM_DROPFILES` handle cleanly.
 pub fn extract_dropped_files(hdrop: HDROP) -> Vec<String> {
     let mut out = Vec::new();
+    // SAFETY: Queries file count and UTF-16 paths from `WM_DROPFILES` `hdrop` into right-sized
+    // `Vec<u16>` buffers, then releases `hdrop` with `DragFinish`.
     unsafe {
         let count = DragQueryFileW(hdrop, u32::MAX, None);
         if count != u32::MAX {
@@ -1081,6 +1227,8 @@ pub struct DwmLivePreviewWindow {
 
 impl DwmLivePreviewWindow {
     pub fn create() -> Option<Self> {
+        // SAFETY: Registers the preview window class, creates a non-activating popup window, and
+        // applies rounded DWM corner preference; the HWND is destroyed in `Drop`.
         unsafe {
             let hinst = GetModuleHandleW(None).ok()?;
             let cls = w!("AuroraDwmLivePreviewV3");
@@ -1092,7 +1240,11 @@ impl DwmLivePreviewWindow {
             };
             let _ = RegisterClassW(&wc);
             let hwnd = CreateWindowExW(
-                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                WS_EX_TOPMOST
+                    | WS_EX_TOOLWINDOW
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_TRANSPARENT
+                    | WS_EX_LAYERED,
                 cls,
                 w!("Aurora Live Preview"),
                 WS_POPUP,
@@ -1107,6 +1259,12 @@ impl DwmLivePreviewWindow {
             )
             .ok()?;
 
+            // SAFETY: `hwnd` is a newly created `WS_EX_LAYERED | WS_EX_TRANSPARENT` popup; setting
+            // `LWA_ALPHA = 255` preserves full DWM thumbnail clarity while making the window 100%
+            // click-through at the Win32/DWM input router level so `WindowHub` cards underneath
+            // receive clicks directly.
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+
             let corner = DWMWCP_ROUND;
             let _ = DwmSetWindowAttribute(
                 hwnd,
@@ -1114,7 +1272,11 @@ impl DwmLivePreviewWindow {
                 &corner as *const _ as *const _,
                 std::mem::size_of_val(&corner) as u32,
             );
-            Some(Self { hwnd, thumb: 0, source_hwnd: 0 })
+            Some(Self {
+                hwnd,
+                thumb: 0,
+                source_hwnd: 0,
+            })
         }
     }
 
@@ -1123,6 +1285,7 @@ impl DwmLivePreviewWindow {
             self.hide();
             return;
         }
+        // SAFETY: Manages DWM thumbnail registration owned by `self.thumb` and positions `self.hwnd`.
         unsafe {
             if self.source_hwnd != source_hwnd {
                 if self.thumb != 0 {
@@ -1138,8 +1301,10 @@ impl DwmLivePreviewWindow {
                 }
             }
 
-            let src_sz = DwmQueryThumbnailSourceSize(self.thumb)
-                .unwrap_or(SIZE { cx: target_rect.width, cy: target_rect.height });
+            let src_sz = DwmQueryThumbnailSourceSize(self.thumb).unwrap_or(SIZE {
+                cx: target_rect.width,
+                cy: target_rect.height,
+            });
             let pad = 6;
             let inner_w = (target_rect.width - pad * 2).max(32);
             let inner_h = (target_rect.height - pad * 2).max(24);
@@ -1153,8 +1318,16 @@ impl DwmLivePreviewWindow {
             let oy = (target_rect.height - dst_h) / 2;
 
             let props = DWM_THUMBNAIL_PROPERTIES {
-                dwFlags: DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_RECTDESTINATION | DWM_TNP_SOURCECLIENTAREAONLY,
-                rcDestination: RECT { left: ox, top: oy, right: ox + dst_w, bottom: oy + dst_h },
+                dwFlags: DWM_TNP_VISIBLE
+                    | DWM_TNP_OPACITY
+                    | DWM_TNP_RECTDESTINATION
+                    | DWM_TNP_SOURCECLIENTAREAONLY,
+                rcDestination: RECT {
+                    left: ox,
+                    top: oy,
+                    right: ox + dst_w,
+                    bottom: oy + dst_h,
+                },
                 rcSource: RECT::default(),
                 opacity: 245,
                 fVisible: BOOL(1),
@@ -1174,6 +1347,7 @@ impl DwmLivePreviewWindow {
     }
 
     pub fn hide(&mut self) {
+        // SAFETY: Unregisters any active owned DWM thumbnail handle and hides `self.hwnd`.
         unsafe {
             if self.thumb != 0 {
                 let _ = DwmUnregisterThumbnail(self.thumb);
@@ -1188,14 +1362,25 @@ impl DwmLivePreviewWindow {
 impl Drop for DwmLivePreviewWindow {
     fn drop(&mut self) {
         self.hide();
+        // SAFETY: Destroys the popup `HWND` exclusively owned by this `DwmLivePreviewWindow`.
         unsafe {
             let _ = DestroyWindow(self.hwnd);
         }
     }
 }
 
-unsafe extern "system" fn preview_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    DefWindowProcW(hwnd, msg, wparam, lparam)
+unsafe extern "system" fn preview_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        // SAFETY: Delegates non-hit-test preview window messages to standard Win32 `DefWindowProcW`.
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
 }
 
 #[cfg(test)]
@@ -1215,7 +1400,12 @@ mod tests {
     #[test]
     fn alt_drag_state_transitions_and_swallow_preservation() {
         let mut st = AltDragState::default();
-        let rc = RECT { left: 100, top: 200, right: 600, bottom: 500 };
+        let rc = RECT {
+            left: 100,
+            top: 200,
+            right: 600,
+            bottom: 500,
+        };
 
         // Idle move -> inactive
         assert_eq!(
@@ -1237,7 +1427,10 @@ mod tests {
         // Move after >=8ms -> Move rect shifted by (+20, +30)
         assert_eq!(
             st.step_move(170, 280, 1010, 1000, true, true),
-            AltMoveStep::Move { hwnd: 0x1234, rect: [120, 230, 500, 300] }
+            AltMoveStep::Move {
+                hwnd: 0x1234,
+                rect: [120, 230, 500, 300]
+            }
         );
 
         // Releasing Alt before LMB stops active dragging, but preserves swallowed_btn=1
@@ -1263,12 +1456,20 @@ mod tests {
     #[test]
     fn alt_drag_resize_clamps_minimum_window_size() {
         let mut st = AltDragState::default();
-        let rc = RECT { left: 50, top: 60, right: 350, bottom: 260 }; // 300x200
+        let rc = RECT {
+            left: 50,
+            top: 60,
+            right: 350,
+            bottom: 260,
+        }; // 300x200
         st.begin(2, 0xABCD, 340, 250, rc);
 
         assert_eq!(
             st.step_move(140, 50, 200, 100, true, true),
-            AltMoveStep::Move { hwnd: 0xABCD, rect: [50, 60, 240, 160] }
+            AltMoveStep::Move {
+                hwnd: 0xABCD,
+                rect: [50, 60, 240, 160]
+            }
         );
 
         // Releasing button during move clears both mode and swallowed_btn
@@ -1297,7 +1498,10 @@ mod tests {
         set_watch_external_clicks(false);
 
         let hooks = ShellEventHooks::install(tx, 0);
-        assert!(hooks.mouse_hook_ok, "aurora-mouse-hook thread must start cleanly");
+        assert!(
+            hooks.mouse_hook_ok,
+            "aurora-mouse-hook thread must start cleanly"
+        );
 
         // Dynamically toggle hook installation on and back off
         set_watch_external_clicks(true);
@@ -1316,6 +1520,7 @@ mod tests {
     #[test]
     fn foreground_unlock_inputs_emit_balanced_menu_masked_alt_sequence() {
         let seq = build_foreground_unlock_inputs();
+        // SAFETY: All 4 `INPUT` elements were initialized with `r#type == INPUT_KEYBOARD` (`ki` active).
         unsafe {
             assert_eq!(seq[0].Anonymous.ki.wVk, VK_MENU);
             assert_eq!(seq[0].Anonymous.ki.dwFlags, Default::default());
@@ -1356,16 +1561,43 @@ mod tests {
         let shrunk = [0, 0, 2560, 1384]; // 56px delta (< 120px)
 
         // Identical rect never emits
-        assert!(!should_emit_fg_location_change(500, hwnd, restored, hwnd, restored));
+        assert!(!should_emit_fg_location_change(
+            500, hwnd, restored, hwnd, restored
+        ));
         // Small move within 120ms window is throttled
-        assert!(!should_emit_fg_location_change(15, hwnd, restored, hwnd, moved));
+        assert!(!should_emit_fg_location_change(
+            15, hwnd, restored, hwnd, moved
+        ));
         // Small move after 120ms emits
-        assert!(should_emit_fg_location_change(125, hwnd, restored, hwnd, moved));
+        assert!(should_emit_fg_location_change(
+            125, hwnd, restored, hwnd, moved
+        ));
         // Sudden size jump (Chromium SC_RESTORE -> fullscreen 5ms later) bypasses throttle
-        assert!(should_emit_fg_location_change(5, hwnd, restored, hwnd, fullscreen));
+        assert!(should_emit_fg_location_change(
+            5, hwnd, restored, hwnd, fullscreen
+        ));
         // Small resize within 120ms is still throttled
-        assert!(!should_emit_fg_location_change(5, hwnd, fullscreen, hwnd, shrunk));
+        assert!(!should_emit_fg_location_change(
+            5, hwnd, fullscreen, hwnd, shrunk
+        ));
         // New foreground HWND bypasses throttle immediately
-        assert!(should_emit_fg_location_change(5, hwnd, restored, 0x5678, restored));
+        assert!(should_emit_fg_location_change(
+            5, hwnd, restored, 0x5678, restored
+        ));
+    }
+
+    #[test]
+    fn dwm_live_preview_wnd_proc_is_strictly_click_through_and_no_activate() {
+        // SAFETY: `WM_NCHITTEST` and `WM_MOUSEACTIVATE` short-circuit before calling Win32 APIs.
+        unsafe {
+            assert_eq!(
+                preview_wnd_proc(HWND::default(), WM_NCHITTEST, WPARAM(0), LPARAM(0)),
+                LRESULT(HTTRANSPARENT as isize)
+            );
+            assert_eq!(
+                preview_wnd_proc(HWND::default(), WM_MOUSEACTIVATE, WPARAM(0), LPARAM(0)),
+                LRESULT(MA_NOACTIVATE as isize)
+            );
+        }
     }
 }

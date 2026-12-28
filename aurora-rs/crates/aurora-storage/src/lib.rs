@@ -1,6 +1,8 @@
 pub mod aurora_db;
 pub mod aux_state;
+pub mod backup_sanitize;
 pub mod clipboard_db;
+pub mod glass_guard;
 pub mod logger;
 pub mod prefs;
 pub mod updater;
@@ -8,7 +10,9 @@ pub mod widgets_store;
 
 pub use aurora_db::*;
 pub use aux_state::*;
+pub use backup_sanitize::*;
 pub use clipboard_db::*;
+pub use glass_guard::*;
 pub use logger::*;
 pub use prefs::*;
 pub use updater::*;
@@ -130,7 +134,10 @@ pub(crate) fn rotate_corrupt_file(path: &Path, category: &str, reason: &str) {
             storage_logger().warn(
                 category,
                 "CORRUPT_JSON_ROTATED",
-                &format!("Rotated corrupt {orig_name} to {:?}: {reason}", candidate.file_name()),
+                &format!(
+                    "Rotated corrupt {orig_name} to {:?}: {reason}",
+                    candidate.file_name()
+                ),
             );
         }
         Err(err) => {
@@ -180,6 +187,8 @@ where
 }
 
 #[cfg(test)]
+// Test-only assertions may unwrap setup I/O per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
 

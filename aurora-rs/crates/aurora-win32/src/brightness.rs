@@ -1,9 +1,9 @@
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use aurora_core::ExternalMonitorBrightness;
 use crossbeam_channel::{unbounded, Sender};
 use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use windows::core::PCWSTR;
 use windows::Win32::Devices::Display::{
     DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
@@ -39,10 +39,7 @@ impl PhysicalMonitorHandle {
     }
 
     #[cfg(test)]
-    fn new_synthetic(
-        raw: isize,
-        drop_counter: Arc<std::sync::atomic::AtomicUsize>,
-    ) -> Self {
+    fn new_synthetic(raw: isize, drop_counter: Arc<std::sync::atomic::AtomicUsize>) -> Self {
         Self {
             hphys: windows::Win32::Foundation::HANDLE(raw as *mut _),
             destroy_win32: false,
@@ -55,12 +52,18 @@ impl PhysicalMonitorHandle {
     }
 }
 
+// SAFETY: DXVA2 physical monitor handles are opaque OS handles synchronized via `Arc` ownership
+// and single-worker DDC/CI writes (`aurora-ddcci`).
 unsafe impl Send for PhysicalMonitorHandle {}
+// SAFETY: Shared references only read the immutable `HANDLE` value; destruction occurs once on
+// final `Arc` drop.
 unsafe impl Sync for PhysicalMonitorHandle {}
 
 impl Drop for PhysicalMonitorHandle {
     fn drop(&mut self) {
         if self.destroy_win32 {
+            // SAFETY: This `PhysicalMonitorHandle` exclusively owns `self.hphys` and runs once on
+            // final `Arc` drop, releasing the DXVA2 physical monitor handle cleanly.
             unsafe {
                 let pm = PHYSICAL_MONITOR {
                     hPhysicalMonitor: self.hphys,
@@ -132,10 +135,12 @@ impl BrightnessController {
                             .into_iter()
                             .filter_map(|(mid, target_pct)| {
                                 guard.iter().find(|m| m.id == mid).map(|entry| {
-                                    let span = (entry.max_v.saturating_sub(entry.min_v)).max(1) as u64;
+                                    let span =
+                                        (entry.max_v.saturating_sub(entry.min_v)).max(1) as u64;
                                     let raw = (entry.min_v as u64)
                                         .saturating_add(((target_pct as u64) * span + 50) / 100)
-                                        .min(entry.max_v as u64) as u32;
+                                        .min(entry.max_v as u64)
+                                        as u32;
                                     #[cfg(test)]
                                     let skip_io = entry.skip_win32_io;
                                     #[cfg(not(test))]
@@ -160,6 +165,8 @@ impl BrightnessController {
                             continue;
                         }
                         let hphys = handle.raw();
+                        // SAFETY: `handle` holds a live `Arc<PhysicalMonitorHandle>` keeping
+                        // `hphys` valid across the synchronous DXVA2 DDC/CI brightness call.
                         unsafe {
                             if *use_vcp || SetMonitorBrightness(hphys, *raw) == 0 {
                                 let _ = SetVCPFeature(hphys, 0x10, *raw);
@@ -192,13 +199,18 @@ impl BrightnessController {
         let live_mons = enumerate_monitors();
         let mut discovered = Vec::new();
 
+        // SAFETY: `lm.hmonitor` is checked non-null; physical monitor handles returned by
+        // `GetPhysicalMonitorsFromHMONITOR` are immediately wrapped in `PhysicalMonitorHandle`
+        // RAII guards so every handle is deterministically released via `DestroyPhysicalMonitors`.
         unsafe {
             for (idx, lm) in live_mons.iter().enumerate() {
                 if lm.hmonitor.0.is_null() {
                     continue;
                 }
                 let mut count = 0u32;
-                if GetNumberOfPhysicalMonitorsFromHMONITOR(lm.hmonitor, &mut count).is_err() || count == 0 {
+                if GetNumberOfPhysicalMonitorsFromHMONITOR(lm.hmonitor, &mut count).is_err()
+                    || count == 0
+                {
                     continue;
                 }
                 let mut phys = vec![PHYSICAL_MONITOR::default(); count as usize];
@@ -214,12 +226,20 @@ impl BrightnessController {
                     let mut cur_b = 0u32;
                     let mut max_b = 100u32;
                     let mut use_vcp = false;
-                    let ok_hl = GetMonitorBrightness(handle.raw(), &mut min_b, &mut cur_b, &mut max_b) != 0 && max_b > min_b;
+                    let ok_hl =
+                        GetMonitorBrightness(handle.raw(), &mut min_b, &mut cur_b, &mut max_b) != 0
+                            && max_b > min_b;
                     let ok_vcp = if !ok_hl {
                         use_vcp = true;
                         let mut vcp_cur = 0u32;
                         let mut vcp_max = 100u32;
-                        let ok = GetVCPFeatureAndVCPFeatureReply(handle.raw(), 0x10, None, &mut vcp_cur, Some(&mut vcp_max)) != 0
+                        let ok = GetVCPFeatureAndVCPFeatureReply(
+                            handle.raw(),
+                            0x10,
+                            None,
+                            &mut vcp_cur,
+                            Some(&mut vcp_max),
+                        ) != 0
                             && vcp_max > 0;
                         if ok {
                             min_b = 0;
@@ -239,12 +259,19 @@ impl BrightnessController {
                     let span = max_b.saturating_sub(min_b).max(1) as u64;
                     let pct = (((cur_b.saturating_sub(min_b) as u64) * 100) / span).min(100) as u8;
                     let desc_arr = pm.szPhysicalMonitorDescription;
-                    let raw_desc_len = desc_arr.iter().position(|&c| c == 0).unwrap_or(desc_arr.len());
-                    let dxva_desc = String::from_utf16_lossy(&desc_arr[..raw_desc_len]).trim().to_string();
+                    let raw_desc_len = desc_arr
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(desc_arr.len());
+                    let dxva_desc = String::from_utf16_lossy(&desc_arr[..raw_desc_len])
+                        .trim()
+                        .to_string();
 
                     let edid_name = hw_code.as_deref().and_then(|c| edid_map.get(c)).cloned();
                     let friendly = edid_name.unwrap_or_else(|| {
-                        if !dxva_desc.is_empty() && !dxva_desc.to_ascii_lowercase().contains("generic") {
+                        if !dxva_desc.is_empty()
+                            && !dxva_desc.to_ascii_lowercase().contains("generic")
+                        {
                             dxva_desc
                         } else {
                             format!("Ekran {}", idx + 1)
@@ -324,14 +351,22 @@ impl Drop for BrightnessController {
 }
 
 fn query_monitor_hw_code(device_name: &str) -> Option<String> {
-    let wide: Vec<u16> = device_name.encode_utf16().chain(std::iter::once(0)).collect();
+    let wide: Vec<u16> = device_name
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: `wide` is NUL-terminated UTF-16 and `dd.cb` is initialized to the exact struct size.
     unsafe {
         let mut dd = DISPLAY_DEVICEW {
             cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
             ..Default::default()
         };
         if EnumDisplayDevicesW(PCWSTR(wide.as_ptr()), 0, &mut dd, 0).as_bool() {
-            let n = dd.DeviceID.iter().position(|&c| c == 0).unwrap_or(dd.DeviceID.len());
+            let n = dd
+                .DeviceID
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(dd.DeviceID.len());
             let dev_id = String::from_utf16_lossy(&dd.DeviceID[..n]);
             return extract_hw_code(&dev_id);
         }
@@ -351,6 +386,8 @@ pub fn extract_hw_code(device_id: &str) -> Option<String> {
 /// Parses real EDID 18-byte descriptor blocks (tag `0xFC` monitor name) directly from HKLM\SYSTEM\CurrentControlSet\Enum\DISPLAY!
 fn read_edid_friendly_names() -> HashMap<String, String> {
     let mut map = HashMap::new();
+    // SAFETY: Read-only HKLM DISPLAY registry enumeration; every opened `HKEY` (`h_disp`, `h_hw`,
+    // `h_dp`) is closed via `RegCloseKey` before exiting its scope, and all buffers match lengths.
     unsafe {
         let base = windows::core::w!(r"SYSTEM\CurrentControlSet\Enum\DISPLAY");
         let mut h_disp = HKEY::default();
@@ -431,7 +468,9 @@ fn read_edid_friendly_names() -> HashMap<String, String> {
                             );
                         }
                         if q_rc.is_ok() && sz >= 128 {
-                            if let Some(model) = parse_edid_model_name(&edid[..(sz as usize).min(edid.len())]) {
+                            if let Some(model) =
+                                parse_edid_model_name(&edid[..(sz as usize).min(edid.len())])
+                            {
                                 map.insert(hw.clone(), model);
                             }
                         }
@@ -469,6 +508,8 @@ pub fn parse_edid_model_name(edid: &[u8]) -> Option<String> {
 }
 
 #[cfg(test)]
+// Test assertions may use unwrap/expect/panic per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
@@ -478,7 +519,10 @@ mod tests {
         let drops = Arc::new(AtomicUsize::new(0));
         let ctrl = BrightnessController::new();
 
-        let h1 = Arc::new(PhysicalMonitorHandle::new_synthetic(101, Arc::clone(&drops)));
+        let h1 = Arc::new(PhysicalMonitorHandle::new_synthetic(
+            101,
+            Arc::clone(&drops),
+        ));
         {
             let mut guard = ctrl.monitors.lock();
             guard.push(MonEntry {
@@ -498,7 +542,10 @@ mod tests {
         let worker_held = Arc::clone(&ctrl.monitors.lock()[0].handle);
         assert_eq!(drops.load(Ordering::SeqCst), 0);
 
-        let h2 = Arc::new(PhysicalMonitorHandle::new_synthetic(202, Arc::clone(&drops)));
+        let h2 = Arc::new(PhysicalMonitorHandle::new_synthetic(
+            202,
+            Arc::clone(&drops),
+        ));
         let old = {
             let mut guard = ctrl.monitors.lock();
             std::mem::replace(
@@ -565,7 +612,8 @@ mod tests {
             }));
         }
         for t in threads {
-            t.join().expect("concurrent brightness thread should finish");
+            t.join()
+                .expect("concurrent brightness thread should finish");
         }
         drop(ctrl);
 

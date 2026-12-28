@@ -7,14 +7,11 @@ use base64::Engine;
 use windows::core::{Interface, GUID, HSTRING, PCWSTR, PROPVARIANT};
 use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, HWND};
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
-use windows::Win32::System::Com::StructuredStorage::{
-    StgOpenStorageEx, IStorage, STGFMT_STORAGE,
-};
+use windows::Win32::System::Com::StructuredStorage::{IStorage, StgOpenStorageEx, STGFMT_STORAGE};
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile,
-    IPersistStream, IStream, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ,
-    STGM_SHARE_DENY_NONE, STGM_SHARE_DENY_WRITE, STGM_SHARE_EXCLUSIVE, STGM_TRANSACTED,
-    STREAM_SEEK_CUR,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile, IPersistStream,
+    IStream, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ, STGM_SHARE_DENY_NONE,
+    STGM_SHARE_DENY_WRITE, STGM_SHARE_EXCLUSIVE, STGM_TRANSACTED, STREAM_SEEK_CUR,
 };
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
@@ -22,11 +19,11 @@ use windows::Win32::UI::Shell::PropertiesSystem::{
     IPropertyStore, SHGetPropertyStoreForWindow, PROPERTYKEY,
 };
 use windows::Win32::UI::Shell::{
-    ExtractIconExW, IShellItem, IShellLinkW, SHCreateItemFromIDList, SHCreateMemStream,
-    SHGetKnownFolderPath, SHGetPathFromIDListW, SHLoadIndirectString, ShellExecuteW, ShellLink,
-    FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX64,
-    FOLDERID_ProgramFilesX86, FOLDERID_RoamingAppData, FOLDERID_System, FOLDERID_SystemX86,
-    FOLDERID_UserProgramFiles, FOLDERID_Windows, KF_FLAG_DEFAULT, SIGDN_DESKTOPABSOLUTEPARSING,
+    ExtractIconExW, FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_ProgramFiles,
+    FOLDERID_ProgramFilesX64, FOLDERID_ProgramFilesX86, FOLDERID_RoamingAppData, FOLDERID_System,
+    FOLDERID_SystemX86, FOLDERID_UserProgramFiles, FOLDERID_Windows, IShellItem, IShellLinkW,
+    SHCreateItemFromIDList, SHCreateMemStream, SHGetKnownFolderPath, SHGetPathFromIDListW,
+    SHLoadIndirectString, ShellExecuteW, ShellLink, KF_FLAG_DEFAULT, SIGDN_DESKTOPABSOLUTEPARSING,
     SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY, SLGP_RAWPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -97,7 +94,9 @@ struct ComGuard(bool);
 
 impl ComGuard {
     unsafe fn init_sta() -> Self {
-        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // SAFETY: Initializes COM STA on the calling thread; `Drop` calls `CoUninitialize` only
+        // when `CoInitializeEx` succeeded (`S_OK` / `S_FALSE`).
+        let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         Self(hr.is_ok())
     }
 }
@@ -105,6 +104,7 @@ impl ComGuard {
 impl Drop for ComGuard {
     fn drop(&mut self) {
         if self.0 {
+            // SAFETY: Balanced with the successful `CoInitializeEx` on this exact thread.
             unsafe { CoUninitialize() };
         }
     }
@@ -114,7 +114,8 @@ struct HandleGuard(HANDLE);
 
 impl Drop for HandleGuard {
     fn drop(&mut self) {
-        if !self.0.is_invalid() && !self.0.0.is_null() {
+        if !self.0.is_invalid() && !self.0 .0.is_null() {
+            // SAFETY: Exclusively owns kernel handle `self.0` and closes it once on Drop.
             unsafe {
                 let _ = CloseHandle(self.0);
             }
@@ -127,6 +128,7 @@ struct PidlGuard(*mut ITEMIDLIST);
 impl Drop for PidlGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
+            // SAFETY: Exclusively owns the COM task-allocated PIDL and frees it once on Drop.
             unsafe {
                 CoTaskMemFree(Some(self.0 as *const _));
             }
@@ -186,6 +188,7 @@ pub fn resolve_indirect_string(raw: &str) -> String {
 fn try_sh_load_indirect_string(source: &str) -> Option<String> {
     let wide_src = HSTRING::from(source);
     let mut out = vec![0u16; 512];
+    // SAFETY: `wide_src` is NUL-terminated UTF-16 and `out` is a writable 512-unit UTF-16 slice.
     let hr = unsafe { SHLoadIndirectString(&wide_src, &mut out, None) };
     if hr.is_ok() {
         let len = out.iter().position(|&c| c == 0).unwrap_or(out.len());
@@ -240,20 +243,43 @@ fn normalize_win_path(raw: &str) -> String {
 
 fn collect_live_known_folders() -> Vec<(&'static str, String)> {
     let specs: &[(&str, &GUID)] = &[
-        ("{6D809377-6AF0-444B-8957-A3773F02200E}", &FOLDERID_ProgramFilesX64),
-        ("{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}", &FOLDERID_ProgramFilesX86),
-        ("{905E63B6-C1BF-494E-B29C-65B732D3D21A}", &FOLDERID_ProgramFiles),
+        (
+            "{6D809377-6AF0-444B-8957-A3773F02200E}",
+            &FOLDERID_ProgramFilesX64,
+        ),
+        (
+            "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}",
+            &FOLDERID_ProgramFilesX86,
+        ),
+        (
+            "{905E63B6-C1BF-494E-B29C-65B732D3D21A}",
+            &FOLDERID_ProgramFiles,
+        ),
         ("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", &FOLDERID_System),
-        ("{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}", &FOLDERID_SystemX86),
+        (
+            "{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}",
+            &FOLDERID_SystemX86,
+        ),
         ("{F38BF404-1D43-42F2-9305-67DE0B28FC23}", &FOLDERID_Windows),
-        ("{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}", &FOLDERID_LocalAppData),
-        ("{3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}", &FOLDERID_RoamingAppData),
-        ("{5CD7AEE2-2219-4A67-B85D-6C9CE15660CB}", &FOLDERID_UserProgramFiles),
+        (
+            "{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}",
+            &FOLDERID_LocalAppData,
+        ),
+        (
+            "{3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}",
+            &FOLDERID_RoamingAppData,
+        ),
+        (
+            "{5CD7AEE2-2219-4A67-B85D-6C9CE15660CB}",
+            &FOLDERID_UserProgramFiles,
+        ),
         ("{5E6C858F-0E22-4760-9AFE-EA3317B67173}", &FOLDERID_Profile),
     ];
 
     let mut out = Vec::with_capacity(specs.len());
     for &(guid_str, folder_id) in specs {
+        // SAFETY: `folder_id` points to a static `FOLDERID_*` GUID; any returned `PWSTR` is
+        // converted and freed via `pwstr_to_string_and_free`.
         let resolved = unsafe {
             SHGetKnownFolderPath(folder_id, KF_FLAG_DEFAULT, None)
                 .ok()
@@ -284,7 +310,8 @@ fn resolve_known_folder_candidates(exe_path: &str) -> Vec<String> {
 }
 
 unsafe fn read_prop_string(store: &IPropertyStore, key: &PROPERTYKEY) -> Option<String> {
-    let pv: PROPVARIANT = store.GetValue(key).ok()?;
+    // SAFETY: Caller supplies a live COM `IPropertyStore` and valid `PROPERTYKEY` reference.
+    let pv: PROPVARIANT = unsafe { store.GetValue(key) }.ok()?;
     if pv.is_empty() {
         return None;
     }
@@ -298,7 +325,8 @@ unsafe fn read_prop_string(store: &IPropertyStore, key: &PROPERTYKEY) -> Option<
 }
 
 unsafe fn read_prop_bool(store: &IPropertyStore, key: &PROPERTYKEY) -> bool {
-    let Ok(pv) = store.GetValue(key) else {
+    // SAFETY: Caller supplies a live COM `IPropertyStore` and valid `PROPERTYKEY` reference.
+    let Ok(pv) = (unsafe { store.GetValue(key) }) else {
         return false;
     };
     bool::try_from(&pv).unwrap_or(false)
@@ -309,9 +337,12 @@ unsafe fn query_hwnd_aumid(raw_hwnd: isize) -> Option<String> {
         return None;
     }
     let hwnd = HWND(raw_hwnd as *mut _);
-    if let Ok(store) = SHGetPropertyStoreForWindow::<_, IPropertyStore>(hwnd) {
-        if let Some(id) = read_prop_string(&store, &PKEY_APPUSERMODEL_ID) {
-            return Some(id);
+    // SAFETY: `SHGetPropertyStoreForWindow` validates `hwnd` and returns a COM `IPropertyStore`.
+    unsafe {
+        if let Ok(store) = SHGetPropertyStoreForWindow::<_, IPropertyStore>(hwnd) {
+            if let Some(id) = read_prop_string(&store, &PKEY_APPUSERMODEL_ID) {
+                return Some(id);
+            }
         }
     }
     None
@@ -322,73 +353,81 @@ unsafe fn query_hwnd_process_aumid(raw_hwnd: isize) -> Option<String> {
         return None;
     }
     let hwnd = HWND(raw_hwnd as *mut _);
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, Some(&mut pid));
-    if pid == 0 {
-        return None;
-    }
-    let Ok(hproc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-        return None;
-    };
-    let _guard = HandleGuard(hproc);
-    let mut buf = [0u16; 260];
-    let mut len = buf.len() as u32;
-    if GetApplicationUserModelId(hproc, &mut len, windows::core::PWSTR(buf.as_mut_ptr()))
-        == ERROR_SUCCESS
-        && len > 1
-    {
-        let slice_len = (len as usize).saturating_sub(1).min(buf.len());
-        let s = String::from_utf16_lossy(&buf[..slice_len])
-            .trim_end_matches('\0')
-            .trim()
-            .to_string();
-        if !s.is_empty() {
-            return Some(s);
+    // SAFETY: Queries `hwnd`'s PID, opens the process with limited query rights (closed by
+    // `HandleGuard`), and reads its AUMID into a stack UTF-16 buffer of matching length.
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 {
+            return None;
         }
+        let Ok(hproc) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return None;
+        };
+        let _guard = HandleGuard(hproc);
+        let mut buf = [0u16; 260];
+        let mut len = buf.len() as u32;
+        if GetApplicationUserModelId(hproc, &mut len, windows::core::PWSTR(buf.as_mut_ptr()))
+            == ERROR_SUCCESS
+            && len > 1
+        {
+            let slice_len = (len as usize).saturating_sub(1).min(buf.len());
+            let s = String::from_utf16_lossy(&buf[..slice_len])
+                .trim_end_matches('\0')
+                .trim()
+                .to_string();
+            if !s.is_empty() {
+                return Some(s);
+            }
+        }
+        None
     }
-    None
 }
 
 unsafe fn read_lnk_aumid_and_target(lnk_path: &Path) -> (Option<String>, Option<String>) {
-    let Ok(link): windows::core::Result<IShellLinkW> =
-        CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
-    else {
-        return (None, None);
-    };
-    let Ok(pf): windows::core::Result<IPersistFile> = link.cast() else {
-        return (None, None);
-    };
-    let wide = HSTRING::from(lnk_path.to_string_lossy().as_ref());
-    if pf.Load(&wide, STGM_READ).is_err() {
-        return (None, None);
-    }
-
-    let aumid = link
-        .cast::<IPropertyStore>()
-        .ok()
-        .and_then(|st| read_prop_string(&st, &PKEY_APPUSERMODEL_ID));
-
-    let mut target_buf = [0u16; 1024];
-    let target = if link
-        .GetPath(&mut target_buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
-        .is_ok()
-    {
-        let len = target_buf
-            .iter()
-            .position(|&c| c == 0)
-            .unwrap_or(target_buf.len());
-        let raw = String::from_utf16_lossy(&target_buf[..len]);
-        let expanded = expand_env_vars(raw.trim());
-        if expanded.is_empty() {
-            None
-        } else {
-            Some(normalize_win_path(&expanded))
+    // SAFETY: Caller has initialized COM STA; creates a `ShellLink`, loads `lnk_path` read-only,
+    // and reads its property store and path into a stack UTF-16 buffer.
+    unsafe {
+        let Ok(link): windows::core::Result<IShellLinkW> =
+            CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
+        else {
+            return (None, None);
+        };
+        let Ok(pf): windows::core::Result<IPersistFile> = link.cast() else {
+            return (None, None);
+        };
+        let wide = HSTRING::from(lnk_path.to_string_lossy().as_ref());
+        if pf.Load(&wide, STGM_READ).is_err() {
+            return (None, None);
         }
-    } else {
-        None
-    };
 
-    (aumid, target)
+        let aumid = link
+            .cast::<IPropertyStore>()
+            .ok()
+            .and_then(|st| read_prop_string(&st, &PKEY_APPUSERMODEL_ID));
+
+        let mut target_buf = [0u16; 1024];
+        let target = if link
+            .GetPath(&mut target_buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
+            .is_ok()
+        {
+            let len = target_buf
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(target_buf.len());
+            let raw = String::from_utf16_lossy(&target_buf[..len]);
+            let expanded = expand_env_vars(raw.trim());
+            if expanded.is_empty() {
+                None
+            } else {
+                Some(normalize_win_path(&expanded))
+            }
+        } else {
+            None
+        };
+
+        (aumid, target)
+    }
 }
 
 fn find_shortcut_aumids(resolved_exe: &str, process_name: &str) -> Vec<String> {
@@ -399,7 +438,10 @@ fn find_shortcut_aumids(resolved_exe: &str, process_name: &str) -> Vec<String> {
             ad_path.join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"),
             1usize,
         ));
-        roots.push((ad_path.join(r"Microsoft\Windows\Start Menu\Programs"), 3usize));
+        roots.push((
+            ad_path.join(r"Microsoft\Windows\Start Menu\Programs"),
+            3usize,
+        ));
     }
     if let Some(pd) = std::env::var_os("ProgramData") {
         roots.push((
@@ -506,6 +548,7 @@ fn scan_lnk_tree(
         }
 
         *budget = budget.saturating_sub(1);
+        // SAFETY: Called under `ComGuard::init_sta()` from `query_app_jump_list` to read `.lnk` metadata.
         let (aumid_opt, lnk_target_opt) = unsafe { read_lnk_aumid_and_target(&path) };
         let Some(aumid) = aumid_opt else {
             continue;
@@ -555,6 +598,7 @@ fn resolve_app_id_candidates(
     let mut seen = HashSet::new();
 
     if let Some(h) = hwnd {
+        // SAFETY: Called under `ComGuard::init_sta()` to read window/process AUMIDs read-only.
         unsafe {
             if let Some(win_aumid) = query_hwnd_aumid(h) {
                 push_unique_candidate(&mut out, &mut seen, &win_aumid);
@@ -579,6 +623,7 @@ fn resolve_app_id_candidates(
 
     let mut effective_exe = trimmed_exe.to_string();
     if trimmed_exe.to_ascii_lowercase().ends_with(".lnk") && Path::new(trimmed_exe).is_file() {
+        // SAFETY: Called under `ComGuard::init_sta()` to read shortcut AUMID and target path.
         let (lnk_aumid, lnk_target) = unsafe { read_lnk_aumid_and_target(Path::new(trimmed_exe)) };
         if let Some(au) = lnk_aumid {
             push_unique_candidate(&mut out, &mut seen, &au);
@@ -663,11 +708,14 @@ unsafe fn stream_read_exact(stream: &IStream, buf: &mut [u8]) -> bool {
     while total < buf.len() {
         let mut read = 0u32;
         let rem = &mut buf[total..];
-        let hr = stream.Read(
-            rem.as_mut_ptr() as *mut _,
-            rem.len() as u32,
-            Some(&mut read),
-        );
+        // SAFETY: `rem` is a valid mutable slice of `rem.len()` bytes for `IStream::Read`.
+        let hr = unsafe {
+            stream.Read(
+                rem.as_mut_ptr() as *mut _,
+                rem.len() as u32,
+                Some(&mut read),
+            )
+        };
         if hr.is_err() || read == 0 {
             return false;
         }
@@ -678,7 +726,8 @@ unsafe fn stream_read_exact(stream: &IStream, buf: &mut [u8]) -> bool {
 
 unsafe fn stream_read_u16(stream: &IStream) -> Option<u16> {
     let mut b = [0u8; 2];
-    if stream_read_exact(stream, &mut b) {
+    // SAFETY: Caller supplies a live COM `IStream`.
+    if unsafe { stream_read_exact(stream, &mut b) } {
         Some(u16::from_le_bytes(b))
     } else {
         None
@@ -687,7 +736,8 @@ unsafe fn stream_read_u16(stream: &IStream) -> Option<u16> {
 
 unsafe fn stream_read_u32(stream: &IStream) -> Option<u32> {
     let mut b = [0u8; 4];
-    if stream_read_exact(stream, &mut b) {
+    // SAFETY: Caller supplies a live COM `IStream`.
+    if unsafe { stream_read_exact(stream, &mut b) } {
         Some(u32::from_le_bytes(b))
     } else {
         None
@@ -705,6 +755,8 @@ pub fn parse_custom_destinations_bytes(
         return Vec::new();
     }
     let mut icon_cache = HashMap::new();
+    // SAFETY: Initializes COM STA via `ComGuard`, wraps bounded `bytes` in `SHCreateMemStream`,
+    // and reads bounded category/ShellLink counts from the stream.
     unsafe {
         let _com = ComGuard::init_sta();
         let Some(stream) = SHCreateMemStream(Some(bytes)) else {
@@ -848,18 +900,21 @@ unsafe fn load_prefixed_shell_link_from_stream(
     default_aumid: Option<&str>,
     icon_cache: &mut HashMap<(String, i32), Option<String>>,
 ) -> Option<JumpListItem> {
-    let mut clsid = [0u8; 16];
-    if !stream_read_exact(stream, &mut clsid) || clsid != CLSID_SHELL_LINK_BYTES {
-        return None;
+    // SAFETY: Caller supplies a live COM `IStream` on a COM-initialized thread.
+    unsafe {
+        let mut clsid = [0u8; 16];
+        if !stream_read_exact(stream, &mut clsid) || clsid != CLSID_SHELL_LINK_BYTES {
+            return None;
+        }
+        load_shell_link_from_stream(
+            stream,
+            category_kind,
+            None,
+            default_app_exe,
+            default_aumid,
+            icon_cache,
+        )
     }
-    load_shell_link_from_stream(
-        stream,
-        category_kind,
-        None,
-        default_app_exe,
-        default_aumid,
-        icon_cache,
-    )
 }
 
 unsafe fn load_shell_link_from_stream(
@@ -870,17 +925,20 @@ unsafe fn load_shell_link_from_stream(
     default_aumid: Option<&str>,
     icon_cache: &mut HashMap<(String, i32), Option<String>>,
 ) -> Option<JumpListItem> {
-    let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
-    let persist: IPersistStream = link.cast().ok()?;
-    persist.Load(stream).ok()?;
-    Some(extract_shell_link_item(
-        &link,
-        category_kind,
-        fallback_label,
-        default_app_exe,
-        default_aumid,
-        icon_cache,
-    ))
+    // SAFETY: Caller has initialized COM STA; creates a `ShellLink` and loads it from `stream`.
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let persist: IPersistStream = link.cast().ok()?;
+        persist.Load(stream).ok()?;
+        Some(extract_shell_link_item(
+            &link,
+            category_kind,
+            fallback_label,
+            default_app_exe,
+            default_aumid,
+            icon_cache,
+        ))
+    }
 }
 
 unsafe fn extract_shell_link_item(
@@ -891,180 +949,193 @@ unsafe fn extract_shell_link_item(
     default_aumid: Option<&str>,
     icon_cache: &mut HashMap<(String, i32), Option<String>>,
 ) -> JumpListItem {
-    let prop_store = link.cast::<IPropertyStore>().ok();
-    if let Some(ref st) = prop_store {
-        if read_prop_bool(st, &PKEY_APPUSERMODEL_IS_DEST_LIST_SEPARATOR) {
-            return JumpListItem {
-                id: String::new(),
-                title: String::new(),
-                target_path: String::new(),
-                arguments: String::new(),
-                working_dir: String::new(),
-                aumid: None,
-                icon_b64: None,
-                category_kind: category_kind.to_string(),
-                is_separator: true,
-            };
-        }
-    }
-
-    let prop_title = prop_store
-        .as_ref()
-        .and_then(|st| read_prop_string(st, &PKEY_TITLE));
-    let prop_aumid = prop_store
-        .as_ref()
-        .and_then(|st| read_prop_string(st, &PKEY_APPUSERMODEL_ID));
-
-    let mut path_buf = [0u16; 1024];
-    let mut target_path = if link
-        .GetPath(&mut path_buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
-        .is_ok()
-    {
-        let len = path_buf
-            .iter()
-            .position(|&c| c == 0)
-            .unwrap_or(path_buf.len());
-        let raw = String::from_utf16_lossy(&path_buf[..len]);
-        let expanded = expand_env_vars(raw.trim());
-        normalize_win_path(&expanded)
-    } else {
-        String::new()
-    };
-
-    let mut pidl_display_name: Option<String> = None;
-    if let Ok(raw_pidl) = link.GetIDList() {
-        let _pidl_guard = PidlGuard(raw_pidl);
-        if !raw_pidl.is_null() {
-            if target_path.is_empty() {
-                let mut pbuf = [0u16; 260];
-                if SHGetPathFromIDListW(raw_pidl, &mut pbuf).as_bool() {
-                    let len = pbuf.iter().position(|&c| c == 0).unwrap_or(pbuf.len());
-                    target_path = normalize_win_path(&String::from_utf16_lossy(&pbuf[..len]));
-                }
+    // SAFETY: Caller supplies a loaded `IShellLinkW` on a COM-initialized thread; all string
+    // out-buffers are stack-allocated, any returned PIDL is freed by `PidlGuard`, and any
+    // returned `PWSTR` is freed by `pwstr_to_string_and_free`.
+    unsafe {
+        let prop_store = link.cast::<IPropertyStore>().ok();
+        if let Some(ref st) = prop_store {
+            if read_prop_bool(st, &PKEY_APPUSERMODEL_IS_DEST_LIST_SEPARATOR) {
+                return JumpListItem {
+                    id: String::new(),
+                    title: String::new(),
+                    target_path: String::new(),
+                    arguments: String::new(),
+                    working_dir: String::new(),
+                    aumid: None,
+                    icon_b64: None,
+                    category_kind: category_kind.to_string(),
+                    is_separator: true,
+                };
             }
-            if let Ok(item) = SHCreateItemFromIDList::<IShellItem>(raw_pidl) {
+        }
+
+        let prop_title = prop_store
+            .as_ref()
+            .and_then(|st| read_prop_string(st, &PKEY_TITLE));
+        let prop_aumid = prop_store
+            .as_ref()
+            .and_then(|st| read_prop_string(st, &PKEY_APPUSERMODEL_ID));
+
+        let mut path_buf = [0u16; 1024];
+        let mut target_path = if link
+            .GetPath(&mut path_buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
+            .is_ok()
+        {
+            let len = path_buf
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(path_buf.len());
+            let raw = String::from_utf16_lossy(&path_buf[..len]);
+            let expanded = expand_env_vars(raw.trim());
+            normalize_win_path(&expanded)
+        } else {
+            String::new()
+        };
+
+        let mut pidl_display_name: Option<String> = None;
+        if let Ok(raw_pidl) = link.GetIDList() {
+            let _pidl_guard = PidlGuard(raw_pidl);
+            if !raw_pidl.is_null() {
                 if target_path.is_empty() {
-                    if let Some(p) = item
-                        .GetDisplayName(SIGDN_FILESYSPATH)
-                        .ok()
-                        .and_then(|pw| pwstr_to_string_and_free(pw))
-                        .or_else(|| {
-                            item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)
-                                .ok()
-                                .and_then(|pw| pwstr_to_string_and_free(pw))
-                        })
-                    {
-                        target_path = p.trim().to_string();
+                    let mut pbuf = [0u16; 260];
+                    if SHGetPathFromIDListW(raw_pidl, &mut pbuf).as_bool() {
+                        let len = pbuf.iter().position(|&c| c == 0).unwrap_or(pbuf.len());
+                        target_path = normalize_win_path(&String::from_utf16_lossy(&pbuf[..len]));
                     }
                 }
-                pidl_display_name = item
-                    .GetDisplayName(SIGDN_NORMALDISPLAY)
-                    .ok()
-                    .and_then(|pw| pwstr_to_string_and_free(pw))
+                if let Ok(item) = SHCreateItemFromIDList::<IShellItem>(raw_pidl) {
+                    if target_path.is_empty() {
+                        if let Some(p) = item
+                            .GetDisplayName(SIGDN_FILESYSPATH)
+                            .ok()
+                            .and_then(|pw| pwstr_to_string_and_free(pw))
+                            .or_else(|| {
+                                item.GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING)
+                                    .ok()
+                                    .and_then(|pw| pwstr_to_string_and_free(pw))
+                            })
+                        {
+                            target_path = p.trim().to_string();
+                        }
+                    }
+                    pidl_display_name = item
+                        .GetDisplayName(SIGDN_NORMALDISPLAY)
+                        .ok()
+                        .and_then(|pw| pwstr_to_string_and_free(pw))
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                }
+            }
+        }
+
+        if target_path.is_empty() {
+            if let Some(fb) = fallback_label.map(str::trim).filter(|s| !s.is_empty()) {
+                if !fb.to_ascii_lowercase().starts_with("knownfolder:") {
+                    target_path = fb.to_string();
+                }
+            }
+        }
+
+        let mut args_buf = [0u16; 2048];
+        let arguments = if link.GetArguments(&mut args_buf).is_ok() {
+            let len = args_buf
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(args_buf.len());
+            String::from_utf16_lossy(&args_buf[..len])
+                .trim()
+                .to_string()
+        } else {
+            String::new()
+        };
+
+        let mut wd_buf = [0u16; 1024];
+        let working_dir = if link.GetWorkingDirectory(&mut wd_buf).is_ok() {
+            let len = wd_buf.iter().position(|&c| c == 0).unwrap_or(wd_buf.len());
+            let raw = String::from_utf16_lossy(&wd_buf[..len]);
+            normalize_win_path(&expand_env_vars(raw.trim()))
+        } else {
+            String::new()
+        };
+
+        let mut desc_buf = [0u16; 1024];
+        let description = if link.GetDescription(&mut desc_buf).is_ok() {
+            let len = desc_buf
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(desc_buf.len());
+            String::from_utf16_lossy(&desc_buf[..len])
+                .trim()
+                .to_string()
+        } else {
+            String::new()
+        };
+
+        let title = prop_title
+            .map(|t| resolve_indirect_string(&t))
+            .filter(|t| !t.is_empty())
+            .or_else(|| {
+                if description.is_empty() {
+                    None
+                } else {
+                    let r = resolve_indirect_string(&description);
+                    if r.is_empty() {
+                        None
+                    } else {
+                        Some(r)
+                    }
+                }
+            })
+            .or(pidl_display_name)
+            .or_else(|| {
+                let p = Path::new(&target_path);
+                p.file_name()
+                    .and_then(|s| s.to_str())
                     .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty());
-            }
+                    .filter(|s| !s.is_empty())
+            })
+            .or_else(|| {
+                fallback_label
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or_default();
+
+        let mut icon_buf = [0u16; 1024];
+        let mut icon_idx = 0i32;
+        let icon_loc = if link.GetIconLocation(&mut icon_buf, &mut icon_idx).is_ok() {
+            let len = icon_buf
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(icon_buf.len());
+            let raw = String::from_utf16_lossy(&icon_buf[..len]);
+            normalize_win_path(&expand_env_vars(raw.trim()))
+        } else {
+            String::new()
+        };
+
+        let effective_aumid = prop_aumid.or_else(|| default_aumid.map(str::to_string));
+        let icon_b64 = extract_jump_item_icon_24(
+            &icon_loc,
+            icon_idx,
+            &target_path,
+            effective_aumid.as_deref(),
+            default_app_exe,
+            icon_cache,
+        );
+
+        JumpListItem {
+            id: String::new(),
+            title,
+            target_path,
+            arguments,
+            working_dir,
+            aumid: effective_aumid,
+            icon_b64,
+            category_kind: category_kind.to_string(),
+            is_separator: false,
         }
-    }
-
-    if target_path.is_empty() {
-        if let Some(fb) = fallback_label.map(str::trim).filter(|s| !s.is_empty()) {
-            if !fb.to_ascii_lowercase().starts_with("knownfolder:") {
-                target_path = fb.to_string();
-            }
-        }
-    }
-
-    let mut args_buf = [0u16; 2048];
-    let arguments = if link.GetArguments(&mut args_buf).is_ok() {
-        let len = args_buf
-            .iter()
-            .position(|&c| c == 0)
-            .unwrap_or(args_buf.len());
-        String::from_utf16_lossy(&args_buf[..len]).trim().to_string()
-    } else {
-        String::new()
-    };
-
-    let mut wd_buf = [0u16; 1024];
-    let working_dir = if link.GetWorkingDirectory(&mut wd_buf).is_ok() {
-        let len = wd_buf.iter().position(|&c| c == 0).unwrap_or(wd_buf.len());
-        let raw = String::from_utf16_lossy(&wd_buf[..len]);
-        normalize_win_path(&expand_env_vars(raw.trim()))
-    } else {
-        String::new()
-    };
-
-    let mut desc_buf = [0u16; 1024];
-    let description = if link.GetDescription(&mut desc_buf).is_ok() {
-        let len = desc_buf
-            .iter()
-            .position(|&c| c == 0)
-            .unwrap_or(desc_buf.len());
-        String::from_utf16_lossy(&desc_buf[..len]).trim().to_string()
-    } else {
-        String::new()
-    };
-
-    let title = prop_title
-        .map(|t| resolve_indirect_string(&t))
-        .filter(|t| !t.is_empty())
-        .or_else(|| {
-            if description.is_empty() {
-                None
-            } else {
-                let r = resolve_indirect_string(&description);
-                if r.is_empty() { None } else { Some(r) }
-            }
-        })
-        .or(pidl_display_name)
-        .or_else(|| {
-            let p = Path::new(&target_path);
-            p.file_name()
-                .and_then(|s| s.to_str())
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        })
-        .or_else(|| {
-            fallback_label
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        })
-        .unwrap_or_default();
-
-    let mut icon_buf = [0u16; 1024];
-    let mut icon_idx = 0i32;
-    let icon_loc = if link.GetIconLocation(&mut icon_buf, &mut icon_idx).is_ok() {
-        let len = icon_buf
-            .iter()
-            .position(|&c| c == 0)
-            .unwrap_or(icon_buf.len());
-        let raw = String::from_utf16_lossy(&icon_buf[..len]);
-        normalize_win_path(&expand_env_vars(raw.trim()))
-    } else {
-        String::new()
-    };
-
-    let effective_aumid = prop_aumid.or_else(|| default_aumid.map(str::to_string));
-    let icon_b64 = extract_jump_item_icon_24(
-        &icon_loc,
-        icon_idx,
-        &target_path,
-        effective_aumid.as_deref(),
-        default_app_exe,
-        icon_cache,
-    );
-
-    JumpListItem {
-        id: String::new(),
-        title,
-        target_path,
-        arguments,
-        working_dir,
-        aumid: effective_aumid,
-        icon_b64,
-        category_kind: category_kind.to_string(),
-        is_separator: false,
     }
 }
 
@@ -1077,7 +1148,8 @@ fn extract_jump_item_icon_24(
     cache: &mut HashMap<(String, i32), Option<String>>,
 ) -> Option<String> {
     if !icon_loc.is_empty() {
-        let resolved_loc = resolve_executable_path(icon_loc).unwrap_or_else(|| icon_loc.to_string());
+        let resolved_loc =
+            resolve_executable_path(icon_loc).unwrap_or_else(|| icon_loc.to_string());
         let cache_key = (resolved_loc.to_ascii_lowercase(), icon_idx);
         if let Some(cached) = cache.get(&cache_key) {
             return cached.clone();
@@ -1125,8 +1197,8 @@ fn extract_jump_item_icon_24(
     }
 
     if !default_app_exe.is_empty() && !is_windows_apps_sandbox_path(default_app_exe) {
-        let resolved = resolve_executable_path(default_app_exe)
-            .unwrap_or_else(|| default_app_exe.to_string());
+        let resolved =
+            resolve_executable_path(default_app_exe).unwrap_or_else(|| default_app_exe.to_string());
         let key = (resolved.to_ascii_lowercase(), -3);
         if let Some(cached) = cache.get(&key) {
             return cached.clone();
@@ -1147,17 +1219,13 @@ fn extract_icon_from_location_24(path: &str, icon_idx: i32) -> Option<String> {
     if path.trim().is_empty() || is_windows_apps_sandbox_path(path) {
         return None;
     }
+    // SAFETY: Extracts up to one small and large `HICON` via `ExtractIconExW`, converts the chosen
+    // icon to PNG, and destroys both returned `HICON` handles before exiting.
     unsafe {
         let w_path = HSTRING::from(path);
         let mut h_small = HICON::default();
         let mut h_large = HICON::default();
-        let count = ExtractIconExW(
-            &w_path,
-            icon_idx,
-            Some(&mut h_large),
-            Some(&mut h_small),
-            1,
-        );
+        let count = ExtractIconExW(&w_path, icon_idx, Some(&mut h_large), Some(&mut h_small), 1);
         if count == 0 || count == u32::MAX {
             return None;
         }
@@ -1182,7 +1250,8 @@ fn extract_icon_from_location_24(path: &str, icon_idx: i32) -> Option<String> {
 }
 
 unsafe fn hicon_to_24px_png_base64(hicon: HICON) -> Option<String> {
-    let (w, h, premul_bgra) = hicon_to_premultiplied_bgra(hicon)?;
+    // SAFETY: Caller passes a valid `HICON` for read-only BGRA extraction.
+    let (w, h, premul_bgra) = unsafe { hicon_to_premultiplied_bgra(hicon) }?;
     if w <= 24 && h <= 24 {
         return encode_bgra_to_png_base64(w, h, &premul_bgra, true);
     }
@@ -1202,8 +1271,11 @@ unsafe fn hicon_to_24px_png_base64(hicon: HICON) -> Option<String> {
         }
     }
     let img = image::RgbaImage::from_raw(w, h, rgba)?;
-    let resized =
-        image::DynamicImage::ImageRgba8(img).resize_exact(24, 24, image::imageops::FilterType::Lanczos3);
+    let resized = image::DynamicImage::ImageRgba8(img).resize_exact(
+        24,
+        24,
+        image::imageops::FilterType::Lanczos3,
+    );
     let mut out = Cursor::new(Vec::with_capacity(1024));
     resized.write_to(&mut out, image::ImageFormat::Png).ok()?;
     Some(base64::engine::general_purpose::STANDARD.encode(out.into_inner()))
@@ -1243,8 +1315,11 @@ fn parse_dest_list_bytes(bytes: &[u8]) -> Vec<DestListEntry> {
             f32::from_le_bytes(bytes[off + 96..off + 100].try_into().unwrap_or([0; 4]));
         let last_access_ft =
             u64::from_le_bytes(bytes[off + 100..off + 108].try_into().unwrap_or([0; 8]));
-        let pin_status =
-            i32::from_le_bytes(bytes[off + 108..off + 112].try_into().unwrap_or([-1i8 as u8; 4]));
+        let pin_status = i32::from_le_bytes(
+            bytes[off + 108..off + 112]
+                .try_into()
+                .unwrap_or([-1i8 as u8; 4]),
+        );
 
         let str_chars =
             u16::from_le_bytes([bytes[off + fixed_len], bytes[off + fixed_len + 1]]) as usize;
@@ -1295,6 +1370,7 @@ fn read_all_from_istream(stream: &IStream, max_bytes: usize) -> Option<Vec<u8>> 
     let mut chunk = [0u8; 4096];
     loop {
         let mut read = 0u32;
+        // SAFETY: `chunk` is a writable 4096-byte stack buffer matching the byte count passed to `Read`.
         let hr = unsafe {
             stream.Read(
                 chunk.as_mut_ptr() as *mut _,
@@ -1335,6 +1411,8 @@ fn parse_automatic_destinations_file(
         return data;
     }
 
+    // SAFETY: Initializes COM STA via `ComGuard`, opens the OLE structured storage file read-only
+    // via `StgOpenStorageEx`, and parses bounded streams safely.
     unsafe {
         let _com = ComGuard::init_sta();
         let w_path = HSTRING::from(path.to_string_lossy().as_ref());
@@ -1635,6 +1713,7 @@ pub fn query_app_jump_list(
     aumid: Option<&str>,
     process_name: &str,
 ) -> AppJumpListSnapshot {
+    // SAFETY: Initializes COM STA via `ComGuard` for the duration of Jump List querying on this thread.
     unsafe {
         let _com = ComGuard::init_sta();
         let candidates = resolve_app_id_candidates(hwnd, exe_path, aumid, process_name);
@@ -1715,7 +1794,12 @@ pub fn execute_jump_list_item(item: &JumpListItem) -> Result<(), String> {
     }
 
     if target.is_empty() {
-        if let Some(au) = item.aumid.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(au) = item
+            .aumid
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             return activate_aumid(au, args);
         }
         return Err("Jump List öğesinin başlatılacak hedefi yok.".into());
@@ -1729,7 +1813,12 @@ pub fn execute_jump_list_item(item: &JumpListItem) -> Result<(), String> {
     }
 
     if is_windows_apps_sandbox_path(target) {
-        if let Some(au) = item.aumid.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(au) = item
+            .aumid
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             return activate_aumid(au, args);
         }
     }
@@ -1753,6 +1842,7 @@ pub fn execute_jump_list_item(item: &JumpListItem) -> Result<(), String> {
         PCWSTR(w_args.as_ptr())
     };
     let w_dir = HSTRING::from(working_dir);
+    // SAFETY: `w_target`, `w_args`, and `w_dir` stay alive across the synchronous `ShellExecuteW` call.
     let h = unsafe {
         ShellExecuteW(
             None,
@@ -1793,7 +1883,9 @@ pub fn launch_target_as_admin(raw_target: &str) -> Result<(), String> {
 
     // Block all URI schemes (cmdrun:, ms-msdt:, search-ms:, shell:, javascript:, appsfolder:, etc.)
     if looks_like_uri_scheme(exe_raw) {
-        return Err(format!("Yönetici başlatmada URI şeması engellendi: {exe_raw}"));
+        return Err(format!(
+            "Yönetici başlatmada URI şeması engellendi: {exe_raw}"
+        ));
     }
 
     let resolved_exe = repair_corrupted_windows_path(exe_raw)
@@ -1816,8 +1908,11 @@ pub fn launch_target_as_admin(raw_target: &str) -> Result<(), String> {
         .parent()
         .filter(|d| d.is_dir())
         .map(|d| HSTRING::from(d.to_string_lossy().as_ref()));
-    let dir_ptr = w_dir.as_ref().map_or(PCWSTR::null(), |s| PCWSTR(s.as_ptr()));
+    let dir_ptr = w_dir
+        .as_ref()
+        .map_or(PCWSTR::null(), |s| PCWSTR(s.as_ptr()));
 
+    // SAFETY: `w_verb`, `w_exe`, `w_args`, and `w_dir` outlive the synchronous `ShellExecuteW` call.
     let h = unsafe {
         ShellExecuteW(
             None,
@@ -1839,6 +1934,8 @@ pub fn launch_target_as_admin(raw_target: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
+// Test assertions may use unwrap/expect/panic per AGENTS.md §2.1.
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
     use windows::Win32::System::Com::IStream;
@@ -1874,9 +1971,18 @@ mod tests {
     #[test]
     fn known_folder_guid_substitution_handles_longest_prefix_and_boundaries() {
         let table = [
-            ("{6D809377-6AF0-444B-8957-A3773F02200E}", r"C:\Program Files"),
-            ("{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}", r"C:\Program Files (x86)"),
-            ("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", r"C:\Windows\System32"),
+            (
+                "{6D809377-6AF0-444B-8957-A3773F02200E}",
+                r"C:\Program Files",
+            ),
+            (
+                "{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}",
+                r"C:\Program Files (x86)",
+            ),
+            (
+                "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}",
+                r"C:\Windows\System32",
+            ),
             ("{F38BF404-1D43-42F2-9305-67DE0B28FC23}", r"C:\Windows"),
         ];
 
@@ -1885,14 +1991,20 @@ mod tests {
                 r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
                 &table
             ),
-            Some(r"{6D809377-6AF0-444B-8957-A3773F02200E}\Microsoft\Edge\Application\msedge.exe".into())
+            Some(
+                r"{6D809377-6AF0-444B-8957-A3773F02200E}\Microsoft\Edge\Application\msedge.exe"
+                    .into()
+            )
         );
         assert_eq!(
             substitute_known_folder_guid(
                 r"c:/program files (x86)/Microsoft/Edge/Application/msedge.exe",
                 &table
             ),
-            Some(r"{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\Microsoft\Edge\Application\msedge.exe".into())
+            Some(
+                r"{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\Microsoft\Edge\Application\msedge.exe"
+                    .into()
+            )
         );
         assert_eq!(
             substitute_known_folder_guid(r"C:\Windows\System32\notepad.exe", &table),
@@ -1922,33 +2034,36 @@ mod tests {
 
     #[test]
     fn custom_destinations_binary_parser_decodes_tasks_custom_and_known_categories() {
+        // SAFETY: Initializes COM STA via `ComGuard` to construct test `ShellLink` streams.
         unsafe {
             let _com = ComGuard::init_sta();
 
             // Helper to serialize a real COM ShellLink into bytes via IPersistStream::Save
-            let make_link_bytes = |target: &str, args: &str, wd: &str, title: &str, is_sep: bool| -> Vec<u8> {
-                let link: IShellLinkW =
-                    CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
-                if is_sep {
-                    let st: IPropertyStore = link.cast().unwrap();
-                    let pv = PROPVARIANT::from(true);
-                    st.SetValue(&PKEY_APPUSERMODEL_IS_DEST_LIST_SEPARATOR, &pv).unwrap();
-                    st.Commit().unwrap();
-                } else {
-                    let _ = link.SetPath(&HSTRING::from(target));
-                    let _ = link.SetArguments(&HSTRING::from(args));
-                    let _ = link.SetWorkingDirectory(&HSTRING::from(wd));
-                    let st: IPropertyStore = link.cast().unwrap();
-                    let pv = PROPVARIANT::from(title);
-                    st.SetValue(&PKEY_TITLE, &pv).unwrap();
-                    st.Commit().unwrap();
-                }
-                let persist: IPersistStream = link.cast().unwrap();
-                let mem: IStream = SHCreateMemStream(None).unwrap();
-                persist.Save(&mem, false).unwrap();
-                let _ = mem.Seek(0, windows::Win32::System::Com::STREAM_SEEK_SET, None);
-                read_all_from_istream(&mem, 1024 * 1024).unwrap()
-            };
+            let make_link_bytes =
+                |target: &str, args: &str, wd: &str, title: &str, is_sep: bool| -> Vec<u8> {
+                    let link: IShellLinkW =
+                        CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+                    if is_sep {
+                        let st: IPropertyStore = link.cast().unwrap();
+                        let pv = PROPVARIANT::from(true);
+                        st.SetValue(&PKEY_APPUSERMODEL_IS_DEST_LIST_SEPARATOR, &pv)
+                            .unwrap();
+                        st.Commit().unwrap();
+                    } else {
+                        let _ = link.SetPath(&HSTRING::from(target));
+                        let _ = link.SetArguments(&HSTRING::from(args));
+                        let _ = link.SetWorkingDirectory(&HSTRING::from(wd));
+                        let st: IPropertyStore = link.cast().unwrap();
+                        let pv = PROPVARIANT::from(title);
+                        st.SetValue(&PKEY_TITLE, &pv).unwrap();
+                        st.Commit().unwrap();
+                    }
+                    let persist: IPersistStream = link.cast().unwrap();
+                    let mem: IStream = SHCreateMemStream(None).unwrap();
+                    persist.Save(&mem, false).unwrap();
+                    let _ = mem.Seek(0, windows::Win32::System::Com::STREAM_SEEK_SET, None);
+                    read_all_from_istream(&mem, 1024 * 1024).unwrap()
+                };
 
             let task1 = make_link_bytes(
                 r"C:\Windows\System32\notepad.exe",
@@ -2065,8 +2180,14 @@ mod tests {
     fn live_jump_list_query_smoke_test_never_panics() {
         for (exe, proc_name) in [
             (r"C:\Windows\explorer.exe", "explorer"),
-            (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "msedge"),
-            (r"C:\Program Files\Google\Chrome\Application\chrome.exe", "chrome"),
+            (
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                "msedge",
+            ),
+            (
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                "chrome",
+            ),
             ("wt.exe", "WindowsTerminal"),
         ] {
             let snap = query_app_jump_list(None, exe, None, proc_name);

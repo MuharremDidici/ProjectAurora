@@ -68,9 +68,24 @@ pub struct Color {
 }
 
 impl Color {
-    pub const TRANSPARENT: Self = Self { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
-    pub const WHITE: Self = Self { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
-    pub const BLACK: Self = Self { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
+    pub const TRANSPARENT: Self = Self {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 0.0,
+    };
+    pub const WHITE: Self = Self {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+        a: 1.0,
+    };
+    pub const BLACK: Self = Self {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+        a: 1.0,
+    };
 
     pub const fn rgba(r: u8, g: u8, b: u8, a: f32) -> Self {
         Self {
@@ -82,7 +97,10 @@ impl Color {
     }
 
     pub fn with_alpha(self, alpha: f32) -> Self {
-        Self { a: alpha.clamp(0.0, 1.0), ..self }
+        Self {
+            a: alpha.clamp(0.0, 1.0),
+            ..self
+        }
     }
 
     pub fn lerp(self, other: Self, t: f32) -> Self {
@@ -126,7 +144,12 @@ pub fn parse_hex_argb(hex: &str) -> (u8, u8, u8, u8) {
     let trimmed = hex.trim().trim_start_matches('#');
     if trimmed.len() == 6 {
         if let Ok(rgb) = u32::from_str_radix(trimmed, 16) {
-            return (255, ((rgb >> 16) & 0xFF) as u8, ((rgb >> 8) & 0xFF) as u8, (rgb & 0xFF) as u8);
+            return (
+                255,
+                ((rgb >> 16) & 0xFF) as u8,
+                ((rgb >> 8) & 0xFF) as u8,
+                (rgb & 0xFF) as u8,
+            );
         }
     } else if trimmed.len() == 8 {
         if let Ok(argb) = u32::from_str_radix(trimmed, 16) {
@@ -201,8 +224,13 @@ pub struct ThemeColorCustomization {
 
 impl ThemeColorCustomization {
     pub fn has_any_override(&self) -> bool {
-        self.accent_primary.as_deref().is_some_and(|s| !s.is_empty())
-            || self.accent_secondary.as_deref().is_some_and(|s| !s.is_empty())
+        self.accent_primary
+            .as_deref()
+            .is_some_and(|s| !s.is_empty())
+            || self
+                .accent_secondary
+                .as_deref()
+                .is_some_and(|s| !s.is_empty())
             || self.surface1.as_deref().is_some_and(|s| !s.is_empty())
             || self.surface2.as_deref().is_some_and(|s| !s.is_empty())
             || self.text_primary.as_deref().is_some_and(|s| !s.is_empty())
@@ -254,10 +282,18 @@ impl ThemeTokens {
             return self.clone();
         };
         let mut out = self.clone();
-        if let Some(a1) = c.accent_primary.as_deref().filter(|s| is_valid_hex_color(s)) {
+        if let Some(a1) = c
+            .accent_primary
+            .as_deref()
+            .filter(|s| is_valid_hex_color(s))
+        {
             out.colors.accent_primary = a1.to_uppercase();
         }
-        if let Some(a2) = c.accent_secondary.as_deref().filter(|s| is_valid_hex_color(s)) {
+        if let Some(a2) = c
+            .accent_secondary
+            .as_deref()
+            .filter(|s| is_valid_hex_color(s))
+        {
             out.colors.accent_secondary = a2.to_uppercase();
         }
         if let Some(s1) = c.surface1.as_deref().filter(|s| is_valid_hex_color(s)) {
@@ -308,8 +344,13 @@ impl ThemeTokens {
             surface1: s1_solid.with_alpha(op1),
             surface2: s2_solid.with_alpha(op2),
             surface1_solid: s1_solid,
-            surface_elevated: Color::from_hex(&self.colors.surface_elevated)
-                .with_alpha(if is_light { 0.96 } else { (op2 + 0.02).min(1.0) }),
+            surface_elevated: Color::from_hex(&self.colors.surface_elevated).with_alpha(
+                if is_light {
+                    0.96
+                } else {
+                    (op2 + 0.02).min(1.0)
+                },
+            ),
             card_bg: if is_light {
                 Color::rgba(20, 22, 26, 0.05)
             } else {
@@ -398,14 +439,46 @@ pub struct AccentPreset {
 }
 
 pub const CURATED_ACCENT_PRESETS: &[AccentPreset] = &[
-    AccentPreset { name: "Buz Mavisi", accent1: "#38BDF8", accent2: "#818CF8" },
-    AccentPreset { name: "Zümrüt", accent1: "#10B981", accent2: "#34D399" },
-    AccentPreset { name: "Sinyal Kırmızı", accent1: "#FF453A", accent2: "#FF9F0A" },
-    AccentPreset { name: "Kehribar Altın", accent1: "#F59E0B", accent2: "#FB923C" },
-    AccentPreset { name: "Uzamsal İris", accent1: "#A78BFA", accent2: "#2DD4BF" },
-    AccentPreset { name: "Kobalt", accent1: "#2563EB", accent2: "#0EA5E9" },
-    AccentPreset { name: "Siber Mercan", accent1: "#F43F5E", accent2: "#EC4899" },
-    AccentPreset { name: "Asit Yeşil", accent1: "#84CC16", accent2: "#22C55E" },
+    AccentPreset {
+        name: "Buz Mavisi",
+        accent1: "#38BDF8",
+        accent2: "#818CF8",
+    },
+    AccentPreset {
+        name: "Zümrüt",
+        accent1: "#10B981",
+        accent2: "#34D399",
+    },
+    AccentPreset {
+        name: "Sinyal Kırmızı",
+        accent1: "#FF453A",
+        accent2: "#FF9F0A",
+    },
+    AccentPreset {
+        name: "Kehribar Altın",
+        accent1: "#F59E0B",
+        accent2: "#FB923C",
+    },
+    AccentPreset {
+        name: "Uzamsal İris",
+        accent1: "#A78BFA",
+        accent2: "#2DD4BF",
+    },
+    AccentPreset {
+        name: "Kobalt",
+        accent1: "#2563EB",
+        accent2: "#0EA5E9",
+    },
+    AccentPreset {
+        name: "Siber Mercan",
+        accent1: "#F43F5E",
+        accent2: "#EC4899",
+    },
+    AccentPreset {
+        name: "Asit Yeşil",
+        accent1: "#84CC16",
+        accent2: "#22C55E",
+    },
 ];
 
 pub fn built_in_themes() -> Vec<ThemeTokens> {
@@ -865,7 +938,8 @@ fn fallback_default_theme() -> ThemeTokens {
     ThemeTokens {
         id: "aurora-glass-dark".into(),
         display_name: "Liquid Glass 26".into(),
-        description: "Gerçek DWM optik cam bulanıklığı, üst kırılma yansıması ve akıcı simge ışığı.".into(),
+        description:
+            "Gerçek DWM optik cam bulanıklığı, üst kırılma yansıması ve akıcı simge ışığı.".into(),
         color_mode: ColorMode::Dark,
         visual_style: VisualStyle::LiquidGlass,
         colors: ThemePalette {
@@ -915,7 +989,9 @@ pub fn theme_by_id(id: &str) -> ThemeTokens {
     if let Some(pos) = all.iter().position(|t| t.id.eq_ignore_ascii_case(target)) {
         return all.swap_remove(pos);
     }
-    all.into_iter().next().unwrap_or_else(fallback_default_theme)
+    all.into_iter()
+        .next()
+        .unwrap_or_else(fallback_default_theme)
 }
 
 #[cfg(test)]
@@ -953,7 +1029,11 @@ mod tests {
         let mut seen_ids = std::collections::HashSet::new();
         let mut seen_names = std::collections::HashSet::new();
         for theme in &themes {
-            assert!(seen_ids.insert(theme.id.as_str()), "Duplicate theme id: {}", theme.id);
+            assert!(
+                seen_ids.insert(theme.id.as_str()),
+                "Duplicate theme id: {}",
+                theme.id
+            );
             assert!(
                 seen_names.insert(theme.display_name.as_str()),
                 "Duplicate theme display_name: {} ({})",
@@ -968,7 +1048,8 @@ mod tests {
             let r_accent = contrast_ratio(&theme.colors.accent_primary, &theme.colors.surface1);
             let ink = pick_readable_ink(&theme.colors.accent_primary);
             let r_ink = contrast_ratio(ink, &theme.colors.accent_primary);
-            let r_accent_sec = contrast_ratio(&theme.colors.accent_secondary, &theme.colors.surface1);
+            let r_accent_sec =
+                contrast_ratio(&theme.colors.accent_secondary, &theme.colors.surface1);
             let r_disabled = contrast_ratio(&theme.colors.text_disabled, &theme.colors.surface1);
             assert!(
                 r_primary >= 7.0,
@@ -1028,7 +1109,10 @@ mod tests {
         ];
         for (legacy, canonical) in aliases {
             let resolved = theme_by_id(legacy);
-            assert_eq!(resolved.id, canonical, "Alias {legacy} failed to resolve to {canonical}");
+            assert_eq!(
+                resolved.id, canonical,
+                "Alias {legacy} failed to resolve to {canonical}"
+            );
             let upper = theme_by_id(&format!("  {}  ", legacy.to_uppercase()));
             assert_eq!(upper.id, canonical);
         }
@@ -1047,7 +1131,11 @@ mod tests {
         let applied = base.with_customization(Some(&custom));
         assert_eq!(applied.color_mode, ColorMode::Light);
         assert!((applied.surface_opacity - 0.55).abs() < 1e-4);
-        assert!(meets_wcag_aa(&applied.colors.text_primary, &applied.colors.surface1, false));
+        assert!(meets_wcag_aa(
+            &applied.colors.text_primary,
+            &applied.colors.surface1,
+            false
+        ));
     }
 
     #[test]

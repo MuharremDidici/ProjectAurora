@@ -1,0 +1,1115 @@
+//! Integration tests & headless GPU high-DPI (150% DPI) golden visual showcases for `aurora-ui`.
+//!
+//! Renders 3 authentic Aurora Crystal v9 showcases directly with `aurora-render` into
+//! `.reports/golden/`:
+//! - `ui-omnisearch-dark-150dpi.png`
+//! - `ui-context-jumplist-150dpi.png`
+//! - `ui-dock-styles-showcase-150dpi.png`
+
+use std::path::PathBuf;
+
+use anyhow::{bail, Result};
+use aurora_core::{
+    AppJumpListSnapshot, AppWindowEntry, BackgroundTrayApp, Color, DockAppGroup, InstalledAppEntry,
+    JumpListCategory, JumpListItem, MediaSessionSnapshot, TrayAppMenuSnapshot, TrayMenuItem,
+    WeatherSnapshot,
+};
+use aurora_design::{
+    resolve_theme_by_id, BgraSurface, IconBakeContext, IconLook, IslandStyleSpec, ThemeSnapshot,
+    TypeRole, WindowsSystemPalette,
+};
+use aurora_render::{
+    render_offscreen_to_png, GpuContext, IconAtlas, LayoutFrame, Painter, RectF, TextAlign,
+    TextLayoutCache,
+};
+use aurora_ui::{
+    compute_dock_layout, draw_collapsed_silhouette, draw_osd_pill, measure_app_context_height,
+    render_app_context_jumplist_menu, render_dock, render_omnisearch, render_system_tray_popover,
+    render_tray_context_menu, A11yBridge, A11yCommand, CrownState, DockAppView, DockState,
+    FocusKeyOutcome, FocusManager, IslandViewMode, MenuNavigationState, OmniCommandEntry,
+    OmniFileEntry, OmniSearchState, OmniTab, OsdHudState, OsdKind, OverlayLayer, ShellViewModel,
+    StorageGlassPolicy, UiAction, UnreadBadgeInfo, APP_CONTEXT_MENU_WIDTH_DIP, NODE_OMNI_ESC,
+    UIA_E_ELEMENTNOTAVAILABLE,
+};
+use aurora_win32::AppPresenceStatus;
+use windows::Win32::Foundation::HWND;
+
+fn golden_out_dir() -> PathBuf {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .and_then(|p| p.parent())
+        .map(|repo| repo.join(".reports").join("golden"))
+        .unwrap_or_else(|| PathBuf::from(".reports/golden"))
+}
+
+fn draw_studio_backdrop(p: &Painter<'_>, w: f32, h: f32) {
+    let full = RectF::new(0.0, 0.0, w, h);
+    p.fill_linear_gradient_rounded(
+        full,
+        0.0,
+        Color::from_hex("#081021"),
+        Color::from_hex("#13233E"),
+        true,
+    );
+    p.fill_radial_glow(
+        w * 0.20,
+        h * 0.24,
+        w * 0.36,
+        h * 0.52,
+        Color::from_hex("#0EA5E9").with_alpha(0.28),
+    );
+    p.fill_radial_glow(
+        w * 0.78,
+        h * 0.30,
+        w * 0.34,
+        h * 0.50,
+        Color::from_hex("#6366F1").with_alpha(0.24),
+    );
+    p.fill_radial_glow(
+        w * 0.50,
+        h * 0.86,
+        w * 0.44,
+        h * 0.36,
+        Color::from_hex("#14B8A6").with_alpha(0.18),
+    );
+}
+
+fn synth_app_icon(dim: u32, c1: (u8, u8, u8), c2: (u8, u8, u8), accent_bar: bool) -> BgraSurface {
+    let mut pixels = vec![0u8; (dim as usize) * (dim as usize) * 4];
+    let fdim = dim as f32;
+    let half = fdim * 0.5;
+    for y in 0..dim {
+        let ny = ((y as f32 + 0.5) - half) / (half * 0.86);
+        let ty = y as f32 / fdim;
+        for x in 0..dim {
+            let nx = ((x as f32 + 0.5) - half) / (half * 0.86);
+            let d = (nx.abs().powf(4.5) + ny.abs().powf(4.5)).powf(1.0 / 4.5);
+            let cov = (1.0 - (d - 0.96) * (fdim * 0.22)).clamp(0.0, 1.0);
+            if cov <= 0.001 {
+                continue;
+            }
+            let mut r = (c1.0 as f32 * (1.0 - ty) + c2.0 as f32 * ty) / 255.0;
+            let mut g = (c1.1 as f32 * (1.0 - ty) + c2.1 as f32 * ty) / 255.0;
+            let mut b = (c1.2 as f32 * (1.0 - ty) + c2.2 as f32 * ty) / 255.0;
+            let hl = ((-nx * 0.5 - ny * 0.86).clamp(0.0, 1.0)).powf(2.0) * 0.18;
+            r = (r + hl).min(1.0);
+            g = (g + hl).min(1.0);
+            b = (b + hl).min(1.0);
+            let in_glyph = (accent_bar && ny.abs() < 0.14 && nx.abs() < 0.42)
+                || (!accent_bar && (nx * nx + ny * ny).sqrt() < 0.28);
+            if in_glyph {
+                r = 0.98;
+                g = 0.99;
+                b = 1.0;
+            }
+            let idx = ((y as usize) * (dim as usize) + (x as usize)) * 4;
+            pixels[idx] = (b * cov * 255.0).round() as u8;
+            pixels[idx + 1] = (g * cov * 255.0).round() as u8;
+            pixels[idx + 2] = (r * cov * 255.0).round() as u8;
+            pixels[idx + 3] = (cov * 255.0).round() as u8;
+        }
+    }
+    BgraSurface {
+        width: dim,
+        height: dim,
+        pixels,
+    }
+}
+
+fn build_rich_vm() -> ShellViewModel {
+    let mut vm = ShellViewModel {
+        clock_hhmm: "14:28".into(),
+        clock_hhmmss: "14:28:09".into(),
+        date_short: "28 Ara Pzt".into(),
+        weather: WeatherSnapshot {
+            city: "İstanbul".into(),
+            temp_c: 19.0,
+            condition_tr: "Parçalı Bulutlu".into(),
+            valid: true,
+            ..Default::default()
+        },
+        media: MediaSessionSnapshot {
+            is_playing: true,
+            has_session: true,
+            title: "Aurora Nocturne".into(),
+            artist: "Hans Zimmer".into(),
+            app_name: "Spotify".into(),
+            position_secs: 102,
+            duration_secs: 258,
+            can_seek: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    vm.preferences.show_clock_seconds = true;
+
+    let apps = [
+        ("terminal", "Windows Terminal", true, true, None, 0, false),
+        ("vscode", "Visual Studio Code", true, true, None, 0, false),
+        ("browser", "Microsoft Edge", true, true, None, 0, false),
+        (
+            "teams",
+            "Microsoft Teams",
+            true,
+            true,
+            Some(AppPresenceStatus::InCall),
+            3,
+            false,
+        ),
+        ("spotify", "Spotify", true, true, None, 0, true),
+        ("explorer", "Dosya Gezgini", true, false, None, 0, false),
+    ];
+    for (idx, (key, name, pinned, running, presence, unread_n, has_audio)) in
+        apps.iter().enumerate()
+    {
+        let windows = if *running {
+            vec![AppWindowEntry {
+                hwnd: 10_000 + idx as isize,
+                process_id: 2000 + idx as u32,
+                process_name: format!("{key}.exe"),
+                executable_path: format!(r"C:\Apps\{key}.exe"),
+                title: format!("{name} — ProjeAurora"),
+                monitor_device_id: "DISPLAY1".into(),
+                is_active: idx == 1,
+                is_minimized: false,
+                is_top_most: false,
+                needs_attention: false,
+                progress_percent: None,
+                aumid: None,
+            }]
+        } else {
+            vec![]
+        };
+        vm.dock_apps.push(DockAppView {
+            group: DockAppGroup {
+                group_key: (*key).into(),
+                display_name: (*name).into(),
+                executable_path: format!(r"C:\Apps\{key}.exe"),
+                is_pinned: *pinned,
+                pin_id: if *pinned {
+                    Some(format!("pin-{key}"))
+                } else {
+                    None
+                },
+                has_active: idx == 1,
+                needs_attention: false,
+                progress_percent: None,
+                aumid: None,
+                audio_pid: if *has_audio { Some(9042) } else { None },
+                audio_volume: if *has_audio { Some(78) } else { None },
+                audio_muted: false,
+                windows,
+            },
+            icon_key: (*key).into(),
+            icon_look_override: None,
+            unread: if *unread_n > 0 {
+                UnreadBadgeInfo::resolve(*unread_n, Some(*unread_n), false, false, 0)
+            } else {
+                UnreadBadgeInfo::default()
+            },
+            presence: *presence,
+            has_jump_list: true,
+        });
+    }
+
+    vm.installed_apps = vec![
+        InstalledAppEntry {
+            id: "vscode".into(),
+            name: "Visual Studio Code".into(),
+            launch_path: r"C:\Apps\Code.exe".into(),
+            category: "Geliştirme · IDE".into(),
+            keywords: "kod rust editor".into(),
+            kind: "app".into(),
+            icon_base64: None,
+        },
+        InstalledAppEntry {
+            id: "guc-pil".into(),
+            name: "Güç ve Pil Ayarları".into(),
+            launch_path: "ms-settings:powersleep".into(),
+            category: "Windows Sistem Ayarı".into(),
+            keywords: "guc enerji pil".into(),
+            kind: "app".into(),
+            icon_base64: None,
+        },
+        InstalledAppEntry {
+            id: "ekran-alintisi".into(),
+            name: "Ekran Alıntısı ve OCR".into(),
+            launch_path: r"C:\Apps\Snip.exe".into(),
+            category: "Üretkenlik Aracı".into(),
+            keywords: "ekran goruntu ocr".into(),
+            kind: "tool".into(),
+            icon_base64: None,
+        },
+    ];
+    vm.omni_files = vec![OmniFileEntry {
+        name: "DESIGN_SYSTEM.md".into(),
+        path: r"C:\Users\Lenovo\Documents\windowsTaskBar\DESIGN_SYSTEM.md".into(),
+        parent_label: "windowsTaskBar · Doküman".into(),
+        ext_badge: "MD".into(),
+    }];
+    vm.omni_commands = vec![
+        OmniCommandEntry {
+            command: "aurora:focus".into(),
+            title: "Odak Modunu Aç / Kapat".into(),
+            subtitle: "Hızlı Komut · Bildirimleri sustur ve derin çalışma aç".into(),
+            shortcut_hint: "> odak".into(),
+        },
+        OmniCommandEntry {
+            command: "aurora:lock".into(),
+            title: "Ekranı Kilitle".into(),
+            subtitle: "Hızlı Komut · Windows oturumunu kilitle".into(),
+            shortcut_hint: "> lock".into(),
+        },
+    ];
+
+    vm.tray_apps = vec![
+        BackgroundTrayApp {
+            id: "tray-steam".into(),
+            name: "Steam".into(),
+            executable_path: r"C:\Steam\steam.exe".into(),
+            process_id: 4100,
+            memory_mb: 142,
+            subtitle: "Çevrimiçi · 142 MB".into(),
+            tooltip: "Steam".into(),
+            icon_uid: Some(1),
+            icon_guid: None,
+            is_promoted: true,
+            has_native_tray_icon: true,
+            tray_icon_b64: None,
+        },
+        BackgroundTrayApp {
+            id: "tray-discord".into(),
+            name: "Discord".into(),
+            executable_path: r"C:\Discord\Discord.exe".into(),
+            process_id: 4101,
+            memory_mb: 218,
+            subtitle: "Ses Kanalı · 218 MB".into(),
+            tooltip: "Discord".into(),
+            icon_uid: Some(2),
+            icon_guid: None,
+            is_promoted: true,
+            has_native_tray_icon: true,
+            tray_icon_b64: None,
+        },
+        BackgroundTrayApp {
+            id: "tray-nvidia".into(),
+            name: "NVIDIA App".into(),
+            executable_path: r"C:\NVIDIA\nvapp.exe".into(),
+            process_id: 4102,
+            memory_mb: 64,
+            subtitle: "GPU Sürücüsü Güncel".into(),
+            tooltip: "NVIDIA".into(),
+            icon_uid: Some(3),
+            icon_guid: None,
+            is_promoted: false,
+            has_native_tray_icon: true,
+            tray_icon_b64: None,
+        },
+        BackgroundTrayApp {
+            id: "tray-onedrive".into(),
+            name: "OneDrive".into(),
+            executable_path: r"C:\OneDrive\OneDrive.exe".into(),
+            process_id: 4103,
+            memory_mb: 58,
+            subtitle: "Dosyalar güncel".into(),
+            tooltip: "OneDrive".into(),
+            icon_uid: Some(4),
+            icon_guid: None,
+            is_promoted: false,
+            has_native_tray_icon: true,
+            tray_icon_b64: None,
+        },
+        BackgroundTrayApp {
+            id: "tray-docker".into(),
+            name: "Docker Desktop".into(),
+            executable_path: r"C:\Docker\Docker.exe".into(),
+            process_id: 4104,
+            memory_mb: 312,
+            subtitle: "3 konteyner çalışıyor".into(),
+            tooltip: "Docker".into(),
+            icon_uid: Some(5),
+            icon_guid: None,
+            is_promoted: true,
+            has_native_tray_icon: true,
+            tray_icon_b64: None,
+        },
+    ];
+
+    vm.active_tray_menu = Some(TrayAppMenuSnapshot {
+        key: "tray-discord".into(),
+        app_name: "Discord · Canlı Menü".into(),
+        subtitle: "native_hmenu".into(),
+        tooltip: "Discord".into(),
+        process_id: 4101,
+        source: "native_hmenu".into(),
+        has_native_popup: true,
+        items: vec![
+            TrayMenuItem {
+                id: "tm-open".into(),
+                kind: "item".into(),
+                label: "Discord'u Aç".into(),
+                shortcut: "Enter".into(),
+                is_default: true,
+                ..Default::default()
+            },
+            TrayMenuItem {
+                id: "tm-sep1".into(),
+                kind: "separator".into(),
+                ..Default::default()
+            },
+            TrayMenuItem {
+                id: "tm-mute".into(),
+                kind: "item".into(),
+                label: "Mikrofonu Sustur".into(),
+                shortcut: "Ctrl+M".into(),
+                checked: true,
+                ..Default::default()
+            },
+            TrayMenuItem {
+                id: "tm-deafen".into(),
+                kind: "item".into(),
+                label: "Sesi Kapat".into(),
+                shortcut: "Ctrl+D".into(),
+                ..Default::default()
+            },
+            TrayMenuItem {
+                id: "tm-status".into(),
+                kind: "submenu".into(),
+                label: "Durum Değiştir".into(),
+                children: vec![TrayMenuItem {
+                    id: "tm-online".into(),
+                    kind: "item".into(),
+                    label: "Çevrimiçi".into(),
+                    radio: true,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            TrayMenuItem {
+                id: "tm-startup".into(),
+                kind: "item".into(),
+                label: "Başlangıçta Çalıştır".into(),
+                checked: true,
+                ..Default::default()
+            },
+            TrayMenuItem {
+                id: "tm-sep2".into(),
+                kind: "separator".into(),
+                ..Default::default()
+            },
+            TrayMenuItem {
+                id: "tm-quit".into(),
+                kind: "item".into(),
+                label: "Discord'dan Çık".into(),
+                shortcut: "Alt+F4".into(),
+                ..Default::default()
+            },
+        ],
+    });
+
+    vm.active_jump_list = Some(AppJumpListSnapshot {
+        app_id: "vscode".into(),
+        categories: vec![
+            JumpListCategory {
+                title: "Görevler".into(),
+                kind: "tasks".into(),
+                items: vec![
+                    JumpListItem {
+                        id: "jl-new".into(),
+                        title: "Yeni Pencere".into(),
+                        ..Default::default()
+                    },
+                    JumpListItem {
+                        id: "jl-insiders".into(),
+                        title: "Yeni Boş Çalışma Alanı".into(),
+                        ..Default::default()
+                    },
+                ],
+            },
+            JumpListCategory {
+                title: "Son Kullanılanlar".into(),
+                kind: "recent".into(),
+                items: vec![
+                    JumpListItem {
+                        id: "jl-aurora".into(),
+                        title: "ProjectAurora · aurora-rs".into(),
+                        ..Default::default()
+                    },
+                    JumpListItem {
+                        id: "jl-design".into(),
+                        title: "DESIGN_SYSTEM.md".into(),
+                        ..Default::default()
+                    },
+                ],
+            },
+        ],
+    });
+    vm
+}
+
+fn populate_showcase_atlas(atlas: &mut IconAtlas, theme: &ThemeSnapshot) {
+    let ctx = IconBakeContext::from_theme(theme);
+    let defs = [
+        ("terminal", (34, 42, 58), (15, 23, 42), true),
+        ("vscode", (14, 165, 233), (37, 99, 235), true),
+        ("browser", (56, 189, 248), (99, 102, 241), false),
+        ("teams", (99, 102, 241), (79, 70, 229), false),
+        ("spotify", (16, 185, 129), (5, 150, 105), true),
+        ("explorer", (251, 191, 36), (217, 119, 6), true),
+        ("tray:tray-steam", (23, 37, 84), (30, 64, 175), false),
+        ("tray:tray-discord", (88, 101, 242), (71, 82, 196), false),
+        ("tray:tray-nvidia", (118, 185, 0), (77, 124, 15), true),
+        ("tray:tray-onedrive", (14, 165, 233), (2, 132, 199), false),
+        ("tray:tray-docker", (36, 150, 237), (29, 78, 216), true),
+    ];
+    for &(id, c1, c2, bar) in &defs {
+        let surf = synth_app_icon(64, c1, c2, bar);
+        let _ = atlas.insert_with_look(id, &surf, IconLook::Original, &ctx);
+    }
+}
+
+fn verify_non_blank_png(path: &PathBuf) -> Result<()> {
+    let img = image::open(path)?.to_rgba8();
+    if img.width() < 400 || img.height() < 200 {
+        bail!(
+            "Golden PNG {} has unexpected tiny dimensions",
+            path.display()
+        );
+    }
+    let non_zero = img
+        .pixels()
+        .filter(|px| px[3] > 200 && (px[0] > 15 || px[1] > 15 || px[2] > 15))
+        .count();
+    if non_zero < 20_000 {
+        bail!(
+            "Golden PNG {} appears unexpectedly blank ({non_zero} lit px)",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn golden_ui_omnisearch_dark_150dpi() -> Result<()> {
+    let gpu = GpuContext::new()?;
+    let dpi = 144.0_f32;
+    let scale = dpi / 96.0;
+    let w_px = (920.0 * scale).round() as u32;
+    let h_px = (620.0 * scale).round() as u32;
+
+    let vm = build_rich_vm();
+    let theme = resolve_theme_by_id("aurora-glass-dark", &WindowsSystemPalette::default(), None);
+    let mut text_cache = TextLayoutCache::new();
+    let mut atlas = IconAtlas::new();
+    populate_showcase_atlas(&mut atlas, &theme);
+    let dev_gen = gpu.device_generation();
+    let focus = FocusManager::new();
+    let mut omni = OmniSearchState::new();
+    omni.open_fresh();
+    omni.input.set_text("18% of 4500");
+    let _ = omni.evaluate(&vm, 1_767_268_800);
+    // Append sample Turkish apps & commands beneath the live math smart card for a full-featured visual check
+    let mut seeded = omni.last_eval.clone();
+    seeded.items.push(aurora_ui::OmniResultItem {
+        id: "app:vscode".into(),
+        title: "Visual Studio Code".into(),
+        subtitle: "Geliştirme · IDE · Son açılan".into(),
+        badge: "UYGULAMA",
+        icon: aurora_render::IconKind::Grid,
+        icon_key: Some("vscode".into()),
+        score: 900,
+        action: UiAction::LaunchApp {
+            path: r"C:\Apps\Code.exe".into(),
+            arguments: String::new(),
+            aumid: None,
+        },
+    });
+    seeded.items.push(aurora_ui::OmniResultItem {
+        id: "app:guc".into(),
+        title: "Güç ve Pil Ayarları".into(),
+        subtitle: "Windows Sistem Ayarı · Türkçe UTF-8".into(),
+        badge: "UYGULAMA",
+        icon: aurora_render::IconKind::Battery,
+        icon_key: None,
+        score: 860,
+        action: UiAction::LaunchApp {
+            path: "ms-settings:powersleep".into(),
+            arguments: String::new(),
+            aumid: None,
+        },
+    });
+    seeded.items.push(aurora_ui::OmniResultItem {
+        id: "file:design".into(),
+        title: "DESIGN_SYSTEM.md".into(),
+        subtitle: "windowsTaskBar · Aurora Crystal v9".into(),
+        badge: "DOSYA",
+        icon: aurora_render::IconKind::Folder,
+        icon_key: None,
+        score: 820,
+        action: UiAction::OpenLocalPath {
+            path: r"C:\Users\Lenovo\Documents\windowsTaskBar\DESIGN_SYSTEM.md".into(),
+            reveal_parent: false,
+        },
+    });
+    seeded.items.push(aurora_ui::OmniResultItem {
+        id: "cmd:odak".into(),
+        title: "Odak Modunu Aç / Kapat".into(),
+        subtitle: "Hızlı Komut · Bildirimleri sustur (> odak)".into(),
+        badge: "KOMUT",
+        icon: aurora_render::IconKind::Bolt,
+        icon_key: None,
+        score: 790,
+        action: UiAction::RunOmniCommand {
+            command: "aurora:focus".into(),
+        },
+    });
+    omni.last_eval = seeded;
+
+    let out_path = golden_out_dir().join("ui-omnisearch-dark-150dpi.png");
+    let mut produced_frame: Option<LayoutFrame> = None;
+    render_offscreen_to_png(&gpu, w_px, h_px, dpi, &out_path, |p, w, h| {
+        draw_studio_backdrop(p, w, h);
+        p.draw_text_role(
+            "Aurora v9 Pure Native · Frosted Mica OmniSearch (Live Math Smart Card + Turkish Apps & Commands · 150% DPI)",
+            RectF::new(28.0, 18.0, w - 56.0, 18.0),
+            TypeRole::SectionKicker,
+            theme.text_secondary,
+            TextAlign::Left,
+            true,
+            false,
+            scale,
+            &mut text_cache,
+        );
+        produced_frame = Some(render_omnisearch(
+            p,
+            RectF::new(0.0, 0.0, w, h),
+            scale,
+            1,
+            101,
+            &mut omni,
+            &theme,
+            &focus,
+            &mut atlas,
+            dev_gen,
+            &mut text_cache,
+        ));
+    })?;
+
+    let frame = produced_frame.ok_or_else(|| anyhow::anyhow!("OmniSearch frame not built"))?;
+    assert!(!frame.nodes().is_empty());
+    assert_eq!(frame.opaque_shells().len(), 1);
+    let esc_node = frame
+        .node_by_id(NODE_OMNI_ESC)
+        .ok_or_else(|| anyhow::anyhow!("NODE_OMNI_ESC button missing"))?;
+    assert_eq!(
+        frame
+            .hit_test(esc_node.bounds.center_x(), esc_node.bounds.center_y())
+            .map(|n| n.id),
+        Some(NODE_OMNI_ESC)
+    );
+    assert!(!frame.interactive_region_rects_px().is_empty());
+    verify_non_blank_png(&out_path)?;
+    Ok(())
+}
+
+#[test]
+fn golden_ui_context_jumplist_150dpi() -> Result<()> {
+    let gpu = GpuContext::new()?;
+    let dpi = 144.0_f32;
+    let scale = dpi / 96.0;
+    let vm = build_rich_vm();
+    let w_px = (1040.0 * scale).round() as u32;
+    let jump_h = measure_app_context_height(vm.active_jump_list.as_ref());
+    let h_px = ((jump_h + 76.0).max(456.0) * scale).round() as u32;
+
+    let theme = resolve_theme_by_id("aurora-glass-dark", &WindowsSystemPalette::default(), None);
+    let mut text_cache = TextLayoutCache::new();
+    let mut atlas = IconAtlas::new();
+    populate_showcase_atlas(&mut atlas, &theme);
+    let dev_gen = gpu.device_generation();
+    let focus = FocusManager::new();
+    let nav = MenuNavigationState {
+        selected_index: 1,
+        ..Default::default()
+    };
+
+    let out_path = golden_out_dir().join("ui-context-jumplist-150dpi.png");
+    render_offscreen_to_png(&gpu, w_px, h_px, dpi, &out_path, |p, w, h| {
+        draw_studio_backdrop(p, w, h);
+        p.draw_text_role(
+            "Aurora v9 Pure Native · App Context + Windows Jump Lists + Icon Look Picker + System Tray & Live Menu (150% DPI)",
+            RectF::new(28.0, 16.0, w - 56.0, 18.0),
+            TypeRole::SectionKicker,
+            theme.text_secondary,
+            TextAlign::Left,
+            true,
+            false,
+            scale,
+            &mut text_cache,
+        );
+        let mut builder = LayoutFrame::builder(1, 202, RectF::new(0.0, 0.0, w, h), scale);
+        if let Some(app) = vm.app_by_key("vscode") {
+            let jl_h = measure_app_context_height(vm.active_jump_list.as_ref());
+            render_app_context_jumplist_menu(
+                p,
+                RectF::new(28.0, 48.0, APP_CONTEXT_MENU_WIDTH_DIP, jl_h),
+                app,
+                IconLook::LiquidGlass,
+                vm.active_jump_list.as_ref(),
+                None,
+                None,
+                &theme,
+                &focus,
+                &mut atlas,
+                dev_gen,
+                scale,
+                &mut text_cache,
+                &mut builder,
+            );
+        }
+        let tray_items = vm.effective_tray_items();
+        let _ = render_system_tray_popover(
+            p,
+            RectF::new(374.0, 48.0, 324.0, 274.0),
+            &tray_items,
+            IconLook::Original,
+            None,
+            None,
+            &theme,
+            &focus,
+            &mut atlas,
+            dev_gen,
+            scale,
+            &mut text_cache,
+            &mut builder,
+        );
+        if let Some(ref menu) = vm.active_tray_menu {
+            render_tray_context_menu(
+                p,
+                RectF::new(718.0, 48.0, 294.0, 344.0),
+                menu,
+                &nav,
+                &theme,
+                &focus,
+                scale,
+                &mut text_cache,
+                &mut builder,
+            );
+        }
+    })?;
+
+    verify_non_blank_png(&out_path)?;
+    Ok(())
+}
+
+#[test]
+fn golden_ui_dock_styles_showcase_150dpi() -> Result<()> {
+    let gpu = GpuContext::new()?;
+    let dpi = 144.0_f32;
+    let scale = dpi / 96.0;
+    let w_px = (1320.0 * scale).round() as u32;
+    let h_px = (980.0 * scale).round() as u32;
+
+    let mut base_vm = build_rich_vm();
+    base_vm.metrics.cpu_percent = 24.0;
+    base_vm.metrics.ram_percent = 56.0;
+    base_vm.metrics.battery_percent = 88;
+    base_vm.metrics.is_charging = true;
+    base_vm.audio.master_volume_percent = 72;
+    base_vm.dock_widget_slots = vec![
+        aurora_ui::snapshot::DockWidgetSlotView {
+            id: "dw-weather".into(),
+            kind: "weather".into(),
+            zone: "far-left".into(),
+            width_dip: 86.0,
+            variant: "default".into(),
+        },
+        aurora_ui::snapshot::DockWidgetSlotView {
+            id: "dw-media".into(),
+            kind: "media".into(),
+            zone: "apps-left".into(),
+            width_dip: 124.0,
+            variant: "default".into(),
+        },
+        aurora_ui::snapshot::DockWidgetSlotView {
+            id: "dw-system".into(),
+            kind: "system".into(),
+            zone: "apps-right".into(),
+            width_dip: 92.0,
+            variant: "default".into(),
+        },
+        aurora_ui::snapshot::DockWidgetSlotView {
+            id: "dw-battery".into(),
+            kind: "battery".into(),
+            zone: "far-right".into(),
+            width_dip: 72.0,
+            variant: "default".into(),
+        },
+    ];
+    base_vm.dock_folders = vec![aurora_ui::snapshot::DockFolderView {
+        path: r"C:\Users\Demo\Downloads".into(),
+        label: "İndirilenler".into(),
+    }];
+
+    let theme = resolve_theme_by_id("aurora-glass-dark", &WindowsSystemPalette::default(), None);
+    let mut text_cache = TextLayoutCache::new();
+    let mut atlas = IconAtlas::new();
+    populate_showcase_atlas(&mut atlas, &theme);
+    let focus = FocusManager::new();
+    let dev_gen = gpu.device_generation();
+
+    let out_path = golden_out_dir().join("ui-dock-styles-showcase-150dpi.png");
+    render_offscreen_to_png(&gpu, w_px, h_px, dpi, &out_path, |p, w, h| {
+        draw_studio_backdrop(p, w, h);
+
+        p.draw_text_role(
+            "Aurora v9 Pure Native · 21 Distinct Dock Architectures, 3 Bar Layouts, Live 4-Zone Widgets & DWM Window Preview Hub (150% DPI)",
+            RectF::new(28.0, 12.0, w - 56.0, 18.0),
+            TypeRole::SectionKicker,
+            theme.text_secondary,
+            TextAlign::Left,
+            true,
+            false,
+            scale,
+            &mut text_cache,
+        );
+
+        let dock_samples = [
+            (
+                "tahoe-glass",
+                "Unified",
+                "glow",
+                "Tahoe Glass · Unified (1 DIP Hairline Dividers) + 4-Zone Widgets + Folder Stack",
+            ),
+            (
+                "tri-island",
+                "Split3Zone",
+                "pill",
+                "Tri Island · Split3Zone (3 Distinct Floating Crystal Islands)",
+            ),
+            (
+                "leica-dial",
+                "Unified",
+                "line",
+                "Leica Dial · Anodized Matte Chassis + Engraved Aperture Ticks + Iconic Red Dot",
+            ),
+            (
+                "neon-monorail",
+                "FullWidth",
+                "glow",
+                "Neon Monorail · FullWidth Edge-to-Edge Luminous Dual Plasma Rails",
+            ),
+            (
+                "keycap-deck",
+                "Unified",
+                "underline",
+                "Keycap Deck · 3D Beveled Mechanical Keycap Wells Around Every Icon",
+            ),
+            (
+                "magnetic-beads",
+                "Unified",
+                "dot",
+                "Magnetic Beads · Individual Floating Crystal Orbs on Magnetic Filament",
+            ),
+            (
+                "origami-prism",
+                "Unified",
+                "pill",
+                "Origami Prism · Chamfered Crystal Octagon + Geometric Fold Facets",
+            ),
+            (
+                "braun-atelier",
+                "Unified",
+                "line",
+                "Braun Atelier · Dieter Rams Matte Slab + Speaker Micro-Dots + Orange Indicator",
+            ),
+        ];
+        for (i, &(arch_id, bar_layout, ind_style, caption)) in dock_samples.iter().enumerate() {
+            let band_y = 36.0 + i as f32 * 82.0;
+            p.draw_text_role(
+                caption,
+                RectF::new(32.0, band_y, w - 64.0, 14.0),
+                TypeRole::Caption,
+                theme.text_secondary,
+                TextAlign::Left,
+                true,
+                false,
+                scale,
+                &mut text_cache,
+            );
+            let mut vm = base_vm.clone();
+            vm.preferences.shell_architecture = arch_id.into();
+            vm.preferences.dock_bar_layout = bar_layout.into();
+            vm.preferences.dock_indicator_style = ind_style.into();
+            if i >= 2 {
+                // Keep 2 concise widgets on secondary rows so every architecture's chrome shines
+                vm.dock_widget_slots
+                    .retain(|s| s.zone == "far-left" || s.zone == "apps-right");
+            }
+            let mut state = DockState::new();
+            let band_vp = RectF::new(28.0, band_y + 12.0, w - 56.0, 68.0);
+            if i == 0 {
+                let lay = compute_dock_layout(band_vp, &vm, &state);
+                if let Some(slot) = lay.app_slots.get(1) {
+                    state.set_pointer(Some((slot.base_rect.center_x(), slot.base_rect.center_y())));
+                    let _ = state.step_springs(0.25, false, &lay, 65);
+                }
+            }
+            let _ = render_dock(
+                p,
+                band_vp,
+                scale,
+                (i + 1) as u64,
+                300 + i as u64,
+                &vm,
+                &state,
+                &theme,
+                &focus,
+                &mut atlas,
+                dev_gen,
+                &mut text_cache,
+            );
+        }
+
+        // Section 2: Live Window Hover Preview Hub (Cards & Dendritic) + Dynamic Island + QuickWheel
+        let hub_top = 702.0;
+        p.draw_hairline_divider(28.0, hub_top - 8.0, w - 28.0, hub_top - 8.0, &theme, scale);
+        p.draw_text_role(
+            "Live Window Hover Preview Hub (DWM Thumbnail Stage + Focus/Min/Max/Close/JumpList) · 8-Slice QuickWheel · Dynamic Island & OSD",
+            RectF::new(28.0, hub_top, w - 56.0, 16.0),
+            TypeRole::SectionKicker,
+            theme.text_secondary,
+            TextAlign::Left,
+            true,
+            false,
+            scale,
+            &mut text_cache,
+        );
+
+        let mut hub_app = base_vm.dock_apps[1].clone();
+        hub_app.group.windows = vec![
+            AppWindowEntry {
+                hwnd: 101,
+                process_id: 2001,
+                process_name: "code.exe".into(),
+                executable_path: r"C:\Apps\Code.exe".into(),
+                title: "dock_architectures.rs — ProjectAurora".into(),
+                monitor_device_id: "DISPLAY1".into(),
+                is_active: true,
+                is_minimized: false,
+                is_top_most: false,
+                needs_attention: false,
+                progress_percent: None,
+                aumid: None,
+            },
+            AppWindowEntry {
+                hwnd: 102,
+                process_id: 2001,
+                process_name: "code.exe".into(),
+                executable_path: r"C:\Apps\Code.exe".into(),
+                title: "surfaces_render.rs — aurora-app".into(),
+                monitor_device_id: "DISPLAY1".into(),
+                is_active: false,
+                is_minimized: false,
+                is_top_most: false,
+                needs_attention: false,
+                progress_percent: None,
+                aumid: None,
+            },
+            AppWindowEntry {
+                hwnd: 103,
+                process_id: 2001,
+                process_name: "code.exe".into(),
+                executable_path: r"C:\Apps\Code.exe".into(),
+                title: "Terminal — cargo test".into(),
+                monitor_device_id: "DISPLAY1".into(),
+                is_active: false,
+                is_minimized: true,
+                is_top_most: false,
+                needs_attention: false,
+                progress_percent: None,
+                aumid: None,
+            },
+        ];
+
+        let hub_vp = RectF::new(28.0, hub_top + 22.0, 680.0, 224.0);
+        let _ = aurora_ui::dock_hubs::render_window_hub_with_icons(
+            p,
+            aurora_ui::WindowHubStyle::Dendritic,
+            &hub_app,
+            IconLook::Original,
+            &base_vm.preferences,
+            (hub_vp.center_x(), hub_vp.bottom() + 14.0),
+            hub_vp,
+            scale,
+            99,
+            99,
+            Some(aurora_render::NodeId(8_000)),
+            &theme,
+            &mut atlas,
+            dev_gen,
+            &mut text_cache,
+        );
+
+        // 8-Slice Radial QuickWheel beside WindowHub
+        let mut qw_builder = LayoutFrame::builder(1, 500, RectF::new(0.0, 0.0, w, h), scale);
+        aurora_ui::flyout_extras::render_quick_wheel_panel(
+            p,
+            RectF::new(730.0, hub_top + 18.0, 234.0, 234.0),
+            Some(aurora_render::NodeId(7_501)),
+            &theme,
+            scale,
+            &mut text_cache,
+            &mut qw_builder,
+        );
+
+        // Right column: Dynamic Island silhouettes + Hardware OSD pills
+        let right_x = 988.0;
+        let right_w = w - right_x - 28.0;
+        let mut isl_builder = LayoutFrame::builder(1, 501, RectF::new(0.0, 0.0, w, h), scale);
+        for (idx, spec) in IslandStyleSpec::all().iter().take(3).enumerate() {
+            let y = hub_top + 24.0 + idx as f32 * 44.0;
+            let pill_r = RectF::new(right_x, y, right_w, 32.0);
+            draw_collapsed_silhouette(p, pill_r, spec, &theme, &mut isl_builder);
+            p.draw_text_role(
+                spec.display_name,
+                RectF::new(pill_r.x + 12.0, pill_r.y, pill_r.w - 64.0, pill_r.h),
+                TypeRole::ChipPrimary,
+                theme.text_primary,
+                TextAlign::Left,
+                true,
+                false,
+                scale,
+                &mut text_cache,
+            );
+            p.draw_text_role(
+                "14:28",
+                RectF::new(pill_r.right() - 52.0, pill_r.y, 42.0, pill_r.h),
+                TypeRole::ChipNumeric,
+                theme.text_secondary,
+                TextAlign::Right,
+                true,
+                false,
+                scale,
+                &mut text_cache,
+            );
+        }
+        draw_osd_pill(
+            p,
+            RectF::new(right_x, hub_top + 162.0, right_w, 44.0),
+            OsdKind::Volume,
+            "Ana Ses",
+            "74%",
+            0.74,
+            true,
+            &theme,
+            scale,
+            &mut text_cache,
+        );
+        draw_osd_pill(
+            p,
+            RectF::new(right_x, hub_top + 214.0, right_w, 44.0),
+            OsdKind::Brightness,
+            "Parlaklık",
+            "82%",
+            0.82,
+            true,
+            &theme,
+            scale,
+            &mut text_cache,
+        );
+    })?;
+
+    verify_non_blank_png(&out_path)?;
+    Ok(())
+}
+
+#[test]
+fn end_to_end_ui_invariants_focus_uia_tokens_island_omni_osd_and_glass_policy() -> Result<()> {
+    // 1. FocusManager + Overlay Esc stack + FocusModalityTracker
+    let mut fm = FocusManager::new();
+    fm.push_overlay(OverlayLayer::OmniSearch);
+    fm.push_overlay(OverlayLayer::Flyout);
+    fm.push_overlay(OverlayLayer::ContextMenu);
+    let empty = LayoutFrame::builder(1, 1, RectF::new(0.0, 0.0, 200.0, 80.0), 1.0).build();
+    assert_eq!(
+        fm.handle_key(&empty, 0x1B, false, false),
+        FocusKeyOutcome::PoppedOverlay(OverlayLayer::ContextMenu)
+    );
+    assert_eq!(
+        fm.handle_key(&empty, 0x1B, false, false),
+        FocusKeyOutcome::PoppedOverlay(OverlayLayer::Flyout)
+    );
+    assert_eq!(
+        fm.handle_key(&empty, 0x1B, false, false),
+        FocusKeyOutcome::PoppedOverlay(OverlayLayer::OmniSearch)
+    );
+
+    // 2. UIA token retirement
+    let (tx, rx) = crossbeam_channel::bounded(4);
+    let bridge = A11yBridge::new(HWND::default(), "TestSurface", empty, tx);
+    let res = bridge.dispatch_validated(
+        aurora_render::NodeId(1),
+        1,
+        A11yCommand::Invoke {
+            node_id: aurora_render::NodeId(1),
+            generation_token: 1,
+        },
+    );
+    assert_eq!(res.err().map(|e| e.code()), Some(UIA_E_ELEMENTNOTAVAILABLE));
+    assert!(rx.try_recv().is_err());
+
+    // 3. CrownState transitions & OmniSearch command isolation
+    let vm = build_rich_vm();
+    let mut crown = CrownState::new();
+    assert_eq!(crown.resolve_view_mode(&vm), IslandViewMode::IdleAmbient);
+    crown.toggle_expanded();
+    assert_eq!(
+        crown.resolve_view_mode(&vm),
+        IslandViewMode::ExpandedControl
+    );
+
+    let mut omni = OmniSearchState::new();
+    omni.open_fresh();
+    omni.input.set_text("> tema oled-carbon");
+    let _ = omni.evaluate(&vm, 0);
+    assert_eq!(
+        omni.activate_selected(),
+        Some(UiAction::RunOmniCommand {
+            command: "aurora:theme:oled-carbon".into()
+        })
+    );
+    omni.set_tab(OmniTab::Commands);
+    omni.input.set_text("kilit");
+    let eval = omni.evaluate(&vm, 0);
+    assert!(!eval.items.is_empty());
+    assert!(eval
+        .items
+        .iter()
+        .all(|i| matches!(i.action, UiAction::RunOmniCommand { .. })));
+
+    // 4. OSD HUD all 8 kinds + StorageGlassPolicy round-trip
+    let mut osd = OsdHudState::new();
+    for kind in OsdKind::ALL {
+        osd.trigger(&aurora_core::HardwareOsdEvent {
+            kind: kind.as_str().into(),
+            label: "Test".into(),
+            value_text: "50%".into(),
+            percent: Some(50),
+            active: true,
+            duration_ms: 900,
+        });
+        assert_eq!(osd.kind, kind);
+    }
+
+    let tmp_dir = std::env::temp_dir().join(format!("aurora_ui_int_glass_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let mut policy = StorageGlassPolicy::new(Some(tmp_dir.clone()), false, false);
+    assert!(policy.begin_trial_at(Some(5001), 1_000).allows_live_glass());
+    assert!(policy.poll_trial_at(Some(5001), 22_000).allows_live_glass());
+    policy.mark_clean_shutdown();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    Ok(())
+}
