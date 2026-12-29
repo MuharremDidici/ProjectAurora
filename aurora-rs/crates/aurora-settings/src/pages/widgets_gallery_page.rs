@@ -13,6 +13,7 @@ use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::{PrefToggleId, StudioHitTarget};
 use crate::model::{WidgetGalleryFilter, DESKTOP_PRESETS};
+use crate::pages::config_flow_bar::render_config_flow_bar;
 use crate::pages::rows::PageCtx;
 use crate::pages::widgets_gallery_rows::draw_widget_catalog_row;
 use crate::pages::widgets_skin_bar::{
@@ -34,7 +35,10 @@ pub fn render_widgets_gallery_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f
     );
     let mut y = ctx.draw_page_header(start_y, "Widget Galerisi", &subtitle, false);
 
-    // 0. Top Prominent Desktop Widget Edit Launcher + Lock Toggle Action Bar
+    // 0. Calm 4-Step Modular Configuration Guide Bar
+    y = render_config_flow_bar(ctx, y);
+
+    // 0a. Top Prominent Desktop Widget Edit Launcher + Lock Toggle Action Bar
     y = render_desktop_edit_action_bar(ctx, y);
 
     // 0b. BUG #5: Masaüstü Widget Teması (6 Yüzey) 1-Click Segmented Pill Bar

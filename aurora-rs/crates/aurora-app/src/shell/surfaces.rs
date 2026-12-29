@@ -332,6 +332,8 @@ impl ShellSurfaces {
         monitors: &[LiveMonitorHandle],
         state: &mut AppState,
     ) {
+        let sync_w = state.shell.prefs.sync_theme_to_widgets;
+        state.widgets.canvas.set_sync_theme_to_widgets(sync_w);
         let edit_mode = state.widgets.canvas.edit_mode;
         let should_mount = (state.shell.prefs.widgets_enabled
             && !state.widgets.canvas.widgets.is_empty())

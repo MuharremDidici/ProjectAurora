@@ -1,6 +1,32 @@
-//! Built-in Turkish/English searchable OmniSearch shell command catalog (`26` actions).
+//! Built-in Turkish/English searchable OmniSearch shell command catalog (`30` actions),
+//! including Power & Session commands with 2-step confirmation metadata.
+
+use aurora_render::IconKind;
 
 use crate::snapshot::OmniCommandEntry;
+
+/// Returns `true` when executing `cmd` requires inline 2-step user confirmation in OmniSearch
+/// (destructive Power & Session actions: shutdown, restart, hibernate, sign out).
+pub fn requires_power_confirmation(cmd: &str) -> bool {
+    matches!(
+        cmd.trim().to_ascii_lowercase().as_str(),
+        "aurora:power:shutdown"
+            | "aurora:power:restart"
+            | "aurora:power:hibernate"
+            | "aurora:power:signout"
+    )
+}
+
+/// Returns the semantic vector icon for a built-in OmniSearch command ID.
+pub fn icon_for_omni_command(cmd: &str) -> IconKind {
+    match cmd.trim().to_ascii_lowercase().as_str() {
+        "aurora:power:shutdown" | "aurora:power:signout" => IconKind::Power,
+        "aurora:power:restart" => IconKind::Restart,
+        "aurora:power:hibernate" | "aurora:sleep" => IconKind::Sleep,
+        "aurora:lock" => IconKind::Lock,
+        _ => IconKind::Bolt,
+    }
+}
 
 /// Returns all built-in Project Aurora OmniSearch commands (Settings Studio sections,
 /// capture/shelf/clipboard tools, quick controls, Pomodoro presets, and shell/power actions).
@@ -169,14 +195,38 @@ pub fn default_omni_commands() -> Vec<OmniCommandEntry> {
         mk(
             "aurora:lock",
             "Ekranı Kilitle",
-            "Windows oturumunu hemen kilitle",
-            "Win+L",
+            "Oturum · Windows oturumunu hemen kilitle",
+            "Win+L kilit lock oturum güç",
         ),
         mk(
             "aurora:sleep",
             "Uyku Modu",
-            "Bilgisayarı düşük güç uyku moduna al",
-            "> sleep",
+            "Güç · Bilgisayarı düşük güç uyku moduna al",
+            "> sleep uyku güç",
+        ),
+        mk(
+            "aurora:power:shutdown",
+            "Bilgisayarı Kapat",
+            "Güç · Windows'u güvenli şekilde kapat (onay ister)",
+            "> kapat bilgisayarı kapat shutdown power off güç",
+        ),
+        mk(
+            "aurora:power:restart",
+            "Yeniden Başlat",
+            "Güç · Bilgisayarı yeniden başlat (onay ister)",
+            "> yeniden başlat restart reboot güç",
+        ),
+        mk(
+            "aurora:power:hibernate",
+            "Hazırda Beklet",
+            "Güç · Oturumu diske kaydedip kapat (onay ister)",
+            "> hazırda beklet hibernate derin uyku güç",
+        ),
+        mk(
+            "aurora:power:signout",
+            "Oturumu Kapat",
+            "Oturum · Windows oturumunu kapat (onay ister)",
+            "> oturumu kapat sign out logout çıkış güç",
         ),
     ]
 }

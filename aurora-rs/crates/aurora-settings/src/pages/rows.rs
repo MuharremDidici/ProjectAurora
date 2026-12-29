@@ -24,6 +24,7 @@ pub struct PageCtx<'a, 'p> {
     pub atlas: &'a mut IconAtlas,
     pub frame: &'a mut LayoutFrameBuilder,
     pub focus_seq: &'a mut u32,
+    pub design_anchors: &'a mut [f32; 4],
 }
 
 impl PageCtx<'_, '_> {

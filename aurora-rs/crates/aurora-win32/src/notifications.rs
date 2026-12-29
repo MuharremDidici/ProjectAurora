@@ -138,6 +138,7 @@ struct TeamsLogWatcher {
     logs_dir: Option<PathBuf>,
     active_log: Option<PathBuf>,
     last_dir_sig: Option<(u64, u128)>,
+    last_dir_scan: Option<Instant>,
     last_file_sig: Option<(u64, u128)>,
     read_offset: u64,
     live_badge: Option<(Option<u32>, bool)>,
@@ -217,7 +218,7 @@ impl WpnNotificationBridge {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
         let teams_logs_dir = if custom_db_path.is_none() {
-            Some(local.join(r"Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\Logs"))
+            Some(discover_teams_logs_dir(&local))
         } else {
             None
         };
@@ -690,8 +691,9 @@ pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot
     let mut app_badges = Vec::new();
     let mut app_presences = Vec::new();
     let mut seen_badge_apps = HashSet::new();
-    if let Ok(mut b_stmt) = conn.prepare(&badge_sql) {
-        if let Ok(rows) = b_stmt.query_map([], |r| {
+    let mut b_stmt = conn.prepare(&badge_sql).ok()?;
+    let b_rows = b_stmt
+        .query_map([], |r| {
             let row_id: i64 = r.get(0)?;
             let primary_id: String = r.get(1)?;
             let payload_bytes: Vec<u8> = r.get(2)?;
@@ -706,46 +708,48 @@ pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot
                 arrival_ft,
                 boot_id,
             ))
-        }) {
-            for (row_id, primary_id, bytes, expiry_ft, arrival_ft, boot_id) in rows.flatten() {
-                let pid_trim = primary_id.trim();
-                if pid_trim.is_empty() || (expiry_ft > 0 && expiry_ft < now_ft) {
-                    continue;
-                }
-                if boot_id > 0
-                    && current_boot_id > 0
-                    && boot_id < current_boot_id
-                    && arrival_ft > 0
-                    && now_ft.saturating_sub(arrival_ft) > MAX_STALE_PREBOOT_BADGE_AGE_FT
-                {
-                    continue;
-                }
-                let pid_key = pid_trim.to_ascii_lowercase();
-                if !seen_badge_apps.insert(pid_key) {
-                    continue;
-                }
-                let xml = String::from_utf8_lossy(&bytes);
-                if let Some((count_opt, is_dot)) = parse_badge_xml(&xml) {
-                    if count_opt.is_some() || is_dot {
-                        app_badges.push(AppWpnBadge {
-                            row_id,
-                            primary_id: pid_trim.to_string(),
-                            count: count_opt,
-                            is_dot,
-                            arrival_ft,
-                            boot_id,
-                        });
-                    }
-                } else if let Some(status) = parse_badge_presence_xml(&xml) {
-                    if current_boot_id == 0 || boot_id == current_boot_id {
-                        app_presences.push(AppWpnPresence {
-                            primary_id: pid_trim.to_string(),
-                            status,
-                            boot_id,
-                            from_live_watcher: false,
-                        });
-                    }
-                }
+        })
+        .ok()?;
+    for row in b_rows {
+        let Ok((row_id, primary_id, bytes, expiry_ft, arrival_ft, boot_id)) = row else {
+            return None;
+        };
+        let pid_trim = primary_id.trim();
+        if pid_trim.is_empty() || (expiry_ft > 0 && expiry_ft < now_ft) {
+            continue;
+        }
+        if boot_id > 0
+            && current_boot_id > 0
+            && boot_id < current_boot_id
+            && arrival_ft > 0
+            && now_ft.saturating_sub(arrival_ft) > MAX_STALE_PREBOOT_BADGE_AGE_FT
+        {
+            continue;
+        }
+        let pid_key = pid_trim.to_ascii_lowercase();
+        if !seen_badge_apps.insert(pid_key) {
+            continue;
+        }
+        let xml = String::from_utf8_lossy(&bytes);
+        if let Some((count_opt, is_dot)) = parse_badge_xml(&xml) {
+            if count_opt.is_some() || is_dot {
+                app_badges.push(AppWpnBadge {
+                    row_id,
+                    primary_id: pid_trim.to_string(),
+                    count: count_opt,
+                    is_dot,
+                    arrival_ft,
+                    boot_id,
+                });
+            }
+        } else if let Some(status) = parse_badge_presence_xml(&xml) {
+            if current_boot_id == 0 || boot_id == current_boot_id {
+                app_presences.push(AppWpnPresence {
+                    primary_id: pid_trim.to_string(),
+                    status,
+                    boot_id,
+                    from_live_watcher: false,
+                });
             }
         }
     }
@@ -761,43 +765,213 @@ pub fn read_wpn_snapshot_from_sqlite(db_path: &Path) -> Option<WpnSqliteSnapshot
     })
 }
 
-/// Parses the newest `ShowBadge New Badge:...` event from a New Teams (`ms-teams.exe`) log slice.
+/// Discovers the New Teams (`ms-teams.exe`) logs directory under `local_appdata`,
+/// supporting canonical `MSTeams_8wekyb3d8bbwe`, alternate `MSTeams_*` MSIX package folders,
+/// and unpacked `Microsoft\MSTeams\Logs` layouts.
+pub fn discover_teams_logs_dir(local_appdata: &Path) -> PathBuf {
+    let canonical =
+        local_appdata.join(r"Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\Logs");
+    if canonical.is_dir() {
+        return canonical;
+    }
+    let packages_dir = local_appdata.join("Packages");
+    if let Ok(rd) = std::fs::read_dir(&packages_dir) {
+        let mut alt: Vec<PathBuf> = rd
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_str()?.to_ascii_lowercase();
+                if !name.starts_with("msteams_") {
+                    return None;
+                }
+                let candidate = e.path().join(r"LocalCache\Microsoft\MSTeams\Logs");
+                candidate.is_dir().then_some(candidate)
+            })
+            .collect();
+        alt.sort();
+        if let Some(found) = alt.into_iter().next() {
+            return found;
+        }
+    }
+    let direct = local_appdata.join(r"Microsoft\MSTeams\Logs");
+    if direct.is_dir() {
+        return direct;
+    }
+    canonical
+}
+
+fn parse_teams_badge_token(token: &str) -> Option<TeamsBadgeLogSignal> {
+    let tok = token.trim();
+    if let Some(num_body) = tok
+        .strip_prefix("NumericBadge{")
+        .or_else(|| tok.strip_prefix("CountBadge{"))
+        .and_then(|s| s.split('}').next())
+    {
+        let digits = num_body.trim().trim_end_matches('+');
+        if let Ok(n) = digits.parse::<u32>() {
+            return Some(if n > 0 {
+                TeamsBadgeLogSignal::Count(n.min(999))
+            } else {
+                TeamsBadgeLogSignal::Cleared
+            });
+        }
+    } else if tok.eq_ignore_ascii_case("NoBadge") {
+        return Some(TeamsBadgeLogSignal::Cleared);
+    } else if let Some(glyph_body) = tok
+        .strip_prefix("GlyphBadge{")
+        .and_then(|s| s.split('}').next())
+    {
+        let g = glyph_body
+            .trim()
+            .trim_matches('"')
+            .trim_matches('\'')
+            .to_ascii_lowercase();
+        return Some(match g.as_str() {
+            "newmessage" | "new_message" | "alert" | "attention" | "activity" | "alarm"
+            | "error" | "unread" | "message" => TeamsBadgeLogSignal::Dot,
+            _ => TeamsBadgeLogSignal::Cleared,
+        });
+    }
+    None
+}
+
+fn extract_named_u32_sum(line: &str, key_lower: &str) -> Option<u32> {
+    let low = line.to_ascii_lowercase();
+    let mut offset = 0usize;
+    let mut found = false;
+    let mut sum = 0u32;
+    while let Some(rel) = low[offset..].find(key_lower) {
+        let abs = offset + rel;
+        let before_ok = abs == 0
+            || !low.as_bytes()[abs - 1].is_ascii_alphanumeric() && low.as_bytes()[abs - 1] != b'_';
+        let after_idx = abs + key_lower.len();
+        if before_ok && after_idx < line.len() {
+            let after = line[after_idx..].trim_start();
+            let after_sep = after
+                .strip_prefix(':')
+                .or_else(|| after.strip_prefix('='))
+                .map(str::trim_start);
+            if let Some(val_str) = after_sep {
+                let digits: String = val_str
+                    .trim_start_matches(['"', '\''])
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                if let Ok(n) = digits.parse::<u32>() {
+                    found = true;
+                    sum = sum.saturating_add(n).min(999);
+                }
+            }
+        }
+        offset = after_idx;
+    }
+    found.then_some(sum)
+}
+
+/// Parses the newest badge/unread directive from a New Teams (`ms-teams.exe`) or Classic Teams
+/// (`Teams.exe`) log slice (`ShowBadge`, `SetBadge`, `TaskbarBadgeService`, `SetOverlayIcon`,
+/// `NotificationBadge`, `UserDataCrossCloudModule` `BroadcastGlobalState` / `UserNotificationAction`,
+/// and Classic `StatusIndicatorStateService: Added/Removed NewActivity`).
 /// Returns `None` if no badge directive appears in `chunk`.
 pub fn parse_teams_log_badge_update(chunk: &str) -> Option<TeamsBadgeLogSignal> {
     let mut latest: Option<TeamsBadgeLogSignal> = None;
     for line in chunk.lines() {
-        let Some(idx) = line.find("ShowBadge New Badge:") else {
-            continue;
-        };
-        let rest = line[idx + "ShowBadge New Badge:".len()..].trim_start();
-        let token = rest.split(',').next().unwrap_or("").trim();
-        if let Some(num_body) = token
-            .strip_prefix("NumericBadge{")
-            .and_then(|s| s.split('}').next())
-        {
-            if let Ok(n) = num_body.trim().parse::<u32>() {
+        // 1. TaskbarModule / TaskbarBadgeService / SetOverlayIcon / NotificationBadge directives
+        let badge_anchor = line
+            .find("ShowBadge New Badge:")
+            .map(|i| i + "ShowBadge New Badge:".len())
+            .or_else(|| {
+                line.find("SetBadge Setting badge:")
+                    .map(|i| i + "SetBadge Setting badge:".len())
+            })
+            .or_else(|| {
+                let is_badge_ctx = line.contains("TaskbarBadgeService")
+                    || line.contains("TaskbarModule")
+                    || line.contains("SetOverlayIcon")
+                    || line.contains("NotificationBadge");
+                if !is_badge_ctx {
+                    return None;
+                }
+                line.find("NumericBadge{")
+                    .or_else(|| line.find("CountBadge{"))
+                    .or_else(|| line.find("GlyphBadge{"))
+                    .or_else(|| line.find("NoBadge"))
+            });
+        if let Some(pos) = badge_anchor {
+            let rest = line[pos..].trim_start();
+            let token = rest
+                .split(|c: char| matches!(c, ',' | ';' | ')' | ']') || c.is_whitespace())
+                .next()
+                .unwrap_or("")
+                .trim();
+            if let Some(sig) = parse_teams_badge_token(token) {
+                latest = Some(sig);
+                continue;
+            }
+        }
+
+        // 2. Explicit badge/unread counter fields on badge/overlay/notification log lines
+        let is_explicit_badge_line = line.contains("SetOverlayIcon")
+            || line.contains("NotificationBadge")
+            || line.contains("TaskbarBadgeService")
+            || line.contains("TaskbarModule")
+            || line.contains("ShowBadge")
+            || line.contains("SetBadge");
+        if is_explicit_badge_line {
+            let low = line.to_ascii_lowercase();
+            if let Some(n) = extract_named_u32_sum(line, "badgecount")
+                .or_else(|| extract_named_u32_sum(line, "unreadcount"))
+                .or_else(|| extract_named_u32_sum(line, "activitycount"))
+                .or_else(|| extract_named_u32_sum(line, "unread_count"))
+                .or_else(|| extract_named_u32_sum(line, "badge_count"))
+            {
                 latest = Some(if n > 0 {
                     TeamsBadgeLogSignal::Count(n.min(999))
                 } else {
                     TeamsBadgeLogSignal::Cleared
                 });
+                continue;
             }
-        } else if token.eq_ignore_ascii_case("NoBadge") {
+            if low.contains("setoverlayicon")
+                && (low.contains("null")
+                    || low.contains("none")
+                    || low.contains("clear")
+                    || low.contains("empty"))
+            {
+                latest = Some(TeamsBadgeLogSignal::Cleared);
+                continue;
+            }
+        }
+
+        // 3. New Teams <INFO> UserDataCrossCloudModule (survives log rotation & <DBG> off!)
+        if line.contains("UserDataCrossCloudModule") {
+            if line.contains("UserDataGlobalState total number of users: 0") {
+                latest = Some(TeamsBadgeLogSignal::Cleared);
+                continue;
+            }
+            if line.contains("BroadcastGlobalState") {
+                if let Some(total) = extract_named_u32_sum(line, "unread notification count") {
+                    latest = Some(if total > 0 {
+                        TeamsBadgeLogSignal::Count(total.min(999))
+                    } else {
+                        TeamsBadgeLogSignal::Cleared
+                    });
+                    continue;
+                }
+            } else if line.contains("UserNotificationAction") {
+                if let Some(n) = extract_named_u32_sum(line, "unread notification count") {
+                    if n > 0 {
+                        latest = Some(TeamsBadgeLogSignal::Count(n.min(999)));
+                        continue;
+                    }
+                }
+            }
+        }
+
+        // 4. Classic Teams StatusIndicatorStateService fallback
+        if line.contains("StatusIndicatorStateService: Added NewActivity") {
+            latest = Some(TeamsBadgeLogSignal::Dot);
+        } else if line.contains("StatusIndicatorStateService: Removed NewActivity") {
             latest = Some(TeamsBadgeLogSignal::Cleared);
-        } else if let Some(glyph_body) = token
-            .strip_prefix("GlyphBadge{")
-            .and_then(|s| s.split('}').next())
-        {
-            let g = glyph_body
-                .trim()
-                .trim_matches('"')
-                .trim_matches('\'')
-                .to_ascii_lowercase();
-            latest = Some(match g.as_str() {
-                "newmessage" | "new_message" | "alert" | "attention" | "activity" | "alarm"
-                | "error" | "unread" | "message" => TeamsBadgeLogSignal::Dot,
-                _ => TeamsBadgeLogSignal::Cleared,
-            });
         }
     }
     latest
@@ -895,19 +1069,29 @@ fn read_log_tail(
     read_offset: &mut u64,
     last_file_sig: &mut Option<(u64, u128)>,
 ) -> Option<String> {
-    let cur_sig = file_sig(path);
-    if *last_file_sig == Some(cur_sig) {
+    // Open with shared access and query `f.metadata()` (`GetFileInformationByHandle`) rather than
+    // `std::fs::metadata(path)` (`GetFileAttributesExW`): NTFS caches directory-entry size/mtime
+    // for open write handles like `ms-teams.exe`, which otherwise hides live badge appends!
+    let mut f = std::fs::File::open(path).ok()?;
+    let meta = f.metadata().ok()?;
+    let len = meta.len();
+    let ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let cur_sig = (len, ns);
+    if len == *read_offset && *last_file_sig == Some(cur_sig) {
         return None;
     }
     *last_file_sig = Some(cur_sig);
-    let len = cur_sig.0;
     if len < *read_offset {
         *read_offset = 0;
     }
     if len <= *read_offset {
         return None;
     }
-    let mut f = std::fs::File::open(path).ok()?;
     const MAX_TAIL_BYTES: u64 = 4 * 1024 * 1024;
     let start = if len - *read_offset > MAX_TAIL_BYTES {
         len - MAX_TAIL_BYTES
@@ -961,15 +1145,21 @@ impl TeamsLogWatcher {
         let mut next_presence = self.live_presence;
         let mut next_meeting_hint = self.in_meeting_hint;
         let mut parsed_new_signal = false;
+        let mut parsed_positive_badge = false;
 
         let mut recent_logs: Vec<PathBuf> = Vec::new();
         if let Some(dir) = self.logs_dir.as_ref().filter(|d| d.exists()) {
             let dir_sig = file_sig(dir);
+            let dir_rescan_due = self
+                .last_dir_scan
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(10));
             if self.active_log.is_none()
                 || self.last_dir_sig != Some(dir_sig)
+                || dir_rescan_due
                 || !self.active_log.as_ref().is_some_and(|p| p.exists())
             {
                 self.last_dir_sig = Some(dir_sig);
+                self.last_dir_scan = Some(Instant::now());
                 recent_logs = find_recent_teams_logs(dir);
                 let newest = recent_logs.first().cloned();
                 if newest != self.active_log {
@@ -981,6 +1171,7 @@ impl TeamsLogWatcher {
         } else {
             self.active_log = None;
             self.last_dir_sig = None;
+            self.last_dir_scan = None;
             self.last_file_sig = None;
             self.read_offset = 0;
         }
@@ -992,8 +1183,14 @@ impl TeamsLogWatcher {
                 if let Some(sig) = parse_teams_log_badge_update(&slice) {
                     parsed_new_signal = true;
                     next_badge = match sig {
-                        TeamsBadgeLogSignal::Count(n) => Some((Some(n), false)),
-                        TeamsBadgeLogSignal::Dot => Some((None, true)),
+                        TeamsBadgeLogSignal::Count(n) => {
+                            parsed_positive_badge = true;
+                            Some((Some(n), false))
+                        }
+                        TeamsBadgeLogSignal::Dot => {
+                            parsed_positive_badge = true;
+                            Some((None, true))
+                        }
                         TeamsBadgeLogSignal::Cleared => None,
                     };
                 }
@@ -1008,7 +1205,7 @@ impl TeamsLogWatcher {
 
             if !self.bootstrapped_prev_log {
                 self.bootstrapped_prev_log = true;
-                if next_presence.is_none() {
+                if next_presence.is_none() || next_badge.is_none() {
                     if recent_logs.is_empty() {
                         if let Some(dir) = self.logs_dir.as_ref().filter(|d| d.exists()) {
                             recent_logs = find_recent_teams_logs(dir);
@@ -1024,11 +1221,29 @@ impl TeamsLogWatcher {
                             let mut off = 0u64;
                             let mut sig = None;
                             if let Some(prev_slice) = read_log_tail(prev_log, &mut off, &mut sig) {
-                                if apply_teams_log_presence_chunk(
-                                    &prev_slice,
-                                    &mut next_presence,
-                                    &mut next_meeting_hint,
-                                ) {
+                                if next_badge.is_none() {
+                                    if let Some(bsig) = parse_teams_log_badge_update(&prev_slice) {
+                                        parsed_new_signal = true;
+                                        next_badge = match bsig {
+                                            TeamsBadgeLogSignal::Count(n) => {
+                                                parsed_positive_badge = true;
+                                                Some((Some(n), false))
+                                            }
+                                            TeamsBadgeLogSignal::Dot => {
+                                                parsed_positive_badge = true;
+                                                Some((None, true))
+                                            }
+                                            TeamsBadgeLogSignal::Cleared => None,
+                                        };
+                                    }
+                                }
+                                if next_presence.is_none()
+                                    && apply_teams_log_presence_chunk(
+                                        &prev_slice,
+                                        &mut next_presence,
+                                        &mut next_meeting_hint,
+                                    )
+                                {
                                     parsed_new_signal = true;
                                 }
                             }
@@ -1045,7 +1260,7 @@ impl TeamsLogWatcher {
             self.classic_log_path.as_ref().is_some_and(|p| p.exists())
         } else if self.cached_new_teams_pid.is_none() {
             if let Some(ref classic_path) = self.classic_log_path {
-                if classic_path.exists() && self.classic_file_sig != Some(file_sig(classic_path)) {
+                if classic_path.exists() {
                     if self.assume_running_for_test {
                         true
                     } else {
@@ -1071,6 +1286,22 @@ impl TeamsLogWatcher {
                         &mut self.classic_read_offset,
                         &mut self.classic_file_sig,
                     ) {
+                        if self.active_log.is_none() {
+                            if let Some(bsig) = parse_teams_log_badge_update(&slice) {
+                                parsed_new_signal = true;
+                                next_badge = match bsig {
+                                    TeamsBadgeLogSignal::Count(n) => {
+                                        parsed_positive_badge = true;
+                                        Some((Some(n), false))
+                                    }
+                                    TeamsBadgeLogSignal::Dot => {
+                                        parsed_positive_badge = true;
+                                        Some((None, true))
+                                    }
+                                    TeamsBadgeLogSignal::Cleared => None,
+                                };
+                            }
+                        }
                         if apply_teams_log_presence_chunk(
                             &slice,
                             &mut next_presence,
@@ -1096,6 +1327,7 @@ impl TeamsLogWatcher {
                     next_badge = None;
                     next_presence = None;
                     next_meeting_hint = false;
+                    parsed_positive_badge = false;
                     self.cached_new_teams_pid = None;
                     self.cached_classic_teams_pid = None;
                 }
@@ -1104,17 +1336,19 @@ impl TeamsLogWatcher {
 
         self.in_meeting_hint = next_meeting_hint;
         let badge_changed = next_badge != self.live_badge;
+        let badge_refreshed = parsed_positive_badge && next_badge.is_some();
         let presence_changed = next_presence != self.live_presence;
-        if badge_changed {
+        if badge_changed || badge_refreshed {
             self.live_badge = next_badge;
             if self.live_badge.is_some() {
-                self.arrival_ft = unix_to_filetime(Utc::now().timestamp());
+                let now_ft = unix_to_filetime(Utc::now().timestamp());
+                self.arrival_ft = now_ft.max(self.arrival_ft.saturating_add(1));
             }
         }
         if presence_changed {
             self.live_presence = next_presence;
         }
-        badge_changed || presence_changed
+        badge_changed || badge_refreshed || presence_changed
     }
 }
 
@@ -1151,9 +1385,21 @@ fn merge_teams_live_badge(
         .iter_mut()
         .find(|b| b.primary_id.to_ascii_lowercase().contains("msteams"))
     {
-        if existing.count.is_none() && t_count.is_some() {
+        if t_count.is_some()
+            && (existing.count.is_none()
+                || arrival_ft >= existing.arrival_ft
+                || t_count > existing.count)
+        {
+            existing.row_id = -1;
             existing.count = t_count;
             existing.is_dot = false;
+            existing.arrival_ft = existing.arrival_ft.max(arrival_ft);
+            existing.boot_id = current_boot_id;
+        } else if t_dot && existing.count.is_none() {
+            existing.row_id = -1;
+            existing.is_dot = true;
+            existing.arrival_ft = existing.arrival_ft.max(arrival_ft);
+            existing.boot_id = current_boot_id;
         }
         return;
     }
@@ -1503,6 +1749,37 @@ pub fn extract_title_unread_badge(title: &str) -> (u32, bool) {
         || t.starts_with("* ")
     {
         return (0, true);
+    }
+    // New Teams / Teams Web pipe-delimited titles such as `"Sohbet | Kanal (3) | Microsoft Teams"`
+    // or `"Sohbet | (3) | Microsoft Teams"` (strictly scoped to `| Microsoft Teams` suffixes so
+    // non-Teams titles like `"New Folder (2)"` are never matched).
+    let low = t.to_ascii_lowercase();
+    let is_teams_pipe_title = low.ends_with("| microsoft teams")
+        || low.ends_with("| microsoft teams (work or school)")
+        || low.ends_with("| microsoft teams (free)")
+        || low.ends_with("| microsoft teams (classic)");
+    if is_teams_pipe_title {
+        let mut segs: Vec<&str> = t.split('|').map(str::trim).collect();
+        let _ = segs.pop();
+        for seg in segs.into_iter().rev() {
+            if let Some(inner) = seg
+                .strip_prefix('(')
+                .and_then(|s| s.strip_suffix(')'))
+                .or_else(|| {
+                    seg.rsplit_once(" (")
+                        .and_then(|(_, tail)| tail.strip_suffix(')'))
+                })
+            {
+                let digits = inner.trim().strip_suffix('+').unwrap_or(inner.trim());
+                if (1..=3).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()) {
+                    if let Ok(n) = digits.parse::<u32>() {
+                        if (1..=999).contains(&n) {
+                            return (n, false);
+                        }
+                    }
+                }
+            }
+        }
     }
     (0, false)
 }
@@ -2614,5 +2891,179 @@ mod tests {
         assert!(!cur_low.is_empty());
         assert!(is_pid_running_expected(cur_pid, &[cur_low.as_str()]));
         assert!(!is_pid_running_expected(cur_pid, &["ms-teams", "msteams"]));
+    }
+
+    #[test]
+    fn parse_teams_log_badge_update_covers_modern_directives_crosscloud_and_classic() {
+        assert_eq!(
+            parse_teams_log_badge_update(
+                "2026-12-29T12:00:00Z <DBG> TaskbarBadgeService:Work: SetBadge Setting badge: CountBadge{4}, overlay: 4 items\n"
+            ),
+            Some(TeamsBadgeLogSignal::Count(4))
+        );
+        assert_eq!(
+            parse_teams_log_badge_update(
+                "2026-12-29T12:00:01Z <INFO> TaskbarModule: SetOverlayIcon unreadCount: 2\n"
+            ),
+            Some(TeamsBadgeLogSignal::Count(2))
+        );
+        assert_eq!(
+            parse_teams_log_badge_update(
+                "2026-12-29T12:00:02Z <INFO> NotificationBadge: badgeCount=5\n"
+            ),
+            Some(TeamsBadgeLogSignal::Count(5))
+        );
+        assert_eq!(
+            parse_teams_log_badge_update(
+                "2026-12-29T12:00:03Z <INFO> TaskbarBadgeService: ActivityCount: 3\n"
+            ),
+            Some(TeamsBadgeLogSignal::Count(3))
+        );
+        assert_eq!(
+            parse_teams_log_badge_update(
+                "2026-12-29T12:00:04Z <INFO> TaskbarModule: SetOverlayIcon: null\n"
+            ),
+            Some(TeamsBadgeLogSignal::Cleared)
+        );
+        assert_eq!(
+            parse_teams_log_badge_update(
+                "2026-12-29T12:00:05Z <DBG> TaskbarModule: ShowBadge New Badge:GlyphBadge{\"newMessage\"}\n"
+            ),
+            Some(TeamsBadgeLogSignal::Dot)
+        );
+        // Multi-account UserDataCrossCloudModule BroadcastGlobalState sums unread counts cleanly.
+        assert_eq!(
+            parse_teams_log_badge_update(
+                "2026-12-29T11:46:53+03:00 <INFO> native_modules::UserDataCrossCloudModule: BroadcastGlobalState: New Global State Event: UserDataGlobalState total number of users: 2 { availability: Available, unread notification count: 1 } { availability: Available, unread notification count: 2 }\n"
+            ),
+            Some(TeamsBadgeLogSignal::Count(3))
+        );
+        assert_eq!(
+            parse_teams_log_badge_update(
+                "2026-12-29T11:57:28+03:00 <INFO> native_modules::UserDataCrossCloudModule: BroadcastGlobalState: New Global State Event: UserDataGlobalState total number of users: 2 { availability: Available, unread notification count: 0 } { availability: PresenceUnknown, unread notification count: 0 }\n"
+            ),
+            Some(TeamsBadgeLogSignal::Cleared)
+        );
+        assert_eq!(
+            parse_teams_log_badge_update(
+                "2026-12-29T11:30:52+03:00 <INFO> native_modules::UserDataCrossCloudModule: Received Action: UserNotificationAction: {cloud_context: https://teams.microsoft.com, unread notification count: 2 }\n"
+            ),
+            Some(TeamsBadgeLogSignal::Count(2))
+        );
+        assert_eq!(
+            parse_teams_log_badge_update(
+                "2026-12-29T12:00:00Z Inf StatusIndicatorStateService: Added NewActivity\n"
+            ),
+            Some(TeamsBadgeLogSignal::Dot)
+        );
+        assert_eq!(
+            parse_teams_log_badge_update(
+                "2026-12-29T12:01:00Z Inf StatusIndicatorStateService: Removed NewActivity\n"
+            ),
+            Some(TeamsBadgeLogSignal::Cleared)
+        );
+    }
+
+    #[test]
+    fn extract_title_unread_badge_handles_teams_pipe_titles_and_edge_whatsapp() {
+        assert_eq!(
+            extract_title_unread_badge("(3) | Microsoft Teams"),
+            (3, false)
+        );
+        assert_eq!(
+            extract_title_unread_badge("Sohbet | Ekip (3) | Microsoft Teams"),
+            (3, false)
+        );
+        assert_eq!(
+            extract_title_unread_badge("Sohbet | (2) | Microsoft Teams"),
+            (2, false)
+        );
+        assert_eq!(
+            extract_title_unread_badge("• Sohbet | Microsoft Teams"),
+            (0, true)
+        );
+        assert_eq!(
+            extract_title_unread_badge("Plan (2026) | Microsoft Teams"),
+            (0, false)
+        );
+        assert_eq!(
+            extract_title_unread_badge("(2) WhatsApp — İş — Microsoft Edge"),
+            (2, false)
+        );
+        assert_eq!(
+            extract_title_unread_badge("Ahmet bir mesaj gönderdi! — İş — Microsoft Edge"),
+            (0, false)
+        );
+    }
+
+    #[test]
+    fn teams_watcher_refreshes_arrival_ft_on_same_count_and_bootstraps_prev_log_badge() {
+        let cur_pid = std::process::id();
+        let dir = std::env::temp_dir().join(format!("aurora_wpn_teams_refresh_{cur_pid}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let snap_dir = dir.join("snap");
+        let logs_dir = dir.join("teams_logs");
+        std::fs::create_dir_all(&snap_dir).unwrap();
+        std::fs::create_dir_all(&logs_dir).unwrap();
+
+        // Older rotated log holds unread count=2; brand-new rotated log has no badge lines yet.
+        let prev_log = logs_dir.join("MSTeams_2026-12-29_11-29-03.24.log");
+        let cur_log = logs_dir.join("MSTeams_2026-12-29_14-19-28.25.log");
+        std::fs::write(
+            &prev_log,
+            "2026-12-29T11:30:00Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{2}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &cur_log,
+            "2026-12-29T14:19:28Z <INFO> Startup: rotated fresh log\n",
+        )
+        .unwrap();
+
+        let mut bridge =
+            WpnNotificationBridge::with_snap_dir(Some(dir.join("missing.db")), snap_dir);
+        bridge.teams_watcher.logs_dir = Some(logs_dir.clone());
+        bridge.teams_watcher.assume_running_for_test = true;
+
+        // 1. Bootstraps count=2 from previous rotated log cleanly.
+        let u1 = bridge
+            .poll_update()
+            .expect("boot poll must bootstrap badge from prev_log");
+        assert_eq!(u1.app_badges.len(), 1);
+        assert_eq!(u1.app_badges[0].count, Some(2));
+        let ft1 = u1.app_badges[0].arrival_ft;
+
+        // 2. Appending a NEW NumericBadge{2} (same count) MUST still refresh arrival_ft!
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&cur_log)
+                .unwrap();
+            writeln!(
+                f,
+                "2026-12-29T14:25:00Z <DBG> native_modules::TaskbarModule: ShowBadge New Badge:NumericBadge{{2}}"
+            )
+            .unwrap();
+        }
+        let u2 = bridge
+            .poll_update()
+            .expect("fresh same-count Teams badge must emit updated arrival_ft");
+        assert_eq!(u2.app_badges.len(), 1);
+        assert_eq!(u2.app_badges[0].count, Some(2));
+        assert!(
+            u2.app_badges[0].arrival_ft > ft1,
+            "arrival_ft must advance monotonically so new Teams messages are never muted"
+        );
+
+        // 3. discover_teams_logs_dir resolves alternate MSTeams_* package directories.
+        let fake_local = dir.join("fake_local");
+        let alt_logs =
+            fake_local.join(r"Packages\MSTeams_custom123\LocalCache\Microsoft\MSTeams\Logs");
+        std::fs::create_dir_all(&alt_logs).unwrap();
+        assert_eq!(discover_teams_logs_dir(&fake_local), alt_logs);
+
+        drop(bridge);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

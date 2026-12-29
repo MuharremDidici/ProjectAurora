@@ -2,277 +2,122 @@
 //! `window title`) and live 10-state Microsoft Teams / communication presence mapping.
 
 use std::collections::HashMap;
-use std::path::Path;
 
 use aurora_core::{DockAppGroup, PrivacySnapshot};
 use aurora_ui::{UnreadBadgeInfo, UnreadBadgeLayer};
 use aurora_win32::{extract_title_unread_badge, AppPresenceStatus, AppWpnBadge, AppWpnPresence};
 
-use super::grouping::{canonical_app_key, normalize_group_key};
+pub use super::badge_matching::{
+    is_notification_app_muted, is_system_noise_primary_id, resolve_best_group_key_for_primary_id,
+};
 
-/// Returns `true` for Windows internal toast/system handlers that do not represent a user Dock app.
-pub fn is_system_noise_primary_id(primary_id: &str) -> bool {
-    let low = primary_id.trim().to_ascii_lowercase();
-    if low.is_empty() {
-        return true;
-    }
-    const SYSTEM_PREFIXES: &[&str] = &[
-        "windows.systemtoast.",
-        "windows.actioncenter.",
-        "windows.system.",
-        "microsoftwindows.client.",
-        "microsoft.windows.shellexperiencehost",
-        "microsoft.windows.startmenuexperiencehost",
-        "microsoft.aad.brokerplugin",
-        "microsoft.lockapp",
-        "microsoft.connecteddeviceplatform",
-        "notifyicongeneratedaumid_",
-        "consentcoordinator",
-    ];
-    SYSTEM_PREFIXES.iter().any(|p| low.starts_with(p))
+/// Monotonic hold duration (`6000 ms`) keeping unfocused alternating window-title badges
+/// (e.g. WhatsApp Web in Microsoft Edge toggling between `"(1) WhatsApp"` and `"Yeni mesaj"`)
+/// rock-steady without ON/OFF Dock badge flickering.
+pub const TITLE_BADGE_HOLD_MS: u64 = 6_000;
+
+/// Last positive title-derived unread badge cached per Dock group for hysteresis stability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldTitleBadge {
+    pub count: u32,
+    pub is_dot: bool,
+    pub last_seen_ms: u64,
 }
 
-fn compact_alnum(s: &str) -> String {
-    s.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
-}
-
-const GENERIC_MATCH_NOISE: &[&str] = &[
-    "com",
-    "org",
-    "net",
-    "app",
-    "desktop",
-    "electron",
-    "squirrel",
-    "microsoft",
-    "windows",
-    "google",
-    "software",
-    "stable",
-    "release",
-    "root",
-    "exe",
-    "client",
-    "main",
-    "helper",
-    "service",
-    "host",
-    "inc",
-    "corp",
-    "ltd",
-    "llc",
-    "browser",
-    "web",
-    "system",
-    "sistem",
-    "program",
-    "application",
-    "uygulama",
-];
-
-fn extract_pid_tokens(pid_low: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for raw in pid_low.split(['.', '_', '!', '/', '\\', '-', ':', ' ', '\t']) {
-        let tok = compact_alnum(raw);
-        if tok.len() >= 3
-            && !GENERIC_MATCH_NOISE.contains(&tok.as_str())
-            && !tok.bytes().all(|b| b.is_ascii_digit())
-        {
-            out.push(tok);
-        }
-    }
-    out
-}
-
-fn push_candidate_aliases(out: &mut Vec<String>, raw_key: &str) {
-    let compact = compact_alnum(raw_key);
-    if compact.len() < 3 || GENERIC_MATCH_NOISE.contains(&compact.as_str()) {
-        return;
-    }
-    out.push(compact.clone());
-    match compact.as_str() {
-        "code" => {
-            out.push("visualstudiocode".into());
-            out.push("vscode".into());
-        }
-        "msteams" | "teams" | "microsoftteams" => {
-            out.push("teams".into());
-            out.push("msteams".into());
-            out.push("microsoftteams".into());
-        }
-        "olk" | "outlook" => out.push("outlook".into()),
-        "msedge" => {
-            out.push("microsoftedge".into());
-            out.push("edge".into());
-        }
-        "onedrive" => {
-            out.push("skydrive".into());
-            out.push("onedrivesync".into());
-        }
-        "yourphone" | "phoneexperiencehost" => out.push("yourphone".into()),
-        "windowsterminal" | "wt" => out.push("windowsterminal".into()),
-        "whatsapp" => out.push("whatsappdesktop".into()),
-        _ => {}
-    }
-}
-
-fn group_candidate_keys(g: &DockAppGroup) -> Vec<String> {
-    let mut keys = Vec::new();
-    push_candidate_aliases(&mut keys, &g.group_key);
-
-    let exe_trim = g.executable_path.trim();
-    if !exe_trim.is_empty()
-        && !exe_trim.to_ascii_lowercase().starts_with("appsfolder:")
-        && !exe_trim.contains("://")
-        && !exe_trim.ends_with(':')
-    {
-        let stem = Path::new(exe_trim)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("");
-        push_candidate_aliases(&mut keys, stem);
-    }
+fn extract_group_title_badge(g: &DockAppGroup) -> (u32, bool) {
+    let mut title_count = 0u32;
+    let mut title_dot = false;
     for w in &g.windows {
-        push_candidate_aliases(&mut keys, &w.process_name);
+        let (wc, wd) = extract_title_unread_badge(&w.title);
+        if wc > 0 {
+            title_count = title_count.saturating_add(wc).min(999);
+        }
+        if wd {
+            title_dot = true;
+        }
     }
-    for word in g.display_name.split_whitespace() {
-        push_candidate_aliases(&mut keys, word);
-    }
-    push_candidate_aliases(&mut keys, &g.display_name);
-
-    keys.retain(|k| !GENERIC_MATCH_NOISE.contains(&k.as_str()));
-    keys.sort();
-    keys.dedup();
-    keys
+    (title_count, title_dot)
 }
 
-/// Scores how strongly a Windows notification `PrimaryId` / AUMID matches a `DockAppGroup`.
-pub fn match_primary_id_to_group(g: &DockAppGroup, primary_id: &str) -> u8 {
-    if is_system_noise_primary_id(primary_id) {
-        return 0;
-    }
-    let pid_trim = primary_id.trim();
-    let pid_low = pid_trim.to_ascii_lowercase();
-
-    let aumids = g
-        .aumid
-        .as_deref()
-        .into_iter()
-        .chain(g.windows.iter().filter_map(|w| w.aumid.as_deref()));
-    for au in aumids {
-        if au.trim().eq_ignore_ascii_case(&pid_low) {
-            return 100;
-        }
-    }
-
-    if let Some((pid_pfn, _)) = pid_low.split_once('!') {
-        if pid_pfn.len() >= 4 {
-            let group_aumids = g
-                .aumid
-                .as_deref()
-                .into_iter()
-                .chain(g.windows.iter().filter_map(|w| w.aumid.as_deref()));
-            for au in group_aumids {
-                if let Some((g_pfn, _)) = au.trim().to_ascii_lowercase().split_once('!') {
-                    if g_pfn == pid_pfn {
-                        return 90;
-                    }
-                }
-            }
-        }
-    }
-
-    if pid_low.ends_with(".exe") || pid_trim.contains('\\') || pid_trim.contains('/') {
-        let leaf = pid_trim.rsplit(['/', '\\']).next().unwrap_or(pid_trim);
-        let stem_raw = leaf
-            .strip_suffix(".exe")
-            .or_else(|| leaf.strip_suffix(".EXE"))
-            .unwrap_or(leaf);
-        let stem_key = canonical_app_key(&stem_raw.trim().to_ascii_lowercase());
-        if !stem_key.is_empty() {
-            let exe_key = normalize_group_key(&g.executable_path, "");
-            if g.group_key == stem_key
-                || exe_key == stem_key
-                || g.windows
-                    .iter()
-                    .any(|w| normalize_group_key(&w.process_name, "") == stem_key)
-            {
-                return 80;
-            }
-        }
-    }
-
-    let pid_tokens = extract_pid_tokens(&pid_low);
-    if pid_tokens.is_empty() {
-        return 0;
-    }
-    let candidates = group_candidate_keys(g);
-    for cand in &candidates {
-        if cand.len() >= 3 && pid_tokens.iter().any(|tok| tok == cand) {
-            return 75;
-        }
-    }
-    for cand in &candidates {
-        if cand.len() >= 4
-            && pid_tokens
-                .iter()
-                .any(|tok| tok.starts_with(cand.as_str()) || cand.starts_with(tok.as_str()))
-        {
-            return 65;
-        }
-    }
-    0
-}
-
-/// Resolves a Windows `PrimaryId` to the single highest-scoring `DockAppGroup` (minimum score 60).
-pub fn resolve_best_group_key_for_primary_id<'a>(
-    groups: &'a [DockAppGroup],
-    primary_id: &str,
-) -> Option<&'a str> {
-    let mut best: Option<(u8, &'a str)> = None;
-    for g in groups {
-        let score = match_primary_id_to_group(g, primary_id);
-        if score >= 60 && best.is_none_or(|(bs, _)| score > bs) {
-            best = Some((score, g.group_key.as_str()));
-        }
-    }
-    best.map(|(_, k)| k)
-}
-
-pub fn is_notification_app_muted(
-    muted_apps: &[String],
-    app_key_or_name: &str,
-    primary_id: &str,
+/// Updates per-group title-badge hysteresis (`TITLE_BADGE_HOLD_MS = 6000 ms`) across
+/// alternating browser tab titles (e.g. WhatsApp Web on Edge) while clearing immediately on
+/// focus (`has_active`), window close, or hold expiry.
+pub fn reconcile_title_badge_hold(
+    hold: &mut HashMap<String, HeldTitleBadge>,
+    groups: &[DockAppGroup],
+    now_ms: u64,
 ) -> bool {
-    if muted_apps.is_empty() {
-        return false;
-    }
-    let norm_name = normalize_group_key(app_key_or_name, app_key_or_name);
-    let raw_low = app_key_or_name.trim().to_ascii_lowercase();
-    let pid_low = primary_id.trim().to_ascii_lowercase();
-    muted_apps.iter().any(|m| {
-        let mk = m.trim().to_ascii_lowercase();
-        if mk.is_empty() {
-            return false;
+    let mut changed = false;
+    hold.retain(|gk, _| {
+        let keep = groups
+            .iter()
+            .any(|g| g.group_key == *gk && !g.has_active && !g.windows.is_empty());
+        if !keep {
+            changed = true;
         }
-        let mk_norm = normalize_group_key(&mk, &mk);
-        mk == raw_low
-            || mk == norm_name
-            || (!mk_norm.is_empty() && mk_norm == norm_name)
-            || (!pid_low.is_empty() && (pid_low == mk || pid_low.contains(&mk)))
-    })
+        keep
+    });
+
+    for g in groups {
+        if g.has_active || g.windows.is_empty() {
+            if hold.remove(&g.group_key).is_some() {
+                changed = true;
+            }
+            continue;
+        }
+        let (tc, td) = extract_group_title_badge(g);
+        if tc > 0 || td {
+            let next = HeldTitleBadge {
+                count: tc,
+                is_dot: td,
+                last_seen_ms: now_ms,
+            };
+            let prev = hold.insert(g.group_key.clone(), next);
+            if prev.is_none_or(|p| p.count != tc || p.is_dot != td) {
+                changed = true;
+            }
+        } else if let Some(prev) = hold.get(&g.group_key).copied() {
+            if now_ms.saturating_sub(prev.last_seen_ms) > TITLE_BADGE_HOLD_MS {
+                hold.remove(&g.group_key);
+                changed = true;
+            }
+        }
+    }
+    changed
 }
 
 /// Computes deduplicated 4-layer unread badges (`UnreadBadgeInfo`) per Dock group, suppressing
 /// muted applications and preventing stale-badge double-counting.
+#[cfg(test)]
 pub fn compute_dock_group_badges_with_muted(
     groups: &[DockAppGroup],
     wpn_badges: &[AppWpnBadge],
     live_toast_unread: &HashMap<String, Vec<(i64, i64)>>,
     acknowledged_stale_badges: &HashMap<String, (i64, i64, Option<u32>, bool)>,
+    muted_apps: &[String],
+) -> HashMap<String, UnreadBadgeInfo> {
+    let empty_hold = HashMap::new();
+    compute_dock_group_badges_with_hold(
+        groups,
+        wpn_badges,
+        live_toast_unread,
+        acknowledged_stale_badges,
+        &empty_hold,
+        0,
+        muted_apps,
+    )
+}
+
+/// Computes deduplicated 4-layer unread badges with per-group title-badge hysteresis
+/// (`TITLE_BADGE_HOLD_MS`) and live-watcher (`row_id < 0`) non-suppression guarantees.
+#[allow(clippy::too_many_arguments)]
+pub fn compute_dock_group_badges_with_hold(
+    groups: &[DockAppGroup],
+    wpn_badges: &[AppWpnBadge],
+    live_toast_unread: &HashMap<String, Vec<(i64, i64)>>,
+    acknowledged_stale_badges: &HashMap<String, (i64, i64, Option<u32>, bool)>,
+    title_badge_hold: &HashMap<String, HeldTitleBadge>,
+    now_ms: u64,
     muted_apps: &[String],
 ) -> HashMap<String, UnreadBadgeInfo> {
     const COINCIDENCE_WINDOW_FT: i64 = 5 * 10_000_000;
@@ -283,9 +128,12 @@ pub fn compute_dock_group_badges_with_muted(
         if is_notification_app_muted(muted_apps, &pid_key, &pid_key) {
             continue;
         }
-        if acknowledged_stale_badges
-            .get(&pid_key)
-            .is_some_and(|sig| *sig == (b.row_id, b.arrival_ft, b.count, b.is_dot))
+        // Live watcher badges (`row_id < 0`, e.g. `TeamsLogWatcher`) reflect real-time unread
+        // state and must NEVER be muted as stale pre-boot WPN database rows.
+        if b.row_id >= 0
+            && acknowledged_stale_badges
+                .get(&pid_key)
+                .is_some_and(|sig| *sig == (b.row_id, b.arrival_ft, b.count, b.is_dot))
         {
             continue;
         }
@@ -319,15 +167,13 @@ pub fn compute_dock_group_badges_with_muted(
         if is_notification_app_muted(muted_apps, &g.group_key, &g.display_name) {
             continue;
         }
-        let mut title_count = 0u32;
-        let mut title_dot = false;
-        for w in &g.windows {
-            let (wc, wd) = extract_title_unread_badge(&w.title);
-            if wc > 0 {
-                title_count = title_count.saturating_add(wc).min(999);
-            }
-            if wd {
-                title_dot = true;
+        let (mut title_count, mut title_dot) = extract_group_title_badge(g);
+        if title_count == 0 && !title_dot && !g.has_active && !g.windows.is_empty() {
+            if let Some(held) = title_badge_hold.get(&g.group_key) {
+                if now_ms.saturating_sub(held.last_seen_ms) <= TITLE_BADGE_HOLD_MS {
+                    title_count = held.count;
+                    title_dot = held.is_dot;
+                }
             }
         }
 
@@ -449,6 +295,7 @@ pub fn compute_dock_group_presences(
 
 #[cfg(test)]
 mod tests {
+    use super::super::badge_matching::match_primary_id_to_group;
     use super::*;
     use aurora_core::AppWindowEntry;
 
@@ -668,5 +515,276 @@ mod tests {
             Some(3),
             "2 OS badge + 1 newer toast past coincidence window = 3"
         );
+    }
+
+    #[test]
+    fn pinned_uwp_teams_without_aumid_field_matches_all_teams_primary_ids_and_resists_live_ack() {
+        // Pinned Teams shortcut closed / minimized to tray with `aumid: None` and custom label.
+        let groups = vec![
+            mk_group(
+                "ms-teams",
+                "İş İletişimi",
+                "appsfolder:MSTeams_8wekyb3d8bbwe!MSTeams",
+                None,
+                vec![],
+                false,
+            ),
+            mk_group(
+                "teamviewer",
+                "TeamViewer",
+                r"C:\Program Files\TeamViewer\TeamViewer.exe",
+                None,
+                vec![],
+                false,
+            ),
+        ];
+
+        assert_eq!(
+            match_primary_id_to_group(&groups[0], "MSTeams_8wekyb3d8bbwe!MSTeams"),
+            100
+        );
+        assert_eq!(
+            match_primary_id_to_group(&groups[0], "appsfolder:MSTeams_8wekyb3d8bbwe!MSTeams"),
+            100
+        );
+        assert_eq!(
+            match_primary_id_to_group(&groups[0], "MSTeams_8wekyb3d8bbwe!MSTeams.Update"),
+            90
+        );
+        for pid in [
+            "ms-teams",
+            "msteams",
+            "com.squirrel.Teams.Teams",
+            "Microsoft.Teams",
+            "ms-teams.exe",
+        ] {
+            assert_eq!(
+                resolve_best_group_key_for_primary_id(&groups, pid),
+                Some("ms-teams"),
+                "Teams PrimaryId '{pid}' must resolve to ms-teams"
+            );
+            assert_eq!(
+                match_primary_id_to_group(&groups[1], pid),
+                0,
+                "TeamViewer must never match Teams PrimaryId '{pid}'"
+            );
+        }
+
+        // Live TeamsLogWatcher badge (`row_id == -1`) must NEVER be suppressed by stale ack.
+        let ft = 5_000_000_000_000i64;
+        let wpn_badges = vec![AppWpnBadge {
+            row_id: -1,
+            primary_id: "MSTeams_8wekyb3d8bbwe!MSTeams".into(),
+            count: Some(1),
+            is_dot: false,
+            arrival_ft: ft,
+            boot_id: 200,
+        }];
+        let mut stale_ack = HashMap::new();
+        stale_ack.insert(
+            "msteams_8wekyb3d8bbwe!msteams".into(),
+            (-1, ft, Some(1), false),
+        );
+        let res = compute_dock_group_badges_with_hold(
+            &groups,
+            &wpn_badges,
+            &HashMap::new(),
+            &stale_ack,
+            &HashMap::new(),
+            1_000,
+            &[],
+        );
+        assert_eq!(res.get("ms-teams").map(|b| b.count), Some(1));
+        assert!(!res.contains_key("teamviewer"));
+
+        // WPN toast alone (when WPN badge is absent) must also surface on closed pinned Teams!
+        let mut toasts = HashMap::new();
+        toasts.insert("msteams_8wekyb3d8bbwe!msteams".into(), vec![(501, ft)]);
+        let res_toast = compute_dock_group_badges_with_hold(
+            &groups,
+            &[],
+            &toasts,
+            &HashMap::new(),
+            &HashMap::new(),
+            1_000,
+            &[],
+        );
+        assert_eq!(res_toast.get("ms-teams").map(|b| b.count), Some(1));
+        assert_eq!(
+            res_toast.get("ms-teams").map(|b| b.layer),
+            Some(UnreadBadgeLayer::WpnToast)
+        );
+    }
+
+    #[test]
+    fn edge_primary_ids_and_crx_pwas_route_cleanly_to_msedge() {
+        let groups = vec![
+            mk_group(
+                "msedge",
+                "Microsoft Edge",
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                None,
+                vec![],
+                false,
+            ),
+            mk_group(
+                "whatsapp",
+                "WhatsApp",
+                "appsfolder:5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
+                None,
+                vec![],
+                false,
+            ),
+        ];
+
+        for pid in [
+            "MSEdge",
+            "Microsoft.MicrosoftEdge.Stable",
+            "Microsoft.MicrosoftEdge.Stable_8wekyb3d8bbwe!App",
+            "MSEdge._crx_hnpfjngllnobngcgfapefoaidbinmjnm",
+            "MSEdge.UserData.Profile1",
+        ] {
+            let score = match_primary_id_to_group(&groups[0], pid);
+            assert!(
+                score >= 80,
+                "Edge PrimaryId '{pid}' expected score >= 80, got {score}"
+            );
+            assert_eq!(
+                resolve_best_group_key_for_primary_id(&groups, pid),
+                Some("msedge")
+            );
+        }
+
+        // Edge helper packages (GameAssist / DevToolsClient) must not hijack the Edge Dock icon.
+        assert_eq!(
+            match_primary_id_to_group(&groups[0], "Microsoft.Edge.GameAssist_8wekyb3d8bbwe!App"),
+            0
+        );
+        assert_eq!(
+            match_primary_id_to_group(
+                &groups[0],
+                "Microsoft.MicrosoftEdgeDevToolsClient_8wekyb3d8bbwe!App"
+            ),
+            0
+        );
+
+        // If user pinned a dedicated Edge PWA separately, its exact AUMID wins with score 100.
+        let mut with_pwa = groups.clone();
+        with_pwa.push(mk_group(
+            "wa-web-pwa",
+            "WhatsApp Web",
+            "appsfolder:MSEdge._crx_hnpfjngllnobngcgfapefoaidbinmjnm",
+            None,
+            vec![],
+            false,
+        ));
+        assert_eq!(
+            resolve_best_group_key_for_primary_id(
+                &with_pwa,
+                "MSEdge._crx_hnpfjngllnobngcgfapefoaidbinmjnm"
+            ),
+            Some("wa-web-pwa")
+        );
+    }
+
+    #[test]
+    fn whatsapp_web_edge_alternating_titles_stay_rock_steady_and_clear_on_focus_or_expiry() {
+        let mut hold: HashMap<String, HeldTitleBadge> = HashMap::new();
+        let edge_with_title = |title: &str, active: bool| {
+            vec![mk_group(
+                "msedge",
+                "Edge",
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                None,
+                vec![mk_win(301, "msedge", title, active)],
+                active,
+            )]
+        };
+
+        // t=0ms: "(2) WhatsApp — İş — Microsoft Edge" (unfocused) -> badge = 2
+        let g0 = edge_with_title("(2) WhatsApp — İş — Microsoft Edge", false);
+        reconcile_title_badge_hold(&mut hold, &g0, 0);
+        let b0 = compute_dock_group_badges_with_hold(
+            &g0,
+            &[],
+            &HashMap::new(),
+            &HashMap::new(),
+            &hold,
+            0,
+            &[],
+        );
+        assert_eq!(b0.get("msedge").map(|b| b.count), Some(2));
+
+        // t=1500ms: mid-flash "Ahmet mesaj gönderdi! — İş — Microsoft Edge" -> MUST stay 2 (ZERO flicker!)
+        let g1 = edge_with_title("Ahmet mesaj gönderdi! — İş — Microsoft Edge", false);
+        reconcile_title_badge_hold(&mut hold, &g1, 1_500);
+        let b1 = compute_dock_group_badges_with_hold(
+            &g1,
+            &[],
+            &HashMap::new(),
+            &HashMap::new(),
+            &hold,
+            1_500,
+            &[],
+        );
+        assert_eq!(b1.get("msedge").map(|b| b.count), Some(2));
+
+        // t=3000ms: flashes back to "(2) WhatsApp — İş — Microsoft Edge" -> refreshes timestamp, stays 2
+        let g2 = edge_with_title("(2) WhatsApp — İş — Microsoft Edge", false);
+        reconcile_title_badge_hold(&mut hold, &g2, 3_000);
+        let b2 = compute_dock_group_badges_with_hold(
+            &g2,
+            &[],
+            &HashMap::new(),
+            &HashMap::new(),
+            &hold,
+            3_000,
+            &[],
+        );
+        assert_eq!(b2.get("msedge").map(|b| b.count), Some(2));
+
+        // t=4000ms: user focuses Edge (has_active = true) -> hold clears IMMEDIATELY!
+        let g_focus = edge_with_title("WhatsApp — İş — Microsoft Edge", true);
+        reconcile_title_badge_hold(&mut hold, &g_focus, 4_000);
+        assert!(!hold.contains_key("msedge"));
+        let b_focus = compute_dock_group_badges_with_hold(
+            &g_focus,
+            &[],
+            &HashMap::new(),
+            &HashMap::new(),
+            &hold,
+            4_000,
+            &[],
+        );
+        assert!(!b_focus.contains_key("msedge"));
+
+        // Separate scenario: message genuinely read on phone (stays unfocused > 6000 ms) -> clears cleanly!
+        let g_start = edge_with_title("(2) WhatsApp — Microsoft Edge", false);
+        reconcile_title_badge_hold(&mut hold, &g_start, 10_000);
+        let g_clean = edge_with_title("WhatsApp — Microsoft Edge", false);
+        reconcile_title_badge_hold(&mut hold, &g_clean, 15_900);
+        let b_still = compute_dock_group_badges_with_hold(
+            &g_clean,
+            &[],
+            &HashMap::new(),
+            &HashMap::new(),
+            &hold,
+            15_900,
+            &[],
+        );
+        assert_eq!(b_still.get("msedge").map(|b| b.count), Some(2));
+
+        reconcile_title_badge_hold(&mut hold, &g_clean, 17_000);
+        assert!(!hold.contains_key("msedge"));
+        let b_expired = compute_dock_group_badges_with_hold(
+            &g_clean,
+            &[],
+            &HashMap::new(),
+            &HashMap::new(),
+            &hold,
+            17_000,
+            &[],
+        );
+        assert!(!b_expired.contains_key("msedge"));
     }
 }

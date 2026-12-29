@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 
 use aurora_core::{ShellRuntimePreferences, AURORA_VERSION};
 use aurora_design::{canonical_theme_id, resolve_theme_by_id, WindowsSystemPalette};
-use aurora_settings::{canonical_desktop_widget_skin, ColorSlot, StudioCommand, StudioSection};
+use aurora_settings::{canonical_desktop_widget_skin, ColorSlot, StudioCommand};
 use aurora_storage::{
     aurora_data_dir, check_for_updates, heal_turkish_mojibake, AuroraDb, AuxiliaryStateStore,
     GlassCrashGuard, PrivacySafeLogger, ShellPreferencesStore, UserPreferencesRecord,
@@ -16,15 +16,18 @@ use aurora_win32::{
     extract_wallpaper_accent_colors, pick_folder_dialog, restore_taskbar_standalone,
 };
 
-use crate::commands::dock_widget_cmds::{
+use super::dock_widget_cmds::{
     move_dock_widget_order_entry, set_dock_widget_variant_entry, set_dock_widget_zone_entry,
     toggle_dock_widget_entry,
 };
-use crate::commands::productivity_cmds::{append_dock_folder_path, remove_dock_folder_path};
-use crate::commands::studio_backup::{export_studio_backup, import_studio_backup};
-use crate::commands::studio_desktop_widgets::{
+use super::productivity_cmds::{append_dock_folder_path, remove_dock_folder_path};
+use super::studio_backup::{
+    apply_pref_toggle, export_studio_backup, import_studio_backup, reset_section_defaults,
+};
+use super::studio_desktop_widgets::{
     active_desktop_viewport_dip, set_desktop_widget_variant_entry, toggle_desktop_widget_entry,
 };
+use super::wallpaper_apply;
 use crate::shell::theme_sync::resolve_effective_theme_id;
 
 pub struct StudioPersistCtx {
@@ -68,7 +71,8 @@ impl StudioPersistCtx {
         let canon = canonical_theme_id(theme_id).to_string();
         self.user_prefs.active_theme_id = canon.clone();
         self.prefs.active_theme_id = Some(canon);
-        // Match `StudioState::select_theme`: picking a preset theme resets ad-hoc material/blur/opacity overrides.
+        // Match `StudioState::select_theme`: picking a preset theme resets ad-hoc material/blur/opacity
+        // overrides while strictly preserving Dock architecture, bar layout, edge, and contrast boost!
         self.prefs.material_override = None;
         self.prefs.blur_sigma_override = None;
         self.prefs.surface_opacity_override = None;
@@ -120,7 +124,12 @@ fn reload_fresh_state_for_command(ctx: &mut StudioPersistCtx, cmd: &StudioComman
 pub fn apply_studio_command(ctx: &mut StudioPersistCtx, cmd: &StudioCommand) -> bool {
     reload_fresh_state_for_command(ctx, cmd);
     match cmd {
-        StudioCommand::SelectTheme(id) => ctx.save_theme_id(id),
+        StudioCommand::SelectTheme(id) => {
+            ctx.save_theme_id(id);
+            if ctx.prefs.auto_sync_theme_wallpaper {
+                wallpaper_apply::handle_studio_apply_theme_wallpaper(ctx, id);
+            }
+        }
         StudioCommand::ToggleDarkLight(mode) => {
             let tid = if *mode == aurora_core::ColorMode::Light {
                 "aurora-glass-light"
@@ -168,16 +177,48 @@ pub fn apply_studio_command(ctx: &mut StudioPersistCtx, cmd: &StudioCommand) -> 
                 ctx.save_prefs();
             }
         }
+        StudioCommand::ApplyThemeWallpaper(id) => {
+            wallpaper_apply::handle_studio_apply_theme_wallpaper(ctx, id);
+        }
+        StudioCommand::RestoreOriginalWallpaper => {
+            wallpaper_apply::handle_studio_restore_original_wallpaper(ctx);
+        }
         StudioCommand::SetMaterial(mat) => {
             ctx.prefs.material_override = Some(mat.as_str().to_string());
+            ctx.prefs.blur_sigma_override = None;
+            ctx.prefs.surface_opacity_override = None;
+            let tid = resolve_effective_theme_id(&ctx.prefs, &ctx.user_prefs.active_theme_id);
+            if let Some(map) = ctx.prefs.theme_customizations.as_mut() {
+                if let Some(entry) = map.get_mut(&tid) {
+                    entry.surface_opacity = None;
+                }
+            }
             ctx.save_prefs();
         }
         StudioCommand::SetBlurSigma(sigma) => {
-            ctx.prefs.blur_sigma_override = Some(sigma.clamp(0.0, 32.0));
+            let clamped = if sigma.is_finite() {
+                sigma.clamp(0.0, 32.0)
+            } else {
+                0.0
+            };
+            ctx.prefs.blur_sigma_override = Some(clamped);
             ctx.save_prefs();
         }
         StudioCommand::SetSurfaceOpacity(op) => {
-            ctx.prefs.surface_opacity_override = Some(op.clamp(0.25, 1.0));
+            let clamped = if op.is_finite() {
+                op.clamp(0.35, 1.0)
+            } else {
+                0.85
+            };
+            ctx.prefs.surface_opacity_override = Some(clamped);
+            ctx.save_prefs();
+        }
+        StudioCommand::SetContrastBoost(boost) => {
+            ctx.prefs.theme_contrast_boost = if boost.is_finite() {
+                boost.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             ctx.save_prefs();
         }
         StudioCommand::SetIconLook(look) => {
@@ -357,9 +398,7 @@ pub fn apply_studio_command(ctx: &mut StudioPersistCtx, cmd: &StudioCommand) -> 
             ctx.user_prefs.active_profile_id = profile_id.clone();
             ctx.aurora_db.save_user_preferences(&ctx.user_prefs);
         }
-        StudioCommand::ResetSectionDefaults(sec) => {
-            reset_section_defaults(ctx, *sec);
-        }
+        StudioCommand::ResetSectionDefaults(sec) => reset_section_defaults(ctx, *sec),
         StudioCommand::RestoreWindowsTaskbar => {
             restore_taskbar_standalone();
             return false;
@@ -410,83 +449,191 @@ pub fn apply_studio_command(ctx: &mut StudioPersistCtx, cmd: &StudioCommand) -> 
     true
 }
 
-fn reset_section_defaults(ctx: &mut StudioPersistCtx, sec: StudioSection) {
-    let def = ShellRuntimePreferences::default();
-    match sec {
-        StudioSection::ThemesAndOptics => {
-            let tid = resolve_effective_theme_id(&ctx.prefs, &ctx.user_prefs.active_theme_id);
-            ctx.prefs.material_override = None;
-            ctx.prefs.blur_sigma_override = None;
-            ctx.prefs.surface_opacity_override = None;
-            ctx.prefs.icon_look = def.icon_look;
-            if let Some(map) = ctx.prefs.theme_customizations.as_mut() {
-                map.remove(&tid);
-            }
-            ctx.save_prefs();
-        }
-        StudioSection::DockAndShell => {
-            ctx.prefs.shell_architecture = def.shell_architecture;
-            ctx.prefs.dock_bar_layout = def.dock_bar_layout;
-            ctx.prefs.dock_hub_style = def.dock_hub_style;
-            ctx.prefs.dock_indicator_style = def.dock_indicator_style;
-            ctx.prefs.dock_hover_style = def.dock_hover_style;
-            ctx.prefs.dock_edge = def.dock_edge;
-            ctx.prefs.dock_density = def.dock_density;
-            ctx.prefs.dock_visibility_mode = def.dock_visibility_mode;
-            ctx.prefs.dock_auto_hide = def.dock_auto_hide;
-            ctx.prefs.dock_scale_percent = def.dock_scale_percent;
-            ctx.prefs.dock_magnification_percent = def.dock_magnification_percent;
-            ctx.prefs.reserve_dock_work_area = def.reserve_dock_work_area;
-            ctx.prefs.per_monitor_window_filter = def.per_monitor_window_filter;
-            ctx.prefs.dock_empty_dblclick_action = def.dock_empty_dblclick_action;
-            ctx.prefs.dock_empty_midclick_action = def.dock_empty_midclick_action;
-            ctx.prefs.dock_empty_wheel_action = def.dock_empty_wheel_action;
-            ctx.prefs.app_midclick_action = def.app_midclick_action;
-            ctx.prefs.dock_scrub_gestures_enabled = def.dock_scrub_gestures_enabled;
-            ctx.save_prefs();
-        }
-        StudioSection::DynamicIsland => {
-            ctx.prefs.island_style = def.island_style;
-            ctx.prefs.island_idle_mode = def.island_idle_mode;
-            ctx.prefs.crown_visibility_mode = def.crown_visibility_mode;
-            ctx.prefs.island_hover_open = def.island_hover_open;
-            ctx.prefs.crown_pinned = def.crown_pinned;
-            ctx.prefs.island_bt_popin = def.island_bt_popin;
-            ctx.prefs.island_privacy_guard = def.island_privacy_guard;
-            ctx.prefs.hardware_osd_enabled = def.hardware_osd_enabled;
-            ctx.save_prefs();
-        }
-        _ => {
-            ctx.prefs = def;
-            ctx.save_prefs();
-        }
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
 
-fn apply_pref_toggle(prefs: &mut ShellRuntimePreferences, key: &str, enabled: bool) {
-    match key {
-        "reserve_work_area" => prefs.reserve_dock_work_area = Some(enabled),
-        "per_monitor_filter" => prefs.per_monitor_window_filter = enabled,
-        "hide_native_taskbar" => prefs.hide_native_taskbar_while_active = enabled,
-        "teams_presence" => prefs.dock_presence_badges_enabled = enabled,
-        "per_app_audio" => prefs.dock_per_app_audio_enabled = enabled,
-        "show_clock_seconds" => prefs.show_clock_seconds = enabled,
-        "crown_pinned" => prefs.crown_pinned = enabled,
-        "island_hover_open" => prefs.island_hover_open = enabled,
-        "island_bt_popin" => prefs.island_bt_popin = enabled,
-        "island_privacy_guard" => prefs.island_privacy_guard = enabled,
-        "hardware_osd" => prefs.hardware_osd_enabled = enabled,
-        "win_key_omni" => prefs.win_key_opens_omni_search = enabled,
-        "clipboard_auto_paste" => prefs.clipboard_auto_paste_enabled = enabled,
-        "notification_bridge" => prefs.system_notification_bridge_enabled = enabled,
-        "snap_zones" => prefs.snap_zones_enabled = enabled,
-        "alt_drag" => prefs.alt_drag_enabled = enabled,
-        "eco_low_battery" => prefs.eco_mode_auto_on_low_battery = enabled,
-        "auto_check_updates" => prefs.auto_check_updates_enabled = enabled,
-        "auto_day_night" => prefs.auto_day_night_theme = enabled,
-        "widgets_enabled" => prefs.widgets_enabled = enabled,
-        "widgets_snap_grid" => prefs.widgets_snap_grid = enabled,
-        "dock_scrub_gestures" => prefs.dock_scrub_gestures_enabled = enabled,
-        _ => {}
+    use crate::shell::theme_sync::{resolve_effective_material, resolve_live_theme_snapshot};
+    use aurora_core::Color;
+    use aurora_design::{MaterialKind, MaterialSpec};
+
+    static TEST_NONCE: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_studio_ctx(label: &str) -> (StudioPersistCtx, PathBuf) {
+        let nonce = TEST_NONCE.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "aurora_studio_apply_{label}_{}_{}",
+            std::process::id(),
+            nonce
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp studio test dir");
+        let data_dir = dir.join("data");
+        std::fs::create_dir_all(&data_dir).expect("create temp studio data dir");
+        let prefs_store = ShellPreferencesStore::new(Some(data_dir.join("shell_settings.json")));
+        let aurora_db = AuroraDb::open(Some(data_dir.join("aurora.db")));
+        let widgets_store = WidgetsLayoutStore::new(Some(data_dir.clone()));
+        let aux_store = AuxiliaryStateStore::new(Some(data_dir));
+        let logger = PrivacySafeLogger::new(Some(dir.join("logs")));
+        let prefs = ShellRuntimePreferences::default();
+        prefs_store.save(&prefs);
+        let user_prefs = aurora_db.load_user_preferences();
+        let wdoc = widgets_store.load();
+        (
+            StudioPersistCtx {
+                prefs,
+                user_prefs,
+                wdoc,
+                prefs_store,
+                aurora_db,
+                widgets_store,
+                aux_store,
+                logger,
+            },
+            dir,
+        )
+    }
+
+    #[test]
+    fn set_material_clears_stale_blur_and_opacity_overrides_across_transitions() {
+        let (mut ctx, dir) = temp_studio_ctx("mat_reset");
+        let pal = WindowsSystemPalette::default();
+
+        // Start with manual blur and opacity overrides on FrostedMica
+        assert!(apply_studio_command(
+            &mut ctx,
+            &StudioCommand::SetMaterial(MaterialKind::FrostedMica),
+        ));
+        assert!(apply_studio_command(
+            &mut ctx,
+            &StudioCommand::SetBlurSigma(29.0),
+        ));
+        assert!(apply_studio_command(
+            &mut ctx,
+            &StudioCommand::SetSurfaceOpacity(0.60),
+        ));
+        assert_eq!(ctx.prefs.material_override.as_deref(), Some("frosted-mica"));
+        assert_eq!(ctx.prefs.blur_sigma_override, Some(29.0));
+        assert_eq!(ctx.prefs.surface_opacity_override, Some(0.60));
+
+        // Switching to OledInk MUST clear stale manual blur & opacity overrides
+        assert!(apply_studio_command(
+            &mut ctx,
+            &StudioCommand::SetMaterial(MaterialKind::OledInk),
+        ));
+        assert_eq!(ctx.prefs.material_override.as_deref(), Some("oled-ink"));
+        assert_eq!(ctx.prefs.blur_sigma_override, None);
+        assert_eq!(ctx.prefs.surface_opacity_override, None);
+
+        let tid = resolve_effective_theme_id(&ctx.prefs, &ctx.user_prefs.active_theme_id);
+        let snap_oled = resolve_live_theme_snapshot(&tid, &ctx.prefs, &pal);
+        let mat_oled =
+            resolve_effective_material(MaterialKind::ClearCrystal, &snap_oled, &ctx.prefs, true);
+        let sig_oled = MaterialSpec::resolve(
+            MaterialKind::OledInk,
+            snap_oled.color_mode,
+            snap_oled.surface1,
+            snap_oled.border_strong,
+            false,
+            true,
+        );
+        assert_eq!(mat_oled.kind, MaterialKind::OledInk);
+        assert!((mat_oled.blur_sigma - sig_oled.blur_sigma).abs() < 0.01);
+        assert!((mat_oled.tint_opacity - sig_oled.tint_opacity).abs() < 0.01);
+
+        // Switching to LiquidGlass clears overrides and resolves LiquidGlass's signature values
+        assert!(apply_studio_command(
+            &mut ctx,
+            &StudioCommand::SetMaterial(MaterialKind::LiquidGlass),
+        ));
+        assert_eq!(ctx.prefs.material_override.as_deref(), Some("liquid-glass"));
+        assert_eq!(ctx.prefs.blur_sigma_override, None);
+        assert_eq!(ctx.prefs.surface_opacity_override, None);
+
+        let snap_lg = resolve_live_theme_snapshot(&tid, &ctx.prefs, &pal);
+        let mat_lg =
+            resolve_effective_material(MaterialKind::ClearCrystal, &snap_lg, &ctx.prefs, true);
+        let sig_lg = MaterialSpec::resolve(
+            MaterialKind::LiquidGlass,
+            snap_lg.color_mode,
+            snap_lg.surface1,
+            snap_lg.border_strong,
+            false,
+            true,
+        );
+        assert_eq!(mat_lg.kind, MaterialKind::LiquidGlass);
+        assert!((mat_lg.blur_sigma - sig_lg.blur_sigma).abs() < 0.01);
+        assert!((mat_lg.tint_opacity - sig_lg.tint_opacity).abs() < 0.01);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn set_surface_opacity_clamps_to_035_through_100_cleanly() {
+        let (mut ctx, dir) = temp_studio_ctx("opacity_clamp");
+
+        assert!(apply_studio_command(
+            &mut ctx,
+            &StudioCommand::SetSurfaceOpacity(0.10),
+        ));
+        assert_eq!(ctx.prefs.surface_opacity_override, Some(0.35));
+
+        assert!(apply_studio_command(
+            &mut ctx,
+            &StudioCommand::SetSurfaceOpacity(0.50),
+        ));
+        assert_eq!(ctx.prefs.surface_opacity_override, Some(0.50));
+
+        assert!(apply_studio_command(
+            &mut ctx,
+            &StudioCommand::SetSurfaceOpacity(1.40),
+        ));
+        assert_eq!(ctx.prefs.surface_opacity_override, Some(1.0));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn custom_surface1_persists_under_canonical_theme_id_and_reaches_material_tint() {
+        let (mut ctx, dir) = temp_studio_ctx("surface1_canon");
+        let pal = WindowsSystemPalette::default();
+
+        // Select a legacy/alias or canonical theme and set custom Surface1 (#D3BA92)
+        assert!(apply_studio_command(
+            &mut ctx,
+            &StudioCommand::SelectTheme("bosphorus-dusk".into()),
+        ));
+        assert!(apply_studio_command(
+            &mut ctx,
+            &StudioCommand::UpdateCustomColor {
+                slot: ColorSlot::Surface1,
+                hex: "#D3BA92".into(),
+            },
+        ));
+        assert!(apply_studio_command(
+            &mut ctx,
+            &StudioCommand::SetSurfaceOpacity(0.59),
+        ));
+
+        let reloaded = ctx.prefs_store.load();
+        assert_eq!(reloaded.active_theme_id.as_deref(), Some("bosphorus-dusk"));
+        let custom = reloaded
+            .theme_customization("bosphorus-dusk")
+            .expect("custom entry under canonical theme ID");
+        assert_eq!(custom.surface1.as_deref(), Some("#D3BA92"));
+
+        let snap = resolve_live_theme_snapshot("bosphorus-dusk", &reloaded, &pal);
+        let expected = Color::from_hex("#D3BA92");
+        assert!((snap.surface1.r - expected.r).abs() < 0.01);
+        assert!((snap.surface1.g - expected.g).abs() < 0.01);
+        assert!((snap.surface1.b - expected.b).abs() < 0.01);
+        assert!((snap.material.tint_color.r - expected.r).abs() < 0.01);
+        assert!((snap.material.tint_color.g - expected.g).abs() < 0.01);
+        assert!((snap.material.tint_color.b - expected.b).abs() < 0.01);
+        assert!((snap.material.tint_opacity - 0.59).abs() < 0.01);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -2,8 +2,7 @@
 //! file `mtime` fallback watcher (`shell_settings.json` / `widgets_layout.json`), and
 //! instant `< 16 ms` reload diffing between `aurora.exe --studio` and the running shell.
 
-use std::path::Path;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use aurora_core::ShellRuntimePreferences;
 use aurora_design::{
@@ -52,7 +51,11 @@ impl ReloadDiff {
             || prev_prefs.material_override != next_prefs.material_override
             || prev_prefs.blur_sigma_override != next_prefs.blur_sigma_override
             || prev_prefs.surface_opacity_override != next_prefs.surface_opacity_override
-            || prev_prefs.corner_radius_preset != next_prefs.corner_radius_preset;
+            || prev_prefs.corner_radius_preset != next_prefs.corner_radius_preset
+            || (prev_prefs.effective_theme_contrast_boost()
+                - next_prefs.effective_theme_contrast_boost())
+            .abs()
+                > 0.005;
         let icon_look_changed = prev_icon_look != next_icon_look;
         let appbar_or_dock_changed = prev_prefs.effective_dock_edge()
             != next_prefs.effective_dock_edge()
@@ -75,6 +78,7 @@ impl ReloadDiff {
             || prev_prefs.widgets_locked != next_prefs.widgets_locked
             || prev_prefs.widgets_snap_grid != next_prefs.widgets_snap_grid
             || prev_prefs.widgets_monitor_id != next_prefs.widgets_monitor_id
+            || prev_prefs.sync_theme_to_widgets != next_prefs.sync_theme_to_widgets
             || prev_prefs.enabled_dock_widget_ids != next_prefs.enabled_dock_widget_ids;
         let hotkeys_changed = prev_prefs.omni_hotkey_preset != next_prefs.omni_hotkey_preset
             || prev_prefs.hardware_osd_enabled != next_prefs.hardware_osd_enabled
@@ -116,8 +120,14 @@ pub fn build_user_overrides(
         .map(MaterialKind::from_str_lossy);
     let blur_sigma = prefs.effective_blur_sigma_override();
     let opacity = prefs.effective_surface_opacity_override();
+    let contrast_boost = prefs.effective_theme_contrast_boost();
 
-    if custom.is_none() && material.is_none() && blur_sigma.is_none() && opacity.is_none() {
+    if custom.is_none()
+        && material.is_none()
+        && blur_sigma.is_none()
+        && opacity.is_none()
+        && contrast_boost <= 0.005
+    {
         return None;
     }
 
@@ -131,6 +141,7 @@ pub fn build_user_overrides(
         material,
         blur_sigma,
         radius_profile: None,
+        contrast_boost,
     })
 }
 
@@ -182,44 +193,7 @@ pub fn resolve_effective_material(
     spec
 }
 
-/// Tracks `shell_settings.json` and `widgets_layout.json` modification timestamps as a
-/// zero-overhead safety fallback behind Win32 `"AuroraV9SettingsReload"` live broadcasts.
-#[derive(Debug, Clone, Default)]
-pub struct ConfigMtimeTracker {
-    prefs_mtime: Option<SystemTime>,
-    widgets_mtime: Option<SystemTime>,
-}
-
-impl ConfigMtimeTracker {
-    pub fn snapshot(prefs_path: &Path, widgets_path: &Path) -> Self {
-        Self {
-            prefs_mtime: file_mtime(prefs_path),
-            widgets_mtime: file_mtime(widgets_path),
-        }
-    }
-
-    /// Returns `true` and advances stored timestamps if either file changed on disk.
-    pub fn check_changed(&mut self, prefs_path: &Path, widgets_path: &Path) -> bool {
-        let next_p = file_mtime(prefs_path);
-        let next_w = file_mtime(widgets_path);
-        let changed = next_p != self.prefs_mtime || next_w != self.widgets_mtime;
-        if changed {
-            self.prefs_mtime = next_p;
-            self.widgets_mtime = next_w;
-        }
-        changed
-    }
-
-    /// Synchronizes stored timestamps after in-process saves so we never self-reload redundantly.
-    pub fn mark_synced(&mut self, prefs_path: &Path, widgets_path: &Path) {
-        self.prefs_mtime = file_mtime(prefs_path);
-        self.widgets_mtime = file_mtime(widgets_path);
-    }
-}
-
-fn file_mtime(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).ok()?.modified().ok()
-}
+pub use super::topology::ConfigMtimeTracker;
 
 /// Applies a live `--studio` reload immediately (`< 16 ms` zero-lag theme, optical glass,
 /// icon re-bake, AppBar/Dock sync, widgets, and hotkey flags).
@@ -241,6 +215,7 @@ pub fn apply_live_settings_reload(
         ctx.stores.aurora_db,
         ctx.stores.widgets,
     );
+    ctx.state.telemetry.wallpaper_name = aurora_win32::query_wallpaper_name();
     *ctx.workers.weather_loc.write() = (
         ctx.state.shell.prefs.weather_city.clone(),
         ctx.state.shell.prefs.weather_lat,
@@ -248,6 +223,10 @@ pub fn apply_live_settings_reload(
     );
     set_alt_drag_enabled(ctx.state.shell.prefs.alt_drag_enabled);
     set_snap_zones_enabled(ctx.state.shell.prefs.snap_zones_enabled);
+    ctx.state
+        .widgets
+        .canvas
+        .set_sync_theme_to_widgets(ctx.state.shell.prefs.sync_theme_to_widgets);
     ctx.surfaces.sync_theme(ctx.state, true);
     if diff.icon_look_changed {
         ctx.surfaces.rebake_all_icons(ctx.state);
@@ -417,9 +396,10 @@ pub fn poll_omni_file_search_if_changed(
 /// Desktop Widget inline text field is open — guarantees `Esc` ALWAYS dismisses OmniSearch even
 /// if Windows foreground-lock denied keyboard focus to `omni_win` (`0` syscalls when idle).
 pub fn poll_global_escape_dismiss(ctx: &mut LoopContext<'_>, esc_was_down: &mut bool) -> bool {
-    let any_dismissible = ctx.surfaces.omni.open
-        || ctx.surfaces.flyout.is_open()
-        || ctx.state.widgets.canvas.has_text_focus();
+    let omni_active =
+        ctx.surfaces.omni.open || ctx.surfaces.omni_win.as_ref().is_some_and(|w| w.visible);
+    let any_dismissible =
+        omni_active || ctx.surfaces.flyout.is_open() || ctx.state.widgets.canvas.has_text_focus();
     if !any_dismissible {
         *esc_was_down = false;
         return false;
@@ -431,8 +411,12 @@ pub fn poll_global_escape_dismiss(ctx: &mut LoopContext<'_>, esc_was_down: &mut 
     if !pressed {
         return false;
     }
-    if ctx.surfaces.omni.open {
-        ctx.surfaces.close_omni(ctx.state);
+    if omni_active {
+        if ctx.surfaces.omni.open && ctx.surfaces.omni.clear_pending_confirm() {
+            ctx.state.bump_flyout();
+        } else {
+            ctx.surfaces.close_omni(ctx.state);
+        }
         return false;
     }
     if ctx.surfaces.flyout.is_open() {
@@ -462,7 +446,8 @@ pub fn compute_idle_wait_ms(
     deadlines: &[Option<Instant>],
 ) -> u32 {
     let now = Instant::now();
-    let mut wait_ms: u32 = if ctx.state.shell.prefs.show_clock_seconds {
+    let media_ticking = ctx.state.media_audio.is_media_playing_with_duration();
+    let mut wait_ms: u32 = if ctx.state.shell.prefs.show_clock_seconds || media_ticking {
         1000
     } else {
         2500
@@ -535,6 +520,21 @@ mod tests {
         let snap2 = resolve_live_theme_snapshot("aurora-glass-dark", &op_only, &pal);
         assert!((snap2.surface_opacity - 0.55).abs() < 0.01);
         assert!((snap2.material.tint_color.a - 0.55).abs() < 0.01);
+
+        // Contrast boost flows cleanly through UserOverrides into live ThemeSnapshot!
+        let base_snap = resolve_live_theme_snapshot(
+            "aurora-glass-dark",
+            &ShellRuntimePreferences::default(),
+            &pal,
+        );
+        let mut boosted_prefs = ShellRuntimePreferences {
+            theme_contrast_boost: 0.75,
+            ..Default::default()
+        };
+        boosted_prefs.normalize();
+        let boosted_snap = resolve_live_theme_snapshot("aurora-glass-dark", &boosted_prefs, &pal);
+        assert_ne!(boosted_snap.border_strong, base_snap.border_strong);
+        assert!(boosted_snap.surface_opacity >= base_snap.surface_opacity);
     }
 
     #[test]

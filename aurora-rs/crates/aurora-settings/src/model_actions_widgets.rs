@@ -73,10 +73,18 @@ impl StudioState {
     }
 
     /// Selects one of the 6 canonical Desktop Widget skins and emits
-    /// [`StudioCommand::SetDesktopWidgetSkin`].
+    /// [`StudioCommand::SetDesktopWidgetSkin`]. When `sync_theme_to_widgets` was active, turns it
+    /// off cleanly so the user's explicit independent surface choice is honored immediately.
     pub fn set_desktop_widget_skin(&mut self, skin: &str) {
         let canonical = canonical_desktop_widget_skin(skin).to_string();
         self.desktop_widget_skin = canonical.clone();
+        if self.prefs.sync_theme_to_widgets {
+            self.prefs.sync_theme_to_widgets = false;
+            self.pending_commands.push(StudioCommand::TogglePreference {
+                key: "sync_theme_to_widgets".into(),
+                enabled: false,
+            });
+        }
         if let Some(spec) = DESKTOP_WIDGET_SKINS.iter().find(|s| s.id == canonical) {
             self.status_banner = Some(format!(
                 "Masaüstü widget teması uygulandı: {}",

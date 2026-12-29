@@ -1,4 +1,4 @@
-use aurora_core::{compute_dock_reserved_work_area_for_arch, PhysicalRect};
+use aurora_core::PhysicalRect;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -256,6 +256,7 @@ pub struct NativeAppBarManager {
     last_signature: Option<String>,
     last_desired_work_areas: HashMap<String, PhysicalRect>,
     last_dock_edge: String,
+    refit_applied_cache: HashMap<isize, (PhysicalRect, u8)>,
     reconciler: WorkAreaReconciler,
     native_suppressed: bool,
     original_state: i32,
@@ -276,6 +277,7 @@ impl NativeAppBarManager {
             last_signature: None,
             last_desired_work_areas: HashMap::new(),
             last_dock_edge: "Bottom".into(),
+            refit_applied_cache: HashMap::new(),
             reconciler: WorkAreaReconciler::default(),
             native_suppressed: false,
             original_state: 0,
@@ -300,6 +302,7 @@ impl NativeAppBarManager {
 
     pub fn reset_reconciler(&mut self) {
         self.reconciler.reset();
+        self.refit_applied_cache.clear();
     }
 
     /// Re-checks Explorer's taskbar AppBar state (`ABM_GETSTATE`) and re-applies `ABS_AUTOHIDE`
@@ -366,6 +369,7 @@ impl NativeAppBarManager {
         self.native_suppressed = true;
         self.last_signature = None;
         self.spi_fallback_devices.clear();
+        self.refit_applied_cache.clear();
         self.reconciler.reset();
         persist_recovery_state_to(
             &appbar_recovery_path(),
@@ -403,6 +407,7 @@ impl NativeAppBarManager {
         self.last_signature = None;
         self.last_desired_work_areas.clear();
         self.spi_fallback_devices.clear();
+        self.refit_applied_cache.clear();
         self.reconciler.reset();
         self.release_all_slots();
 
@@ -457,6 +462,7 @@ impl NativeAppBarManager {
         reserve: bool,
         dock_density: &str,
         shell_architecture: &str,
+        dock_bar_layout: &str,
     ) -> bool {
         if !self.native_suppressed {
             return false;
@@ -507,6 +513,7 @@ impl NativeAppBarManager {
 
         self.last_signature = None;
         self.spi_fallback_devices.clear();
+        self.refit_applied_cache.clear();
         self.reconciler.reset();
         self.apply_dock_reservation(
             dock_edge,
@@ -514,12 +521,14 @@ impl NativeAppBarManager {
             reserve,
             dock_density,
             shell_architecture,
+            dock_bar_layout,
             true,
         )
     }
 
     /// Applies or releases per-monitor native Win32 AppBar WorkArea slots strictly on UI thread.
     /// Returns `true` when an actual work-area state transition occurred.
+    #[allow(clippy::too_many_arguments)]
     pub fn apply_dock_reservation(
         &mut self,
         dock_edge: &str,
@@ -527,6 +536,7 @@ impl NativeAppBarManager {
         reserve: bool,
         dock_density: &str,
         shell_architecture: &str,
+        dock_bar_layout: &str,
         force_reapply: bool,
     ) -> bool {
         self.apply_dock_reservation_detailed(
@@ -535,6 +545,7 @@ impl NativeAppBarManager {
             reserve,
             dock_density,
             shell_architecture,
+            dock_bar_layout,
             force_reapply,
             false,
         )
@@ -551,6 +562,7 @@ impl NativeAppBarManager {
         reserve: bool,
         dock_density: &str,
         shell_architecture: &str,
+        dock_bar_layout: &str,
         force_reapply: bool,
         reapply_autohide: bool,
     ) -> AppBarSyncOutcome {
@@ -585,11 +597,12 @@ impl NativeAppBarManager {
             .collect::<Vec<_>>()
             .join(";");
         let sig = format!(
-            "{reserve}|{dock_edge}|{dock_scale_percent}|{dock_density}|{shell_architecture}|{mon_sig}"
+            "{reserve}|{dock_edge}|{dock_scale_percent}|{dock_density}|{shell_architecture}|{dock_bar_layout}|{mon_sig}"
         );
 
         if force_reapply || self.last_signature.as_deref() != Some(sig.as_str()) {
             self.spi_fallback_devices.clear();
+            self.refit_applied_cache.clear();
         }
         let sig_changed = self.last_signature.as_deref() != Some(sig.as_str());
 
@@ -619,6 +632,7 @@ impl NativeAppBarManager {
                     true,
                     dock_density,
                     shell_architecture,
+                    dock_bar_layout,
                 );
                 let wa_ok = try_get_monitor_work_area(m.hmonitor).is_some_and(|live| {
                     let live_pr = PhysicalRect::new(
@@ -787,6 +801,7 @@ impl NativeAppBarManager {
                 dock_scale_percent,
                 dock_density,
                 shell_architecture,
+                dock_bar_layout,
             );
             let desired_wa = compute_effective_dock_work_area(
                 m.descriptor.bounds,
@@ -796,6 +811,7 @@ impl NativeAppBarManager {
                 true,
                 dock_density,
                 shell_architecture,
+                dock_bar_layout,
             );
             self.last_desired_work_areas
                 .insert(m.descriptor.device_id.clone(), desired_wa);
@@ -887,6 +903,9 @@ impl NativeAppBarManager {
             }
         }
 
+        if work_area_changed {
+            self.refit_applied_cache.clear();
+        }
         self.reconciler.record_outcome(all_converged, now_ms);
         if self.reconciler.is_paused() {
             notes.push(format!(
@@ -1075,22 +1094,25 @@ impl NativeAppBarManager {
 
     /// One-shot post-transition check using DWMWA_EXTENDED_FRAME_BOUNDS so Electron/WhatsApp/Antigravity
     /// windows snap cleanly ONCE above the Fixed Bar without ever oscillating or shrinking fullscreen apps!
-    /// Only refits on monitors whose live OS `rcWork` matches Aurora's settled desired work area.
-    pub fn refit_mismatched_maximized_windows_once(&self, skip_monitors: &HashSet<String>) {
+    /// Only refits on monitors whose live OS `rcWork` matches Aurora's settled desired work area,
+    /// and attempts each stubborn HWND at most twice per settled `work_area`.
+    pub fn refit_mismatched_maximized_windows_once(&mut self, skip_monitors: &HashSet<String>) {
         if !self.native_suppressed || self.last_desired_work_areas.is_empty() {
             return;
         }
-        let ctx = RefitCtx {
+        let mut ctx = RefitCtx {
             own_pid: std::process::id(),
             skip_monitors,
             desired_work_areas: &self.last_desired_work_areas,
             dock_edge: &self.last_dock_edge,
+            refit_cache: &mut self.refit_applied_cache,
         };
-        // SAFETY: `ctx` lives on the stack across the synchronous `EnumWindows` callback.
+        // SAFETY: `ctx` lives on the stack across the synchronous single-threaded `EnumWindows`
+        // callback on the UI thread; no other alias exists during enumeration.
         unsafe {
             let _ = EnumWindows(
                 Some(refit_enum_proc),
-                LPARAM(&ctx as *const RefitCtx<'_> as isize),
+                LPARAM(&mut ctx as *mut RefitCtx<'_> as isize),
             );
         }
     }
@@ -1111,6 +1133,32 @@ struct RefitCtx<'a> {
     skip_monitors: &'a HashSet<String>,
     desired_work_areas: &'a HashMap<String, PhysicalRect>,
     dock_edge: &'a str,
+    refit_cache: &'a mut HashMap<isize, (PhysicalRect, u8)>,
+}
+
+/// Records a maximized-window refit attempt for `hwnd_raw` under `work_area`, allowing at most
+/// 2 attempts per settled `work_area` so stubborn apps that resist `SetWindowPos` are NEVER
+/// hammered repeatedly with `WM_SETTINGCHANGE` + `SWP_FRAMECHANGED`.
+pub fn record_refit_attempt_for_hwnd(
+    cache: &mut HashMap<isize, (PhysicalRect, u8)>,
+    hwnd_raw: isize,
+    work_area: PhysicalRect,
+) -> bool {
+    const MAX_REFIT_ATTEMPTS_PER_WA: u8 = 2;
+    const MAX_CACHE_ENTRIES: usize = 256;
+    if !cache.contains_key(&hwnd_raw) && cache.len() >= MAX_CACHE_ENTRIES {
+        cache.clear();
+    }
+    let entry = cache.entry(hwnd_raw).or_insert((work_area, 0));
+    if entry.0 != work_area {
+        *entry = (work_area, 1);
+        return true;
+    }
+    if entry.1 >= MAX_REFIT_ATTEMPTS_PER_WA {
+        return false;
+    }
+    entry.1 = entry.1.saturating_add(1);
+    true
 }
 
 /// Returns `true` when a monitor's reservation is healthy: the live OS `rcWork` matches
@@ -1137,9 +1185,10 @@ pub fn should_apply_refit_for_live_work_area(
         && (live_wa.bottom() - desired.bottom()).abs() <= 4
 }
 
-/// Physical-pixel breathing clearance added above/beside the Dock pill so maximized apps
-/// (WhatsApp, browsers, editors) NEVER have even 1 pixel overlapped by the Dock or its border.
-pub const DOCK_WORK_AREA_BREATHING_PX: i32 = 6;
+/// Physical-pixel hairline clearance added above/beside a floating Dock pill (`Unified` /
+/// `Split3Zone`) so maximized apps sit cleanly separated without overlap (`FullWidth` uses `0 px`
+/// for 100% pixel-flush contact).
+pub const DOCK_WORK_AREA_BREATHING_PX: i32 = 2;
 
 /// Returns the exact logical DIP painted Dock shell thickness matching
 /// `aurora_design::DockStyleSpec::height_for_density` and
@@ -1190,10 +1239,11 @@ pub fn dock_floating_margin_dip(shell_architecture: &str) -> f64 {
     }
 }
 
-/// Computes the exact physical-pixel WorkArea reserved for the Pure Native Dock, guaranteeing at
-/// least `ceil((actual_painted_dock_height_dip + actual_margin_dip) * dpi) + 6 px` across Compact,
-/// Standard, Cozy/Relaxed densities, `75–135%` scales, all bar layouts (`FullWidth` / `Unified` /
-/// `Split3Zone`), all DPIs, and all 21 architectures so the Dock NEVER protrudes into `rcWork`.
+/// Computes the exact pixel-flush physical WorkArea reserved for the Pure Native Dock using ONE
+/// unified formula matching `aurora_ui::dock_layout::compute_dock_layout` pixel-for-pixel:
+/// - `FullWidth`: `margin = 0.0 DIP`, `breathing = 0 px` -> `ceil(thick_dip * dpi)` (100% flush!)
+/// - Floating (`Unified` / `Split3Zone`): `ceil((thick_dip + margin_dip) * dpi) + 2 px` hairline.
+#[allow(clippy::too_many_arguments)]
 pub fn compute_effective_dock_work_area(
     monitor_bounds: PhysicalRect,
     scale_factor: f64,
@@ -1202,6 +1252,7 @@ pub fn compute_effective_dock_work_area(
     reserve: bool,
     dock_density: &str,
     shell_architecture: &str,
+    dock_bar_layout: &str,
 ) -> PhysicalRect {
     if !reserve || monitor_bounds.width <= 0 || monitor_bounds.height <= 0 {
         return monitor_bounds;
@@ -1212,33 +1263,21 @@ pub fn compute_effective_dock_work_area(
         dock_density
     };
     let dpi = scale_factor.max(1.0);
-    let painted_h_dip =
+    let thick_dip =
         dock_painted_thickness_dip(shell_architecture, norm_density, dock_scale_percent);
-    let margin_dip = dock_floating_margin_dip(shell_architecture);
-    let painted_total_px = ((painted_h_dip + margin_dip) * dpi).ceil() as i32;
-    let painted_min_inset = painted_total_px.saturating_add(DOCK_WORK_AREA_BREATHING_PX);
-    let margin_px = (margin_dip * dpi).ceil() as i32;
-    let extra_px = margin_px.saturating_add(DOCK_WORK_AREA_BREATHING_PX);
-
-    let base_wa = compute_dock_reserved_work_area_for_arch(
-        monitor_bounds,
-        dpi,
-        dock_edge,
-        dock_scale_percent,
-        true,
-        norm_density,
-        shell_architecture,
+    let is_full_width = matches!(
+        dock_bar_layout.trim().to_ascii_lowercase().as_str(),
+        "fullwidth" | "full-width" | "full" | "flush" | "edge-to-edge"
     );
-    let bottom_wa = compute_dock_reserved_work_area_for_arch(
-        monitor_bounds,
-        dpi,
-        "Bottom",
-        dock_scale_percent,
-        true,
-        norm_density,
-        shell_architecture,
-    );
-    let arch_pill_px = monitor_bounds.bottom().saturating_sub(bottom_wa.bottom());
+    let (margin_dip, breathing_px) = if is_full_width {
+        (0.0, 0)
+    } else {
+        (
+            dock_floating_margin_dip(shell_architecture),
+            DOCK_WORK_AREA_BREATHING_PX,
+        )
+    };
+    let inset_px = ((thick_dip + margin_dip) * dpi).ceil() as i32 + breathing_px;
 
     let mut left = monitor_bounds.x;
     let top = monitor_bounds.y;
@@ -1246,20 +1285,11 @@ pub fn compute_effective_dock_work_area(
     let mut bottom = monitor_bounds.bottom();
 
     if dock_edge.eq_ignore_ascii_case("Left") {
-        let base_inset = base_wa.x.saturating_sub(monitor_bounds.x).max(arch_pill_px);
-        let inset = base_inset.saturating_add(extra_px).max(painted_min_inset);
-        left = (right - 320).min(left.saturating_add(inset));
+        left = (right - 320).min(left.saturating_add(inset_px));
     } else if dock_edge.eq_ignore_ascii_case("Right") {
-        let base_inset = monitor_bounds
-            .right()
-            .saturating_sub(base_wa.right())
-            .max(arch_pill_px);
-        let inset = base_inset.saturating_add(extra_px).max(painted_min_inset);
-        right = (left + 320).max(right.saturating_sub(inset));
+        right = (left + 320).max(right.saturating_sub(inset_px));
     } else {
-        let base_inset = monitor_bounds.bottom().saturating_sub(base_wa.bottom());
-        let inset = base_inset.saturating_add(extra_px).max(painted_min_inset);
-        bottom = (top + 240).max(bottom.saturating_sub(inset));
+        bottom = (top + 240).max(bottom.saturating_sub(inset_px));
     }
 
     PhysicalRect::new(left, top, (right - left).max(1), (bottom - top).max(1))
@@ -1273,6 +1303,7 @@ pub fn compute_effective_appbar_strip_rect(
     dock_scale_percent: i32,
     dock_density: &str,
     shell_architecture: &str,
+    dock_bar_layout: &str,
 ) -> PhysicalRect {
     let wa = compute_effective_dock_work_area(
         monitor_bounds,
@@ -1282,6 +1313,7 @@ pub fn compute_effective_appbar_strip_rect(
         true,
         dock_density,
         shell_architecture,
+        dock_bar_layout,
     );
     if dock_edge.eq_ignore_ascii_case("Left") {
         PhysicalRect::new(
@@ -1338,28 +1370,46 @@ pub fn should_refit_maximized_window(
     !(covers_mon && !has_caption)
 }
 
-/// Class-aware extension of [`should_refit_maximized_window`] ensuring maximized UWP, WinUI 3,
-/// and custom-titlebar Chromium/Electron desktop apps (`ApplicationFrameWindow`,
-/// `WinUIDesktopWin32WindowClass`, `Chrome_WidgetWin_1`) are refit above the Dock even when
-/// custom titlebars omit `WS_CAPTION`.
-pub fn should_refit_maximized_window_with_class(
+fn infer_dock_edge_from_rects(mon_bounds: PhysicalRect, work_area: PhysicalRect) -> &'static str {
+    if work_area.x > mon_bounds.x + 4 {
+        "Left"
+    } else if work_area.right() < mon_bounds.right() - 4 {
+        "Right"
+    } else if work_area.y > mon_bounds.y + 4 && work_area.bottom() >= mon_bounds.bottom() - 4 {
+        "Top"
+    } else {
+        "Bottom"
+    }
+}
+
+/// Dock-edge-aware refit predicate: ONLY returns `true` when a maximized window's **Dock-facing
+/// edge** genuinely violates `work_area` (overlapping the Dock by `> 4 px` OR stuck with an old
+/// taller reservation leaving a `> 20 px` gap). Never refits due to non-dock DWM shadow/DPI drift!
+pub fn should_refit_maximized_window_for_edge(
     vis_rc: PhysicalRect,
     mon_bounds: PhysicalRect,
     work_area: PhysicalRect,
     style: u32,
     is_zoomed: bool,
     class_name: &str,
+    dock_edge: &str,
 ) -> bool {
     if !is_zoomed {
         return false;
     }
-    let aligned = (vis_rc.x - work_area.x).abs() <= 4
-        && (vis_rc.y - work_area.y).abs() <= 4
-        && (vis_rc.right() - work_area.right()).abs() <= 4
-        && (vis_rc.bottom() - work_area.bottom()).abs() <= 4;
-    if aligned {
+    let edge_violated = if dock_edge.eq_ignore_ascii_case("Left") {
+        vis_rc.x < work_area.x - 4 || vis_rc.x - work_area.x > 20
+    } else if dock_edge.eq_ignore_ascii_case("Right") {
+        vis_rc.right() > work_area.right() + 4 || work_area.right() - vis_rc.right() > 20
+    } else if dock_edge.eq_ignore_ascii_case("Top") {
+        vis_rc.y < work_area.y - 4 || vis_rc.y - work_area.y > 20
+    } else {
+        vis_rc.bottom() > work_area.bottom() + 4 || work_area.bottom() - vis_rc.bottom() > 20
+    };
+    if !edge_violated {
         return false;
     }
+
     let is_uwp_or_winui = class_name.eq_ignore_ascii_case("ApplicationFrameWindow")
         || class_name.eq_ignore_ascii_case("WinUIDesktopWin32WindowClass");
     if is_uwp_or_winui {
@@ -1371,14 +1421,40 @@ pub fn should_refit_maximized_window_with_class(
     {
         return true;
     }
-    should_refit_maximized_window(vis_rc, mon_bounds, work_area, style, is_zoomed)
+    let has_caption = (style & WS_CAPTION.0) != 0;
+    let has_thickframe = (style & WS_THICKFRAME.0) != 0;
+    if !has_caption && !has_thickframe {
+        return false;
+    }
+    let covers_mon = vis_rc.x <= mon_bounds.x + 2
+        && vis_rc.y <= mon_bounds.y + 2
+        && vis_rc.right() >= mon_bounds.right() - 2
+        && vis_rc.bottom() >= mon_bounds.bottom() - 2;
+    !(covers_mon && !has_caption)
+}
+
+/// Class-aware extension of [`should_refit_maximized_window`] delegating to
+/// [`should_refit_maximized_window_for_edge`] using the inferred Dock edge.
+pub fn should_refit_maximized_window_with_class(
+    vis_rc: PhysicalRect,
+    mon_bounds: PhysicalRect,
+    work_area: PhysicalRect,
+    style: u32,
+    is_zoomed: bool,
+    class_name: &str,
+) -> bool {
+    let edge = infer_dock_edge_from_rects(mon_bounds, work_area);
+    should_refit_maximized_window_for_edge(
+        vis_rc, mon_bounds, work_area, style, is_zoomed, class_name, edge,
+    )
 }
 
 unsafe extern "system" fn refit_enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    // SAFETY: `lparam` points to stack-owned `RefitCtx` in `refit_mismatched_maximized_windows_once`
-    // for the synchronous duration of `EnumWindows`; all Win32/DWM calls use stack buffers.
+    // SAFETY: `lparam` points to stack-owned mutable `RefitCtx` in
+    // `refit_mismatched_maximized_windows_once` for the synchronous single-threaded duration of
+    // `EnumWindows`; all Win32/DWM calls use stack buffers.
     unsafe {
-        let ctx = &*(lparam.0 as *const RefitCtx<'_>);
+        let ctx = &mut *(lparam.0 as *mut RefitCtx<'_>);
         if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() || !IsZoomed(hwnd).as_bool()
         {
             return BOOL(1);
@@ -1450,8 +1526,18 @@ unsafe extern "system" fn refit_enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let mut cls_buf = [0u16; 64];
         let cls_len = GetClassNameW(hwnd, &mut cls_buf) as usize;
         let cls_name = String::from_utf16_lossy(&cls_buf[..cls_len.min(cls_buf.len())]);
-        if !should_refit_maximized_window_with_class(vis_pr, mon_pr, wa_pr, style, true, &cls_name)
-        {
+        if !should_refit_maximized_window_for_edge(
+            vis_pr,
+            mon_pr,
+            wa_pr,
+            style,
+            true,
+            &cls_name,
+            ctx.dock_edge,
+        ) {
+            return BOOL(1);
+        }
+        if !record_refit_attempt_for_hwnd(ctx.refit_cache, hwnd.0 as isize, wa_pr) {
             return BOOL(1);
         }
 
@@ -2168,9 +2254,9 @@ mod tests {
     }
 
     #[test]
-    fn effective_work_area_includes_pill_height_floating_margin_and_breathing_room() {
+    fn effective_work_area_is_pixel_flush_on_fullwidth_and_hairline_spaced_when_floating() {
         let mon = PhysicalRect::new(0, 0, 2560, 1440);
-        // Tahoe Glass (52 DIP pill + 8 DIP floating margin) at 150% DPI -> 78 + 12 + 6 = 96 px
+        // Tahoe Glass (52 DIP pill + 8 DIP floating margin) at 150% DPI Split3Zone -> 90 + 2 = 92 px
         let wa_tahoe = compute_effective_dock_work_area(
             mon,
             1.5,
@@ -2179,14 +2265,35 @@ mod tests {
             true,
             "Standard",
             "tahoe-glass",
+            "Split3Zone",
         );
-        assert_eq!(mon.bottom() - wa_tahoe.bottom(), 96);
-        let strip_tahoe =
-            compute_effective_appbar_strip_rect(mon, 1.5, "Bottom", 100, "Standard", "tahoe-glass");
-        assert_eq!(strip_tahoe.height, 96);
+        assert_eq!(mon.bottom() - wa_tahoe.bottom(), 92);
+        let strip_tahoe = compute_effective_appbar_strip_rect(
+            mon,
+            1.5,
+            "Bottom",
+            100,
+            "Standard",
+            "tahoe-glass",
+            "Split3Zone",
+        );
+        assert_eq!(strip_tahoe.height, 92);
         assert_eq!(strip_tahoe.y, wa_tahoe.bottom());
 
-        // Fluent Mica (52 DIP flush bar, 0 DIP margin) at 100% DPI -> 52 + 0 + 6 = 58 px
+        // FullWidth layout is 100% pixel-flush (0 DIP margin, 0 px dead breathing gap!)
+        let wa_tahoe_fw = compute_effective_dock_work_area(
+            mon,
+            1.5,
+            "Bottom",
+            100,
+            true,
+            "Standard",
+            "tahoe-glass",
+            "FullWidth",
+        );
+        assert_eq!(mon.bottom() - wa_tahoe_fw.bottom(), 78);
+
+        // Fluent Mica (52 DIP flush bar) at 100% DPI FullWidth -> exact 52 px flush
         let wa_flush = compute_effective_dock_work_area(
             mon,
             1.0,
@@ -2195,10 +2302,11 @@ mod tests {
             true,
             "Standard",
             "fluent-mica",
+            "FullWidth",
         );
-        assert_eq!(mon.bottom() - wa_flush.bottom(), 58);
+        assert_eq!(mon.bottom() - wa_flush.bottom(), 52);
 
-        // Relaxed alias matches Cozy across scales & floating-cards (66 DIP + 10 DIP margin + 6 px)
+        // Relaxed alias matches Cozy across scales & floating-cards (66 DIP + 10 DIP margin + 2 px)
         let wa_relaxed = compute_effective_dock_work_area(
             mon,
             1.0,
@@ -2207,6 +2315,7 @@ mod tests {
             true,
             "Relaxed",
             "floating-cards",
+            "Split3Zone",
         );
         let wa_cozy = compute_effective_dock_work_area(
             mon,
@@ -2216,12 +2325,13 @@ mod tests {
             true,
             "Cozy",
             "floating-cards",
+            "Split3Zone",
         );
         assert_eq!(wa_relaxed, wa_cozy);
-        assert_eq!(mon.bottom() - wa_relaxed.bottom(), 66 + 10 + 6);
+        assert_eq!(mon.bottom() - wa_relaxed.bottom(), 66 + 10 + 2);
 
-        // Left & Right edges also include floating margin + breathing room
-        let wa_left = compute_effective_dock_work_area(
+        // Left & Right edges use the exact same unified formula (no double-addition!)
+        let wa_left_float = compute_effective_dock_work_area(
             mon,
             1.0,
             "Left",
@@ -2229,39 +2339,166 @@ mod tests {
             true,
             "Standard",
             "tahoe-glass",
+            "Unified",
         );
-        assert_eq!(wa_left.x - mon.x, 58 + 8 + 6);
+        assert_eq!(wa_left_float.x - mon.x, 52 + 8 + 2);
+        let wa_left_fw = compute_effective_dock_work_area(
+            mon,
+            1.0,
+            "Left",
+            100,
+            true,
+            "Standard",
+            "tahoe-glass",
+            "FullWidth",
+        );
+        assert_eq!(wa_left_fw.x - mon.x, 52);
 
-        // Bug #2 mathematical guarantee: painted dock top NEVER protrudes into work_area
-        // across peninsula-tab + Compact + 111% + FullWidth, tahoe-glass, origami-prism,
-        // linear-studio, shelf-pedestal, floating-cards across 100%, 125%, 150% DPI!
-        for (arch, density, scale_pct) in [
-            ("peninsula-tab", "Compact", 111),
-            ("peninsula-tab", "Compact", 75),
-            ("tahoe-glass", "Standard", 100),
-            ("tahoe-glass", "Cozy", 135),
-            ("origami-prism", "Standard", 100),
-            ("origami-prism", "Cozy", 125),
-            ("linear-studio", "Compact", 75),
-            ("linear-studio", "Standard", 111),
-            ("shelf-pedestal", "Cozy", 115),
-            ("floating-cards", "Cozy", 120),
+        // Zero protrusion guarantee across bar layouts, densities, scales, and DPIs
+        for (arch, density, scale_pct, bar_layout) in [
+            ("peninsula-tab", "Compact", 111, "FullWidth"),
+            ("peninsula-tab", "Compact", 75, "Unified"),
+            ("tahoe-glass", "Standard", 100, "Split3Zone"),
+            ("tahoe-glass", "Cozy", 135, "FullWidth"),
+            ("origami-prism", "Standard", 100, "Split3Zone"),
+            ("origami-prism", "Cozy", 125, "Unified"),
+            ("linear-studio", "Compact", 75, "FullWidth"),
+            ("linear-studio", "Standard", 111, "Unified"),
+            ("shelf-pedestal", "Cozy", 115, "Split3Zone"),
+            ("floating-cards", "Cozy", 120, "Split3Zone"),
         ] {
             for dpi in [1.0_f64, 1.25, 1.5] {
                 let wa = compute_effective_dock_work_area(
-                    mon, dpi, "Bottom", scale_pct, true, density, arch,
+                    mon, dpi, "Bottom", scale_pct, true, density, arch, bar_layout,
                 );
                 let painted_h_dip = dock_painted_thickness_dip(arch, density, scale_pct);
-                let margin_dip = dock_floating_margin_dip(arch);
+                let margin_dip = if bar_layout == "FullWidth" {
+                    0.0
+                } else {
+                    dock_floating_margin_dip(arch)
+                };
+                let expected_gap = if bar_layout == "FullWidth" {
+                    0
+                } else {
+                    DOCK_WORK_AREA_BREATHING_PX
+                };
                 let painted_top_px =
                     mon.bottom() - ((painted_h_dip + margin_dip) * dpi).ceil() as i32;
-                assert!(
-                    painted_top_px >= wa.bottom() + DOCK_WORK_AREA_BREATHING_PX,
-                    "Dock protruded for arch={arch} density={density} scale={scale_pct}% dpi={dpi}: painted_top_px={painted_top_px} < wa.bottom()={}",
-                    wa.bottom()
+                assert_eq!(
+                    painted_top_px - wa.bottom(),
+                    expected_gap,
+                    "WorkArea mismatch for arch={arch} density={density} scale={scale_pct}% layout={bar_layout} dpi={dpi}"
                 );
             }
         }
+    }
+
+    #[test]
+    fn edge_aware_refit_ignores_non_dock_shadow_drift_and_caps_attempts_per_work_area() {
+        let mon = PhysicalRect::new(0, 0, 2560, 1440);
+        let wa_bottom = PhysicalRect::new(0, 0, 2560, 1380);
+        let style = WS_CAPTION.0 | WS_THICKFRAME.0;
+
+        // 5px DWM shadow / DPI rounding on Left/Right borders while Bottom is aligned -> NEVER refit!
+        let shadow_drift = PhysicalRect::new(-5, 0, 2570, 1380);
+        assert!(!should_refit_maximized_window_for_edge(
+            shadow_drift,
+            mon,
+            wa_bottom,
+            style,
+            true,
+            "Chrome_WidgetWin_1",
+            "Bottom",
+        ));
+        // Small 10px benign bottom clearance (<= 20px) -> NEVER refit!
+        let benign_short = PhysicalRect::new(0, 0, 2560, 1370);
+        assert!(!should_refit_maximized_window_for_edge(
+            benign_short,
+            mon,
+            wa_bottom,
+            style,
+            true,
+            "Chrome_WidgetWin_1",
+            "Bottom",
+        ));
+        // Overlapping Dock by > 4px -> MUST refit!
+        let overlapping = PhysicalRect::new(0, 0, 2560, 1386);
+        assert!(should_refit_maximized_window_for_edge(
+            overlapping,
+            mon,
+            wa_bottom,
+            style,
+            true,
+            "Chrome_WidgetWin_1",
+            "Bottom",
+        ));
+        // Stuck with an old taller reservation (> 20px gap) -> MUST refit!
+        let old_taller = PhysicalRect::new(0, 0, 2560, 1350);
+        assert!(should_refit_maximized_window_for_edge(
+            old_taller,
+            mon,
+            wa_bottom,
+            style,
+            true,
+            "Chrome_WidgetWin_1",
+            "Bottom",
+        ));
+
+        // Left edge dock checks
+        let wa_left = PhysicalRect::new(60, 0, 2500, 1440);
+        assert!(!should_refit_maximized_window_for_edge(
+            PhysicalRect::new(60, 0, 2506, 1446),
+            mon,
+            wa_left,
+            style,
+            true,
+            "Notepad",
+            "Left",
+        ));
+        assert!(should_refit_maximized_window_for_edge(
+            PhysicalRect::new(50, 0, 2510, 1440),
+            mon,
+            wa_left,
+            style,
+            true,
+            "Notepad",
+            "Left",
+        ));
+
+        // Right edge dock checks
+        let wa_right = PhysicalRect::new(0, 0, 2500, 1440);
+        assert!(!should_refit_maximized_window_for_edge(
+            PhysicalRect::new(-6, 0, 2506, 1440),
+            mon,
+            wa_right,
+            style,
+            true,
+            "Notepad",
+            "Right",
+        ));
+        assert!(should_refit_maximized_window_for_edge(
+            PhysicalRect::new(0, 0, 2510, 1440),
+            mon,
+            wa_right,
+            style,
+            true,
+            "Notepad",
+            "Right",
+        ));
+
+        // Refit cache caps stubborn HWNDs at 2 attempts per work_area and resets on work_area change
+        let mut cache = HashMap::new();
+        assert!(record_refit_attempt_for_hwnd(&mut cache, 0x1001, wa_bottom));
+        assert!(record_refit_attempt_for_hwnd(&mut cache, 0x1001, wa_bottom));
+        assert!(!record_refit_attempt_for_hwnd(
+            &mut cache, 0x1001, wa_bottom
+        ));
+        let wa_bottom_new = PhysicalRect::new(0, 0, 2560, 1388);
+        assert!(record_refit_attempt_for_hwnd(
+            &mut cache,
+            0x1001,
+            wa_bottom_new
+        ));
     }
 
     #[test]
@@ -2321,6 +2558,103 @@ mod tests {
             WS_POPUP.0,
             true,
             "UnrealWindow",
+        ));
+    }
+
+    #[test]
+    fn tahoe_glass_compact_111_fullwidth_reserves_exact_49px_and_catches_3px_drift() {
+        let mon = PhysicalRect::new(0, 0, 2560, 1440);
+        let prefs = aurora_core::ShellRuntimePreferences {
+            shell_architecture: "tahoe-glass".into(),
+            dock_density: "Compact".into(),
+            dock_scale_percent: 111,
+            dock_bar_layout: "FullWidth".into(),
+            dock_edge: "Bottom".into(),
+            ..Default::default()
+        };
+        let eff_layout = prefs.effective_dock_bar_layout();
+        assert_eq!(eff_layout, "FullWidth");
+
+        // 100% DPI: 44.0 * 1.11 = 48.84 DIP -> ceil(48.84 * 1.0) = 49 px -> rcWork.bottom == 1391 (NOT 1381!)
+        let wa_100 = compute_effective_dock_work_area(
+            mon,
+            1.0,
+            prefs.effective_dock_edge(),
+            prefs.dock_scale_percent,
+            true,
+            prefs.effective_dock_density(),
+            prefs.effective_shell_architecture(),
+            eff_layout,
+        );
+        assert_eq!(mon.bottom() - wa_100.bottom(), 49);
+        assert_eq!(wa_100.bottom(), 1391);
+        let strip_100 = compute_effective_appbar_strip_rect(
+            mon,
+            1.0,
+            prefs.effective_dock_edge(),
+            prefs.dock_scale_percent,
+            prefs.effective_dock_density(),
+            prefs.effective_shell_architecture(),
+            eff_layout,
+        );
+        assert_eq!(strip_100, PhysicalRect::new(0, 1391, 2560, 49));
+
+        // 125% DPI: ceil(48.84 * 1.25) = ceil(61.05) = 62 px -> rcWork.bottom == 1378
+        let wa_125 = compute_effective_dock_work_area(
+            mon,
+            1.25,
+            "Bottom",
+            111,
+            true,
+            "Compact",
+            "tahoe-glass",
+            eff_layout,
+        );
+        assert_eq!(mon.bottom() - wa_125.bottom(), 62);
+        assert_eq!(wa_125.bottom(), 1378);
+
+        // 150% DPI: ceil(48.84 * 1.5) = ceil(73.26) = 74 px -> rcWork.bottom == 1366
+        let wa_150 = compute_effective_dock_work_area(
+            mon,
+            1.5,
+            "Bottom",
+            111,
+            true,
+            "Compact",
+            "tahoe-glass",
+            eff_layout,
+        );
+        assert_eq!(mon.bottom() - wa_150.bottom(), 74);
+        assert_eq!(wa_150.bottom(), 1366);
+
+        // Contrast with Unified/Centered floating reservation (59 px -> 1381) so regression is impossible
+        let wa_unified = compute_effective_dock_work_area(
+            mon,
+            1.0,
+            "Bottom",
+            111,
+            true,
+            "Compact",
+            "tahoe-glass",
+            "Unified",
+        );
+        assert_eq!(wa_unified.bottom(), 1381);
+
+        // Mismatch detector catches even > 2 px drift on FullWidth (so ABM_SETPOS drift triggers exact fallback)
+        assert!(is_work_area_edge_mismatched(
+            PhysicalRect::new(0, 0, 2560, 1388),
+            wa_100,
+            "Bottom"
+        ));
+        assert!(is_work_area_edge_mismatched(
+            PhysicalRect::new(0, 0, 2560, 1394),
+            wa_100,
+            "Bottom"
+        ));
+        assert!(!is_work_area_edge_mismatched(
+            PhysicalRect::new(0, 0, 2560, 1389),
+            wa_100,
+            "Bottom"
         ));
     }
 }

@@ -952,7 +952,7 @@ pub fn is_pure_left_alt_drag(lalt_down: bool, ralt_down: bool, ctrl_down: bool) 
     lalt_down && !ralt_down && !ctrl_down
 }
 
-/// System desktop, taskbar, Alt+Tab switcher, and language-bar classes that Alt+Drag must NEVER intercept.
+/// System desktop, taskbar, popup-menu, Alt+Tab switcher, and language-bar classes that Alt+Drag must NEVER intercept.
 pub fn is_forbidden_alt_drag_class(cls: &str) -> bool {
     matches!(
         cls,
@@ -967,6 +967,8 @@ pub fn is_forbidden_alt_drag_class(cls: &str) -> bool {
             | "ForegroundStaging"
             | "ApplicationManager_DesktopShellWindow"
             | "Shell_InputSwitchTopLevelWindow"
+            | "#32768"
+            | "tooltips_class32"
     )
 }
 
@@ -1058,6 +1060,15 @@ pub(crate) fn build_foreground_unlock_inputs() -> [INPUT; 4] {
         mk(VK_MENU_MASK, KEYEVENTF_KEYUP),
         mk(VK_MENU.0, KEYEVENTF_KEYUP),
     ]
+}
+
+#[inline]
+pub(crate) fn should_run_foreground_unlock(
+    is_already_foreground: bool,
+    target_hung: bool,
+    modifier_physically_down: bool,
+) -> bool {
+    !is_already_foreground && !target_hung && !modifier_physically_down
 }
 
 unsafe fn any_modifier_physically_down() -> bool {
@@ -1165,7 +1176,11 @@ pub fn force_foreground_window(hwnd: HWND) {
             let _ = BringWindowToTop(target);
             let _ = SetForegroundWindow(target);
         }
-        if GetForegroundWindow() != target && !target_hung && !any_modifier_physically_down() {
+        if should_run_foreground_unlock(
+            GetForegroundWindow() == target,
+            target_hung,
+            any_modifier_physically_down(),
+        ) {
             let seq = build_foreground_unlock_inputs();
             let _ = SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
             let _ = BringWindowToTop(target);
@@ -1520,6 +1535,9 @@ mod tests {
     #[test]
     fn foreground_unlock_inputs_emit_balanced_menu_masked_alt_sequence() {
         let seq = build_foreground_unlock_inputs();
+        for inp in &seq {
+            assert_eq!(inp.r#type, INPUT_KEYBOARD);
+        }
         // SAFETY: All 4 `INPUT` elements were initialized with `r#type == INPUT_KEYBOARD` (`ki` active).
         unsafe {
             assert_eq!(seq[0].Anonymous.ki.wVk, VK_MENU);
@@ -1531,6 +1549,12 @@ mod tests {
             assert_eq!(seq[3].Anonymous.ki.wVk, VK_MENU);
             assert_eq!(seq[3].Anonymous.ki.dwFlags, KEYEVENTF_KEYUP);
         }
+
+        // Stage 5 unlock only fires when not already foreground, target is responsive, and no modifier is held.
+        assert!(should_run_foreground_unlock(false, false, false));
+        assert!(!should_run_foreground_unlock(true, false, false));
+        assert!(!should_run_foreground_unlock(false, true, false));
+        assert!(!should_run_foreground_unlock(false, false, true));
     }
 
     #[test]
@@ -1584,6 +1608,18 @@ mod tests {
         assert!(should_emit_fg_location_change(
             5, hwnd, restored, 0x5678, restored
         ));
+    }
+
+    #[test]
+    fn normal_clicks_and_popup_menus_are_never_swallowed_by_alt_drag_state() {
+        assert!(is_forbidden_alt_drag_class("#32768"));
+        assert!(is_forbidden_alt_drag_class("tooltips_class32"));
+        let mut st = AltDragState::default();
+        // Idle state NEVER swallows normal LMB/RMB button-up events!
+        assert!(!st.handle_button_up(1, || false));
+        assert!(!st.handle_button_up(2, || false));
+        assert!(!st.handle_button_up(1, || true));
+        assert!(!st.handle_button_up(2, || true));
     }
 
     #[test]

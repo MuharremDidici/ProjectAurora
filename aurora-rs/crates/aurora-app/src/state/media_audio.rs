@@ -1,14 +1,21 @@
 //! Media, CoreAudio, DDC/CI brightness, Bluetooth battery, PrivacyWatcher, and Hardware OSD slice.
 
+use std::time::Instant;
+
 use aurora_core::{
     AudioStateSnapshot, BluetoothBatteryDevice, ExternalMonitorBrightness, HardwareOsdEvent,
     MediaSessionSnapshot, PrivacySnapshot,
 };
 use aurora_ui::{BluetoothPopInView, QuickControlsView};
 
+/// Maximum seconds of local playback extrapolation when GSMTC timeline updates stall.
+const MAX_MEDIA_EXTRAPOLATION_SECS: u64 = 30;
+
 /// In-memory state for media playback, CoreAudio, monitor brightness, Bluetooth, privacy, and OSD.
 pub struct MediaAudioSlice {
     pub media: MediaSessionSnapshot,
+    pub media_synced_at: Option<Instant>,
+    pub last_live_media_sec: Option<u32>,
     pub audio: AudioStateSnapshot,
     pub monitors_brightness: Vec<ExternalMonitorBrightness>,
     pub fallback_brightness_percent: u8,
@@ -32,6 +39,8 @@ impl MediaAudioSlice {
     pub fn new(focus_mode_enabled: bool) -> Self {
         Self {
             media: MediaSessionSnapshot::default(),
+            media_synced_at: None,
+            last_live_media_sec: None,
             audio: AudioStateSnapshot::default(),
             monitors_brightness: Vec::new(),
             fallback_brightness_percent: 80,
@@ -54,6 +63,47 @@ impl MediaAudioSlice {
 
     pub fn keep_awake_active(&self) -> bool {
         self.awake_mode != "off"
+    }
+
+    /// Applies an incoming GSMTC media snapshot and stamps `media_synced_at` for smooth
+    /// 1-second playback extrapolation between ~5s OS updates (zero extra COM polling).
+    pub fn apply_media_snapshot(&mut self, snap: MediaSessionSnapshot, now: Instant) {
+        self.last_live_media_sec = Some(snap.position_secs);
+        self.media = snap;
+        self.media_synced_at = Some(now);
+    }
+
+    /// Applies an explicit user seek position and resets the 1-second extrapolation anchor.
+    pub fn apply_media_seek(&mut self, position_secs: u32, now: Instant) {
+        let clamped = if self.media.duration_secs > 0 {
+            position_secs.min(self.media.duration_secs)
+        } else {
+            position_secs
+        };
+        self.media.position_secs = clamped;
+        self.media_synced_at = Some(now);
+        self.last_live_media_sec = Some(clamped);
+    }
+
+    /// Returns `true` when an active track is playing with a known duration and needs 1Hz ticks.
+    pub fn is_media_playing_with_duration(&self) -> bool {
+        self.media.has_session && self.media.is_playing && self.media.duration_secs > 0
+    }
+
+    /// Projects live media playback position with smooth 1-second extrapolation while playing,
+    /// capped cleanly at `duration_secs` (and max `+30s` drift), and frozen cleanly while paused.
+    pub fn live_media_info(&self, now: Instant) -> MediaSessionSnapshot {
+        let mut m = self.media.clone();
+        if m.has_session && m.is_playing && m.duration_secs > 0 {
+            if let Some(synced) = self.media_synced_at {
+                let elapsed = now
+                    .saturating_duration_since(synced)
+                    .as_secs()
+                    .min(MAX_MEDIA_EXTRAPOLATION_SECS) as u32;
+                m.position_secs = m.position_secs.saturating_add(elapsed).min(m.duration_secs);
+            }
+        }
+        m
     }
 
     pub fn quick_controls_view(
@@ -140,6 +190,97 @@ pub fn media_meaningfully_changed(a: &MediaSessionSnapshot, b: &MediaSessionSnap
         || a.artist != b.artist
         || a.app_name != b.app_name
         || a.duration_secs != b.duration_secs
-        || a.position_secs.abs_diff(b.position_secs) >= 2
+        || a.position_secs != b.position_secs
         || a.thumbnail_bytes.as_ref().map(Vec::len) != b.thumbnail_bytes.as_ref().map(Vec::len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn sample_media(playing: bool, pos: u32, dur: u32) -> MediaSessionSnapshot {
+        MediaSessionSnapshot {
+            has_session: true,
+            is_playing: playing,
+            title: "Aurora Nocturne".into(),
+            artist: "Hans Zimmer".into(),
+            app_name: "Spotify".into(),
+            position_secs: pos,
+            duration_secs: dur,
+            can_seek: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn live_media_info_extrapolates_every_second_clamps_duration_and_freezes_when_paused() {
+        let mut slice = MediaAudioSlice::new(false);
+        let t0 = Instant::now();
+        slice.apply_media_snapshot(sample_media(true, 72, 100), t0);
+        assert!(slice.is_media_playing_with_duration());
+
+        assert_eq!(slice.live_media_info(t0).position_secs, 72);
+        assert_eq!(
+            slice
+                .live_media_info(t0 + Duration::from_secs(1))
+                .position_secs,
+            73
+        );
+        assert_eq!(
+            slice
+                .live_media_info(t0 + Duration::from_secs(2))
+                .position_secs,
+            74
+        );
+        assert_eq!(
+            slice
+                .live_media_info(t0 + Duration::from_secs(5))
+                .position_secs,
+            77
+        );
+        // Caps cleanly at duration_secs (100) and never exceeds +30s drift.
+        assert_eq!(
+            slice
+                .live_media_info(t0 + Duration::from_secs(45))
+                .position_secs,
+            100
+        );
+
+        // Long track caps drift at +30s if GSMTC stalled.
+        slice.apply_media_snapshot(sample_media(true, 10, 300), t0);
+        assert_eq!(
+            slice
+                .live_media_info(t0 + Duration::from_secs(60))
+                .position_secs,
+            40
+        );
+
+        // Seek resets extrapolation anchor cleanly.
+        slice.apply_media_seek(120, t0 + Duration::from_secs(10));
+        assert_eq!(
+            slice
+                .live_media_info(t0 + Duration::from_secs(13))
+                .position_secs,
+            123
+        );
+
+        // Paused playback stays completely frozen.
+        slice.apply_media_snapshot(sample_media(false, 74, 100), t0);
+        assert!(!slice.is_media_playing_with_duration());
+        assert_eq!(
+            slice
+                .live_media_info(t0 + Duration::from_secs(10))
+                .position_secs,
+            74
+        );
+    }
+
+    #[test]
+    fn media_meaningfully_changed_preserves_one_second_position_updates() {
+        let a = sample_media(true, 72, 180);
+        let b = sample_media(true, 73, 180);
+        assert!(media_meaningfully_changed(&a, &b));
+        assert!(!media_meaningfully_changed(&a, &a));
+    }
 }

@@ -1,14 +1,15 @@
 //! Preference, mouse-action, widget-toggle, deep-search jump, and reset helpers for [`StudioState`].
 
 use aurora_core::{ShellRuntimePreferences, ThemeColorCustomization};
-use aurora_design::{IconLook, UserOverrides};
+use aurora_design::{canonical_theme_id, IconLook, UserOverrides};
 
 use crate::action_ids::PrefToggleId;
 use crate::hsv::HsvColor;
 use crate::model::{
-    ColorSlot, DockSubTab, StudioCommand, StudioSection, StudioState, ThemesSubTab,
-    WidgetGalleryFilter,
+    ColorSlot, DockSubTab, StudioCommand, StudioSection, StudioState, ThemeGalleryFilter,
+    ThemesSubTab, WidgetGalleryFilter,
 };
+use crate::model_tabs::QUICK_COLOR_SWATCHES;
 use crate::search::search_settings;
 
 const EMPTY_DBLCLICK_IDS: [&str; 6] = [
@@ -38,10 +39,21 @@ impl StudioState {
             self.active_section = m.entry.section;
             self.highlighted_setting_id = Some(m.entry.setting_id.to_string());
             match m.entry.setting_id {
-                "theme-gallery" | "auto-day-night" => {
+                "theme-gallery" | "auto-day-night" | "theme-wallpaper-sync" => {
                     self.themes_sub_tab = ThemesSubTab::PresetThemes;
                 }
-                "material-selector" | "blur-sigma" | "surface-opacity" => {
+                "theme-bosphorus"
+                | "theme-obsidian-silk"
+                | "theme-alpine-fjord"
+                | "theme-amber-atelier"
+                | "theme-cobalt-prism"
+                | "theme-sage-pavilion"
+                | "theme-solar-ceramic"
+                | "theme-velvet-nebula" => {
+                    self.themes_sub_tab = ThemesSubTab::PresetThemes;
+                    self.theme_filter = ThemeGalleryFilter::Signature;
+                }
+                "material-selector" | "blur-sigma" | "surface-opacity" | "theme-contrast-boost" => {
                     self.themes_sub_tab = ThemesSubTab::GlassAndMaterial;
                 }
                 "hsv-color-studio" | "wallpaper-accent" => {
@@ -89,8 +101,40 @@ impl StudioState {
             }
             self.search_query.clear();
             self.search_focused = false;
-            self.scroll_y = 0.0;
+            self.scroll_y = if self.active_section == StudioSection::ThemesAndOptics {
+                self.design_section_anchors[self.themes_sub_tab.index()]
+            } else {
+                0.0
+            };
         }
+    }
+
+    pub(crate) fn apply_quick_swatch(&mut self, idx: u8) {
+        let Some(&(hex, _name)) = QUICK_COLOR_SWATCHES.get(usize::from(idx)) else {
+            return;
+        };
+        self.hsv = HsvColor::from_hex(hex);
+        self.apply_custom_color_hex(hex.to_string());
+    }
+
+    pub(crate) fn apply_custom_color_hex(&mut self, hex: String) {
+        let canonical = canonical_theme_id(&self.active_theme_id).to_string();
+        self.hsv_slot
+            .set_hex(&mut self.user_overrides.colors, hex.clone());
+        let entry = self
+            .prefs
+            .theme_customizations
+            .get_or_insert_with(Default::default)
+            .entry(canonical)
+            .or_default();
+        self.hsv_slot.set_hex(entry, hex.clone());
+        self.mark_live_applied();
+        self.pending_commands
+            .push(StudioCommand::UpdateCustomColor {
+                slot: self.hsv_slot,
+                hex,
+            });
+        self.bump_revision();
     }
 
     pub(crate) fn apply_wallpaper_accent(&mut self) {
@@ -116,11 +160,13 @@ impl StudioState {
     }
 
     pub(crate) fn reset_custom_colors(&mut self) {
+        let canonical = canonical_theme_id(&self.active_theme_id).to_string();
         self.user_overrides.colors = ThemeColorCustomization {
             surface_opacity: self.user_overrides.colors.surface_opacity,
             ..Default::default()
         };
         if let Some(map) = &mut self.prefs.theme_customizations {
+            map.remove(&canonical);
             map.remove(&self.active_theme_id);
         }
         let snap = self.resolved_theme();
@@ -356,6 +402,12 @@ impl StudioState {
                     PrefToggleId::AutoDayNight => self.prefs.auto_day_night_theme = next,
                     PrefToggleId::WidgetsEnabled => self.prefs.widgets_enabled = next,
                     PrefToggleId::WidgetsSnapGrid => self.prefs.widgets_snap_grid = next,
+                    PrefToggleId::AutoSyncThemeWallpaper => {
+                        self.prefs.auto_sync_theme_wallpaper = next;
+                    }
+                    PrefToggleId::SyncThemeToWidgets => {
+                        self.prefs.sync_theme_to_widgets = next;
+                    }
                     PrefToggleId::ReserveWorkArea
                     | PrefToggleId::PerMonitorFilter
                     | PrefToggleId::IslandHoverOpen
@@ -381,6 +433,7 @@ impl StudioState {
                 self.prefs.material_override = None;
                 self.prefs.blur_sigma_override = None;
                 self.prefs.surface_opacity_override = None;
+                self.prefs.theme_contrast_boost = 0.0;
                 self.prefs.icon_look = "original".into();
                 if let Some(map) = &mut self.prefs.theme_customizations {
                     map.remove(&self.active_theme_id);
@@ -389,7 +442,7 @@ impl StudioState {
                 let snap = self.resolved_theme();
                 self.active_material = snap.material.kind;
                 self.blur_sigma = snap.material.blur_sigma;
-                self.surface_opacity = snap.surface_opacity;
+                self.surface_opacity = snap.material.tint_opacity;
                 self.sync_hsv_from_slot(&snap);
             }
             StudioSection::DockAndShell => {

@@ -1,6 +1,8 @@
 //! Projections for live 4-zone Dock Widgets (`ShellViewModel::dock_widget_slots`) and
 //! Pinned Dock Folder Stacks (`ShellViewModel::dock_folders`) keeping `state/mod.rs` <= 500 LOC.
 
+use std::time::Instant;
+
 use aurora_core::ShellRuntimePreferences;
 use aurora_ui::snapshot::{DockFolderView, DockWidgetSlotView, ShellViewModel};
 use aurora_widgets::{
@@ -214,7 +216,7 @@ pub fn project_widget_data_snapshot(state: &AppState) -> WidgetDataSnapshot {
         },
     };
     snap.audio = state.media_audio.audio.clone();
-    snap.media = state.media_audio.media.clone();
+    snap.media = state.media_audio.live_media_info(Instant::now());
     snap.media_artwork_key = state
         .media_audio
         .media_artwork_loaded

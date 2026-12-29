@@ -205,6 +205,7 @@ pub fn handle_widgets_window_event(
         WindowEvent::MouseMove { win_id, .. }
         | WindowEvent::MouseLeave { win_id }
         | WindowEvent::LeftDown { win_id, .. }
+        | WindowEvent::DoubleClick { win_id, .. }
         | WindowEvent::LeftUp { win_id, .. }
         | WindowEvent::RightClick { win_id, .. }
         | WindowEvent::Wheel { win_id, .. }
@@ -250,7 +251,8 @@ pub fn handle_widgets_window_event(
 
     let had_text_focus = state.widgets.canvas.has_text_focus();
     match ev {
-        WindowEvent::LeftDown { x_dip, y_dip, .. } => {
+        WindowEvent::LeftDown { x_dip, y_dip, .. }
+        | WindowEvent::DoubleClick { x_dip, y_dip, .. } => {
             let cev = state.widgets.canvas.handle_mouse_down(
                 *x_dip + origin_x,
                 *y_dip + origin_y,

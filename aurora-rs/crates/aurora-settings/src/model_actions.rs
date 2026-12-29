@@ -1,57 +1,20 @@
 //! Interactive state mutation & typed [`StudioCommand`] dispatch for [`StudioState`].
-//! Preference/mouse/reset helpers live in `model_actions_prefs.rs` to stay cleanly `<= 500` LOC.
+//! Optical material/theme actions live in `model_actions_optics.rs`; preference/mouse/reset
+//! helpers live in `model_actions_prefs.rs` to stay cleanly `<= 500` LOC.
 
-use aurora_core::ColorMode;
-use aurora_design::{
-    canonical_theme_id, DockStyleSpec, IslandStyleSpec, ThemeSnapshot, UserOverrides,
-};
+use aurora_design::{DockStyleSpec, IslandStyleSpec};
 use aurora_render::{HitAction, RectF};
 use aurora_storage::GlassGuardStatus;
 
 use crate::action_ids::StudioHitTarget;
 use crate::hsv::{bar_x_from_hue, hue_from_bar_point, sv_from_pad_point, HsvColor};
 use crate::model::{
-    ColorSlot, DockSubTab, StudioCommand, StudioSection, StudioState, ThemesSubTab, DESKTOP_PRESETS,
+    DockSubTab, StudioCommand, StudioSection, StudioState, ThemesSubTab, DESKTOP_PRESETS,
 };
 
 impl StudioState {
     pub(crate) fn mark_live_applied(&mut self) {
         self.live_toast = Some("✓ Canlı Uygulandı".into());
-    }
-
-    pub fn select_theme(&mut self, theme_id: &str) {
-        let canonical = canonical_theme_id(theme_id).to_string();
-        self.active_theme_id = canonical.clone();
-        self.prefs.active_theme_id = Some(canonical.clone());
-        self.prefs.material_override = None;
-        self.prefs.blur_sigma_override = None;
-        self.prefs.surface_opacity_override = None;
-        self.user_overrides = UserOverrides::default();
-        if let Some(custom) = self.prefs.theme_customization(&canonical) {
-            self.user_overrides.colors = custom.clone();
-        }
-        let snap = self.resolved_theme();
-        self.active_material = snap.material.kind;
-        self.blur_sigma = snap.material.blur_sigma;
-        self.surface_opacity = snap.surface_opacity;
-        self.sync_hsv_from_slot(&snap);
-        self.mark_live_applied();
-        self.pending_commands
-            .push(StudioCommand::SelectTheme(canonical));
-        self.bump_revision();
-    }
-
-    pub fn toggle_dark_light(&mut self) {
-        let cur = self.resolved_theme();
-        let next_mode = if cur.color_mode == ColorMode::Dark {
-            self.select_theme("aurora-glass-light");
-            ColorMode::Light
-        } else {
-            self.select_theme("aurora-glass-dark");
-            ColorMode::Dark
-        };
-        self.pending_commands
-            .push(StudioCommand::ToggleDarkLight(next_mode));
     }
 
     pub fn set_section(&mut self, section: StudioSection) {
@@ -64,11 +27,14 @@ impl StudioState {
     }
 
     pub fn set_themes_sub_tab(&mut self, tab: ThemesSubTab) {
-        if self.themes_sub_tab != tab {
-            self.themes_sub_tab = tab;
-            self.scroll_y = 0.0;
-            self.bump_revision();
-        }
+        self.themes_sub_tab = tab;
+        let target_y = self.design_section_anchors[tab.index()];
+        self.scroll_y = if self.max_scroll_y > 1.0 {
+            target_y.clamp(0.0, self.max_scroll_y)
+        } else {
+            target_y.max(0.0)
+        };
+        self.bump_revision();
     }
 
     pub fn set_dock_sub_tab(&mut self, tab: DockSubTab) {
@@ -86,63 +52,32 @@ impl StudioState {
         }
     }
 
-    /// Updates blur sigma cleanly across live preview state, persisted `ShellRuntimePreferences`,
-    /// live-applied toast feedback, and typed `StudioCommand::SetBlurSigma`.
-    pub fn set_blur_sigma(&mut self, sigma: f32) {
-        let clamped = sigma.clamp(0.0, 32.0);
-        self.blur_sigma = clamped;
-        self.user_overrides.blur_sigma = Some(clamped);
-        self.prefs.blur_sigma_override = Some(clamped);
-        self.mark_live_applied();
-        self.pending_commands
-            .push(StudioCommand::SetBlurSigma(clamped));
-        self.bump_revision();
-    }
-
-    pub fn set_hsv(&mut self, hsv: HsvColor) {
-        self.hsv = hsv;
-        let hex = hsv.to_hex();
-        let entry = self
-            .prefs
-            .theme_customizations
-            .get_or_insert_with(Default::default)
-            .entry(self.active_theme_id.clone())
-            .or_default();
-        match self.hsv_slot {
-            ColorSlot::AccentPrimary => {
-                self.user_overrides.colors.accent_primary = Some(hex.clone());
-                entry.accent_primary = Some(hex.clone());
+    /// Navigates cleanly to one of the 4 independent Modular Configuration steps:
+    /// `0` = Dock Şekli, `1` = Renk Teması, `2` = Cam & Kontrast, `3` = Widget & Ada.
+    pub fn jump_config_step(&mut self, step: u8) {
+        match step {
+            0 => {
+                self.active_section = StudioSection::DockAndShell;
+                self.dock_sub_tab = DockSubTab::DesignStyle;
+                self.scroll_y = 0.0;
             }
-            ColorSlot::AccentSecondary => {
-                self.user_overrides.colors.accent_secondary = Some(hex.clone());
-                entry.accent_secondary = Some(hex.clone());
+            1 => {
+                self.active_section = StudioSection::ThemesAndOptics;
+                self.themes_sub_tab = ThemesSubTab::PresetThemes;
+                self.scroll_y = 0.0;
             }
-            ColorSlot::Surface1 => {
-                self.user_overrides.colors.surface1 = Some(hex.clone());
-                entry.surface1 = Some(hex.clone());
+            2 => {
+                self.active_section = StudioSection::ThemesAndOptics;
+                self.themes_sub_tab = ThemesSubTab::GlassAndMaterial;
+                self.scroll_y = self.design_section_anchors[ThemesSubTab::GlassAndMaterial.index()];
             }
-            ColorSlot::Surface2 => {
-                self.user_overrides.colors.surface2 = Some(hex.clone());
-                entry.surface2 = Some(hex.clone());
+            _ => {
+                self.active_section = StudioSection::WidgetsGallery;
+                self.scroll_y = 0.0;
             }
         }
-        self.mark_live_applied();
-        self.pending_commands
-            .push(StudioCommand::UpdateCustomColor {
-                slot: self.hsv_slot,
-                hex,
-            });
+        self.highlighted_setting_id = None;
         self.bump_revision();
-    }
-
-    pub fn sync_hsv_from_slot(&mut self, theme: &ThemeSnapshot) {
-        let color = match self.hsv_slot {
-            ColorSlot::AccentPrimary => theme.accent_primary,
-            ColorSlot::AccentSecondary => theme.accent_secondary,
-            ColorSlot::Surface1 => theme.surface1,
-            ColorSlot::Surface2 => theme.surface2,
-        };
-        self.hsv = HsvColor::from_color(color);
     }
 
     /// Applies an interactive click or drag on a resolved `HitAction` within `node_bounds`.
@@ -180,6 +115,10 @@ impl StudioState {
                 self.set_section(s);
                 return true;
             }
+            StudioHitTarget::JumpConfigStep(step) => {
+                self.jump_config_step(step);
+                return true;
+            }
             StudioHitTarget::ResetSectionDefaults => self.reset_active_section(),
             StudioHitTarget::SetThemesSubTab(tab) => {
                 self.set_themes_sub_tab(tab);
@@ -196,10 +135,28 @@ impl StudioState {
                 self.theme_filter = f;
                 self.scroll_y = 0.0;
             }
+            StudioHitTarget::ApplyThemeWallpaper => {
+                self.wallpaper_status_msg = Some("Duvar kağıdı uygulanıyor…".into());
+                self.mark_live_applied();
+                self.pending_commands
+                    .push(StudioCommand::ApplyThemeWallpaper(
+                        self.active_theme_id.clone(),
+                    ));
+            }
+            StudioHitTarget::RestoreOriginalWallpaper => {
+                self.wallpaper_status_msg = Some("Orijinal duvar kağıdı geri yüklendi".into());
+                self.mark_live_applied();
+                self.pending_commands
+                    .push(StudioCommand::RestoreOriginalWallpaper);
+            }
             StudioHitTarget::SelectColorSlot(slot) => {
                 self.hsv_slot = slot;
                 let snap = self.resolved_theme();
                 self.sync_hsv_from_slot(&snap);
+            }
+            StudioHitTarget::PickQuickSwatch(idx) => {
+                self.apply_quick_swatch(idx);
+                return true;
             }
             StudioHitTarget::HsvSvPad => {
                 let (s, v) = sv_from_pad_point(node_bounds, pointer_x, pointer_y);
@@ -215,11 +172,8 @@ impl StudioState {
             StudioHitTarget::ExtractWallpaperAccent => self.apply_wallpaper_accent(),
             StudioHitTarget::ResetCustomColors => self.reset_custom_colors(),
             StudioHitTarget::SelectMaterial(m) => {
-                self.active_material = m;
-                self.user_overrides.material = Some(m);
-                self.prefs.material_override = Some(m.as_str().to_string());
-                self.mark_live_applied();
-                self.pending_commands.push(StudioCommand::SetMaterial(m));
+                self.select_material(m);
+                return true;
             }
             StudioHitTarget::BlurSlider => {
                 let sigma = (slider_frac(node_bounds, pointer_x) * 32.0).round();
@@ -227,13 +181,24 @@ impl StudioState {
                 return true;
             }
             StudioHitTarget::OpacitySlider => {
-                let op = (0.55 + slider_frac(node_bounds, pointer_x) * 0.45).clamp(0.55, 1.0);
-                self.surface_opacity = op;
-                self.user_overrides.colors.surface_opacity = Some(f64::from(op));
-                self.prefs.surface_opacity_override = Some(op);
-                self.mark_live_applied();
-                self.pending_commands
-                    .push(StudioCommand::SetSurfaceOpacity(op));
+                let op = (0.50 + slider_frac(node_bounds, pointer_x) * 0.50).clamp(0.50, 1.0);
+                self.set_surface_opacity(op);
+                return true;
+            }
+            StudioHitTarget::ContrastSlider => {
+                let boost =
+                    ((slider_frac(node_bounds, pointer_x) * 100.0).round() / 100.0).clamp(0.0, 1.0);
+                self.set_contrast_boost(boost);
+                return true;
+            }
+            StudioHitTarget::SetContrastPreset(preset) => {
+                let boost = match preset {
+                    1 => 0.5,
+                    2 => 1.0,
+                    _ => 0.0,
+                };
+                self.set_contrast_boost(boost);
+                return true;
             }
             StudioHitTarget::SelectIconLook(look) => {
                 self.icon_look = look;

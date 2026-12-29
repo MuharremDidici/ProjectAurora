@@ -1,5 +1,5 @@
-//! Curated Aurora Crystal v9 theme catalog (14 existing `v8.4.9` themes + 3 `v9.0` flagships)
-//! and lossless legacy alias resolution (`canonical_theme_id`).
+//! Curated Aurora Crystal v9 theme catalog (14 existing `v8.4.9` themes + 3 `v9.0` flagships +
+//! 8 original Project Aurora Signature suites) and lossless legacy alias resolution (`canonical_theme_id`).
 
 use aurora_core::tokens::{ColorMode, ThemePalette, VisualStyle};
 use serde::{Deserialize, Serialize};
@@ -11,6 +11,7 @@ use crate::material::MaterialKind;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemeCategory {
+    Signature,
     DarkFlagship,
     LightFlagship,
     TactileHardware,
@@ -358,6 +359,150 @@ const BUILTIN_SEEDS: &[BuiltInSeed] = &[
             "#00E5FF", "#FFFF00", "#00FF7F", "#FFD700", "#FF5252", "#40C4FF",
         ],
     },
+    // 18. Boğaz Şafağı (Signature Suite: bosphorus-dusk)
+    BuiltInSeed {
+        id: "bosphorus-dusk",
+        display_name: "Boğaz Şafağı",
+        description: "Deep Bosphorus twilight cobalt crystal lit by warm golden-amber dawn and sky cyan.",
+        category: ThemeCategory::Signature,
+        color_mode: ColorMode::Dark,
+        visual_style: VisualStyle::LiquidGlass,
+        material: MaterialKind::ClearCrystal,
+        radius_profile: RadiusProfile::Squircle,
+        surface_opacity: 0.86,
+        shadow_intensity: 0.48,
+        palette: [
+            "#060D1A", "#0B1628", "#12223B", "#1A3052", "#152845",
+            "#F8FAFC", "#C2D2E6", "#738AA8", "#1F3659", "#385C8E",
+            "#F59E0B", "#38BDF8", "#34D399", "#FBBF24", "#FB7185", "#38BDF8",
+        ],
+    },
+    // 19. Obsidyen İpek (Signature Suite: obsidian-silk)
+    BuiltInSeed {
+        id: "obsidian-silk",
+        display_name: "Obsidyen İpek",
+        description: "Ultra-modern monochrome anthracite ink with liquid titanium-silver curves and razor precision.",
+        category: ThemeCategory::Signature,
+        color_mode: ColorMode::Dark,
+        visual_style: VisualStyle::LinearPrecision,
+        material: MaterialKind::OledInk,
+        radius_profile: RadiusProfile::Squircle,
+        surface_opacity: 0.98,
+        shadow_intensity: 0.28,
+        palette: [
+            "#07080B", "#0E1015", "#161920", "#20242E", "#1B1F27",
+            "#F8FAFC", "#C2C9D6", "#788192", "#262B36", "#4A5366",
+            "#E2E8F0", "#94A3B8", "#34D399", "#FBBF24", "#FB7185", "#94A3B8",
+        ],
+    },
+    // 20. Kuzey Fiyort (Signature Suite: alpine-fjord)
+    BuiltInSeed {
+        id: "alpine-fjord",
+        display_name: "Kuzey Fiyort",
+        description: "Nordic misty fjord slate crystal paired with calm glacier-emerald and polar sky accents.",
+        category: ThemeCategory::Signature,
+        color_mode: ColorMode::Dark,
+        visual_style: VisualStyle::LiquidGlass,
+        material: MaterialKind::ClearCrystal,
+        radius_profile: RadiusProfile::Squircle,
+        surface_opacity: 0.86,
+        shadow_intensity: 0.46,
+        palette: [
+            "#061116", "#0B1C24", "#122933", "#1A3845", "#15303C",
+            "#F0FDFA", "#BCD8E0", "#6D8F9B", "#1D3D4A", "#33697D",
+            "#2DD4BF", "#38BDF8", "#34D399", "#FBBF24", "#FB7185", "#38BDF8",
+        ],
+    },
+    // 21. Bakır Atölye (Signature Suite: amber-atelier)
+    BuiltInSeed {
+        id: "amber-atelier",
+        display_name: "Bakır Atölye",
+        description: "Matte architectural basalt stone illuminated by warm copper and studio amber precision.",
+        category: ThemeCategory::Signature,
+        color_mode: ColorMode::Dark,
+        visual_style: VisualStyle::LinearPrecision,
+        material: MaterialKind::FrostedMica,
+        radius_profile: RadiusProfile::Sharp,
+        surface_opacity: 0.94,
+        shadow_intensity: 0.36,
+        palette: [
+            "#0D0A08", "#16110E", "#221A15", "#30241D", "#281E18",
+            "#FAF5F0", "#D4C3B4", "#8E7B6C", "#3B2C23", "#694C3B",
+            "#F97316", "#FBBF24", "#34D399", "#FBBF24", "#FB7185", "#60A5FA",
+        ],
+    },
+    // 22. Kobalt Prizma (Signature Suite: cobalt-prism)
+    BuiltInSeed {
+        id: "cobalt-prism",
+        display_name: "Kobalt Prizma",
+        description: "Luminous deep optical sapphire liquid glass refracting electric crystal blue and periwinkle.",
+        category: ThemeCategory::Signature,
+        color_mode: ColorMode::Dark,
+        visual_style: VisualStyle::LiquidGlass,
+        material: MaterialKind::LiquidGlass,
+        radius_profile: RadiusProfile::Squircle,
+        surface_opacity: 0.85,
+        shadow_intensity: 0.50,
+        palette: [
+            "#050A18", "#0A142B", "#112042", "#1A2E5C", "#15274F",
+            "#F4F9FF", "#C0D2EB", "#6D85A8", "#1F376B", "#385FA8",
+            "#38BDF8", "#818CF8", "#34D399", "#FBBF24", "#FB7185", "#38BDF8",
+        ],
+    },
+    // 23. Adaçayı Pavyon (Signature Suite: sage-pavilion)
+    BuiltInSeed {
+        id: "sage-pavilion",
+        display_name: "Adaçayı Pavyon",
+        description: "Tranquil Japandi dusk sage frosted stone accented with luminous mint jade and warm lantern cream.",
+        category: ThemeCategory::Signature,
+        color_mode: ColorMode::Dark,
+        visual_style: VisualStyle::LiquidGlass,
+        material: MaterialKind::FrostedMica,
+        radius_profile: RadiusProfile::Squircle,
+        surface_opacity: 0.90,
+        shadow_intensity: 0.42,
+        palette: [
+            "#08110E", "#101D18", "#182C25", "#223C33", "#1D342C",
+            "#F2FBF7", "#BED7CD", "#759488", "#27473C", "#437866",
+            "#34D399", "#FDE68A", "#34D399", "#FDE68A", "#FB7185", "#38BDF8",
+        ],
+    },
+    // 24. Porselen Gün (Signature Suite: solar-ceramic — Light)
+    BuiltInSeed {
+        id: "solar-ceramic",
+        display_name: "Porselen Gün",
+        description: "Warm travertine-ceramic daylight matte surface with crisp deep ink and cobalt-slate clarity.",
+        category: ThemeCategory::Signature,
+        color_mode: ColorMode::Light,
+        visual_style: VisualStyle::BentoSilk,
+        material: MaterialKind::PorcelainMatte,
+        radius_profile: RadiusProfile::Squircle,
+        surface_opacity: 0.97,
+        shadow_intensity: 0.22,
+        palette: [
+            "#EFECE4", "#F8F6F0", "#EDE9DF", "#E2DDD1", "#FFFFFF",
+            "#14171F", "#474D59", "#707684", "#D8D3C7", "#B3AC9D",
+            "#1D4ED8", "#B45309", "#047857", "#B45309", "#BE123C", "#1D4ED8",
+        ],
+    },
+    // 25. İndigo Ufuk (Signature Suite: velvet-nebula)
+    BuiltInSeed {
+        id: "velvet-nebula",
+        display_name: "İndigo Ufuk",
+        description: "Deep spatial indigo ambient mesh with luminous iris-lilac capsules and serene aqua shimmer.",
+        category: ThemeCategory::Signature,
+        color_mode: ColorMode::Dark,
+        visual_style: VisualStyle::SpatialVision,
+        material: MaterialKind::LiquidGlass,
+        radius_profile: RadiusProfile::Capsule,
+        surface_opacity: 0.84,
+        shadow_intensity: 0.48,
+        palette: [
+            "#0A0918", "#121029", "#1B183D", "#262254", "#211D49",
+            "#FAF8FF", "#CBC6E8", "#7F79A6", "#302B66", "#524BA6",
+            "#A78BFA", "#2DD4BF", "#34D399", "#FBBF24", "#FB7185", "#60A5FA",
+        ],
+    },
 ];
 
 fn seed_to_pack(s: &BuiltInSeed) -> ThemePack {
@@ -415,11 +560,20 @@ pub fn canonical_theme_id(id: &str) -> &str {
         "braun-atelier" => "braun-atelier-theme",
         "leica-dial" => "leica-dial-theme",
         "high-contrast" => "aurora-high-contrast",
+        // 8 original Project Aurora Signature theme short aliases
+        "bosphorus" => "bosphorus-dusk",
+        "obsidian-silk" => "obsidian-silk",
+        "fjord" => "alpine-fjord",
+        "atelier" => "amber-atelier",
+        "prism" => "cobalt-prism",
+        "pavilion" => "sage-pavilion",
+        "ceramic" => "solar-ceramic",
+        "nebula" => "velvet-nebula",
         _ => id.trim(),
     }
 }
 
-/// Returns all 17 curated built-in Aurora Crystal v9 theme packs.
+/// Returns all 25 curated built-in Aurora Crystal v9 theme packs.
 pub fn built_in_theme_packs() -> Vec<ThemePack> {
     BUILTIN_SEEDS.iter().map(seed_to_pack).collect()
 }

@@ -19,6 +19,7 @@ pub mod productivity;
 pub mod shell_extras;
 pub mod tray_menu;
 pub mod tray_proxy;
+pub mod wallpaper;
 pub mod wallpaper_accent;
 pub mod windows_catalog;
 
@@ -43,6 +44,7 @@ pub use productivity::*;
 pub use shell_extras::*;
 pub use tray_menu::*;
 pub use tray_proxy::*;
+pub use wallpaper::*;
 pub use wallpaper_accent::*;
 pub use windows_catalog::*;
 

@@ -1,53 +1,50 @@
-//! Calm, crystal-clear **Temalar ve Optik** Studio page (Bug #4 redesign):
-//! - Top Active Status Ribbon (`Aktif: ... · Materyal: ... · İkon: ...` + green `✓ Canlı Uygulandı`)
-//! - 4 spacious plain-Turkish sub-tabs:
-//!   1. `Hazır Temalar` (`themes_gallery.rs`)
-//!   2. `Cam ve Materyal` (`themes_optics_tabs.rs`)
-//!   3. `Özel Renk (2B HSV)` (`themes_optics_tabs.rs`)
-//!   4. `İkon Görünümü` (`themes_optics_tabs.rs`)
+//! Unified single-screen **Tasarım Stüdyosu** (`StudioSection::ThemesAndOptics`) workbench.
+//!
+//! Eliminates hidden 4-subtab hunting by uniting every visual customization axis on ONE calm,
+//! scrollable professional canvas:
+//! 0. Clean header + Always-Clear Live Interactive Preview Stage (`preview_stage.rs`)
+//! 1. **Bölüm 1 — Dock Şekli & Düzeni** (`themes_dock_strip.rs`) — 100% independent of Theme/Colors
+//! 2. **Bölüm 2 — Tema Seçimi & Duvar Kağıdı** (`themes_gallery.rs`) — Base atmosphere & wallpaper
+//! 3. **Bölüm 3 — Bağımsız Renk Özelleştirici** (`themes_hsv_tab.rs`) — 4 crystal-clear Turkish
+//!    color roles + 12 1-click swatches + 2D HSV + Hue + Live WCAG Readability Meter
+//! 4. **Bölüm 4 — Cam, Kontrast, Opaklık, Bulanıklık & İkon Görünümü** (`themes_material_tab.rs`)
 
-use crate::action_ids::StudioHitTarget;
 use crate::model::ThemesSubTab;
+use crate::pages::preview_stage::render_live_preview_stage;
 use crate::pages::rows::PageCtx;
-use crate::pages::themes_gallery::render_preset_themes_tab;
-use crate::pages::themes_hsv_tab::render_custom_colors_tab;
-use crate::pages::themes_material_tab::{render_glass_material_tab, render_icon_appearance_tab};
-use crate::pages::turkish_copy::{icon_look_name_tr, material_name_tr};
+use crate::pages::themes_dock_strip::render_dock_shape_strip;
+use crate::pages::themes_gallery::render_themes_section;
+use crate::pages::themes_hsv_tab::render_independent_color_workbench;
+use crate::pages::themes_material_tab::render_optics_and_icons_section;
 
-/// Renders the redesigned **Temalar ve Optik** page and returns total content height in DIPs.
+/// Renders the unified single-screen **Tasarım Stüdyosu** workbench and returns total end Y (DIP).
 pub fn render_themes_and_optics_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
     let mut y = ctx.draw_page_header(
         start_y,
-        "Temalar ve Optik",
-        "Görünümü tek tıkla seçin — her değişiklik Dock ve Dynamic Island'a anında uygulanır.",
+        "Tasarım Stüdyosu",
+        "Dock şekli, tema, renkler, cam ve widget uyumunu tek ekrandan canlı özelleştir.",
         true,
     );
 
-    let summary = format!(
-        "Aktif: {}  ·  Materyal: {}  ·  İkon: {}",
-        ctx.theme.display_name,
-        material_name_tr(ctx.state.active_material),
-        icon_look_name_tr(ctx.state.icon_look),
-    );
-    y = ctx.draw_status_ribbon(y, &summary);
+    ctx.design_anchors[ThemesSubTab::PresetThemes.index()] = 0.0;
 
-    let tabs: Vec<(&str, StudioHitTarget, bool)> = ThemesSubTab::ALL
-        .iter()
-        .map(|&t| {
-            (
-                t.label_tr(),
-                StudioHitTarget::SetThemesSubTab(t),
-                ctx.state.themes_sub_tab == t,
-            )
-        })
-        .collect();
-    y = ctx.draw_sub_tabs(y, &tabs);
+    // Live Interactive Preview Stage (Wallpaper + Dynamic Island + Mini Widget Card + Live Dock + WCAG)
+    y = render_live_preview_stage(ctx, y, 152.0);
 
-    let end_y = match ctx.state.themes_sub_tab {
-        ThemesSubTab::PresetThemes => render_preset_themes_tab(ctx, y),
-        ThemesSubTab::GlassAndMaterial => render_glass_material_tab(ctx, y),
-        ThemesSubTab::CustomColors => render_custom_colors_tab(ctx, y),
-        ThemesSubTab::IconAppearance => render_icon_appearance_tab(ctx, y),
-    };
+    // Bölüm 1 — Dock Şekli & Düzeni (Temadan %100 Bağımsız)
+    y = render_dock_shape_strip(ctx, y);
+
+    // Bölüm 2 — Tema Seçimi & Duvar Kağıdı
+    y = render_themes_section(ctx, y);
+
+    // Bölüm 3 — Bağımsız Renk Özelleştirici ("Temanın Üstüne İstediğin Rengi Giydir")
+    ctx.design_anchors[ThemesSubTab::CustomColors.index()] = (y - start_y).max(0.0);
+    y = render_independent_color_workbench(ctx, y);
+
+    // Bölüm 4 — Cam, Kontrast, Opaklık, Bulanıklık & İkon Görünümü
+    ctx.design_anchors[ThemesSubTab::GlassAndMaterial.index()] = (y - start_y).max(0.0);
+    let (end_y, icons_y) = render_optics_and_icons_section(ctx, y);
+    ctx.design_anchors[ThemesSubTab::IconAppearance.index()] = (icons_y - start_y).max(0.0);
+
     end_y + 18.0
 }

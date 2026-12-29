@@ -1,5 +1,6 @@
 //! Modular Settings Studio pages (every submodule strictly `<= 500` LOC).
 
+mod config_flow_bar;
 mod dock_arch_previews;
 mod dock_arch_previews_b;
 pub mod island_page;
@@ -12,7 +13,10 @@ mod shell_behavior_tab;
 mod shell_folders_section;
 pub mod shell_pages;
 pub mod system_and_onboarding;
+mod themes_contrast_section;
+mod themes_dock_strip;
 mod themes_gallery;
+mod themes_hsv_pad;
 mod themes_hsv_tab;
 mod themes_material_tab;
 pub mod themes_page;

@@ -979,6 +979,15 @@ pub fn canonical_theme_id(id: &str) -> &str {
         "crystal-sapphire-dark" | "aurora-borealis-dark" => "aurora-glass-dark",
         "matcha-paper-light" => "warm-latte-light",
         "graphite-studio-dark" | "desert-dune-dark" => "obsidian-pro-dark",
+        // 8 original Project Aurora Signature theme short aliases (synced with aurora-design)
+        "bosphorus" => "bosphorus-dusk",
+        "obsidian-silk" => "obsidian-silk",
+        "fjord" => "alpine-fjord",
+        "atelier" => "amber-atelier",
+        "prism" => "cobalt-prism",
+        "pavilion" => "sage-pavilion",
+        "ceramic" => "solar-ceramic",
+        "nebula" => "velvet-nebula",
         _ => id.trim(),
     }
 }
@@ -1117,6 +1126,23 @@ mod tests {
             assert_eq!(upper.id, canonical);
         }
         assert_eq!(theme_by_id("nonexistent-theme").id, "aurora-glass-dark");
+
+        for (short_alias, canonical) in [
+            ("bosphorus", "bosphorus-dusk"),
+            ("obsidian-silk", "obsidian-silk"),
+            ("fjord", "alpine-fjord"),
+            ("atelier", "amber-atelier"),
+            ("prism", "cobalt-prism"),
+            ("pavilion", "sage-pavilion"),
+            ("ceramic", "solar-ceramic"),
+            ("nebula", "velvet-nebula"),
+        ] {
+            assert_eq!(canonical_theme_id(short_alias), canonical);
+            assert_eq!(
+                canonical_theme_id(&format!("  {}  ", short_alias.to_ascii_uppercase())),
+                canonical
+            );
+        }
     }
 
     #[test]

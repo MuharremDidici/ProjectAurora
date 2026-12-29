@@ -5,10 +5,12 @@ use aurora_core::SnipMode;
 use aurora_design::IconLook;
 use aurora_render::NodeId;
 use aurora_ui::{
-    crown_node_action, dispatch_dock_right_click, dock_quick_menu_action_anchored,
-    tray_footer_action, A11yCommand, FlyoutKind, FlyoutTarget, QuickControlKind, UiAction,
-    WindowHubStyle, NODE_DOCK_CLOCK, NODE_DOCK_TRAY_CHEVRON,
+    crown_node_action, dispatch_dock_left_click_with_subhit, dispatch_dock_pressed_node_fallback,
+    dispatch_dock_right_click, dock_quick_menu_action_anchored, tray_footer_action, A11yCommand,
+    FlyoutKind, FlyoutTarget, QuickControlKind, UiAction, WindowHubStyle, NODE_DOCK_CLOCK,
+    NODE_DOCK_TRAY_CHEVRON,
 };
+use aurora_widgets::dock_media_controls_sub_hit;
 use aurora_win32::{
     HOTKEY_CROWN_DECK, HOTKEY_EYEDROPPER, HOTKEY_GIF_RECORDER, HOTKEY_OCR_SNIP, HOTKEY_OMNI_SEARCH,
 };
@@ -43,8 +45,15 @@ pub fn handle_key_down_event(
 ) -> (bool, bool) {
     let mut needs_demand_sync = false;
     let mut handled_escape = false;
-    if vk == 0x1B && surfaces.omni.open {
-        actions.push(UiAction::CloseOmniSearch);
+    let omni_active = surfaces.omni.open || surfaces.omni_win.as_ref().is_some_and(|w| w.visible);
+    if vk == 0x1B && omni_active {
+        if surfaces.omni.open {
+            if let Some(act) = surfaces.omni.handle_key_down(vk, ctrl, shift) {
+                actions.push(act);
+            }
+        } else {
+            actions.push(UiAction::CloseOmniSearch);
+        }
         handled_escape = true;
         state.bump_flyout();
     } else if win_id == OMNI_WIN_ID && surfaces.omni.open {
@@ -146,6 +155,135 @@ pub fn push_slider_action(
     }
 }
 
+pub fn handle_dock_left_down(
+    d: &mut super::surfaces::DockSurfaceEntry,
+    state: &AppState,
+    x_dip: f32,
+    y_dip: f32,
+    shift_down: bool,
+) -> Option<UiAction> {
+    let (frame, sr) = (d.window.current_frame(), d.window.screen_rect_px());
+    let win = ((sr.x, sr.y), d.window.dpi_scale);
+    let ptr = (x_dip, y_dip, shift_down);
+    dispatch_dock_left_down_inner(
+        &frame,
+        d.last_layout.as_ref(),
+        &mut d.state,
+        state,
+        win,
+        ptr,
+    )
+}
+
+pub(crate) fn dispatch_dock_left_down_inner(
+    frame: &aurora_render::LayoutFrame,
+    layout: Option<&aurora_ui::DockComputedLayout>,
+    dock_state: &mut aurora_ui::DockState,
+    state: &AppState,
+    (origin_px, dpi_scale): ((i32, i32), f32),
+    (x_dip, y_dip, shift_down): (f32, f32, bool),
+) -> Option<UiAction> {
+    dock_state.suppress_next_left_up = false;
+    dock_state.clear_hover_hub();
+    let node = frame.hit_test(x_dip, y_dip)?;
+    dock_state.pressed_node = Some(node.id);
+    let immediate = if let Some(lay) = layout {
+        if let Some(slot) = lay.app_by_node_id(node.id) {
+            dock_state.begin_app_drag(slot.app_index, (x_dip, y_dip));
+            None
+        } else if let Some(w) = lay.widget_by_node_id(node.id) {
+            let sub = w
+                .kind
+                .eq_ignore_ascii_case("media")
+                .then(|| dock_media_controls_sub_hit(w.bounds, &w.variant, x_dip, y_dip))
+                .flatten();
+            if let Some(cmd) = sub {
+                Some(UiAction::DockWidgetTransport {
+                    widget_id: w.widget_id.clone(),
+                    command: cmd.to_string(),
+                })
+            } else {
+                dock_state.begin_widget_drag(w.widget_id.clone(), w.zone, (x_dip, y_dip));
+                None
+            }
+        } else {
+            resolve_dock_click_inner(
+                frame,
+                Some(lay),
+                (origin_px, dpi_scale),
+                state,
+                (x_dip, y_dip, shift_down),
+                Some(node.id),
+            )
+        }
+    } else if !(1_000..2_500).contains(&node.id.0) {
+        map_dock_node(node.id, state)
+    } else {
+        None
+    };
+    if immediate.is_some() {
+        dock_state.suppress_next_left_up = true;
+    }
+    immediate
+}
+
+/// Resolves a Dock left-click or rapid double-click on an item, falling back to `pressed` if
+/// cursor drift or hover magnification shifted bounds between `LeftDown` and `LeftUp`.
+pub fn resolve_dock_click(
+    d: &super::surfaces::DockSurfaceEntry,
+    state: &AppState,
+    x_dip: f32,
+    y_dip: f32,
+    shift_down: bool,
+    pressed: Option<NodeId>,
+) -> Option<UiAction> {
+    let (frame, sr) = (d.window.current_frame(), d.window.screen_rect_px());
+    resolve_dock_click_inner(
+        &frame,
+        d.last_layout.as_ref(),
+        ((sr.x, sr.y), d.window.dpi_scale),
+        state,
+        (x_dip, y_dip, shift_down),
+        pressed,
+    )
+}
+
+fn resolve_dock_click_inner(
+    frame: &aurora_render::LayoutFrame,
+    layout: Option<&aurora_ui::DockComputedLayout>,
+    (origin_px, dpi_scale): ((i32, i32), f32),
+    state: &AppState,
+    (x_dip, y_dip, shift_down): (f32, f32, bool),
+    pressed: Option<NodeId>,
+) -> Option<UiAction> {
+    let Some(lay) = layout else {
+        return frame
+            .hit_test(x_dip, y_dip)
+            .and_then(|n| map_dock_node(n.id, state))
+            .or_else(|| pressed.and_then(|nid| map_dock_node(nid, state)));
+    };
+    dispatch_dock_left_click_with_subhit(
+        frame,
+        lay,
+        origin_px,
+        dpi_scale,
+        x_dip,
+        y_dip,
+        shift_down,
+        |r, kind, variant, x, y| {
+            kind.eq_ignore_ascii_case("media")
+                .then(|| dock_media_controls_sub_hit(r, variant, x, y))
+                .flatten()
+        },
+    )
+    .or_else(|| {
+        pressed.and_then(|nid| {
+            dispatch_dock_pressed_node_fallback(lay, origin_px, dpi_scale, nid, x_dip, shift_down)
+                .or_else(|| map_dock_node(nid, state))
+        })
+    })
+}
+
 pub fn map_dock_node(nid: NodeId, state: &AppState) -> Option<UiAction> {
     match nid.0 {
         100 | 101 => Some(UiAction::ToggleStartLauncher),
@@ -181,23 +319,16 @@ pub fn map_node_click(nid: NodeId, surfaces: &ShellSurfaces, state: &AppState) -
             return Some(act);
         }
     }
+    let qc = |kind| Some(UiAction::ToggleQuickControl { kind });
     match nid.0 {
         5_000 => Some(UiAction::ToggleIslandExpanded),
         5_101 => Some(UiAction::MediaPrevious),
         5_102 => Some(UiAction::MediaPlayPause),
         5_103 => Some(UiAction::MediaNext),
-        5_110 => Some(UiAction::ToggleQuickControl {
-            kind: QuickControlKind::Wifi,
-        }),
-        5_111 => Some(UiAction::ToggleQuickControl {
-            kind: QuickControlKind::Bluetooth,
-        }),
-        5_112 => Some(UiAction::ToggleQuickControl {
-            kind: QuickControlKind::FocusMode,
-        }),
-        5_113 => Some(UiAction::ToggleQuickControl {
-            kind: QuickControlKind::KeepAwake,
-        }),
+        5_110 => qc(QuickControlKind::Wifi),
+        5_111 => qc(QuickControlKind::Bluetooth),
+        5_112 => qc(QuickControlKind::FocusMode),
+        5_113 => qc(QuickControlKind::KeepAwake),
         id if (6_000..6_200).contains(&id) => {
             let idx = ((id - 6_000) / 2) as usize;
             let app = state.notifications.tray_apps.get(idx)?;
@@ -454,6 +585,209 @@ mod tests {
                 group_key,
                 style: WindowHubStyle::Fan3D
             } if group_key == "code"
+        ));
+    }
+
+    #[test]
+    fn dock_left_down_fires_non_draggable_controls_and_media_subhits_immediately_without_double_fire(
+    ) {
+        use aurora_render::{A11yNode, A11yRole, HitAction, LayoutFrame, LayoutNode, RectF};
+        use aurora_ui::snapshot::{DockFolderView, DockWidgetSlotView};
+        use aurora_ui::{
+            compute_dock_layout, DockAppView, DockDragState, DockState, ShellViewModel,
+        };
+
+        let prefs = ShellRuntimePreferences {
+            smart_tidy_enabled: true,
+            ..Default::default()
+        };
+        let state = AppState::in_memory_default(prefs.clone());
+        let mut vm = ShellViewModel {
+            preferences: prefs,
+            ..Default::default()
+        };
+        vm.dock_apps.push(DockAppView {
+            group: DockAppGroup {
+                group_key: "code".into(),
+                display_name: "VS Code".into(),
+                executable_path: r"C:\Apps\Code.exe".into(),
+                is_pinned: false,
+                pin_id: None,
+                has_active: true,
+                needs_attention: false,
+                progress_percent: None,
+                aumid: None,
+                audio_pid: None,
+                audio_volume: None,
+                audio_muted: false,
+                windows: Vec::new(),
+            },
+            icon_key: "code".into(),
+            icon_look_override: None,
+            unread: Default::default(),
+            presence: None,
+            has_jump_list: false,
+        });
+        vm.dock_widget_slots.push(DockWidgetSlotView {
+            id: "dw-media".into(),
+            kind: "media".into(),
+            zone: "apps-left".into(),
+            width_dip: 160.0,
+            variant: "default".into(),
+        });
+        vm.dock_widget_slots.push(DockWidgetSlotView {
+            id: "dw-weather".into(),
+            kind: "weather".into(),
+            zone: "far-left".into(),
+            width_dip: 88.0,
+            variant: "default".into(),
+        });
+        vm.dock_folders.push(DockFolderView {
+            path: r"C:\Users\Demo\Downloads".into(),
+            label: "İndirilenler".into(),
+        });
+
+        let vp = RectF::new(0.0, 0.0, 1440.0, 80.0);
+        let mut dock_state = DockState::new();
+        let lay = compute_dock_layout(vp, &vm, &dock_state);
+
+        let mut b = LayoutFrame::builder(1, 1, vp, 1.0);
+        let mut push = |id: NodeId, bounds: RectF| {
+            b.push_node(LayoutNode {
+                id,
+                bounds,
+                clip: None,
+                z_index: 3,
+                interactive: true,
+                focusable: true,
+                focus_order: None,
+                action: HitAction::Invoke(id.0),
+                a11y: A11yNode::new(A11yRole::Button, "btn", 1),
+                tooltip: None,
+            });
+        };
+        push(NodeId(100), lay.start_rect);
+        push(NodeId(101), lay.search_rect);
+        push(NODE_DOCK_TRAY_CHEVRON, lay.tray_chevron_rect);
+        push(NODE_DOCK_CLOCK, lay.clock_rect);
+        for s in &lay.app_slots {
+            push(s.node_id, s.visual_rect);
+        }
+        for w in &lay.widget_slots {
+            push(w.node_id, w.bounds);
+        }
+        for f in &lay.folder_slots {
+            push(f.node_id, f.rect);
+        }
+        for h in &lay.tidy_headers {
+            push(h.node_id, h.rect);
+        }
+        let frame = b.build();
+
+        // Non-draggable controls fire IMMEDIATELY on LeftDown and suppress trailing LeftUp!
+        for (rect, check) in [
+            (lay.start_rect, "start"),
+            (lay.search_rect, "search"),
+            (lay.tray_chevron_rect, "tray"),
+            (lay.clock_rect, "clock"),
+            (lay.folder_slots[0].rect, "folder"),
+            (lay.tidy_headers[0].rect, "tidy"),
+        ] {
+            let act = dispatch_dock_left_down_inner(
+                &frame,
+                Some(&lay),
+                &mut dock_state,
+                &state,
+                ((0, 1000), 1.0),
+                (rect.center_x(), rect.center_y(), false),
+            );
+            assert!(
+                act.is_some(),
+                "non-draggable control '{check}' must fire on LeftDown"
+            );
+            assert!(
+                dock_state.suppress_next_left_up,
+                "non-draggable control '{check}' must suppress trailing LeftUp"
+            );
+        }
+
+        // Dock Media Prev/PlayPause/Next sub-hits fire IMMEDIATELY on LeftDown!
+        let media_slot = lay.widget_slots.iter().find(|w| w.kind == "media").unwrap();
+        let mut found_transport = false;
+        for step in 1..20 {
+            let tx = media_slot.bounds.x + media_slot.bounds.w * (step as f32 / 20.0);
+            let ty = media_slot.bounds.center_y();
+            if dock_media_controls_sub_hit(media_slot.bounds, &media_slot.variant, tx, ty).is_some()
+            {
+                let act = dispatch_dock_left_down_inner(
+                    &frame,
+                    Some(&lay),
+                    &mut dock_state,
+                    &state,
+                    ((0, 1000), 1.0),
+                    (tx, ty, false),
+                );
+                assert!(matches!(act, Some(UiAction::DockWidgetTransport { .. })));
+                assert!(dock_state.suppress_next_left_up);
+                found_transport = true;
+                break;
+            }
+        }
+        assert!(
+            found_transport,
+            "media widget must expose transport sub-hits"
+        );
+
+        // Draggable app icon & non-transport widget arm drag state and wait for LeftUp!
+        let app_r = lay.app_slots[0].visual_rect;
+        assert_eq!(
+            dispatch_dock_left_down_inner(
+                &frame,
+                Some(&lay),
+                &mut dock_state,
+                &state,
+                ((0, 1000), 1.0),
+                (app_r.center_x(), app_r.center_y(), false),
+            ),
+            None
+        );
+        assert!(!dock_state.suppress_next_left_up);
+        assert_eq!(dock_state.pressed_node, Some(lay.app_slots[0].node_id));
+        assert!(matches!(
+            dock_state.drag,
+            DockDragState::ReorderingApp {
+                activated: false,
+                ..
+            }
+        ));
+
+        let weather_slot = lay
+            .widget_slots
+            .iter()
+            .find(|w| w.kind == "weather")
+            .unwrap();
+        assert_eq!(
+            dispatch_dock_left_down_inner(
+                &frame,
+                Some(&lay),
+                &mut dock_state,
+                &state,
+                ((0, 1000), 1.0),
+                (
+                    weather_slot.bounds.center_x(),
+                    weather_slot.bounds.center_y(),
+                    false
+                ),
+            ),
+            None
+        );
+        assert!(!dock_state.suppress_next_left_up);
+        assert!(matches!(
+            dock_state.drag,
+            DockDragState::ReorderingWidget {
+                activated: false,
+                ..
+            }
         ));
     }
 }

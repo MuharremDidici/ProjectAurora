@@ -148,7 +148,7 @@ pub fn drain_audio_media_privacy(
                     });
                 }
             }
-            ma.media = mev.snapshot;
+            ma.apply_media_snapshot(mev.snapshot, Instant::now());
             ctx.state.bump_all();
         }
     }
@@ -245,6 +245,15 @@ pub fn drain_shell_hooks(
                 let own = ctx.surfaces.collect_own_hwnds();
                 let is_own = own.contains(&foreground_hwnd)
                     || is_window_owned_by(foreground_hwnd, ctx.surfaces.crown.window.hwnd);
+                if !is_own
+                    && foreground_hwnd != 0
+                    && ctx
+                        .state
+                        .notifications
+                        .clear_active_hwnd_holds(&ctx.state.shell.dock_groups, foreground_hwnd)
+                {
+                    ctx.state.bump_dock();
+                }
                 if !is_own && foreground_hwnd != 0 && !tray_guard_active {
                     ctx.state.shell.last_external_hwnd = foreground_hwnd;
                     ctx.surfaces.close_flyout(ctx.state);
@@ -256,7 +265,9 @@ pub fn drain_shell_hooks(
                         ctx.state.bump_crown();
                         *needs_demand_sync = true;
                     }
-                    if ctx.surfaces.omni.open {
+                    if ctx.surfaces.omni.open
+                        || ctx.surfaces.omni_win.as_ref().is_some_and(|w| w.visible)
+                    {
                         ctx.surfaces.close_omni(ctx.state);
                     }
                     if ctx.state.widgets.canvas.has_text_focus() {
@@ -340,10 +351,25 @@ pub fn drain_shell_hooks(
                             && (w.screen_rect_px().contains(px, py)
                                 || is_point_inside_window_or_owned(px, py, w.hwnd))
                     });
-                    if ctx.surfaces.flyout.is_open()
-                        && !inside_flyout
-                        && ctx.surfaces.flyout.on_outside_click()
+                    let inside_dock = ctx.surfaces.docks.iter().any(|d| {
+                        d.window.visible
+                            && (d.window.screen_rect_px().contains(px, py)
+                                || is_point_inside_window_or_owned(px, py, d.window.hwnd))
+                    });
+                    let is_window_hub = matches!(
+                        ctx.surfaces.flyout.kind,
+                        aurora_ui::FlyoutKind::WindowHub { .. }
+                    );
+                    if should_close_flyout_on_external_click(
+                        ctx.surfaces.flyout.is_open(),
+                        inside_flyout,
+                        inside_dock,
+                        is_window_hub,
+                    ) && ctx.surfaces.flyout.on_outside_click()
                     {
+                        if let Some(prev) = ctx.dwm_preview.as_mut() {
+                            prev.hide();
+                        }
                         ctx.surfaces.close_flyout(ctx.state);
                     }
                     let inside_crown =
@@ -362,7 +388,8 @@ pub fn drain_shell_hooks(
                         .omni_win
                         .as_ref()
                         .is_some_and(|w| is_point_in_overlay_opaque(w, px, py));
-                    if ctx.surfaces.omni.open && !inside_omni {
+                    let omni_visible = ctx.surfaces.omni_win.as_ref().is_some_and(|w| w.visible);
+                    if (ctx.surfaces.omni.open || omni_visible) && !inside_omni {
                         ctx.surfaces.close_omni(ctx.state);
                     }
                     if ctx.state.widgets.canvas.has_text_focus()
@@ -380,6 +407,19 @@ pub fn drain_shell_hooks(
             ShellHookEvent::MoveSizeStarted { .. } => {}
         }
     }
+}
+
+/// Returns `true` when an outside-click hook event should synchronously dismiss the active
+/// flyout. Keeps `WindowHub` intact when clicking on the Dock so Dock app-icon Click #1 never
+/// races with synchronous `ShowWindow(SW_HIDE)` before the Dock receives `LeftDown`/`LeftUp`.
+#[inline]
+pub(crate) fn should_close_flyout_on_external_click(
+    flyout_open: bool,
+    inside_flyout: bool,
+    inside_dock: bool,
+    is_window_hub: bool,
+) -> bool {
+    flyout_open && !inside_flyout && !(inside_dock && is_window_hub)
 }
 
 /// Returns `true` only when physical screen point `(px, py)` lands inside the overlay's
@@ -402,4 +442,33 @@ fn is_point_in_overlay_opaque(win: &aurora_ui::ShellOverlayWindow, px: i32, py: 
         .iter()
         .any(|r| r.contains(x_dip, y_dip))
         || frame.hit_test(x_dip, y_dip).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_close_flyout_on_external_click;
+
+    #[test]
+    fn external_click_preserves_window_hub_during_dock_click_but_dismisses_outside() {
+        // Clicking a Dock icon while Hover Preview (WindowHub) is open must NOT close flyout_win
+        // synchronously inside ExternalMouseClick before Dock LeftDown/LeftUp runs.
+        assert!(!should_close_flyout_on_external_click(
+            true, false, true, true
+        ));
+        // Clicking outside both WindowHub and Dock dismisses WindowHub on click #1.
+        assert!(should_close_flyout_on_external_click(
+            true, false, false, true
+        ));
+        // Clicking inside WindowHub itself never dismisses it.
+        assert!(!should_close_flyout_on_external_click(
+            true, true, false, true
+        ));
+        // Non-WindowHub flyouts dismiss when clicked outside (including on Dock).
+        assert!(should_close_flyout_on_external_click(
+            true, false, true, false
+        ));
+        assert!(!should_close_flyout_on_external_click(
+            false, false, false, false
+        ));
+    }
 }

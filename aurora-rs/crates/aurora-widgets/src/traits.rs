@@ -256,6 +256,9 @@ pub struct DesktopRenderContext<'a> {
     pub instance: &'a DesktopWidgetInstance,
     pub bounds: RectF,
     pub skin: DesktopWidgetSkin,
+    /// When `true`, widget card chrome inherits the active `ThemeSnapshot` material, radius,
+    /// opacity, border contrast, and accent palette instead of forcing an explicit skin override.
+    pub sync_theme_to_widgets: bool,
     pub theme: &'a ThemeSnapshot,
     pub dpi_scale: f32,
     pub edit_mode: bool,

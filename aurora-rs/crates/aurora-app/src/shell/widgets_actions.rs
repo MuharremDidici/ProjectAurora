@@ -1,6 +1,8 @@
 //! Execution and atomic persistence of [`DesktopWidgetAction`]s emitted by interactive
 //! Desktop Widgets (inline Notes scratchpad, Todo CRUD, Countdown, 6 Desktop Skins, media/audio).
 
+use std::time::Instant;
+
 use aurora_core::TodoItem;
 use aurora_storage::{
     is_rejected_launch_path, WidgetsPersistenceDoc, CURRENT_DOCK_WIDGETS_SCHEMA_VER,
@@ -59,7 +61,7 @@ pub fn execute_desktop_widget_action(
             if dur > 0 {
                 let secs = (dur as f32 * ratio.clamp(0.0, 1.0)).round() as u32;
                 seek_media_position_secs(secs);
-                state.media_audio.media.position_secs = secs;
+                state.media_audio.apply_media_seek(secs, Instant::now());
                 state.bump_all();
             }
             false

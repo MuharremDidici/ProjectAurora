@@ -14,15 +14,15 @@ pub use crate::optics::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum MaterialKind {
-    /// Default Dock & Dynamic Island optical crystal (`sigma = 8 DIP`, saturation `1.18`).
+    /// Default Dock & Dynamic Island optical crystal (`sigma = 14 DIP`, crisp Snell rim).
     ClearCrystal,
-    /// Refractive convex glass (`sigma = 14 DIP`, saturation `1.24`, Snell `12 DIP` bezel).
+    /// Refractive luminous convex glass (`sigma = 18 DIP`, rich top sheen, accent edge glow).
     LiquidGlass,
-    /// High-legibility frosted glass (`sigma = 24 DIP`, high-contrast legibility scrim).
+    /// High-legibility satin frosted glass (`sigma = 28 DIP`, silky frosted veil).
     FrostedMica,
     /// Signature warm ceramic light/editorial matte surface (`0` blur, crisp top bevel).
     PorcelainMatte,
-    /// Zero-emission OLED black / matte carbon surface (`0` blur, razor `1 DIP` border).
+    /// Zero-emission OLED black / matte carbon surface (`0` blur, sharpened solid rim).
     OledInk,
     /// Automatic OS high-contrast accessibility mode (`0` blur, `2 DIP` solid outlines).
     ForcedHighContrast,
@@ -121,17 +121,17 @@ impl MaterialSpec {
                 MaterialKind::ClearCrystal,
                 is_light,
                 surface_tint,
-                8.0,
+                14.0,
                 1.18,
-                if is_light { 0.42 } else { 0.34 },
+                if is_light { 0.68 } else { 0.62 },
                 0.0,
                 if is_light { 0.58 } else { 0.16 },
                 4.0,
-                if is_light { 0.72 } else { 0.42 },
-                if is_light { 0.16 } else { 0.18 },
+                if is_light { 0.74 } else { 0.46 },
+                if is_light { 0.18 } else { 0.20 },
                 true,
-                if is_light { 0.10 } else { 0.08 },
-                14.0,
+                if is_light { 0.08 } else { 0.06 },
+                13.0,
                 (2.0, 8.0, if is_light { 0.12 } else { 0.28 }),
                 (14.0, 36.0, if is_light { 0.16 } else { 0.42 }),
             ),
@@ -139,17 +139,17 @@ impl MaterialSpec {
                 MaterialKind::LiquidGlass,
                 is_light,
                 surface_tint,
-                14.0,
-                1.24,
-                if is_light { 0.50 } else { 0.42 },
-                0.05,
+                18.0,
+                1.28,
+                if is_light { 0.48 } else { 0.44 },
+                0.08,
                 if is_light { 0.60 } else { 0.15 },
                 12.0,
-                if is_light { 0.80 } else { 0.48 },
-                if is_light { 0.18 } else { 0.22 },
+                if is_light { 0.92 } else { 0.68 },
+                if is_light { 0.24 } else { 0.30 },
                 true,
                 0.10,
-                18.0,
+                22.0,
                 (3.0, 10.0, if is_light { 0.14 } else { 0.30 }),
                 (18.0, 44.0, if is_light { 0.18 } else { 0.46 }),
             ),
@@ -157,16 +157,16 @@ impl MaterialSpec {
                 MaterialKind::FrostedMica,
                 is_light,
                 surface_tint,
-                24.0,
-                1.05,
-                if is_light { 0.84 } else { 0.74 },
+                28.0,
+                1.04,
+                if is_light { 0.82 } else { 0.76 },
                 0.0,
                 if is_light { 0.68 } else { 0.15 },
                 1.0,
-                if is_light { 0.65 } else { 0.16 },
-                if is_light { 0.12 } else { 0.10 },
+                if is_light { 0.62 } else { 0.22 },
+                if is_light { 0.14 } else { 0.12 },
                 false,
-                if is_light { 0.08 } else { 0.05 },
+                if is_light { 0.06 } else { 0.04 },
                 10.0,
                 (2.0, 8.0, if is_light { 0.10 } else { 0.24 }),
                 (12.0, 32.0, if is_light { 0.14 } else { 0.36 }),
@@ -215,8 +215,8 @@ impl MaterialSpec {
                     ior: 1.0,
                     stroke_dip: 1.0,
                     bezel_dip: 1.0,
-                    key_light_color: border_color.with_alpha(0.90),
-                    exit_light_color: border_color.with_alpha(0.65),
+                    key_light_color: border_color.with_alpha(0.96),
+                    exit_light_color: border_color.with_alpha(0.78),
                     key_angle_deg: 270.0,
                     cursor_glint_enabled: false,
                     cursor_glint_alpha: 0.0,
@@ -356,9 +356,8 @@ impl MaterialSpec {
             return self;
         }
         let min_op = match self.kind {
-            MaterialKind::ClearCrystal => 0.22,
-            MaterialKind::LiquidGlass => 0.30,
-            MaterialKind::FrostedMica => 0.68,
+            MaterialKind::ClearCrystal | MaterialKind::LiquidGlass => 0.22,
+            MaterialKind::FrostedMica => 0.35,
             MaterialKind::PorcelainMatte => 0.90,
             MaterialKind::OledInk => 0.95,
             MaterialKind::ForcedHighContrast => 1.0,
@@ -495,5 +494,73 @@ mod tests {
         assert!((mat.rim.fresnel_reflectance(1.0) - 0.04).abs() < 1e-3);
         assert!((mat.rim.fresnel_reflectance(0.0) - 1.0).abs() < 1e-5);
         assert!(mat.sheen.top_color.a <= MAX_SHEEN_ALPHA + 1e-6);
+    }
+
+    #[test]
+    fn all_five_materials_are_distinct_and_honor_explicit_opacity() {
+        let tint = Color::from_hex("#141E30");
+        let border = Color::from_hex("#3B4D6B");
+        let cc = MaterialSpec::resolve(
+            MaterialKind::ClearCrystal,
+            ColorMode::Dark,
+            tint,
+            border,
+            false,
+            true,
+        );
+        let lg = MaterialSpec::resolve(
+            MaterialKind::LiquidGlass,
+            ColorMode::Dark,
+            tint,
+            border,
+            false,
+            true,
+        );
+        let fm = MaterialSpec::resolve(
+            MaterialKind::FrostedMica,
+            ColorMode::Dark,
+            tint,
+            border,
+            false,
+            true,
+        );
+        let pm = MaterialSpec::resolve(
+            MaterialKind::PorcelainMatte,
+            ColorMode::Light,
+            Color::from_hex("#F7F5F0"),
+            border,
+            false,
+            true,
+        );
+        let oi = MaterialSpec::resolve(
+            MaterialKind::OledInk,
+            ColorMode::Dark,
+            tint,
+            border,
+            false,
+            true,
+        );
+
+        assert_eq!(
+            (
+                cc.blur_sigma,
+                lg.blur_sigma,
+                fm.blur_sigma,
+                pm.blur_sigma,
+                oi.blur_sigma
+            ),
+            (14.0, 18.0, 28.0, 0.0, 0.0)
+        );
+        assert!(lg.tint_opacity < cc.tint_opacity && cc.tint_opacity < fm.tint_opacity);
+        assert!(lg.atmospheric_hue_alpha >= 0.08 && cc.atmospheric_hue_alpha == 0.0);
+        assert!(!pm.sheen.enabled && !oi.sheen.enabled);
+        assert!(pm.tint_opacity >= 0.97 && oi.tint_opacity >= 0.99);
+
+        // User 50% opacity slider works faithfully across all 3 translucent glass materials.
+        for spec in [cc, lg, fm] {
+            let custom = spec.with_user_opacity(0.50);
+            assert!((custom.tint_opacity - 0.50).abs() < 1e-4);
+            assert!((custom.tint_color.a - 0.50).abs() < 1e-4);
+        }
     }
 }

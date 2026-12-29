@@ -14,8 +14,8 @@ use aurora_render::{
 use crate::actions::UiAction;
 pub use crate::dock_events::{
     dispatch_dock_double_click, dispatch_dock_left_click, dispatch_dock_left_click_with_subhit,
-    dispatch_dock_middle_click, dispatch_dock_right_click, dispatch_dock_wheel,
-    dock_node_id_to_action, resolve_widget_drop_target,
+    dispatch_dock_middle_click, dispatch_dock_pressed_node_fallback, dispatch_dock_right_click,
+    dispatch_dock_wheel, dock_node_id_to_action, resolve_widget_drop_target,
 };
 pub use crate::dock_layout::{
     compute_dock_layout, has_clock_dock_widget, DockAppSlot, DockBarLayout, DockComputedLayout,
@@ -35,6 +35,9 @@ use crate::snapshot::{DockWidgetSlotView, ShellViewModel};
 
 /// Hover dwell delay before opening the live DWM Window Preview Hub (`220 ms`).
 pub const DOCK_HOVER_HUB_DELAY_MS: u64 = 220;
+/// Pointer movement distance in DIP required before a Dock app icon press promotes into a drag
+/// reorder gesture (prevents quick clicks or slight hand jitter from becoming cancelled drags).
+pub const APP_DRAG_THRESHOLD_DIP: f32 = 12.0;
 /// Horizontal (or vertical on side docks) drag distance in DIP required before a Dock widget
 /// transitions from a click into a live drag-to-reorder gesture.
 pub const WIDGET_DRAG_THRESHOLD_DIP: f32 = 10.0;
@@ -45,7 +48,9 @@ pub enum DockDragState {
     ReorderingApp {
         from_index: usize,
         target_index: usize,
+        origin_dip: (f32, f32),
         pointer_dip: (f32, f32),
+        activated: bool,
     },
     ReorderingWidget {
         widget_id: String,
@@ -67,6 +72,7 @@ pub enum DockDragState {
 pub struct DockState {
     pub hovered_node: Option<NodeId>,
     pub pressed_node: Option<NodeId>,
+    pub suppress_next_left_up: bool,
     pub pointer_dip: Option<(f32, f32)>,
     pub drag: DockDragState,
     pub collapsed_tidy: HashSet<TidyCategory>,
@@ -90,6 +96,7 @@ impl DockState {
         Self {
             hovered_node: None,
             pressed_node: None,
+            suppress_next_left_up: false,
             pointer_dip: None,
             drag: DockDragState::Idle,
             collapsed_tidy: HashSet::new(),
@@ -108,6 +115,7 @@ impl DockState {
         if pos.is_none() {
             self.hovered_node = None;
             self.pressed_node = None;
+            self.suppress_next_left_up = false;
             self.clear_hover_hub();
         }
     }
@@ -646,6 +654,11 @@ mod tests {
         assert!(!lay.tidy_headers.is_empty());
         state.toggle_tidy_category(TidyCategory::Web);
         assert!(compute_dock_layout(vp, &vm, &state).app_slots.len() < lay.app_slots.len());
+        state.begin_app_drag(0, (100.0, 760.0));
+        // Micro-movement < APP_DRAG_THRESHOLD_DIP (12 DIP) MUST NOT promote a click into a drag!
+        state.update_drag((108.0, 760.0), &lay.app_slots, false);
+        assert_eq!(state.finish_drag(), None);
+
         state.begin_app_drag(0, (100.0, 760.0));
         state.update_drag(
             (lay.app_slots[3].base_rect.center_x(), 760.0),

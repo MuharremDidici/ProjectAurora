@@ -1,6 +1,7 @@
 //! Typed, revision-tracked in-memory `AppState` projecting directly to `aurora_ui::ShellViewModel`
 //! and `aurora_widgets::WidgetDataSnapshot` with ZERO JSON IPC serialization!
 
+pub mod badge_matching;
 pub mod badges;
 pub mod dock_projection;
 pub mod grouping;
@@ -12,6 +13,7 @@ pub mod telemetry;
 pub mod widgets;
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use aurora_core::{CurrencyRates, DockAppGroup, ShellRuntimePreferences};
 use aurora_storage::{
@@ -22,7 +24,7 @@ use aurora_widgets::WidgetDataSnapshot;
 use aurora_win32::DataDemand;
 use chrono::{Datelike, Local};
 
-use self::badges::{compute_dock_group_badges_with_muted, compute_dock_group_presences};
+use self::badges::{compute_dock_group_badges_with_hold, compute_dock_group_presences};
 use self::dock_projection::turkish_month_short;
 use self::grouping::{build_dock_groups_ordered, update_stable_orders};
 use self::media_audio::MediaAudioSlice;
@@ -95,6 +97,9 @@ impl AppState {
         );
         widgets.canvas.set_locked(shell.prefs.widgets_locked);
         widgets.canvas.snap_enabled = shell.prefs.widgets_snap_grid;
+        widgets
+            .canvas
+            .set_sync_theme_to_widgets(shell.prefs.sync_theme_to_widgets);
         if let Some(enabled_ids) = shell.prefs.effective_enabled_dock_widget_ids() {
             for dw in &mut widgets.dock_widgets {
                 dw.enabled = enabled_ids
@@ -129,7 +134,7 @@ impl AppState {
             Vec::new(),
             HashMap::new(),
         );
-        let widgets = WidgetsSlice::new(
+        let mut widgets = WidgetsSlice::new(
             Vec::new(),
             aurora_core::default_dock_widgets(),
             Vec::new(),
@@ -139,6 +144,9 @@ impl AppState {
             HashMap::new(),
             String::new(),
         );
+        widgets
+            .canvas
+            .set_sync_theme_to_widgets(shell.prefs.sync_theme_to_widgets);
         Self {
             shell,
             media_audio: MediaAudioSlice::new(false),
@@ -203,6 +211,9 @@ impl AppState {
         );
         self.attach_per_app_audio(&mut groups);
         self.shell.dock_groups = groups;
+        let now_ms = self.notifications.monotonic_ms();
+        self.notifications
+            .reconcile_with_dock_groups(&self.shell.dock_groups, now_ms);
         self.bump_dock();
     }
 
@@ -281,11 +292,13 @@ impl AppState {
             self.shell.dock_groups.clone()
         };
 
-        let badges = compute_dock_group_badges_with_muted(
+        let badges = compute_dock_group_badges_with_hold(
             &groups,
             &self.notifications.wpn_badges,
             &self.notifications.live_toast_unread,
             &self.notifications.acknowledged_stale_badges,
+            &self.notifications.title_badge_hold,
+            self.notifications.monotonic_ms(),
             &self.shell.prefs.muted_notification_apps,
         );
         let presences = if self.shell.prefs.dock_presence_badges_enabled {
@@ -360,7 +373,7 @@ impl AppState {
             omni_commands: ShellViewModel::default_omni_commands(),
             omni_frecency: self.shell.frecency.clone(),
             currency_rates,
-            media: self.media_audio.media.clone(),
+            media: self.media_audio.live_media_info(Instant::now()),
             audio: self.media_audio.audio.clone(),
             monitors_brightness: self.media_audio.monitors_brightness.clone(),
             bluetooth_devices: self.media_audio.bluetooth_devices.clone(),

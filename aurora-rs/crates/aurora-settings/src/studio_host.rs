@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use aurora_core::PhysicalRect;
+use aurora_core::{PhysicalRect, ShellRuntimePreferences};
 use aurora_render::{
     CompositionSurface, GpuContext, IconAtlas, LayoutFrame, OpticalGlassHost, Painter,
     PresentOutcome, RectF, TextLayoutCache,
@@ -61,6 +61,53 @@ pub fn apply_external_sync(
         return true;
     }
     false
+}
+
+/// Classifies whether completed `cmds` require reloading persisted wallpaper preferences from
+/// disk (`(needs_wp_reload, applied_wallpaper)`).
+pub(crate) fn wallpaper_reload_flags(
+    cmds: &[StudioCommand],
+    auto_sync_enabled: bool,
+) -> (bool, bool) {
+    let applied = cmds
+        .iter()
+        .any(|c| matches!(c, StudioCommand::ApplyThemeWallpaper(_)));
+    let restored = cmds
+        .iter()
+        .any(|c| matches!(c, StudioCommand::RestoreOriginalWallpaper));
+    let synced_select = auto_sync_enabled
+        && cmds
+            .iter()
+            .any(|c| matches!(c, StudioCommand::SelectTheme(_)));
+    (applied || restored || synced_select, applied)
+}
+
+/// Reconciles live `StudioState` wallpaper fields against reloaded `ShellRuntimePreferences`
+/// after a synchronous wallpaper command finishes. Returns `true` when `state` changed.
+pub(crate) fn sync_wallpaper_prefs_after_command(
+    state: &mut StudioState,
+    reloaded: &ShellRuntimePreferences,
+    applied_wallpaper: bool,
+) -> bool {
+    let mut changed = false;
+    if state.prefs.saved_original_wallpaper_path != reloaded.saved_original_wallpaper_path {
+        state.prefs.saved_original_wallpaper_path = reloaded.saved_original_wallpaper_path.clone();
+        changed = true;
+    }
+    if state.prefs.auto_sync_theme_wallpaper != reloaded.auto_sync_theme_wallpaper {
+        state.prefs.auto_sync_theme_wallpaper = reloaded.auto_sync_theme_wallpaper;
+        changed = true;
+    }
+    if applied_wallpaper
+        && state.wallpaper_status_msg.as_deref() == Some("Duvar kağıdı uygulanıyor…")
+    {
+        state.wallpaper_status_msg = Some("Duvar kağıdı uygulandı".into());
+        changed = true;
+    }
+    if changed {
+        state.bump_revision();
+    }
+    changed
 }
 
 /// Win32 actions that can synchronously re-enter `studio_wnd_proc` (`WM_SIZE`, modal move/resize
@@ -264,7 +311,7 @@ impl StudioHost<'_> {
     pub(crate) fn finish_command_callback(
         &mut self,
         cb: Option<CommandCallback>,
-        needs_folder_reload: bool,
+        cmds: &[StudioCommand],
     ) {
         if let Some(cb) = cb {
             self.on_command = Some(cb);
@@ -274,12 +321,32 @@ impl StudioHost<'_> {
             self.pending_external_sync = false;
             let _ = self.run_external_sync();
         }
-        if needs_folder_reload {
+        let needs_folder_reload = cmds.iter().any(|c| {
+            matches!(
+                c,
+                StudioCommand::AddDockFolder | StudioCommand::ImportBackup
+            )
+        });
+        let (needs_wp_reload, applied_wp) =
+            wallpaper_reload_flags(cmds, self.state.prefs.auto_sync_theme_wallpaper);
+        if needs_folder_reload || needs_wp_reload {
             let reloaded = aurora_storage::ShellPreferencesStore::new(None).load();
-            self.state
-                .hydrate_dock_folders(reloaded.dock_folder_paths.as_deref().unwrap_or(&[]));
-            self.state.status_banner = None;
-            self.repaint();
+            let mut dirty = false;
+            if needs_folder_reload {
+                self.state
+                    .hydrate_dock_folders(reloaded.dock_folder_paths.as_deref().unwrap_or(&[]));
+                self.state.status_banner = None;
+                dirty = true;
+            }
+            if (needs_wp_reload || needs_folder_reload)
+                && sync_wallpaper_prefs_after_command(self.state, &reloaded, applied_wp)
+            {
+                dirty = true;
+            }
+            if dirty {
+                self.surface.invalidate_full();
+                self.repaint();
+            }
         }
     }
 
@@ -462,5 +529,83 @@ mod tests {
         // Second sync with nothing left to remove -> returns false & leaves revision untouched
         assert!(!apply_external_sync(&mut state, &mut opts.on_external_sync));
         assert_eq!(state.revision, rev1);
+    }
+
+    #[test]
+    fn post_wallpaper_command_sync_updates_status_and_original_backup_path() {
+        // 1. Flag classification for Apply, Restore, auto-sync SelectTheme, and unrelated cmds
+        assert_eq!(
+            wallpaper_reload_flags(
+                &[StudioCommand::ApplyThemeWallpaper("bosphorus-dusk".into())],
+                false
+            ),
+            (true, true)
+        );
+        assert_eq!(
+            wallpaper_reload_flags(&[StudioCommand::RestoreOriginalWallpaper], false),
+            (true, false)
+        );
+        assert_eq!(
+            wallpaper_reload_flags(&[StudioCommand::SelectTheme("alpine-fjord".into())], true),
+            (true, false)
+        );
+        assert_eq!(
+            wallpaper_reload_flags(&[StudioCommand::SelectTheme("alpine-fjord".into())], false),
+            (false, false)
+        );
+        assert_eq!(
+            wallpaper_reload_flags(&[StudioCommand::SetBlurSigma(12.0)], true),
+            (false, false)
+        );
+
+        // 2. ApplyThemeWallpaper transitions status pill & hydrates saved_original_wallpaper_path
+        let mut state = StudioState {
+            wallpaper_status_msg: Some("Duvar kağıdı uygulanıyor…".into()),
+            ..StudioState::default()
+        };
+        let rev0 = state.revision;
+        let reloaded_applied = ShellRuntimePreferences {
+            saved_original_wallpaper_path: Some(r"C:\Users\Demo\wall.jpg".into()),
+            auto_sync_theme_wallpaper: false,
+            ..Default::default()
+        };
+        assert!(sync_wallpaper_prefs_after_command(
+            &mut state,
+            &reloaded_applied,
+            true
+        ));
+        assert_eq!(
+            state.prefs.saved_original_wallpaper_path.as_deref(),
+            Some(r"C:\Users\Demo\wall.jpg")
+        );
+        assert_eq!(
+            state.wallpaper_status_msg.as_deref(),
+            Some("Duvar kağıdı uygulandı")
+        );
+        assert!(state.revision > rev0);
+
+        // Idempotent second call leaves revision untouched
+        let rev1 = state.revision;
+        assert!(!sync_wallpaper_prefs_after_command(
+            &mut state,
+            &reloaded_applied,
+            true
+        ));
+        assert_eq!(state.revision, rev1);
+
+        // 3. RestoreOriginalWallpaper clears saved_original_wallpaper_path & updates auto_sync
+        let reloaded_restored = ShellRuntimePreferences {
+            saved_original_wallpaper_path: None,
+            auto_sync_theme_wallpaper: true,
+            ..Default::default()
+        };
+        assert!(sync_wallpaper_prefs_after_command(
+            &mut state,
+            &reloaded_restored,
+            false
+        ));
+        assert!(state.prefs.saved_original_wallpaper_path.is_none());
+        assert!(state.prefs.auto_sync_theme_wallpaper);
+        assert!(state.revision > rev1);
     }
 }

@@ -1,7 +1,8 @@
 //! Display topology change detection, 1500 ms dock-recreation debounce, monitor selection,
 //! and tight Pure Native DXGI swapchain bounds math for Dock, Crown, Desktop Canvas, OmniSearch, and OSD.
 
-use std::time::{Duration, Instant};
+use std::path::Path;
+use std::time::{Duration, Instant, SystemTime};
 
 use aurora_core::{DesktopWidgetInstance, MonitorDescriptor, PhysicalRect};
 use aurora_widgets::estimate_card_size_dip;
@@ -13,6 +14,45 @@ pub const DOCK_RECREATE_DEBOUNCE: Duration = Duration::from_millis(1500);
 pub const DISPLAY_WAKE_SETTLE: Duration = Duration::from_millis(2500);
 /// Work-area transition grace window preventing zoomed-window fullscreen false positives (`1500 ms`).
 pub const WORK_AREA_GRACE: Duration = Duration::from_millis(1500);
+
+/// Tracks `shell_settings.json` and `widgets_layout.json` modification timestamps as a
+/// zero-overhead safety fallback behind Win32 `"AuroraV9SettingsReload"` live broadcasts.
+#[derive(Debug, Clone, Default)]
+pub struct ConfigMtimeTracker {
+    prefs_mtime: Option<SystemTime>,
+    widgets_mtime: Option<SystemTime>,
+}
+
+impl ConfigMtimeTracker {
+    pub fn snapshot(prefs_path: &Path, widgets_path: &Path) -> Self {
+        Self {
+            prefs_mtime: file_mtime(prefs_path),
+            widgets_mtime: file_mtime(widgets_path),
+        }
+    }
+
+    /// Returns `true` and advances stored timestamps if either file changed on disk.
+    pub fn check_changed(&mut self, prefs_path: &Path, widgets_path: &Path) -> bool {
+        let next_p = file_mtime(prefs_path);
+        let next_w = file_mtime(widgets_path);
+        let changed = next_p != self.prefs_mtime || next_w != self.widgets_mtime;
+        if changed {
+            self.prefs_mtime = next_p;
+            self.widgets_mtime = next_w;
+        }
+        changed
+    }
+
+    /// Synchronizes stored timestamps after in-process saves so we never self-reload redundantly.
+    pub fn mark_synced(&mut self, prefs_path: &Path, widgets_path: &Path) {
+        self.prefs_mtime = file_mtime(prefs_path);
+        self.widgets_mtime = file_mtime(widgets_path);
+    }
+}
+
+fn file_mtime(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok()?.modified().ok()
+}
 
 /// Compares display topology strictly by `(device_id, bounds, scale_factor)` — intentionally
 /// ignoring `work_area` diffs so AppBar `SPI_SETWORKAREA` updates never re-trigger repair loops.
@@ -397,65 +437,68 @@ mod tests {
     }
 
     #[test]
-    fn dock_painted_shell_never_protrudes_above_reserved_work_area_across_styles_and_dpis() {
+    fn dock_painted_shell_matches_reserved_work_area_flush_across_all_21_styles_and_dpis() {
         use aurora_core::ShellRuntimePreferences;
+        use aurora_design::DockStyleSpec;
         use aurora_render::RectF;
         use aurora_ui::{compute_dock_layout, DockState, ShellViewModel};
-        use aurora_win32::compute_effective_dock_work_area;
-
-        let configs = [
-            ("peninsula-tab", "Compact", 111, "FullWidth"),
-            ("peninsula-tab", "Compact", 111, "Unified"),
-            ("peninsula-tab", "Standard", 100, "FullWidth"),
-            ("tahoe-glass", "Standard", 100, "Split3Zone"),
-            ("tahoe-glass", "Cozy", 135, "Unified"),
-            ("origami-prism", "Standard", 100, "Split3Zone"),
-            ("origami-prism", "Cozy", 125, "FullWidth"),
-            ("linear-studio", "Compact", 75, "FullWidth"),
-            ("linear-studio", "Standard", 111, "Unified"),
-            ("shelf-pedestal", "Cozy", 115, "Split3Zone"),
-            ("floating-cards", "Cozy", 120, "Split3Zone"),
-        ];
+        use aurora_win32::{compute_effective_dock_work_area, DOCK_WORK_AREA_BREATHING_PX};
 
         for dpi in [96u32, 120, 144] {
             let mon = mk_mon(r"\\.\DISPLAY1", 2560, 1440, dpi);
             let scale = mon.descriptor.scale_factor();
-            for &(arch, density, scale_pct, bar_layout) in &configs {
-                let wa = compute_effective_dock_work_area(
-                    mon.descriptor.bounds,
-                    scale,
-                    "Bottom",
-                    scale_pct,
-                    true,
-                    density,
-                    arch,
-                );
-                let dock_win = compute_dock_bounds_tight(&mon, "Bottom", true, scale_pct, false);
-                let vp = RectF::new(
-                    0.0,
-                    0.0,
-                    dock_win.width as f32 / scale as f32,
-                    dock_win.height as f32 / scale as f32,
-                );
-                let vm = ShellViewModel {
-                    preferences: ShellRuntimePreferences {
-                        shell_architecture: arch.into(),
-                        dock_density: density.into(),
-                        dock_scale_percent: scale_pct,
-                        dock_bar_layout: bar_layout.into(),
-                        dock_edge: "Bottom".into(),
-                        ..Default::default()
-                    },
-                    ..ShellViewModel::default()
-                };
-                let lay = compute_dock_layout(vp, &vm, &DockState::new());
-                let dock_shell_top_px =
-                    dock_win.y + (lay.shell_rect.y * scale as f32).floor() as i32;
-                assert!(
-                    dock_shell_top_px >= wa.bottom(),
-                    "BUG #2 PROTRUSION: arch={arch} density={density} scale={scale_pct}% layout={bar_layout} dpi={dpi}: dock_shell_top_px={dock_shell_top_px} < work_area.bottom()={}",
-                    wa.bottom()
-                );
+            for style in DockStyleSpec::all() {
+                for density in ["Compact", "Standard", "Cozy"] {
+                    for bar_layout in ["FullWidth", "Unified", "Split3Zone"] {
+                        for scale_pct in [75, 100, 111, 135] {
+                            let wa = compute_effective_dock_work_area(
+                                mon.descriptor.bounds,
+                                scale,
+                                "Bottom",
+                                scale_pct,
+                                true,
+                                density,
+                                style.id,
+                                bar_layout,
+                            );
+                            let dock_win =
+                                compute_dock_bounds_tight(&mon, "Bottom", true, scale_pct, false);
+                            let vp = RectF::new(
+                                0.0,
+                                0.0,
+                                dock_win.width as f32 / scale as f32,
+                                dock_win.height as f32 / scale as f32,
+                            );
+                            let vm = ShellViewModel {
+                                preferences: ShellRuntimePreferences {
+                                    shell_architecture: style.id.into(),
+                                    dock_density: density.into(),
+                                    dock_scale_percent: scale_pct,
+                                    dock_bar_layout: bar_layout.into(),
+                                    dock_edge: "Bottom".into(),
+                                    ..Default::default()
+                                },
+                                ..ShellViewModel::default()
+                            };
+                            let lay = compute_dock_layout(vp, &vm, &DockState::new());
+                            let dock_shell_top_px =
+                                dock_win.y + (lay.shell_rect.y * scale as f32).round() as i32;
+                            let expected_gap = if bar_layout == "FullWidth" {
+                                0
+                            } else {
+                                DOCK_WORK_AREA_BREATHING_PX
+                            };
+                            let actual_gap = dock_shell_top_px - wa.bottom();
+                            assert!(
+                                actual_gap >= expected_gap && actual_gap <= expected_gap + 1,
+                                "WorkArea flush parity failed for arch={} density={} scale={scale_pct}% layout={bar_layout} dpi={dpi}: dock_shell_top_px={dock_shell_top_px} wa.bottom()={} expected_gap={expected_gap} actual_gap={actual_gap}",
+                                style.id,
+                                density,
+                                wa.bottom(),
+                            );
+                        }
+                    }
+                }
             }
         }
     }

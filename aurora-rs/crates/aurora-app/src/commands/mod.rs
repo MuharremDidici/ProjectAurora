@@ -13,6 +13,7 @@ mod studio_backup;
 pub mod studio_desktop_widgets;
 pub mod system_cmds;
 pub mod tray_cmds;
+pub mod wallpaper_apply;
 pub mod widget_cmds;
 pub mod widget_detail_cmds;
 pub mod window_cmds;
@@ -84,6 +85,7 @@ pub struct CommandEffects {
     pub open_drop_chooser_paths: Option<Vec<String>>,
     pub toggle_show_desktop: bool,
     pub dismiss_osd: bool,
+    pub pending_power_action: Option<omni_cmds::PendingPowerAction>,
     pub should_exit: bool,
 }
 

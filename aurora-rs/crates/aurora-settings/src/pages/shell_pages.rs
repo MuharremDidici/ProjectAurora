@@ -13,6 +13,7 @@ use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::StudioHitTarget;
 use crate::model::DockSubTab;
+use crate::pages::config_flow_bar::render_config_flow_bar;
 use crate::pages::dock_arch_previews::draw_mini_dock_architecture_card;
 pub use crate::pages::island_page::render_dynamic_island_page;
 use crate::pages::preview_stage::render_live_preview_stage;
@@ -56,6 +57,8 @@ pub fn render_dock_and_shell_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f3
         "Görev çubuğunun görünümünü, bölme düzenini, ekran konumunu ve fare hareketlerini ayarlayın.",
         true,
     );
+
+    y = render_config_flow_bar(ctx, y);
 
     let active_arch = DockStyleSpec::canonical_id(&ctx.state.prefs.shell_architecture);
     let summary = format!(

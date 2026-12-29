@@ -149,7 +149,7 @@ fn all_new_subtabs_mouse_actions_and_hover_toggle_render_and_emit_typed_commands
     let mut atlas = IconAtlas::new();
     let mut state = StudioState::default();
 
-    // Render all 4 Temalar ve Optik sub-tabs
+    // Render unified Tasarım Stüdyosu while verifying ThemesSubTab scroll-anchor jumps work cleanly
     state.set_section(StudioSection::ThemesAndOptics);
     for tab in ThemesSubTab::ALL {
         assert!(state.apply_hit_action(
@@ -174,7 +174,14 @@ fn all_new_subtabs_mouse_actions_and_hover_toggle_render_and_emit_typed_commands
             );
             nodes = f.nodes().len();
         })?;
-        assert!(nodes >= 16, "ThemesSubTab::{tab:?} emitted too few nodes");
+        assert!(nodes >= 40, "ThemesSubTab::{tab:?} emitted too few nodes");
+        if tab != ThemesSubTab::PresetThemes {
+            assert!(
+                state.scroll_y > 100.0,
+                "ThemesSubTab::{tab:?} must scroll down into its unified section (got {})",
+                state.scroll_y
+            );
+        }
     }
 
     // Render all 3 Dock ve Kabuk sub-tabs

@@ -8,7 +8,7 @@ use aurora_core::{Color, ColorMode};
 use aurora_design::{MaterialKind, MaterialSpec, SurfaceRadii};
 use aurora_render::{Painter, RectF};
 
-use crate::desktop::skin_frame::widget_accent_color;
+use crate::desktop::skin_frame::{paint_theme_synced_surface, widget_accent_color};
 use crate::traits::{DesktopRenderContext, DesktopWidgetSkin};
 
 /// Canonical `(skin_id, turkish_label)` catalog for Settings Studio & Edit Mode pickers.
@@ -32,25 +32,32 @@ pub fn paint_skin_surface(p: &Painter<'_>, ctx: &DesktopRenderContext<'_>) -> Re
     let small = ctx.instance.size.eq_ignore_ascii_case("S");
     let radii = SurfaceRadii::for_desktop_widget(small);
 
-    match ctx.skin {
-        DesktopWidgetSkin::ClearCrystal => paint_clear_crystal(p, ctx, r, radii.outer),
-        DesktopWidgetSkin::LiquidGlass => paint_liquid_glass(p, ctx, r, radii.outer),
-        DesktopWidgetSkin::PorcelainMatte => paint_porcelain_matte(p, ctx, r, radii.outer),
-        DesktopWidgetSkin::FramelessTypography => return paint_frameless(p, ctx, r, radii.outer),
-        DesktopWidgetSkin::HardwareDial => paint_hardware_dial(p, ctx, r),
-        DesktopWidgetSkin::NeonHud => paint_neon_hud(p, ctx, r),
-    }
+    let outer_radius = if ctx.sync_theme_to_widgets {
+        paint_theme_synced_surface(p, ctx, r, radii.outer)
+    } else {
+        match ctx.skin {
+            DesktopWidgetSkin::ClearCrystal => paint_clear_crystal(p, ctx, r, radii.outer),
+            DesktopWidgetSkin::LiquidGlass => paint_liquid_glass(p, ctx, r, radii.outer),
+            DesktopWidgetSkin::PorcelainMatte => paint_porcelain_matte(p, ctx, r, radii.outer),
+            DesktopWidgetSkin::FramelessTypography => {
+                return paint_frameless(p, ctx, r, radii.outer)
+            }
+            DesktopWidgetSkin::HardwareDial => paint_hardware_dial(p, ctx, r),
+            DesktopWidgetSkin::NeonHud => paint_neon_hud(p, ctx, r),
+        }
+        radii.outer
+    };
 
     if ctx.selected {
         p.stroke_rounded_rect(
             r.outset(2.0, 2.0),
-            radii.outer + 2.0,
+            outer_radius + 2.0,
             ctx.theme.accent_primary,
             2.0,
             false,
         );
     } else if ctx.edit_mode {
-        p.stroke_rounded_rect(r, radii.outer, ctx.theme.border_strong, 1.0, true);
+        p.stroke_rounded_rect(r, outer_radius, ctx.theme.border_strong, 1.0, true);
     }
 
     r.inset(14.0, 12.0)

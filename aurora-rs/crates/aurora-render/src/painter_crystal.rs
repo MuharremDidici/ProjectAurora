@@ -122,38 +122,105 @@ impl Painter<'_> {
 
         self.fill_rounded_rect(r, rad, material.tint_color);
 
-        if material.kind == MaterialKind::LiquidGlass && material.atmospheric_hue_alpha > 0.001 {
-            let hue_tint = theme
-                .accent_primary
-                .with_alpha(material.atmospheric_hue_alpha.min(0.05));
-            self.fill_rounded_rect(r, rad, hue_tint);
-        }
-
-        if material.sheen.enabled && !theme.is_high_contrast {
-            let clipped = self.push_rounded_clip(r, rad);
-            let sheen_h = material.sheen.height_dip.min(r.h * 0.45);
-            let sheen_rect = RectF::new(r.x, r.y, r.w, sheen_h);
-            let top_col = material.sheen.top_color.with_alpha(
-                material
-                    .sheen
-                    .top_color
-                    .a
-                    .min(aurora_design::MAX_SHEEN_ALPHA),
-            );
-            self.fill_linear_gradient_rounded(
-                sheen_rect,
-                0.0,
-                top_col,
-                top_col.with_alpha(0.0),
-                true,
-            );
-            if clipped {
-                self.pop_rounded_clip();
+        let is_light = theme.color_mode == aurora_core::ColorMode::Light;
+        match material.kind {
+            MaterialKind::LiquidGlass => {
+                let clipped = self.push_rounded_clip(r, rad);
+                let hue_alpha = material.atmospheric_hue_alpha.clamp(0.0, 0.12);
+                if hue_alpha > 0.001 {
+                    self.fill_rounded_rect(
+                        r,
+                        rad,
+                        theme.accent_primary.with_alpha(hue_alpha * 0.72),
+                    );
+                    self.fill_radial_glow(
+                        r.center_x(),
+                        r.bottom(),
+                        (r.w * 0.58).max(24.0),
+                        (r.h * 0.75).max(16.0),
+                        theme
+                            .accent_primary
+                            .with_alpha((hue_alpha * 1.25).min(0.14)),
+                    );
+                }
+                if !theme.is_high_contrast {
+                    let sheen_h = material.sheen.height_dip.max(18.0).min(r.h * 0.48);
+                    let sheen_rect = RectF::new(r.x, r.y, r.w, sheen_h);
+                    let sheen_a = if is_light { 0.20 } else { 0.16 };
+                    let top_col = Color::WHITE.with_alpha(sheen_a);
+                    self.fill_linear_gradient_rounded(
+                        sheen_rect,
+                        0.0,
+                        top_col,
+                        top_col.with_alpha(0.0),
+                        true,
+                    );
+                }
+                if clipped {
+                    self.pop_rounded_clip();
+                }
+            }
+            MaterialKind::FrostedMica => {
+                if !theme.is_high_contrast {
+                    let clipped = self.push_rounded_clip(r, rad);
+                    let veil_top = if is_light {
+                        Color::rgba(255, 255, 255, 0.12)
+                    } else {
+                        Color::rgba(255, 255, 255, 0.07)
+                    };
+                    let veil_bot = if is_light {
+                        Color::rgba(15, 23, 42, 0.03)
+                    } else {
+                        Color::rgba(0, 0, 0, 0.08)
+                    };
+                    self.fill_linear_gradient_rounded(r, 0.0, veil_top, veil_bot, true);
+                    let grain = if is_light {
+                        Color::rgba(15, 23, 42, 0.045)
+                    } else {
+                        Color::rgba(255, 255, 255, 0.042)
+                    };
+                    let spacing = ((r.w * r.h) / 420.0).sqrt().clamp(7.0, 14.0);
+                    self.draw_dot_matrix(r, spacing, grain);
+                    if clipped {
+                        self.pop_rounded_clip();
+                    }
+                }
+            }
+            _ => {
+                if material.sheen.enabled && !theme.is_high_contrast {
+                    let clipped = self.push_rounded_clip(r, rad);
+                    let sheen_h = material.sheen.height_dip.min(r.h * 0.45);
+                    let sheen_rect = RectF::new(r.x, r.y, r.w, sheen_h);
+                    let top_col = material.sheen.top_color.with_alpha(
+                        material
+                            .sheen
+                            .top_color
+                            .a
+                            .min(aurora_design::MAX_SHEEN_ALPHA),
+                    );
+                    self.fill_linear_gradient_rounded(
+                        sheen_rect,
+                        0.0,
+                        top_col,
+                        top_col.with_alpha(0.0),
+                        true,
+                    );
+                    if clipped {
+                        self.pop_rounded_clip();
+                    }
+                }
             }
         }
 
         if theme.is_high_contrast || material.kind == MaterialKind::ForcedHighContrast {
             self.stroke_rounded_rect(r, rad, theme.border_strong, 2.0, false);
+        } else if material.kind == MaterialKind::OledInk {
+            let sw = material
+                .rim
+                .stroke_dip
+                .max(material.border_width_dip)
+                .max(1.0);
+            self.stroke_rounded_rect(r, rad, material.rim.key_light_color, sw, false);
         } else {
             self.draw_snell_prism_rim(r, rad, theme, material);
         }
@@ -197,7 +264,11 @@ impl Painter<'_> {
         theme: &ThemeSnapshot,
         material: &MaterialSpec,
     ) {
-        let sw = material.rim.stroke_dip.max(0.75);
+        let sw = material
+            .rim
+            .stroke_dip
+            .max(material.border_width_dip)
+            .max(0.75);
         let half = sw * 0.5;
         let inset = r.inset(half, half);
         let rad = (radius - half)
@@ -244,20 +315,23 @@ impl Painter<'_> {
         }
 
         if material.kind == MaterialKind::LiquidGlass && material.rim.bezel_dip >= 8.0 {
-            let inner = r.inset(sw + 0.6, sw + 0.6);
-            let inner_rad = (radius - sw - 0.6)
+            let inner = r.inset(sw + 0.65, sw + 0.65);
+            let inner_rad = (radius - sw - 0.65)
                 .min(inner.w * 0.5)
                 .min(inner.h * 0.5)
                 .max(0.0);
             let graze = material.rim.fresnel_reflectance(0.25);
-            let inner_key = key.with_alpha((key.a * graze * 0.45).clamp(0.0, 0.24));
+            let inner_key = key.with_alpha((key.a * graze * 0.68).clamp(0.0, 0.36));
+            let inner_exit = theme
+                .accent_primary
+                .with_alpha((material.atmospheric_hue_alpha * 1.5).clamp(0.0, 0.16));
             if let Some(brush) = self.linear_gradient(
                 (inner.x, inner.y),
                 (inner.right(), inner.bottom()),
                 &[
                     (0.0, inner_key),
-                    (0.35, inner_key.with_alpha(0.0)),
-                    (1.0, Color::TRANSPARENT),
+                    (0.42, inner_key.with_alpha(0.0)),
+                    (1.0, inner_exit),
                 ],
             ) {
                 let rr = D2D1_ROUNDED_RECT {
@@ -267,7 +341,7 @@ impl Painter<'_> {
                 };
                 // SAFETY: `dc` and cached `brush` are valid Direct2D COM interfaces.
                 unsafe {
-                    self.dc.DrawRoundedRectangle(&rr, &brush, 0.9, None);
+                    self.dc.DrawRoundedRectangle(&rr, &brush, 1.15, None);
                 }
             }
         }

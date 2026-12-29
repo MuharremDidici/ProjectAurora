@@ -28,6 +28,34 @@ use super::topology::{
     DOCK_RECREATE_DEBOUNCE, WORK_AREA_GRACE,
 };
 
+#[inline]
+fn hide_dwm_preview(preview: &mut Option<aurora_win32::DwmLivePreviewWindow>) {
+    if let Some(prev) = preview.as_mut() {
+        prev.hide();
+    }
+}
+
+/// Returns `true` when queued UI actions activate or launch an application window and must
+/// dismiss any open `WindowHub` / DWM preview before raising the target window on click #1.
+#[inline]
+pub(crate) fn should_dismiss_preview_before_actions(ui_actions: &[UiAction]) -> bool {
+    ui_actions.iter().any(|a| {
+        matches!(
+            a,
+            UiAction::FocusWindow { .. }
+                | UiAction::ActivateAppGroup { .. }
+                | UiAction::LaunchNewInstance { .. }
+        )
+    })
+}
+
+/// Returns `true` when `eff` requests closing OmniSearch (`eff.close_omni` without `toggle_omni`),
+/// unconditionally — even if `omni.open` already flipped to `false` inside `handle_key_down`!
+#[inline]
+pub(crate) fn should_close_omni_after_effects(eff: &CommandEffects) -> bool {
+    !eff.toggle_omni && eff.close_omni
+}
+
 /// Dispatches queued [`UiAction`]s and applies resulting monitor-anchored flyout/island/OSD effects.
 pub fn dispatch_actions_and_apply_effects(
     ctx: &mut LoopContext<'_>,
@@ -42,13 +70,8 @@ pub fn dispatch_actions_and_apply_effects(
     if ui_actions.is_empty() {
         return CommandEffects::default();
     }
-    if ui_actions
-        .iter()
-        .any(|a| matches!(a, UiAction::FocusWindow { .. }))
-    {
-        if let Some(prev) = ctx.dwm_preview.as_mut() {
-            prev.hide();
-        }
+    if should_dismiss_preview_before_actions(&ui_actions) {
+        hide_dwm_preview(ctx.dwm_preview);
         ctx.surfaces.close_flyout(ctx.state);
     }
     let mut cmd_ctx = CommandContext {
@@ -116,17 +139,28 @@ pub fn dispatch_actions_and_apply_effects(
             .return_flyout_to_parent(ctx.monitors, ctx.state);
     }
     if eff.close_overlay {
+        hide_dwm_preview(ctx.dwm_preview);
         ctx.surfaces.close_flyout(ctx.state);
+    }
+
+    if eff.toggle_omni {
+        if matches!(ctx.surfaces.flyout.kind, FlyoutKind::WindowHub { .. }) {
+            hide_dwm_preview(ctx.dwm_preview);
+            ctx.surfaces.close_flyout(ctx.state);
+        }
+        if let Some(m0) = ctx.monitors.first().cloned() {
+            ctx.surfaces.open_or_toggle_omni(&m0, ctx.state, false);
+        }
+    } else if should_close_omni_after_effects(&eff) {
+        ctx.surfaces.close_omni(ctx.state);
     }
 
     let dock_edge = DockEdge::from_pref(ctx.state.shell.prefs.effective_dock_edge());
     if let Some(m0) = ctx.monitors.first().cloned() {
-        if eff.toggle_omni {
-            ctx.surfaces.open_or_toggle_omni(&m0, ctx.state, false);
-        } else if eff.close_omni && ctx.surfaces.omni.open {
-            ctx.surfaces.close_omni(ctx.state);
-        }
         if let Some((target, anchor_opt)) = eff.open_flyout.take() {
+            if !matches!(target, FlyoutTarget::WindowHub { .. }) {
+                hide_dwm_preview(ctx.dwm_preview);
+            }
             match &target {
                 FlyoutTarget::FolderStack { folder_path } => {
                     let _ = ctx.workers.bg_tx.try_send(BgCommand::ReadFolderStack {
@@ -157,19 +191,15 @@ pub fn dispatch_actions_and_apply_effects(
                 ctx.state,
             );
         }
-        if let Some(req) = eff.open_dock_widget_menu.take() {
-            ctx.surfaces.open_flyout_anchored(
-                FlyoutKind::DockWidgetMenu {
-                    widget_id: req.widget_id,
-                    kind: req.kind,
-                    current_variant: req.current_variant,
-                    current_zone: req.current_zone,
-                },
-                req.anchor,
-                dock_edge,
-                ctx.monitors,
-                ctx.state,
-            );
+        if let Some(r) = eff.open_dock_widget_menu.take() {
+            let kind = FlyoutKind::DockWidgetMenu {
+                widget_id: r.widget_id,
+                kind: r.kind,
+                current_variant: r.current_variant,
+                current_zone: r.current_zone,
+            };
+            ctx.surfaces
+                .open_flyout_anchored(kind, r.anchor, dock_edge, ctx.monitors, ctx.state);
         }
         if let Some((group_key, anchor)) = eff.open_app_context.take() {
             ctx.surfaces.open_flyout_anchored(
@@ -195,6 +225,16 @@ pub fn dispatch_actions_and_apply_effects(
     }
     if eff.dismiss_osd {
         ctx.surfaces.osd.dismiss();
+    }
+    if let Some(power_act) = eff.pending_power_action.take() {
+        ctx.surfaces.close_omni(ctx.state);
+        if power_act.requires_taskbar_restore() {
+            ctx.surfaces.mark_clean_shutdown();
+            aurora_win32::stop_tray_proxy();
+            ctx.appbar.restore_native_taskbar();
+            eff.should_exit = true;
+        }
+        crate::commands::omni_cmds::execute_windows_power_action(power_act, ctx.stores.logger);
     }
     eff
 }
@@ -365,6 +405,23 @@ pub fn tick_one_hz_maintenance(
         ctx.state.bump_dock();
         ctx.state.bump_widgets();
     }
+    if display_awake && ctx.state.media_audio.is_media_playing_with_duration() {
+        let live_sec = ctx.state.media_audio.live_media_info(now).position_secs;
+        if ctx.state.media_audio.last_live_media_sec != Some(live_sec) {
+            ctx.state.media_audio.last_live_media_sec = Some(live_sec);
+            ctx.state.bump_dock();
+            ctx.state.bump_widgets();
+            let crown_media = ctx.state.crown_expanded
+                || ctx.surfaces.crown.state.user_expanded
+                || ctx.state.shell.prefs.effective_island_idle_mode() == "media-ambient";
+            if crown_media {
+                ctx.state.bump_crown();
+            }
+            if ctx.state.flyout_open || ctx.surfaces.flyout.is_open() {
+                ctx.state.bump_flyout();
+            }
+        }
+    }
     if ctx.state.shell.gif_recording {
         ctx.state.shell.gif_elapsed_secs = ctx.state.shell.gif_elapsed_secs.saturating_add(1);
     }
@@ -439,4 +496,111 @@ pub fn tick_one_hz_maintenance(
         ctx.state.bump_crown();
     }
     let _ = ctx.surfaces.glass_policy.poll_trial_now();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::AppState;
+    use crate::workers::BgSender;
+    use aurora_core::ShellRuntimePreferences;
+    use aurora_storage::{
+        AuroraDb, AuxiliaryStateStore, ClipboardVaultDb, PrivacySafeLogger, ShellPreferencesStore,
+        WidgetsLayoutStore,
+    };
+    use aurora_ui::{OmniSearchState, NODE_OMNI_ESC};
+    use aurora_win32::{CoreAudioController, LanQrShareServer};
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Arc;
+
+    #[test]
+    fn omnisearch_escape_and_esc_pill_always_execute_close_omni_even_after_omni_open_flips_false() {
+        let dir = std::env::temp_dir().join(format!("aurora_omni_esc_reg_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let prefs_store = ShellPreferencesStore::new(Some(dir.join("shell_settings.json")));
+        let widgets_store = WidgetsLayoutStore::new(Some(dir.clone()));
+        let aurora_db = AuroraDb::open(Some(dir.join("aurora.db")));
+        let clip_db = ClipboardVaultDb::open(Some(dir.join("clip.db")));
+        let aux_store = AuxiliaryStateStore::new(Some(dir.clone()));
+        let logger = PrivacySafeLogger::new(Some(dir.join("logs")));
+
+        let mut state = AppState::in_memory_default(ShellRuntimePreferences::default());
+        let mut audio = CoreAudioController::new();
+        let mut qr_server = LanQrShareServer::new();
+        let mut dwm_preview = None;
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let bg_tx = BgSender {
+            fast: tx.clone(),
+            slow: tx.clone(),
+            search: tx,
+        };
+        let pending = Arc::new(AtomicUsize::new(0));
+
+        // 1. VK_ESCAPE inside OmniSearch flips `omni.open = false` AND returns `CloseOmniSearch`.
+        let mut omni = OmniSearchState::new();
+        omni.open_fresh();
+        assert!(omni.open);
+        let act = omni.handle_key_down(0x1B, false, false).unwrap();
+        assert_eq!(act, UiAction::CloseOmniSearch);
+        assert!(
+            !omni.open,
+            "reproduces exact P0 condition where omni.open is already false before effect dispatch"
+        );
+
+        let mut cmd_ctx = CommandContext {
+            state: &mut state,
+            stores: CommandStores {
+                prefs: &prefs_store,
+                widgets: &widgets_store,
+                aurora_db: &aurora_db,
+                clip_db: &clip_db,
+                aux: &aux_store,
+                logger: &logger,
+            },
+            audio: &mut audio,
+            qr_server: &mut qr_server,
+            dwm_preview: &mut dwm_preview,
+            bg_tx: &bg_tx,
+            pending_tray_probes: &pending,
+            now_ms: 1_000,
+            effects: Default::default(),
+        };
+        dispatch_ui_action(&mut cmd_ctx, act);
+        assert!(cmd_ctx.effects.close_omni);
+        assert!(
+            should_close_omni_after_effects(&cmd_ctx.effects),
+            "sync_timers must unconditionally invoke close_omni even when omni.open is already false"
+        );
+
+        // 2. Clicking the clickable `ESC` pill follows the exact same unconditional close path.
+        omni.open_fresh();
+        let pill_act = omni.handle_node_click(NODE_OMNI_ESC).unwrap();
+        assert_eq!(pill_act, UiAction::CloseOmniSearch);
+        assert!(!omni.open);
+        cmd_ctx.effects = Default::default();
+        dispatch_ui_action(&mut cmd_ctx, pill_act);
+        assert!(should_close_omni_after_effects(&cmd_ctx.effects));
+
+        // 3. Dock app activation dismisses Hover Preview before focusing app on Click #1.
+        assert!(should_dismiss_preview_before_actions(&[
+            UiAction::ActivateAppGroup {
+                group_key: "code".into()
+            }
+        ]));
+        assert!(should_dismiss_preview_before_actions(&[
+            UiAction::FocusWindow { hwnd: 42 }
+        ]));
+        assert!(should_dismiss_preview_before_actions(&[
+            UiAction::LaunchNewInstance {
+                group_key: "code".into()
+            }
+        ]));
+        assert!(!should_dismiss_preview_before_actions(&[
+            UiAction::ToggleStartLauncher
+        ]));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

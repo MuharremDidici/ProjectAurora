@@ -201,6 +201,7 @@ pub fn sync_studio_state_from_disk(
     let prev_locked = studio.widgets_locked;
     let prev_widgets_enabled = studio.prefs.widgets_enabled;
     let prev_widgets_snap = studio.prefs.widgets_snap_grid;
+    let prev_sync_widgets = studio.prefs.sync_theme_to_widgets;
     let prev_folders = studio.dock_folders.clone();
 
     let next_enabled_dock: BTreeSet<String> = prefs
@@ -229,6 +230,7 @@ pub fn sync_studio_state_from_disk(
     studio.prefs.widgets_locked = prefs.widgets_locked;
     studio.prefs.widgets_enabled = prefs.widgets_enabled;
     studio.prefs.widgets_snap_grid = prefs.widgets_snap_grid;
+    studio.prefs.sync_theme_to_widgets = prefs.sync_theme_to_widgets;
     studio.hydrate_dock_folders(prefs.dock_folder_paths.as_deref().unwrap_or(&[]));
 
     let changed = studio.enabled_desktop_widgets != prev_enabled_desktop
@@ -240,6 +242,7 @@ pub fn sync_studio_state_from_disk(
         || studio.widgets_locked != prev_locked
         || studio.prefs.widgets_enabled != prev_widgets_enabled
         || studio.prefs.widgets_snap_grid != prev_widgets_snap
+        || studio.prefs.sync_theme_to_widgets != prev_sync_widgets
         || studio.dock_folders != prev_folders;
     if !changed {
         studio.revision = prev_rev;
@@ -307,6 +310,10 @@ pub fn hot_reload_from_disk(
     state.widgets.canvas.widgets = wdoc.widgets;
     state.widgets.canvas.set_locked(prefs.widgets_locked);
     state.widgets.canvas.snap_enabled = prefs.widgets_snap_grid;
+    state
+        .widgets
+        .canvas
+        .set_sync_theme_to_widgets(prefs.sync_theme_to_widgets);
     state
         .widgets
         .canvas
@@ -409,6 +416,17 @@ mod tests {
         ));
         assert!(apply_studio_command(
             &mut pctx,
+            &StudioCommand::SetContrastBoost(0.65)
+        ));
+        assert!(apply_studio_command(
+            &mut pctx,
+            &StudioCommand::TogglePreference {
+                key: "sync_theme_to_widgets".into(),
+                enabled: false,
+            }
+        ));
+        assert!(apply_studio_command(
+            &mut pctx,
             &StudioCommand::SetIconLook(IconLook::Frosted)
         ));
         assert!(apply_studio_command(
@@ -448,6 +466,9 @@ mod tests {
             live.shell.prefs.effective_surface_opacity_override(),
             Some(0.72)
         );
+        assert!((live.shell.prefs.effective_theme_contrast_boost() - 0.65).abs() < 0.01);
+        assert!(!live.shell.prefs.sync_theme_to_widgets);
+        assert!(!live.widgets.canvas.is_sync_theme_to_widgets());
         assert!(!live.shell.prefs.island_hover_open);
         assert_eq!(
             live.shell.prefs.effective_empty_dblclick_action(),

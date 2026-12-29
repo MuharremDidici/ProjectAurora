@@ -6,6 +6,7 @@ use aurora_design::{DockStyleSpec, MaterialSpec};
 use aurora_render::RectF;
 
 use crate::pages::dock_arch_previews::{draw_mini_icon_dots, MiniDockColors};
+use crate::pages::preview_stage::draw_preview_frosted_surface;
 use crate::pages::rows::PageCtx;
 
 pub(crate) fn draw_mini_dock_arch_part2(
@@ -276,8 +277,7 @@ pub(crate) fn paint_preview_dock_body(
         || matches!(spec.id, "tri-island" | "bento-bricks" | "floating-cards");
 
     if bar_layout == "FullWidth" {
-        ctx.painter
-            .draw_crystal_surface(dock_r, 0.0, ctx.theme, mat, true);
+        draw_preview_frosted_surface(ctx, dock_r, 0.0, mat);
     } else if split_islands {
         let left_w = 100.0_f32;
         let right_w = 190.0_f32;
@@ -291,8 +291,16 @@ pub(crate) fn paint_preview_dock_body(
             outer_r
         };
         for seg in [r1, r2, r3] {
-            ctx.painter
-                .draw_crystal_surface(seg, rad, ctx.theme, mat, true);
+            draw_preview_frosted_surface(ctx, seg, rad, mat);
+            if spec.id == "bento-bricks" {
+                ctx.painter.stroke_rounded_rect(
+                    seg,
+                    rad,
+                    ctx.theme.border_strong,
+                    mat.border_width_dip.max(1.0),
+                    false,
+                );
+            }
         }
     } else if spec.id == "arc-split" {
         let left_w = dock_r.w * 0.24;
@@ -303,10 +311,8 @@ pub(crate) fn paint_preview_dock_body(
             dock_r.w - left_w - 10.0,
             dock_r.h,
         );
-        ctx.painter
-            .draw_crystal_surface(r1, outer_r, ctx.theme, mat, true);
-        ctx.painter
-            .draw_crystal_surface(r2, outer_r, ctx.theme, mat, true);
+        draw_preview_frosted_surface(ctx, r1, outer_r, mat);
+        draw_preview_frosted_surface(ctx, r2, outer_r, mat);
     } else if spec.id == "origami-prism" {
         let ch = 9.0;
         let pts = [
@@ -325,31 +331,39 @@ pub(crate) fn paint_preview_dock_body(
             ctx.theme.surface2.with_alpha(mat.tint_opacity),
             accent,
             accent.with_alpha(0.25),
-            1.3,
+            mat.border_width_dip.max(1.3),
         );
     } else if spec.id == "shelf-pedestal" {
         let shelf = RectF::new(dock_r.x, dock_r.y + 14.0, dock_r.w, dock_r.h - 14.0);
-        ctx.painter
-            .draw_crystal_surface(shelf, outer_r, ctx.theme, mat, true);
+        draw_preview_frosted_surface(ctx, shelf, outer_r, mat);
     } else if spec.id == "zen-ghost" {
+        ctx.painter.fill_rounded_rect(
+            dock_r,
+            outer_r,
+            mat.tint_color
+                .with_alpha((mat.tint_opacity * 0.28).clamp(0.08, 0.36)),
+        );
         ctx.painter.stroke_rounded_rect(
             dock_r,
             outer_r,
-            ctx.theme.border_subtle.with_alpha(0.45),
-            1.0,
+            ctx.theme.border_subtle.with_alpha(0.55),
+            mat.border_width_dip.max(1.0),
             true,
         );
     } else if spec.id == "magnetic-beads" {
-        ctx.painter
-            .fill_rounded_rect(dock_r, outer_r, mat.tint_color.with_alpha(0.24));
+        ctx.painter.fill_rounded_rect(
+            dock_r,
+            outer_r,
+            mat.tint_color
+                .with_alpha((mat.tint_opacity * 0.32).clamp(0.10, 0.42)),
+        );
     } else {
         let rad = if matches!(spec.id, "fluent-mica" | "linear-studio" | "horizon-ribbon") {
             0.0
         } else {
             outer_r
         };
-        ctx.painter
-            .draw_crystal_surface(dock_r, rad, ctx.theme, mat, true);
+        draw_preview_frosted_surface(ctx, dock_r, rad, mat);
     }
 
     match spec.id {
@@ -407,11 +421,37 @@ pub(crate) fn paint_preview_dock_body(
             }
         }
         "braun-atelier" => {
+            ctx.painter.draw_dot_matrix(
+                RectF::new(dock_r.x + 14.0, dock_r.y + 6.0, 26.0, 10.0),
+                4.0,
+                ctx.theme.text_muted.with_alpha(0.45),
+            );
             ctx.painter.fill_circle(
                 dock_r.x + 8.0,
                 dock_r.y + 8.0,
                 2.8,
                 Color::from_hex("#F97316"),
+            );
+        }
+        "linear-studio" => {
+            ctx.painter.draw_line(
+                dock_r.x + 4.0,
+                dock_r.y + 1.0,
+                dock_r.right() - 4.0,
+                dock_r.y + 1.0,
+                accent.with_alpha(0.75),
+                1.2,
+                false,
+            );
+        }
+        "vinyl-deck" => {
+            ctx.painter.stroke_circle(
+                dock_r.x + 26.0,
+                dock_r.center_y(),
+                15.0,
+                ctx.theme.text_secondary.with_alpha(0.35),
+                0.9,
+                false,
             );
         }
         "aurora-halo" | "horizon-ribbon" => {
@@ -435,43 +475,5 @@ pub(crate) fn paint_preview_dock_body(
             );
         }
         _ => {}
-    }
-}
-
-/// Paints the running-app indicator in the Live Preview Stage honoring `dock_indicator_style`.
-pub(crate) fn draw_preview_indicator(
-    ctx: &PageCtx<'_, '_>,
-    cx: f32,
-    cy: f32,
-    hovered: bool,
-    color: Color,
-    style: &str,
-) {
-    match style {
-        "glow" => {
-            ctx.painter.fill_radial_glow(
-                cx,
-                cy,
-                if hovered { 10.0 } else { 6.5 },
-                4.5,
-                color.with_alpha(0.65),
-            );
-            ctx.painter
-                .fill_rounded_rect(RectF::new(cx - 5.0, cy - 1.2, 10.0, 2.4), 1.2, color);
-        }
-        "dot" => {
-            ctx.painter
-                .fill_circle(cx, cy, if hovered { 2.5 } else { 2.0 }, color);
-        }
-        "line" => {
-            let w = if hovered { 14.0 } else { 8.0 };
-            ctx.painter
-                .fill_rect(RectF::new(cx - w * 0.5, cy - 1.0, w, 2.0), color);
-        }
-        _ => {
-            let w = if hovered { 12.0 } else { 6.5 };
-            ctx.painter
-                .fill_rounded_rect(RectF::new(cx - w * 0.5, cy - 1.2, w, 2.4), 1.2, color);
-        }
     }
 }

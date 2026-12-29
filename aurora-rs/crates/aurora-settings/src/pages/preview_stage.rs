@@ -5,17 +5,73 @@
 
 use aurora_core::{Color, ColorMode};
 use aurora_design::{
-    DockSilhouetteKind, DockStyleSpec, IconBakeContext, InteractionState, IslandSilhouetteShape,
-    IslandStyleSpec, MaterialSpec, SurfaceRadii, TypeRole,
+    scene_for_theme, DockSilhouetteKind, DockStyleSpec, IconBakeContext, InteractionState,
+    IslandSilhouetteShape, IslandStyleSpec, MaterialSpec, SurfaceRadii, TypeRole,
 };
-use aurora_render::{IconKind, RectF, TextAlign};
+use aurora_render::{draw_aurora_scene, IconKind, RectF, TextAlign};
 
-use crate::hsv::WcagBadgeSummary;
-use crate::pages::dock_arch_previews_b::{draw_preview_indicator, paint_preview_dock_body};
-pub(crate) use crate::pages::preview_icons::draw_stage_wallpaper;
-use crate::pages::preview_icons::ensure_preview_icons;
+use crate::pages::dock_arch_previews_b::paint_preview_dock_body;
+use crate::pages::preview_icons::{
+    draw_preview_indicator, draw_preview_mini_widget_card, draw_stage_overlay_badges,
+    ensure_preview_icons,
+};
 use crate::pages::rows::PageCtx;
-use crate::pages::turkish_copy::{dock_arch_name_tr, dock_bar_layout_name_tr};
+
+/// Paints an optical preview surface inside the Live Preview Stage.
+///
+/// When `mat.kind.uses_host_backdrop()` and `mat.blur_sigma > 0.5`, paints a soft frosted
+/// backdrop halo inside `(r, rad)` proportional to `blur_sigma / 32.0` BEFORE `draw_crystal_surface`
+/// so dragging `Cam Bulanıklığı` visibly frosts the Dock and Dynamic Island on the stage.
+pub(crate) fn draw_preview_frosted_surface(
+    ctx: &PageCtx<'_, '_>,
+    r: RectF,
+    rad: f32,
+    mat: &MaterialSpec,
+) {
+    if mat.kind.uses_host_backdrop() && mat.blur_sigma > 0.5 && !ctx.theme.is_high_contrast {
+        let blur_t = (mat.blur_sigma / 32.0).clamp(0.0, 1.0);
+        let is_light = ctx.theme.color_mode == ColorMode::Light;
+        let clipped = ctx.painter.push_rounded_clip(r, rad);
+        let mist = if is_light {
+            Color::WHITE.with_alpha(0.08 + blur_t * 0.26)
+        } else {
+            ctx.theme
+                .surface2
+                .lerp(Color::WHITE, 0.22)
+                .with_alpha(0.06 + blur_t * 0.22)
+        };
+        ctx.painter.fill_rounded_rect(r, rad, mist);
+        ctx.painter.fill_radial_glow(
+            r.x + r.w * 0.30,
+            r.center_y(),
+            r.w * 0.38,
+            r.h * 0.95,
+            ctx.theme.accent_primary.with_alpha(0.04 + blur_t * 0.14),
+        );
+        ctx.painter.fill_radial_glow(
+            r.x + r.w * 0.74,
+            r.center_y(),
+            r.w * 0.34,
+            r.h * 0.85,
+            ctx.theme.accent_secondary.with_alpha(0.03 + blur_t * 0.11),
+        );
+        if blur_t >= 0.40 {
+            let grain_a = ((blur_t - 0.32) * 0.11).clamp(0.0, 0.08);
+            let grain_col = if is_light {
+                Color::rgba(15, 23, 42, grain_a)
+            } else {
+                Color::rgba(255, 255, 255, grain_a)
+            };
+            ctx.painter
+                .draw_dot_matrix(r.inset(3.0, 3.0), 4.5, grain_col);
+        }
+        if clipped {
+            ctx.painter.pop_rounded_clip();
+        }
+    }
+    ctx.painter
+        .draw_crystal_surface(r, rad, ctx.theme, mat, true);
+}
 
 /// Renders the live miniature Desktop Stage showcasing the active Theme, Optical Material,
 /// Shell Architecture (all 21 styles), Bar Layout (`Split3Zone` / `Unified` / `FullWidth`),
@@ -25,115 +81,38 @@ pub fn render_live_preview_stage(ctx: &mut PageCtx<'_, '_>, y: f32, height: f32)
     let is_light = ctx.theme.color_mode == ColorMode::Light;
     let dock_spec = DockStyleSpec::by_id(&ctx.state.prefs.shell_architecture);
     let island_spec = IslandStyleSpec::by_id(&ctx.state.prefs.island_style);
-    let preview_mat = MaterialSpec::resolve(
-        ctx.state.active_material,
-        ctx.theme.color_mode,
-        ctx.theme.surface1,
-        ctx.theme.border_strong,
-        ctx.theme.is_high_contrast,
-        ctx.state.windows_palette.transparency_enabled,
-    )
-    .with_user_blur(ctx.state.blur_sigma)
-    .with_user_opacity(ctx.state.surface_opacity);
+    let mut preview_mat = if ctx.theme.material.kind == ctx.state.active_material {
+        ctx.theme.material
+    } else {
+        MaterialSpec::resolve(
+            ctx.state.active_material,
+            ctx.theme.color_mode,
+            ctx.theme.surface1,
+            ctx.theme.border_strong,
+            ctx.theme.is_high_contrast,
+            ctx.state.windows_palette.transparency_enabled,
+        )
+    };
+    preview_mat = preview_mat.with_user_blur(ctx.state.blur_sigma);
+    if ctx.state.user_overrides.colors.surface_opacity.is_some()
+        || ctx.state.prefs.theme_contrast_boost <= 0.01
+    {
+        preview_mat = preview_mat.with_user_opacity(ctx.state.surface_opacity);
+    }
 
     let clipped = ctx.painter.push_rounded_clip(stage, 14.0);
-    draw_stage_wallpaper(ctx.painter, stage, is_light, ctx.theme.accent_primary);
-
-    // Subtle miniature frameless desktop clock glance on far-left wallpaper
-    let hero_ink = if is_light {
-        Color::from_hex("#1E293B").with_alpha(0.78)
-    } else {
-        Color::from_hex("#F8FAFC").with_alpha(0.86)
-    };
-    let sub_ink = if is_light {
-        Color::from_hex("#334155").with_alpha(0.76)
-    } else {
-        Color::from_hex("#CBD5E1").with_alpha(0.76)
-    };
-    ctx.painter.draw_text_role(
-        &ctx.state.preview.clock_hhmmss[..5],
-        RectF::new(stage.x + 18.0, stage.y + 36.0, 110.0, 22.0),
-        TypeRole::SectionTitle,
-        hero_ink,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-    ctx.painter.draw_text_role(
-        &format!(
-            "{} · {}",
-            ctx.state.preview.weather_city, ctx.state.preview.weather_temp
-        ),
-        RectF::new(stage.x + 18.0, stage.y + 57.0, 140.0, 15.0),
-        TypeRole::ChipSecondary,
-        sub_ink,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
+    let scene = scene_for_theme(&ctx.state.active_theme_id);
+    draw_aurora_scene(
+        ctx.painter,
+        stage,
+        scene,
+        ctx.theme.accent_primary,
+        is_light,
     );
 
-    // Top-left live stage metadata pill + top-right live WCAG AAA/AA verification pill
-    let pill_bg = if is_light {
-        Color::rgba(255, 255, 255, 0.84)
-    } else {
-        Color::rgba(15, 23, 42, 0.74)
-    };
-    let meta_pill = RectF::new(stage.x + 12.0, stage.y + 10.0, 256.0, 22.0);
-    ctx.painter.fill_rounded_rect(meta_pill, 7.0, pill_bg);
-    ctx.painter
-        .stroke_rounded_rect(meta_pill, 7.0, ctx.theme.border_subtle, 1.0, false);
-    let meta_text = format!(
-        "{} · {} · {}",
-        ctx.theme.display_name,
-        dock_arch_name_tr(dock_spec.id),
-        dock_bar_layout_name_tr(&ctx.state.dock_bar_layout)
-    );
-    ctx.painter.draw_text_role(
-        &meta_text,
-        meta_pill.inset(8.0, 0.0),
-        TypeRole::ChipSecondary,
-        ctx.theme.text_primary,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-
-    let wcag = WcagBadgeSummary::from_theme(ctx.theme);
-    let wcag_pill = RectF::new(stage.right() - 134.0, stage.y + 10.0, 122.0, 22.0);
-    ctx.painter.fill_rounded_rect(wcag_pill, 7.0, pill_bg);
-    let wcag_col = if wcag.passes_v9_contract {
-        ctx.theme.state_success
-    } else {
-        ctx.theme.state_warning
-    };
-    ctx.painter
-        .stroke_rounded_rect(wcag_pill, 7.0, wcag_col, 1.1, false);
-    ctx.painter
-        .fill_circle(wcag_pill.x + 11.0, wcag_pill.center_y(), 3.2, wcag_col);
-    ctx.painter.draw_text_role(
-        &wcag.studio_badge_text(),
-        RectF::new(
-            wcag_pill.x + 18.0,
-            wcag_pill.y,
-            wcag_pill.w - 22.0,
-            wcag_pill.h,
-        ),
-        TypeRole::MicroBadge,
-        ctx.theme.text_primary,
-        TextAlign::Center,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-
+    draw_stage_overlay_badges(ctx, stage, dock_spec, island_spec);
     draw_mini_dynamic_island(ctx, stage, island_spec, &preview_mat);
+    draw_preview_mini_widget_card(ctx, stage);
     draw_mini_dock(ctx, stage, dock_spec, &preview_mat);
 
     if clipped {
@@ -172,18 +151,15 @@ fn draw_mini_dynamic_island(
     if spec.shape == IslandSilhouetteShape::SplitPills {
         let left_r = RectF::new(isl_r.x, isl_r.y, isl_r.w * 0.58 - 4.0, isl_r.h);
         let right_r = RectF::new(left_r.right() + 8.0, isl_r.y, isl_r.w * 0.42 - 4.0, isl_r.h);
-        ctx.painter
-            .draw_crystal_surface(left_r, isl_h * 0.5, ctx.theme, mat, true);
-        ctx.painter
-            .draw_crystal_surface(right_r, isl_h * 0.5, ctx.theme, mat, true);
+        draw_preview_frosted_surface(ctx, left_r, isl_h * 0.5, mat);
+        draw_preview_frosted_surface(ctx, right_r, isl_h * 0.5, mat);
     } else {
         let rad = if spec.shape == IslandSilhouetteShape::SlimBar {
             8.0
         } else {
             isl_h * 0.5
         };
-        ctx.painter
-            .draw_crystal_surface(isl_r, rad, ctx.theme, mat, true);
+        draw_preview_frosted_surface(ctx, isl_r, rad, mat);
         if spec.dot_matrix_overlay {
             ctx.painter.draw_dot_matrix(
                 isl_r.inset(4.0, 4.0),
@@ -367,11 +343,33 @@ fn draw_mini_dock(
         let ir = RectF::new(ix, iy, sz, sz);
 
         if spec.id == "keycap-deck" {
-            ctx.painter
-                .fill_rounded_rect(ir.outset(2.5, 2.0), 6.0, Color::from_hex("#0F131B"));
+            let cap_r = ir.outset(2.5, 2.0);
+            ctx.painter.fill_rounded_rect(
+                cap_r,
+                6.0,
+                ctx.theme
+                    .surface2
+                    .with_alpha(mat.tint_opacity.clamp(0.65, 0.96)),
+            );
+            ctx.painter.stroke_rounded_rect(
+                cap_r,
+                6.0,
+                ctx.theme.border_subtle,
+                mat.border_width_dip.max(1.0),
+                false,
+            );
         } else if spec.id == "magnetic-beads" {
+            if mat.kind.uses_host_backdrop() && mat.blur_sigma > 0.5 {
+                let blur_t = (mat.blur_sigma / 32.0).clamp(0.0, 1.0);
+                ctx.painter.fill_circle(
+                    ir.center_x(),
+                    ir.center_y(),
+                    sz * 0.58,
+                    Color::WHITE.with_alpha(0.06 + blur_t * 0.14),
+                );
+            }
             ctx.painter
-                .fill_circle(ir.center_x(), ir.center_y(), sz * 0.58, ctx.theme.surface1);
+                .fill_circle(ir.center_x(), ir.center_y(), sz * 0.58, mat.tint_color);
             ctx.painter.stroke_circle(
                 ir.center_x(),
                 ir.center_y(),
@@ -381,7 +379,7 @@ fn draw_mini_dock(
                 } else {
                     ctx.theme.border_strong
                 },
-                1.0,
+                mat.border_width_dip.max(1.0),
                 false,
             );
         }
@@ -453,6 +451,8 @@ fn draw_mini_dock(
             );
         }
         let weather_r = RectF::new(right_x, dock_r.y + 4.0, 82.0, dock_h - 8.0);
+        ctx.painter
+            .fill_rounded_rect(weather_r, 8.0, ctx.theme.accent_secondary.with_alpha(0.16));
         ctx.painter.draw_dock_chip_2line(
             weather_r,
             None,
@@ -463,6 +463,12 @@ fn draw_mini_dock(
             ctx.theme,
             ctx.dpi_scale,
             ctx.text_cache,
+        );
+        ctx.painter.fill_circle(
+            weather_r.right() - 8.5,
+            weather_r.y + 9.5,
+            2.8,
+            ctx.theme.accent_secondary,
         );
         let clk_r = RectF::new(weather_r.right() + 4.0, dock_r.y + 4.0, 92.0, dock_h - 8.0);
         ctx.painter.draw_dock_chip_2line(

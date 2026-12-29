@@ -131,6 +131,8 @@ pub struct UserOverrides {
     pub blur_sigma: Option<f32>,
     #[serde(default)]
     pub radius_profile: Option<RadiusProfile>,
+    #[serde(default)]
+    pub contrast_boost: f32,
 }
 
 /// Lazy time-evaluated `220 ms` cubic-ease-out theme crossfade (`0 ms` when reduced motion is active).

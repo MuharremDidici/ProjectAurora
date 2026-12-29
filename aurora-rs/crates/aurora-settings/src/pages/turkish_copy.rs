@@ -3,7 +3,10 @@
 //!
 //! Zero technical jargon (`52 DIP`, `oled-ink`, `HostBackdropBrush`) on end-user cards!
 
-use aurora_design::{IconLook, MaterialKind};
+use aurora_design::{
+    canonical_theme_id, scene_for_theme, scene_subtitle_tr, IconLook, MaterialKind,
+    SIGNATURE_THEME_IDS,
+};
 
 /// Friendly Turkish material display name shown in cards and the Top Active Status Ribbon.
 pub fn material_name_tr(kind: MaterialKind) -> &'static str {
@@ -36,10 +39,10 @@ pub fn icon_look_name_tr(look: IconLook) -> &'static str {
     match look {
         IconLook::Original => "Orijinal",
         IconLook::LiquidGlass => "Sıvı Cam",
-        IconLook::Frosted => "Buzlu Cam",
-        IconLook::Monochrome => "Tek Renk",
-        IconLook::Squircle => "Yuvarlak Kare",
-        IconLook::MinimalLine => "İnce Çizgi",
+        IconLook::Frosted => "Buzlu",
+        IconLook::Monochrome => "Monokrom",
+        IconLook::Squircle => "Yuvarlatılmış",
+        IconLook::MinimalLine => "Minimal Çizgi",
     }
 }
 
@@ -55,9 +58,14 @@ pub fn icon_look_desc_tr(look: IconLook) -> &'static str {
     }
 }
 
-/// Plain-Turkish 1-line vibe description for every one of the 17 curated themes.
+/// Plain-Turkish 1-line vibe description for every one of the 25 curated themes
+/// (delegating directly to `aurora_design::scene_subtitle_tr` for Signature packs).
 pub fn theme_vibe_tr(theme_id: &str) -> &'static str {
-    match theme_id {
+    let canonical = canonical_theme_id(theme_id);
+    if SIGNATURE_THEME_IDS.contains(&canonical) {
+        return scene_subtitle_tr(scene_for_theme(canonical));
+    }
+    match canonical {
         "aurora-glass-dark" => "Koyu şeffaf Apple camı, buz mavisi vurgu",
         "aurora-glass-light" => "Aydınlık porselen kağıt, sakin mavi ton",
         "oled-obsidian-dark" => "Saf siyah OLED kontrastı, sıfır parlama",
@@ -75,7 +83,7 @@ pub fn theme_vibe_tr(theme_id: &str) -> &'static str {
         "leica-dial-theme" => "Mat kamera gövdesi, klasik kırmızı nokta",
         "mono-matrix-dark" => "Nokta desenli mat siyah, kırmızı sinyal",
         "aurora-high-contrast" => "Şeffaflıksız saf kontrast, tam okunaklılık",
-        _ => "Küratörlü Aurora Crystal tema paketi",
+        _ => scene_subtitle_tr(scene_for_theme(canonical)),
     }
 }
 

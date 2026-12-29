@@ -119,7 +119,7 @@ pub fn render_overview_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
         y,
         "overview-themes",
         "Temalar, 2B HSV ve Optik Materyal Stüdyosu",
-        "17 küratörlü tema, 5 donanım materyali, bulanıklık ve canlı WCAG AAA rozeti.",
+        "25 küratörlü tema, 5 donanım materyali, bulanıklık ve canlı WCAG AAA rozeti.",
         "Stüdyoyu Aç",
         true,
         StudioHitTarget::SelectSection(StudioSection::ThemesAndOptics),

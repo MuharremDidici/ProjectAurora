@@ -1,28 +1,34 @@
-//! Desktop Widget 6-Surface Skin Bar (`SetDesktopWidgetSkin`) and Dock interaction tip strip
-//! rendered at the top of `Widget Galerisi`.
+//! Desktop Widget Theme Sync toggle (`Temayı Widget'lara Yedir`) + 6-Surface Skin Bar
+//! (`SetDesktopWidgetSkin`) and Dock interaction tip strips rendered at the top of `Widget Galerisi`.
 
 use aurora_core::ColorMode;
 use aurora_design::{pick_readable_ink_color, InteractionState, TypeRole};
 use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
-use crate::action_ids::StudioHitTarget;
+use crate::action_ids::{PrefToggleId, StudioHitTarget};
 use crate::pages::rows::PageCtx;
 use crate::widgets_catalog::DESKTOP_WIDGET_SKINS;
 
-/// Renders the **Masaüstü Widget Teması (6 Yüzey)** segmented pill bar right below
-/// the Desktop Edit Mode bar so users can switch all 6 Desktop Widget skins in 1 click.
+/// Renders the **Temayı Widget'lara Yedir** toggle + **Masaüstü Widget Teması (6 Yüzey)**
+/// segmented pill bar right below the Desktop Edit Mode bar.
 pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
     let x = ctx.content_x();
     let w = ctx.content_w();
     let is_light = ctx.theme.color_mode == ColorMode::Light;
+    let sync_active = ctx.state.pref_value(PrefToggleId::SyncThemeToWidgets);
     let cols: usize = if w >= 640.0 { 6 } else { 3 };
     let rows = DESKTOP_WIDGET_SKINS.len().div_ceil(cols);
     let pill_h = 26.0_f32;
     let pgap = 5.0_f32;
-    let bar_h = 34.0 + rows as f32 * pill_h + (rows.saturating_sub(1)) as f32 * pgap + 10.0;
+    let sync_header_h = 48.0_f32;
+    let bar_h =
+        sync_header_h + 32.0 + rows as f32 * pill_h + (rows.saturating_sub(1)) as f32 * pgap + 12.0;
     let bar = RectF::new(x, y, w, bar_h);
 
-    let hl = ctx.state.highlighted_setting_id.as_deref() == Some("widgets-desktop-skin");
+    let hl = matches!(
+        ctx.state.highlighted_setting_id.as_deref(),
+        Some("widgets-desktop-skin" | "widgets-sync-theme")
+    );
     let bg = if hl {
         ctx.theme.accent_soft
     } else if is_light {
@@ -43,6 +49,96 @@ pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 
         false,
     );
 
+    // 1. Top "Temayı Widget'lara Yedir" independent sync toggle row
+    let sync_row = RectF::new(bar.x + 10.0, bar.y + 8.0, bar.w - 20.0, 38.0);
+    let sync_target = StudioHitTarget::TogglePref(PrefToggleId::SyncThemeToWidgets);
+    let sync_st = ctx.interaction(sync_target, sync_active);
+    let sync_bg = if sync_active {
+        ctx.theme
+            .accent_primary
+            .with_alpha(if is_light { 0.11 } else { 0.16 })
+    } else if is_light {
+        ctx.theme.surface2
+    } else {
+        ctx.theme.surface_recessed
+    };
+    ctx.painter.fill_rounded_rect(sync_row, 8.5, sync_bg);
+    ctx.painter.stroke_rounded_rect(
+        sync_row,
+        8.5,
+        if sync_active {
+            ctx.theme.accent_primary.with_alpha(0.60)
+        } else {
+            ctx.theme.border_subtle
+        },
+        1.0,
+        false,
+    );
+    ctx.painter.draw_icon(
+        IconKind::Sparkles,
+        sync_row.x + 15.0,
+        sync_row.center_y(),
+        13.5,
+        if sync_active {
+            ctx.theme.accent_primary
+        } else {
+            ctx.theme.text_secondary
+        },
+    );
+    let sync_text_w = (sync_row.w - 86.0).max(160.0);
+    ctx.painter.draw_text_role(
+        "Temayı Widget'lara Yedir",
+        RectF::new(sync_row.x + 28.0, sync_row.y + 3.0, sync_text_w, 17.0),
+        TypeRole::RowTitle,
+        ctx.theme.text_primary,
+        TextAlign::Left,
+        true,
+        false,
+        ctx.dpi_scale,
+        ctx.text_cache,
+    );
+    let sync_desc = if sync_active {
+        "Aktif tema otomatik uygulanıyor (kapatıp bağımsız yüzey seçebilirsin)"
+    } else {
+        "Kapalı · Aşağıdan bağımsız masaüstü widget yüzeyi seçebilirsiniz."
+    };
+    ctx.painter.draw_text_role(
+        sync_desc,
+        RectF::new(sync_row.x + 28.0, sync_row.y + 19.0, sync_text_w, 15.0),
+        TypeRole::Caption,
+        ctx.theme.text_secondary,
+        TextAlign::Left,
+        true,
+        false,
+        ctx.dpi_scale,
+        ctx.text_cache,
+    );
+    let sw_r = RectF::new(
+        sync_row.right() - 46.0,
+        sync_row.center_y() - 9.5,
+        36.0,
+        19.0,
+    );
+    ctx.painter
+        .draw_toggle_switch(sw_r, sync_active, sync_st, ctx.theme);
+    if sync_st == InteractionState::FocusVisible {
+        ctx.painter.draw_focus_ring(sync_row, 8.5, ctx.theme);
+    }
+    ctx.push_node(
+        sync_target,
+        sync_row,
+        A11yRole::ToggleButton,
+        "Temayı Widget'lara Yedir",
+        Some(if sync_active {
+            "Açık".into()
+        } else {
+            "Kapalı".into()
+        }),
+        sync_active,
+    );
+
+    // 2. Explicit 6-Surface Desktop Widget Skin selector below
+    let skins_top = bar.y + sync_header_h + 4.0;
     let active_skin = ctx.state.desktop_widget_skin.as_str();
     let active_spec = DESKTOP_WIDGET_SKINS
         .iter()
@@ -52,13 +148,22 @@ pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 
     ctx.painter.draw_icon(
         IconKind::Palette,
         bar.x + 16.0,
-        bar.y + 18.0,
-        13.5,
-        ctx.theme.accent_primary,
+        skins_top + 11.0,
+        13.0,
+        if sync_active {
+            ctx.theme.text_secondary
+        } else {
+            ctx.theme.accent_primary
+        },
     );
     ctx.painter.draw_text_role(
         "Masaüstü Widget Teması (6 Yüzey)",
-        RectF::new(bar.x + 28.0, bar.y + 9.0, (bar.w * 0.56).max(200.0), 18.0),
+        RectF::new(
+            bar.x + 28.0,
+            skins_top + 2.0,
+            (bar.w * 0.54).max(200.0),
+            18.0,
+        ),
         TypeRole::RowTitle,
         ctx.theme.text_primary,
         TextAlign::Left,
@@ -68,15 +173,19 @@ pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 
         ctx.text_cache,
     );
     if bar.w >= 540.0 {
-        let active_summary = format!(
-            "Aktif: {} · {}",
-            active_spec.label_tr, active_spec.subtitle_tr
-        );
+        let active_summary = if sync_active {
+            format!("Tema Eşli: {}", ctx.theme.display_name)
+        } else {
+            format!(
+                "Aktif: {} · {}",
+                active_spec.label_tr, active_spec.subtitle_tr
+            )
+        };
         ctx.painter.draw_text_role(
             &active_summary,
             RectF::new(
                 bar.x + bar.w * 0.52,
-                bar.y + 10.0,
+                skins_top + 3.0,
                 bar.w * 0.48 - 12.0,
                 16.0,
             ),
@@ -93,7 +202,7 @@ pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 
     let inner_x = bar.x + 10.0;
     let inner_w = (bar.w - 20.0).max(180.0);
     let pw = (inner_w - pgap * (cols as f32 - 1.0)) / cols as f32;
-    let pills_y = bar.y + 34.0;
+    let pills_y = skins_top + 26.0;
 
     for (idx, spec) in DESKTOP_WIDGET_SKINS.iter().enumerate() {
         let col = idx % cols;
@@ -104,7 +213,7 @@ pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 
             pw,
             pill_h,
         );
-        let selected = active_skin == spec.id;
+        let selected = !sync_active && active_skin == spec.id;
         let target = StudioHitTarget::SetDesktopWidgetSkin(idx as u8);
         let st = ctx.interaction(target, selected);
         if selected {
@@ -120,6 +229,8 @@ pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 
         }
         let ink = if selected {
             pick_readable_ink_color(ctx.theme.accent_primary)
+        } else if sync_active && st != InteractionState::Hover {
+            ctx.theme.text_secondary
         } else {
             ctx.theme.text_primary
         };

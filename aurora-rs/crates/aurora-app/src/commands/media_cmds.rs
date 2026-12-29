@@ -1,6 +1,8 @@
 //! Media transport, CoreAudio master/mic/per-app mixer, DDC/CI & WMI brightness,
 //! and Dynamic Island Quick Control Center toggle commands.
 
+use std::time::Instant;
+
 use aurora_ui::QuickControlKind;
 use aurora_win32::{seek_media_position_secs, send_media_command, set_awake_keep_alive};
 
@@ -19,8 +21,10 @@ pub fn media_seek_ratio(ctx: &mut CommandContext<'_>, ratio: f32) {
     if dur > 0 {
         let target = ((dur as f32) * ratio.clamp(0.0, 1.0)).round() as u32;
         seek_media_position_secs(target);
-        ctx.state.media_audio.media.position_secs = target;
-        ctx.state.bump_crown();
+        ctx.state
+            .media_audio
+            .apply_media_seek(target, Instant::now());
+        ctx.state.bump_all();
     }
 }
 

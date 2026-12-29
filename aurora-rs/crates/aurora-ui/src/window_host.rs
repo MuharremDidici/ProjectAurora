@@ -272,7 +272,7 @@ impl ShellOverlayWindow {
         self.update_ex_style_bit(WS_EX_NOACTIVATE.0, !allow);
     }
 
-    /// Enables or disables drag-threshold Win32 mouse capture (`>= 4 px`) for drag-capable
+    /// Enables or disables drag-threshold Win32 mouse capture (`>= 12 px`) for drag-capable
     /// overlays (`Dock`, `Widgets`). Passive clicks on non-activating windows never capture.
     pub fn set_capture_on_drag(&mut self, enabled: bool) {
         let p = self.handle_guard.bridge_ptr();
@@ -359,12 +359,17 @@ impl ShellOverlayWindow {
         if let Some(ref mut glass) = self.glass {
             let _ = glass.set_content_rects_px(&[]);
         }
-        if self.visible {
-            self.visible = false;
-            // SAFETY: `self.hwnd` is valid.
-            unsafe {
-                let _ = ShowWindow(self.hwnd, SW_HIDE);
-            }
+        let (w_dip, h_dip) = self.dip_size();
+        let empty =
+            LayoutFrame::builder(0, 0, RectF::new(0.0, 0.0, w_dip, h_dip), self.dpi_scale).build();
+        *self.frame.write() = empty.clone();
+        self.a11y.publish_frame(empty);
+        self.last_rgn_rects = None;
+        self.visible = false;
+        // SAFETY: `self.hwnd` is valid; always invoking `SW_HIDE` guarantees a dismissed overlay
+        // can never linger visibly on screen even if `self.visible` was already `false`.
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
     }
 
@@ -570,6 +575,48 @@ mod tests {
         }
 
         let _ = std::fs::remove_file(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn hide_unconditionally_hides_hwnd_and_clears_frame_and_region_even_when_visible_is_false(
+    ) -> Result<()> {
+        use crate::glass_adapter::StorageGlassPolicy;
+        use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+
+        let gpu = GpuContext::new().or_else(|_| GpuContext::new_warp())?;
+        let tmp_dir =
+            std::env::temp_dir().join(format!("aurora_host_hide_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        let mut policy = StorageGlassPolicy::new(Some(tmp_dir.clone()), true, false);
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let (atx, _arx) = crossbeam_channel::unbounded();
+        let cfg = OverlayWindowConfig {
+            win_id: 999,
+            title: "Aurora Hide Regression".into(),
+            bounds_px: PhysicalRect::new(-4000, -4000, 320, 200),
+            dpi_scale: 1.0,
+            z_order: OverlayZOrder::Topmost,
+            attach_winrt_glass: false,
+        };
+        let mut win = ShellOverlayWindow::create(&cfg, &gpu, &mut policy, tx, atx)?;
+        // Populate a non-empty frame and pretend `visible` drifted to `false` while HWND is shown.
+        let mut b = LayoutFrame::builder(7, 7, RectF::new(0.0, 0.0, 320.0, 200.0), 1.0);
+        b.push_opaque_shell(RectF::new(10.0, 10.0, 300.0, 180.0));
+        *win.frame.write() = b.build();
+        win.last_rgn_rects = Some(vec![PhysicalRect::new(10, 10, 300, 180)]);
+        win.visible = false;
+
+        win.hide();
+        assert!(!win.visible);
+        assert!(win.last_rgn_rects.is_none());
+        assert!(win.current_frame().opaque_shells().is_empty());
+        assert!(win.current_frame().nodes().is_empty());
+        // SAFETY: `win.hwnd` is a live HWND owned by `win`.
+        assert!(!unsafe { IsWindowVisible(win.hwnd).as_bool() });
+
+        drop(win);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
         Ok(())
     }
 }

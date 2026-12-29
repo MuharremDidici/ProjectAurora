@@ -28,8 +28,8 @@ use aurora_ui::{
     render_tray_context_menu, A11yBridge, A11yCommand, CrownState, DockAppView, DockState,
     FocusKeyOutcome, FocusManager, IslandViewMode, MenuNavigationState, OmniCommandEntry,
     OmniFileEntry, OmniSearchState, OmniTab, OsdHudState, OsdKind, OverlayLayer, ShellViewModel,
-    StorageGlassPolicy, UiAction, UnreadBadgeInfo, APP_CONTEXT_MENU_WIDTH_DIP, NODE_OMNI_ESC,
-    UIA_E_ELEMENTNOTAVAILABLE,
+    StorageGlassPolicy, UiAction, UnreadBadgeInfo, APP_CONTEXT_MENU_WIDTH_DIP,
+    NODE_OMNI_CONFIRM_CANCEL, NODE_OMNI_CONFIRM_OK, NODE_OMNI_ESC, UIA_E_ELEMENTNOTAVAILABLE,
 };
 use aurora_win32::AppPresenceStatus;
 use windows::Win32::Foundation::HWND;
@@ -1132,5 +1132,129 @@ fn end_to_end_ui_invariants_focus_uia_tokens_island_omni_osd_and_glass_policy() 
     assert!(policy.poll_trial_at(Some(5001), 22_000).allows_live_glass());
     policy.mark_clean_shutdown();
     let _ = std::fs::remove_dir_all(&tmp_dir);
+    Ok(())
+}
+
+#[test]
+fn golden_ui_omnisearch_in_row_power_confirmation_150dpi() -> Result<()> {
+    let gpu = GpuContext::new().or_else(|_| GpuContext::new_warp())?;
+    let dpi = 144.0_f32;
+    let scale = dpi / 96.0;
+    let w_px = (920.0 * scale).round() as u32;
+    let h_px = (620.0 * scale).round() as u32;
+
+    let mut vm = build_rich_vm();
+    vm.omni_commands = ShellViewModel::default_omni_commands();
+    let theme = resolve_theme_by_id("aurora-glass-dark", &WindowsSystemPalette::default(), None);
+    let mut text_cache = TextLayoutCache::new();
+    let mut atlas = IconAtlas::new();
+    populate_showcase_atlas(&mut atlas, &theme);
+    let dev_gen = gpu.device_generation();
+    let focus = FocusManager::new();
+
+    let mut omni = OmniSearchState::new();
+    omni.open_fresh();
+    omni.set_tab(OmniTab::Commands);
+    omni.input.set_text("kapat");
+    let eval = omni.evaluate(&vm, 1_767_268_800);
+    let shutdown_idx = eval
+        .items
+        .iter()
+        .position(|i| i.id == "cmd:aurora:power:shutdown")
+        .ok_or_else(|| anyhow::anyhow!("shutdown command missing"))?;
+    let row_nid = aurora_render::NodeId(4_200 + shutdown_idx as u64);
+
+    let tmp = std::env::temp_dir().join(format!(
+        "aurora_omni_inrow_baseline_{}.png",
+        std::process::id()
+    ));
+    let mut baseline_frame = None;
+    render_offscreen_to_png(&gpu, w_px, h_px, dpi, &tmp, |p, w, h| {
+        baseline_frame = Some(render_omnisearch(
+            p,
+            RectF::new(0.0, 0.0, w, h),
+            scale,
+            1,
+            1,
+            &mut omni,
+            &theme,
+            &focus,
+            &mut atlas,
+            dev_gen,
+            &mut text_cache,
+        ));
+    })?;
+    let _ = std::fs::remove_file(&tmp);
+    let base_row = baseline_frame
+        .ok_or_else(|| anyhow::anyhow!("baseline frame missing"))?
+        .node_by_id(row_nid)
+        .ok_or_else(|| anyhow::anyhow!("shutdown row missing before arming"))?
+        .bounds;
+
+    // 1st click arms in-row confirmation on that exact row.
+    assert_eq!(omni.handle_node_click(row_nid), None);
+    assert!(omni.pending_confirm.is_some());
+
+    let out_path = golden_out_dir().join("ui-omnisearch-confirm-150dpi.png");
+    let mut armed_frame = None;
+    render_offscreen_to_png(&gpu, w_px, h_px, dpi, &out_path, |p, w, h| {
+        draw_studio_backdrop(p, w, h);
+        p.draw_text_role(
+            "Aurora v9 Pure Native · OmniSearch In-Row Power Confirmation (Zero Top Banner · 150% DPI)",
+            RectF::new(28.0, 18.0, w - 56.0, 18.0),
+            TypeRole::SectionKicker,
+            theme.text_secondary,
+            TextAlign::Left,
+            true,
+            false,
+            scale,
+            &mut text_cache,
+        );
+        armed_frame = Some(render_omnisearch(
+            p,
+            RectF::new(0.0, 0.0, w, h),
+            scale,
+            2,
+            2,
+            &mut omni,
+            &theme,
+            &focus,
+            &mut atlas,
+            dev_gen,
+            &mut text_cache,
+        ));
+    })?;
+
+    let frame = armed_frame.ok_or_else(|| anyhow::anyhow!("armed frame missing"))?;
+    let row = frame
+        .node_by_id(row_nid)
+        .ok_or_else(|| anyhow::anyhow!("shutdown row missing when armed"))?;
+    let ok = frame
+        .node_by_id(NODE_OMNI_CONFIRM_OK)
+        .ok_or_else(|| anyhow::anyhow!("NODE_OMNI_CONFIRM_OK missing"))?;
+    let cancel = frame
+        .node_by_id(NODE_OMNI_CONFIRM_CANCEL)
+        .ok_or_else(|| anyhow::anyhow!("NODE_OMNI_CONFIRM_CANCEL missing"))?;
+
+    assert!((row.bounds.y - base_row.y).abs() < 0.1);
+    assert_eq!(ok.z_index, 9);
+    assert_eq!(cancel.z_index, 9);
+    assert!(ok.bounds.y >= row.bounds.y && ok.bounds.bottom() <= row.bounds.bottom());
+    assert!(cancel.bounds.y >= row.bounds.y && cancel.bounds.bottom() <= row.bounds.bottom());
+    assert!(ok.bounds.right() < cancel.bounds.x);
+    assert!(ok.bounds.x - (row.bounds.x + 48.0) >= 240.0);
+    assert_eq!(
+        frame
+            .hit_test(ok.bounds.center_x(), ok.bounds.center_y())
+            .map(|n| n.id),
+        Some(NODE_OMNI_CONFIRM_OK)
+    );
+    assert_eq!(
+        frame
+            .hit_test(cancel.bounds.center_x(), cancel.bounds.center_y())
+            .map(|n| n.id),
+        Some(NODE_OMNI_CONFIRM_CANCEL)
+    );
+    verify_non_blank_png(&out_path)?;
     Ok(())
 }

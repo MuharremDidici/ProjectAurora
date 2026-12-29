@@ -2,15 +2,19 @@
 //! smart-card evaluation, Turkish fuzzy frecency ranking, and strict `RunOmniCommand` vs
 //! `LaunchApp` isolation.
 
-use aurora_core::{
-    fuzzy_match_score, parse_omni_query_with_context, OmniParsedResult, OmniQueryKind,
-};
+use aurora_core::OmniParsedResult;
 use aurora_render::{IconKind, NodeId};
 
 use crate::actions::UiAction;
 use crate::controls::ScrollView;
 use crate::ime_input::ImeTextInput;
-pub use crate::omni_paint::{render_omnisearch, NODE_OMNI_ESC, NODE_OMNI_PIN_BASE};
+pub use crate::omni_commands::requires_power_confirmation;
+pub use crate::omni_eval::action_for_smart_card;
+use crate::omni_eval::evaluate_omni_query;
+pub use crate::omni_paint::{
+    render_omnisearch, NODE_OMNI_CONFIRM_CANCEL, NODE_OMNI_CONFIRM_OK, NODE_OMNI_ESC,
+    NODE_OMNI_PIN_BASE,
+};
 use crate::snapshot::ShellViewModel;
 
 /// The 5 canonical OmniSearch category tabs.
@@ -94,6 +98,8 @@ pub struct OmniSearchState {
     pub scroll: ScrollView,
     pub hovered_node: Option<NodeId>,
     pub pressed_node: Option<NodeId>,
+    /// Armed destructive Power/Session command `(command_id, display_title)` awaiting 2nd step.
+    pub pending_confirm: Option<(String, String)>,
     pub last_eval: OmniQueryEvaluation,
 }
 
@@ -115,6 +121,7 @@ impl OmniSearchState {
             scroll: ScrollView::default(),
             hovered_node: None,
             pressed_node: None,
+            pending_confirm: None,
             last_eval: OmniQueryEvaluation::default(),
         }
     }
@@ -125,197 +132,56 @@ impl OmniSearchState {
         self.active_tab = OmniTab::All;
         self.selected_index = 0;
         self.scroll.offset_dip = 0.0;
+        self.pending_confirm = None;
     }
 
     pub fn close(&mut self) {
         self.open = false;
+        self.pending_confirm = None;
         self.input.on_ime_end();
+    }
+
+    pub fn clear_pending_confirm(&mut self) -> bool {
+        self.pending_confirm.take().is_some()
+    }
+
+    pub fn on_char(&mut self, ch: char) -> bool {
+        let changed = self.input.on_char(ch);
+        if changed {
+            self.pending_confirm = None;
+        }
+        changed
+    }
+
+    pub fn on_ime_composition(
+        &mut self,
+        composition: Option<String>,
+        committed: Option<String>,
+    ) -> bool {
+        let changed = self.input.on_ime_composition(composition, committed);
+        if changed {
+            self.pending_confirm = None;
+        }
+        changed
     }
 
     pub fn set_tab(&mut self, tab: OmniTab) {
         self.active_tab = tab;
         self.selected_index = 0;
         self.scroll.offset_dip = 0.0;
+        self.pending_confirm = None;
     }
 
     /// Evaluates the current input text + active tab deterministically against `vm`.
     pub fn evaluate(&mut self, vm: &ShellViewModel, unix_secs: u64) -> &OmniQueryEvaluation {
-        let query = self.input.text.trim();
-        let smart_card = parse_omni_query_with_context(query, &vm.currency_rates, unix_secs);
-        let smart_action = smart_card.as_ref().map(action_for_smart_card);
-
-        let mut items = Vec::new();
-        let include_apps = matches!(self.active_tab, OmniTab::All | OmniTab::Apps);
-        let include_windows = matches!(self.active_tab, OmniTab::All | OmniTab::Windows);
-        let include_files = matches!(self.active_tab, OmniTab::All | OmniTab::Files);
-        let include_cmds = matches!(self.active_tab, OmniTab::All | OmniTab::Commands);
-
-        if include_apps {
-            for app in &vm.installed_apps {
-                let hay = format!("{} {} {}", app.name, app.category, app.keywords);
-                let frec = vm.omni_frecency.get(&app.id).copied().unwrap_or(0);
-                if let Some(score) = fuzzy_match_score(query, &hay, frec) {
-                    let is_uwp = app.kind.eq_ignore_ascii_case("uwp");
-                    let trimmed_path = app.launch_path.trim();
-                    let pin_action = (!trimmed_path.is_empty()).then(|| {
-                        let pinned = is_installed_app_pinned(vm, app);
-                        let toggle = UiAction::TogglePinInstalledApp {
-                            display_name: app.name.clone(),
-                            launch_path: if is_uwp {
-                                String::new()
-                            } else {
-                                app.launch_path.clone()
-                            },
-                            aumid: if is_uwp {
-                                Some(app.launch_path.clone())
-                            } else {
-                                None
-                            },
-                            pin: !pinned,
-                        };
-                        (pinned, toggle)
-                    });
-                    items.push(OmniResultItem {
-                        id: format!("app:{}", app.id),
-                        title: app.name.clone(),
-                        subtitle: app.category.clone(),
-                        badge: "UYGULAMA",
-                        icon: IconKind::Grid,
-                        icon_key: Some(app.id.clone()),
-                        score: score + 40,
-                        action: UiAction::LaunchApp {
-                            path: if is_uwp {
-                                String::new()
-                            } else {
-                                app.launch_path.clone()
-                            },
-                            arguments: String::new(),
-                            aumid: if is_uwp {
-                                Some(app.launch_path.clone())
-                            } else {
-                                None
-                            },
-                        },
-                        pin_action,
-                    });
-                }
-            }
-        }
-
-        if include_windows {
-            for app in &vm.dock_apps {
-                for win in &app.group.windows {
-                    let hay = format!("{} {}", win.title, app.group.display_name);
-                    if let Some(score) = fuzzy_match_score(query, &hay, 10) {
-                        items.push(OmniResultItem {
-                            id: format!("win:{}", win.hwnd),
-                            title: if win.title.is_empty() {
-                                app.group.display_name.clone()
-                            } else {
-                                win.title.clone()
-                            },
-                            subtitle: format!("Açık Pencere · {}", app.group.display_name),
-                            badge: "PENCERE",
-                            icon: IconKind::Layers,
-                            icon_key: Some(app.icon_key.clone()),
-                            score: score + 30,
-                            action: UiAction::FocusWindow { hwnd: win.hwnd },
-                            pin_action: Some((
-                                app.group.is_pinned,
-                                UiAction::TogglePinApp {
-                                    group_key: app.group.group_key.clone(),
-                                    pin: !app.group.is_pinned,
-                                },
-                            )),
-                        });
-                    }
-                }
-            }
-        }
-
-        if include_files {
-            for file in &vm.omni_files {
-                let hay = format!("{} {}", file.name, file.parent_label);
-                if let Some(score) = fuzzy_match_score(query, &hay, 0) {
-                    items.push(OmniResultItem {
-                        id: format!("file:{}", file.path),
-                        title: file.name.clone(),
-                        subtitle: file.parent_label.clone(),
-                        badge: "DOSYA",
-                        icon: IconKind::Folder,
-                        icon_key: None,
-                        score,
-                        action: UiAction::OpenLocalPath {
-                            path: file.path.clone(),
-                            reveal_parent: false,
-                        },
-                        pin_action: None,
-                    });
-                }
-            }
-        }
-
-        if include_cmds {
-            let cmd_query = query.strip_prefix('>').map(str::trim).unwrap_or(query);
-            let default_cmds;
-            let cmds = if vm.omni_commands.is_empty() {
-                default_cmds = ShellViewModel::default_omni_commands();
-                default_cmds.as_slice()
-            } else {
-                vm.omni_commands.as_slice()
-            };
-            for cmd in cmds {
-                let hay = format!("{} {} {}", cmd.title, cmd.subtitle, cmd.command);
-                if let Some(score) = fuzzy_match_score(cmd_query, &hay, 5) {
-                    let boost = if query.starts_with('>') { 450 } else { 0 };
-                    items.push(OmniResultItem {
-                        id: format!("cmd:{}", cmd.command),
-                        title: cmd.title.clone(),
-                        subtitle: cmd.subtitle.clone(),
-                        badge: "KOMUT",
-                        icon: IconKind::Bolt,
-                        icon_key: None,
-                        score: score + boost,
-                        action: UiAction::RunOmniCommand {
-                            command: cmd.command.clone(),
-                        },
-                        pin_action: None,
-                    });
-                }
-            }
-        }
-
-        if self.active_tab == OmniTab::All && query.is_empty() {
-            let take_cat = |badge: &str, lim: usize, src: &[OmniResultItem]| {
-                src.iter()
-                    .filter(|i| i.badge == badge)
-                    .take(lim)
-                    .cloned()
-                    .collect::<Vec<_>>()
-            };
-            items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.title.cmp(&b.title)));
-            let mut mixed = take_cat("UYGULAMA", 10, &items);
-            mixed.extend(take_cat("PENCERE", 6, &items));
-            mixed.extend(take_cat("DOSYA", 8, &items));
-            mixed.extend(take_cat("KOMUT", 10, &items));
-            items = mixed;
-        } else {
-            items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.title.cmp(&b.title)));
-        }
-        items.truncate(48);
-
-        let total = items.len() + usize::from(smart_card.is_some());
+        let eval = evaluate_omni_query(&self.input.text, self.active_tab, vm, unix_secs);
+        let total = eval.items.len() + usize::from(eval.smart_card.is_some());
         if total == 0 {
             self.selected_index = 0;
         } else {
             self.selected_index = self.selected_index.min(total - 1);
         }
-
-        self.last_eval = OmniQueryEvaluation {
-            smart_card,
-            smart_action,
-            items,
-        };
+        self.last_eval = eval;
         &self.last_eval
     }
 
@@ -324,12 +190,41 @@ impl OmniSearchState {
         self.handle_key(vk, ctrl, shift)
     }
 
-    /// Handles clicking any interactive [`NodeId`] inside OmniSearch (`NODE_OMNI_ESC`, tabs,
-    /// smart card, or ranked result rows).
+    fn dispatch_or_arm_action(&mut self, action: UiAction, title: String) -> Option<UiAction> {
+        if let UiAction::RunOmniCommand { ref command } = action {
+            if requires_power_confirmation(command) {
+                let confirmed = self
+                    .pending_confirm
+                    .as_ref()
+                    .is_some_and(|(cid, _)| cid.eq_ignore_ascii_case(command));
+                if confirmed {
+                    self.pending_confirm = None;
+                    return Some(action);
+                }
+                self.pending_confirm = Some((command.clone(), title));
+                return None;
+            }
+        }
+        self.pending_confirm = None;
+        Some(action)
+    }
+
+    /// Handles clicking any interactive [`NodeId`] inside OmniSearch (`NODE_OMNI_ESC`,
+    /// inline confirmation buttons, tabs, smart card, or ranked result rows).
     pub fn handle_node_click(&mut self, nid: NodeId) -> Option<UiAction> {
         if nid == NODE_OMNI_ESC {
             self.close();
             return Some(UiAction::CloseOmniSearch);
+        }
+        if nid == NODE_OMNI_CONFIRM_OK {
+            return self
+                .pending_confirm
+                .take()
+                .map(|(command, _)| UiAction::RunOmniCommand { command });
+        }
+        if nid == NODE_OMNI_CONFIRM_CANCEL {
+            self.pending_confirm = None;
+            return None;
         }
         if (4_010..=4_014).contains(&nid.0) {
             if let Some(&tab) = OmniTab::ALL.get((nid.0 - 4_010) as usize) {
@@ -338,7 +233,15 @@ impl OmniSearchState {
             return None;
         }
         if nid.0 == 4_100 {
-            return self.last_eval.smart_action.clone();
+            let act = self.last_eval.smart_action.clone()?;
+            let title = self
+                .last_eval
+                .smart_card
+                .as_ref()
+                .map(|s| s.display_title.clone())
+                .unwrap_or_default();
+            self.selected_index = 0;
+            return self.dispatch_or_arm_action(act, title);
         }
         if (NODE_OMNI_PIN_BASE..NODE_OMNI_PIN_BASE + 64).contains(&nid.0) {
             return self
@@ -348,11 +251,14 @@ impl OmniSearchState {
                 .and_then(|i| i.pin_action.as_ref().map(|(_, act)| act.clone()));
         }
         if nid.0 >= 4_200 {
-            return self
+            let idx = (nid.0 - 4_200) as usize;
+            let (act, title) = self
                 .last_eval
                 .items
-                .get((nid.0 - 4_200) as usize)
-                .map(|i| i.action.clone());
+                .get(idx)
+                .map(|i| (i.action.clone(), i.title.clone()))?;
+            self.selected_index = idx + usize::from(self.last_eval.smart_card.is_some());
+            return self.dispatch_or_arm_action(act, title);
         }
         None
     }
@@ -369,6 +275,10 @@ impl OmniSearchState {
 
         match vk {
             VK_ESCAPE => {
+                if self.pending_confirm.is_some() {
+                    self.pending_confirm = None;
+                    return None;
+                }
                 self.close();
                 return Some(UiAction::CloseOmniSearch);
             }
@@ -380,9 +290,11 @@ impl OmniSearchState {
                 };
                 self.selected_index = 0;
                 self.scroll.offset_dip = 0.0;
+                self.pending_confirm = None;
                 return None;
             }
             VK_DOWN => {
+                self.pending_confirm = None;
                 let total = self.total_selectable();
                 if total > 0 {
                     self.selected_index = (self.selected_index + 1) % total;
@@ -391,6 +303,7 @@ impl OmniSearchState {
                 return None;
             }
             VK_UP => {
+                self.pending_confirm = None;
                 let total = self.total_selectable();
                 if total > 0 {
                     self.selected_index = if self.selected_index == 0 {
@@ -403,6 +316,7 @@ impl OmniSearchState {
                 return None;
             }
             VK_NEXT => {
+                self.pending_confirm = None;
                 let total = self.total_selectable();
                 if total > 0 {
                     self.selected_index = (self.selected_index + 6).min(total - 1);
@@ -411,6 +325,7 @@ impl OmniSearchState {
                 return None;
             }
             VK_PRIOR => {
+                self.pending_confirm = None;
                 let total = self.total_selectable();
                 if total > 0 {
                     self.selected_index = self.selected_index.saturating_sub(6);
@@ -418,12 +333,46 @@ impl OmniSearchState {
                 }
                 return None;
             }
-            VK_RETURN => return self.activate_selected(),
+            VK_RETURN => {
+                if let Some((command, _)) = self.pending_confirm.take() {
+                    return Some(UiAction::RunOmniCommand { command });
+                }
+                return self.activate_selected_or_arm();
+            }
             k if ctrl && k == u16::from(b'P') => return self.selected_pin_action(),
             _ => {}
         }
-        let _ = self.input.on_key_down(vk, ctrl, shift);
+        if self.input.on_key_down(vk, ctrl, shift) {
+            self.pending_confirm = None;
+        }
         None
+    }
+
+    /// Activates the currently selected item, arming inline 2-step confirmation for destructive
+    /// Power/Session commands instead of executing them on the first Enter press.
+    pub fn activate_selected_or_arm(&mut self) -> Option<UiAction> {
+        let has_smart = self.last_eval.smart_card.is_some();
+        if has_smart && self.selected_index == 0 {
+            let act = self.last_eval.smart_action.clone()?;
+            let title = self
+                .last_eval
+                .smart_card
+                .as_ref()
+                .map(|s| s.display_title.clone())
+                .unwrap_or_default();
+            return self.dispatch_or_arm_action(act, title);
+        }
+        let item_idx = if has_smart {
+            self.selected_index.saturating_sub(1)
+        } else {
+            self.selected_index
+        };
+        let (act, title) = self
+            .last_eval
+            .items
+            .get(item_idx)
+            .map(|i| (i.action.clone(), i.title.clone()))?;
+        self.dispatch_or_arm_action(act, title)
     }
 
     /// Scrolls the OmniSearch list container so the currently selected row stays inside view.
@@ -476,78 +425,6 @@ impl OmniSearchState {
             .items
             .get(item_idx)
             .and_then(|i| i.pin_action.as_ref().map(|(_, act)| act.clone()))
-    }
-}
-
-fn strip_appsfolder_prefix(s: &str) -> &str {
-    let trimmed = s.trim();
-    if trimmed.len() >= 11 && trimmed[..11].eq_ignore_ascii_case("appsfolder:") {
-        trimmed[11..].trim()
-    } else {
-        trimmed
-    }
-}
-
-fn exe_file_stem_lower(path: &str) -> Option<String> {
-    let p = strip_appsfolder_prefix(path).replace('/', "\\");
-    let fname = p.rsplit('\\').next()?;
-    fname
-        .to_ascii_lowercase()
-        .ends_with(".exe")
-        .then(|| fname[..fname.len() - 4].to_ascii_lowercase())
-        .filter(|s| !s.is_empty())
-}
-
-fn is_installed_app_pinned(vm: &ShellViewModel, app: &aurora_core::InstalledAppEntry) -> bool {
-    let is_uwp = app.kind.eq_ignore_ascii_case("uwp");
-    let app_raw = strip_appsfolder_prefix(&app.launch_path);
-    let app_norm = app_raw.replace('/', "\\");
-    let app_stem = exe_file_stem_lower(&app.launch_path);
-    let app_name = app.name.trim();
-    vm.dock_apps.iter().filter(|a| a.group.is_pinned).any(|a| {
-        let g = &a.group;
-        if is_uwp
-            && !app_raw.is_empty()
-            && (g
-                .aumid
-                .as_deref()
-                .is_some_and(|au| strip_appsfolder_prefix(au).eq_ignore_ascii_case(app_raw))
-                || strip_appsfolder_prefix(&g.executable_path).eq_ignore_ascii_case(app_raw))
-        {
-            return true;
-        }
-        let g_norm = g.executable_path.trim().replace('/', "\\");
-        if !app_norm.is_empty() && !g_norm.is_empty() && app_norm.eq_ignore_ascii_case(&g_norm) {
-            return true;
-        }
-        if let (Some(ref a_st), Some(ref g_st)) =
-            (&app_stem, exe_file_stem_lower(&g.executable_path))
-        {
-            if a_st == g_st {
-                return true;
-            }
-        }
-        !app_name.is_empty() && app_name.eq_ignore_ascii_case(g.display_name.trim())
-    })
-}
-
-/// Maps a parsed `aurora_core::calc` smart card strictly to its isolated [`UiAction`].
-/// QuickCommands ALWAYS map to [`UiAction::RunOmniCommand`] and NEVER [`UiAction::LaunchApp`].
-pub fn action_for_smart_card(parsed: &OmniParsedResult) -> UiAction {
-    match parsed.kind {
-        OmniQueryKind::QuickCommand => UiAction::RunOmniCommand {
-            command: parsed.primary_value.clone(),
-        },
-        OmniQueryKind::WebShortcut => UiAction::OpenSafeWebUrl {
-            url: parsed.primary_value.clone(),
-        },
-        OmniQueryKind::Math
-        | OmniQueryKind::Percentage
-        | OmniQueryKind::Unit
-        | OmniQueryKind::Currency
-        | OmniQueryKind::Timezone => UiAction::CopyTextToClipboard {
-            text: parsed.primary_value.clone(),
-        },
     }
 }
 
@@ -856,5 +733,209 @@ mod tests {
         omni.selected_index = 17;
         omni.ensure_selected_visible();
         assert!(omni.scroll.offset_dip >= omni.scroll.max_offset() - 1.0);
+    }
+
+    #[test]
+    fn omnisearch_power_commands_surface_and_enforce_inline_two_step_confirmation() {
+        let vm = demo_vm();
+        let mut omni = OmniSearchState::new();
+        omni.open_fresh();
+
+        assert!(requires_power_confirmation("aurora:power:shutdown"));
+        assert!(requires_power_confirmation("aurora:power:restart"));
+        assert!(requires_power_confirmation("aurora:power:hibernate"));
+        assert!(requires_power_confirmation("aurora:power:signout"));
+        assert!(!requires_power_confirmation("aurora:lock"));
+        assert!(!requires_power_confirmation("aurora:sleep"));
+
+        // Turkish & English power queries surface all 6 power/session commands
+        for (query, expected_cmd) in [
+            ("kapat", "aurora:power:shutdown"),
+            ("shutdown", "aurora:power:shutdown"),
+            ("yeniden", "aurora:power:restart"),
+            ("restart", "aurora:power:restart"),
+            ("hazırda", "aurora:power:hibernate"),
+            ("oturum", "aurora:power:signout"),
+            ("uyku", "aurora:sleep"),
+            ("kilit", "aurora:lock"),
+        ] {
+            omni.set_tab(OmniTab::Commands);
+            omni.input.set_text(query);
+            let eval = omni.evaluate(&vm, 0);
+            assert!(
+                eval.items.iter().any(|i| {
+                    matches!(
+                        &i.action,
+                        UiAction::RunOmniCommand { command } if command == expected_cmd
+                    )
+                }),
+                "query '{query}' must surface '{expected_cmd}'"
+            );
+        }
+
+        // 1. Arm -> Cancel with Esc (stays open!) -> 2nd Esc closes
+        omni.set_tab(OmniTab::Commands);
+        omni.input.set_text("bilgisayarı kapat");
+        let eval = omni.evaluate(&vm, 0);
+        let idx = eval
+            .items
+            .iter()
+            .position(|i| i.id == "cmd:aurora:power:shutdown")
+            .unwrap();
+        omni.selected_index = idx;
+        assert_eq!(omni.handle_key_down(0x0D, false, false), None);
+        assert!(omni.open);
+        assert_eq!(
+            omni.pending_confirm.as_ref().map(|(c, _)| c.as_str()),
+            Some("aurora:power:shutdown")
+        );
+        // First Esc cancels confirmation without closing OmniSearch
+        assert_eq!(omni.handle_key_down(0x1B, false, false), None);
+        assert!(omni.open);
+        assert!(omni.pending_confirm.is_none());
+        // Second Esc closes OmniSearch
+        assert_eq!(
+            omni.handle_key_down(0x1B, false, false),
+            Some(UiAction::CloseOmniSearch)
+        );
+        assert!(!omni.open);
+
+        // 2. Arm via click -> typing clears confirmation -> re-arm -> confirm via 2nd Enter
+        omni.open_fresh();
+        omni.set_tab(OmniTab::Commands);
+        omni.input.set_text("yeniden başlat");
+        let eval2 = omni.evaluate(&vm, 0);
+        let idx2 = eval2
+            .items
+            .iter()
+            .position(|i| i.id == "cmd:aurora:power:restart")
+            .unwrap();
+        assert_eq!(omni.handle_node_click(NodeId(4_200 + idx2 as u64)), None);
+        assert_eq!(
+            omni.pending_confirm.as_ref().map(|(c, _)| c.as_str()),
+            Some("aurora:power:restart")
+        );
+        assert!(omni.on_char('a'));
+        assert!(omni.pending_confirm.is_none());
+
+        omni.input.set_text("yeniden başlat");
+        let eval3 = omni.evaluate(&vm, 0);
+        let idx3 = eval3
+            .items
+            .iter()
+            .position(|i| i.id == "cmd:aurora:power:restart")
+            .unwrap();
+        omni.selected_index = idx3;
+        let gpu = aurora_render::GpuContext::new()
+            .or_else(|_| aurora_render::GpuContext::new_warp())
+            .unwrap();
+        let mut atlas = aurora_render::IconAtlas::new();
+        let mut tc = aurora_render::TextLayoutCache::new();
+        let theme = aurora_design::resolve_theme_by_id(
+            "aurora-glass-dark",
+            &aurora_design::WindowsSystemPalette::default(),
+            None,
+        );
+        let focus = crate::focus::FocusManager::new();
+        let tmp =
+            std::env::temp_dir().join(format!("aurora_omni_confirm_{}.png", std::process::id()));
+        // Render unarmed baseline first to prove in-row confirmation adds ZERO top banner shift.
+        omni.pending_confirm = None;
+        let mut unarmed_frame = None;
+        aurora_render::render_offscreen_to_png(&gpu, 680, 580, 96.0, &tmp, |p, w, h| {
+            unarmed_frame = Some(render_omnisearch(
+                p,
+                aurora_render::RectF::new(0.0, 0.0, w, h),
+                1.0,
+                1,
+                1,
+                &mut omni,
+                &theme,
+                &focus,
+                &mut atlas,
+                gpu.device_generation(),
+                &mut tc,
+            ));
+        })
+        .unwrap();
+        let unarmed_row = unarmed_frame
+            .unwrap()
+            .node_by_id(NodeId(4_200 + idx3 as u64))
+            .unwrap()
+            .bounds;
+
+        // Arm via Enter -> verify OK & Cancel pills sit strictly inside THAT SAME ROW at z_index: 9!
+        assert_eq!(omni.handle_key_down(0x0D, false, false), None);
+        assert!(omni.pending_confirm.is_some());
+        let mut frame = None;
+        aurora_render::render_offscreen_to_png(&gpu, 680, 580, 96.0, &tmp, |p, w, h| {
+            frame = Some(render_omnisearch(
+                p,
+                aurora_render::RectF::new(0.0, 0.0, w, h),
+                1.0,
+                2,
+                2,
+                &mut omni,
+                &theme,
+                &focus,
+                &mut atlas,
+                gpu.device_generation(),
+                &mut tc,
+            ));
+        })
+        .unwrap();
+        let _ = std::fs::remove_file(&tmp);
+        let lf = frame.unwrap();
+        let armed_row = lf.node_by_id(NodeId(4_200 + idx3 as u64)).unwrap();
+        assert!(
+            (armed_row.bounds.y - unarmed_row.y).abs() < 0.1,
+            "in-row confirmation must not shift result rows down"
+        );
+        let ok_node = lf.node_by_id(NODE_OMNI_CONFIRM_OK).unwrap();
+        let cancel_node = lf.node_by_id(NODE_OMNI_CONFIRM_CANCEL).unwrap();
+        assert_eq!(ok_node.z_index, 9);
+        assert_eq!(cancel_node.z_index, 9);
+        assert!(ok_node.bounds.y >= armed_row.bounds.y);
+        assert!(ok_node.bounds.bottom() <= armed_row.bounds.bottom());
+        assert!(cancel_node.bounds.y >= armed_row.bounds.y);
+        assert!(cancel_node.bounds.bottom() <= armed_row.bounds.bottom());
+        assert!(ok_node.bounds.right() < cancel_node.bounds.x);
+        assert!(
+            ok_node.bounds.x > armed_row.bounds.x + 120.0,
+            "title text region must never overlap Onayla button"
+        );
+        assert_eq!(
+            lf.hit_test(ok_node.bounds.center_x(), ok_node.bounds.center_y())
+                .map(|n| n.id),
+            Some(NODE_OMNI_CONFIRM_OK)
+        );
+        assert_eq!(
+            lf.hit_test(cancel_node.bounds.center_x(), cancel_node.bounds.center_y())
+                .map(|n| n.id),
+            Some(NODE_OMNI_CONFIRM_CANCEL)
+        );
+
+        // Cancel button click clears pending_confirm cleanly
+        assert_eq!(omni.handle_node_click(NODE_OMNI_CONFIRM_CANCEL), None);
+        assert!(omni.pending_confirm.is_none());
+
+        // Arm again and confirm via OK button click
+        assert_eq!(omni.handle_key_down(0x0D, false, false), None);
+        assert_eq!(
+            omni.handle_node_click(NODE_OMNI_CONFIRM_OK),
+            Some(UiAction::RunOmniCommand {
+                command: "aurora:power:restart".into()
+            })
+        );
+        assert!(omni.pending_confirm.is_none());
+
+        // Arm again and confirm via 2nd Enter
+        assert_eq!(omni.handle_key_down(0x0D, false, false), None);
+        assert_eq!(
+            omni.handle_key_down(0x0D, false, false),
+            Some(UiAction::RunOmniCommand {
+                command: "aurora:power:restart".into()
+            })
+        );
     }
 }

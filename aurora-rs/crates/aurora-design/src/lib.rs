@@ -7,6 +7,7 @@
 //! `InteractionState` tokens, declarative `DockStyleSpec` (21) & `IslandStyleSpec` (8),
 //! and off-thread premultiplied BGRA `IconLook` pixel baking.
 
+pub mod atmosphere;
 pub mod contrast;
 pub mod dock_styles;
 pub mod geometry;
@@ -20,6 +21,9 @@ pub mod theme_catalog;
 pub mod theme_transition;
 pub mod typography;
 
+pub use atmosphere::{
+    scene_for_theme, scene_subtitle_en, scene_subtitle_tr, AuroraSceneId, SIGNATURE_THEME_IDS,
+};
 pub use aurora_core::tokens::{
     Color, ColorMode, ThemeColorCustomization, ThemePalette, VisualStyle,
 };

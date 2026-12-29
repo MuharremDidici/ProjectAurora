@@ -1,8 +1,25 @@
-//! Sub-tab, gallery filter, and color-slot enum types for Settings Studio (`model.rs`).
+//! Sub-tab, gallery filter, quick color palette, and color-slot enum types for Settings Studio.
 
-use aurora_design::ThemeCategory;
+use aurora_core::{Color, ThemeColorCustomization};
+use aurora_design::{ThemeCategory, ThemeSnapshot};
 
-/// The 4 calm, spacious sub-tabs inside **Temalar ve Optik**.
+/// 12 curated 1-click color swatches for the Independent Color Customizer (`Bölüm 3`).
+pub const QUICK_COLOR_SWATCHES: [(&str, &str); 12] = [
+    ("#38BDF8", "Gökyüzü"),
+    ("#3B82F6", "Kobalt"),
+    ("#10B981", "Zümrüt"),
+    ("#F59E0B", "Kehribar"),
+    ("#F97316", "Bakır"),
+    ("#EF4444", "Kızıl"),
+    ("#EC4899", "Gül"),
+    ("#A78BFA", "Lila"),
+    ("#14B8A6", "Turkuaz"),
+    ("#E2E8F0", "Gümüş"),
+    ("#1E293B", "Gece"),
+    ("#FFFFFF", "Saf Beyaz"),
+];
+
+/// Section jump anchors inside the unified **Tasarım Stüdyosu** workbench.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ThemesSubTab {
     #[default]
@@ -84,6 +101,7 @@ impl DockSubTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ThemeGalleryFilter {
     All,
+    Signature,
     DarkFlagships,
     LightFlagships,
     TactileHardware,
@@ -91,8 +109,9 @@ pub enum ThemeGalleryFilter {
 }
 
 impl ThemeGalleryFilter {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::All,
+        Self::Signature,
         Self::DarkFlagships,
         Self::LightFlagships,
         Self::TactileHardware,
@@ -102,10 +121,11 @@ impl ThemeGalleryFilter {
     pub const fn index(self) -> usize {
         match self {
             Self::All => 0,
-            Self::DarkFlagships => 1,
-            Self::LightFlagships => 2,
-            Self::TactileHardware => 3,
-            Self::Accessibility => 4,
+            Self::Signature => 1,
+            Self::DarkFlagships => 2,
+            Self::LightFlagships => 3,
+            Self::TactileHardware => 4,
+            Self::Accessibility => 5,
         }
     }
 
@@ -116,6 +136,7 @@ impl ThemeGalleryFilter {
     pub const fn label_tr(self) -> &'static str {
         match self {
             Self::All => "Tümü",
+            Self::Signature => "İmza (8)",
             Self::DarkFlagships => "Koyu",
             Self::LightFlagships => "Porselen Açık",
             Self::TactileHardware => "Donanım",
@@ -126,6 +147,7 @@ impl ThemeGalleryFilter {
     pub fn matches(self, cat: ThemeCategory) -> bool {
         match self {
             Self::All => true,
+            Self::Signature => cat == ThemeCategory::Signature,
             Self::DarkFlagships => cat == ThemeCategory::DarkFlagship,
             Self::LightFlagships => cat == ThemeCategory::LightFlagship,
             Self::TactileHardware => cat == ThemeCategory::TactileHardware,
@@ -166,10 +188,37 @@ impl ColorSlot {
 
     pub const fn label_tr(self) -> &'static str {
         match self {
-            Self::AccentPrimary => "Ana Vurgu",
-            Self::AccentSecondary => "İkincil Renk",
-            Self::Surface1 => "Arka Plan",
-            Self::Surface2 => "Yüzey Kartı",
+            Self::AccentPrimary => "Butonlar & Seçili Öğe",
+            Self::AccentSecondary => "Widget & Rozet Rengi",
+            Self::Surface1 => "Dock & Panel Zemini",
+            Self::Surface2 => "Kart & İkincil Yüzey",
+        }
+    }
+
+    pub const fn description_tr(self) -> &'static str {
+        match self {
+            Self::AccentPrimary => "Seçili butonlar, Dock aktif çizgisi, açık anahtarlar",
+            Self::AccentSecondary => "Hava/medya çipleri, grafikler, bildirim rozetleri",
+            Self::Surface1 => "Dock, Dinamik Ada ve açılır menü ana arka planı",
+            Self::Surface2 => "Widget kartları, buton kutuları ve iç paneller",
+        }
+    }
+
+    pub fn live_color(self, theme: &ThemeSnapshot) -> Color {
+        match self {
+            Self::AccentPrimary => theme.accent_primary,
+            Self::AccentSecondary => theme.accent_secondary,
+            Self::Surface1 => theme.surface1,
+            Self::Surface2 => theme.surface2,
+        }
+    }
+
+    pub fn set_hex(self, colors: &mut ThemeColorCustomization, hex: String) {
+        match self {
+            Self::AccentPrimary => colors.accent_primary = Some(hex),
+            Self::AccentSecondary => colors.accent_secondary = Some(hex),
+            Self::Surface1 => colors.surface1 = Some(hex),
+            Self::Surface2 => colors.surface2 = Some(hex),
         }
     }
 }

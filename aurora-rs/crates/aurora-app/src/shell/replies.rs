@@ -11,7 +11,6 @@ use aurora_win32::{
 
 use crate::commands::productivity_cmds::append_dock_folder_path;
 use crate::commands::{system_cmds, CommandStores};
-use crate::state::badges::is_notification_app_muted;
 use crate::state::AppState;
 use crate::workers::{BgReply, BgSender};
 
@@ -469,39 +468,15 @@ pub fn handle_bg_reply(
 }
 
 fn apply_wpn_update(state: &mut AppState, aurora_db: &AuroraDb, upd: WpnPollUpdate, now_ms: u64) {
-    state.notifications.wpn_badges = upd.app_badges;
-    state.notifications.wpn_presences = upd.app_presences;
-
-    for (toast, arrival_ft) in upd.new_toasts {
-        let muted = is_notification_app_muted(
-            &state.shell.prefs.muted_notification_apps,
-            &toast.app_name,
-            &toast.primary_id,
-        );
-        aurora_db.append_notifications(std::slice::from_ref(&toast));
-        state
-            .notifications
-            .notification_history
-            .insert(0, toast.clone());
-        state.notifications.notification_history.truncate(80);
-        if !muted && !state.media_audio.focus_mode_enabled {
-            let pid_key = toast.primary_id.trim().to_ascii_lowercase();
-            if !pid_key.is_empty() {
-                state
-                    .notifications
-                    .live_toast_unread
-                    .entry(pid_key)
-                    .or_default()
-                    .push((toast.notification_id, arrival_ft));
-            }
-            state.notifications.push_island_toast(
-                toast.notification_id,
-                toast.app_name,
-                toast.title,
-                toast.body,
-                now_ms,
-            );
-        }
+    let persisted = state.notifications.apply_wpn_update(
+        &state.shell.dock_groups,
+        &state.shell.prefs.muted_notification_apps,
+        state.media_audio.focus_mode_enabled,
+        upd,
+        now_ms,
+    );
+    if !persisted.is_empty() {
+        aurora_db.append_notifications(&persisted);
     }
     state.bump_all();
 }

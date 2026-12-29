@@ -97,13 +97,16 @@ impl ThemeSnapshot {
             }
         }
 
-        let mut surface_opacity = pack.surface_opacity.clamp(0.55, 1.0);
+        let mut surface_opacity = pack.surface_opacity.clamp(0.35, 1.0);
         let mut material_kind = pack.default_material;
         let mut radius_profile = pack.radius_profile;
         let mut user_blur = None;
+        let mut contrast_boost = 0.0_f32;
+        let mut has_custom_surface1 = false;
+        let mut has_explicit_opacity = false;
 
         if let Some(ov) = overrides {
-            apply_user_overrides(
+            (has_custom_surface1, has_explicit_opacity) = apply_user_overrides(
                 &mut p,
                 ov,
                 &mut surface_opacity,
@@ -111,10 +114,22 @@ impl ThemeSnapshot {
                 &mut radius_profile,
                 &mut user_blur,
             );
+            if ov.contrast_boost.is_finite() {
+                contrast_boost = ov.contrast_boost.clamp(0.0, 1.0);
+            }
         }
 
         let is_hc = windows.forced_high_contrast
             || pack.default_material == MaterialKind::ForcedHighContrast;
+        if contrast_boost > 0.01 && !windows.forced_high_contrast {
+            apply_contrast_boost(
+                &mut p,
+                contrast_boost,
+                &mut surface_opacity,
+                has_custom_surface1,
+                has_explicit_opacity,
+            );
+        }
         if windows.forced_high_contrast {
             apply_forced_high_contrast(&mut p, windows);
             surface_opacity = 1.0;
@@ -147,16 +162,31 @@ impl ThemeSnapshot {
         if let Some(sigma) = user_blur {
             material = material.with_user_blur(sigma);
         }
-        if overrides.and_then(|o| o.colors.surface_opacity).is_some() {
+        if has_explicit_opacity {
             material = material.with_user_opacity(surface_opacity);
+        }
+        if contrast_boost > 0.01 && !is_hc {
+            if !has_explicit_opacity {
+                let boosted_op = (material.tint_opacity
+                    + (1.0 - material.tint_opacity) * contrast_boost * 0.35)
+                    .clamp(material.tint_opacity, 1.0);
+                material.tint_opacity = boosted_op;
+                material.tint_color = material.tint_color.with_alpha(boosted_op);
+            }
+            material.border_width_dip = 1.0 + contrast_boost * 0.65;
+            material.rim.stroke_dip = material.rim.stroke_dip.max(material.border_width_dip);
+            let key_a = (material.rim.key_light_color.a + contrast_boost * 0.18).min(0.96);
+            let exit_a = (material.rim.exit_light_color.a + contrast_boost * 0.22).min(0.92);
+            material.rim.key_light_color = material.rim.key_light_color.with_alpha(key_a);
+            material.rim.exit_light_color = material.rim.exit_light_color.with_alpha(exit_a);
         }
 
         let hairline_divider = if is_hc {
             p.border_strong
         } else if is_light {
-            Color::rgba(15, 23, 42, 0.10)
+            Color::rgba(15, 23, 42, 0.10 + contrast_boost * 0.14)
         } else {
-            Color::rgba(255, 255, 255, 0.10)
+            Color::rgba(255, 255, 255, 0.10 + contrast_boost * 0.14)
         };
 
         Self {
@@ -193,19 +223,19 @@ impl ThemeSnapshot {
             rim_exit_light: material.rim.exit_light_color,
             sheen_top: material.sheen.top_color,
             control_rest: if is_light {
-                Color::rgba(15, 23, 42, 0.04)
+                Color::rgba(15, 23, 42, 0.04 + contrast_boost * 0.03)
             } else {
-                Color::rgba(255, 255, 255, 0.05)
+                Color::rgba(255, 255, 255, 0.05 + contrast_boost * 0.03)
             },
             control_hover: if is_light {
-                Color::rgba(15, 23, 42, 0.08)
+                Color::rgba(15, 23, 42, 0.08 + contrast_boost * 0.05)
             } else {
-                Color::rgba(255, 255, 255, 0.10)
+                Color::rgba(255, 255, 255, 0.10 + contrast_boost * 0.05)
             },
             control_pressed: if is_light {
-                Color::rgba(15, 23, 42, 0.13)
+                Color::rgba(15, 23, 42, 0.13 + contrast_boost * 0.06)
             } else {
-                Color::rgba(255, 255, 255, 0.16)
+                Color::rgba(255, 255, 255, 0.16 + contrast_boost * 0.06)
             },
             selection_fill: p
                 .accent_primary
@@ -339,9 +369,10 @@ fn apply_user_overrides(
     material_kind: &mut MaterialKind,
     radius_profile: &mut RadiusProfile,
     user_blur: &mut Option<f32>,
-) {
+) -> (bool, bool) {
     let c = &ov.colors;
     let mut surface1_changed = false;
+    let mut explicit_opacity = false;
     if let Some(hex) = c
         .accent_primary
         .as_deref()
@@ -377,7 +408,8 @@ fn apply_user_overrides(
         p.text_disabled = base.text_disabled;
     }
     if let Some(op) = c.surface_opacity.filter(|v| v.is_finite()) {
-        *surface_opacity = (op as f32).clamp(0.55, 1.0);
+        *surface_opacity = (op as f32).clamp(0.35, 1.0);
+        explicit_opacity = true;
     }
     if let Some(m) = ov.material {
         *material_kind = m;
@@ -386,6 +418,50 @@ fn apply_user_overrides(
         *radius_profile = rp;
     }
     *user_blur = ov.blur_sigma;
+    (surface1_changed, explicit_opacity)
+}
+
+fn apply_contrast_boost(
+    p: &mut BasePalette,
+    boost: f32,
+    surface_opacity: &mut f32,
+    has_custom_surface1: bool,
+    has_explicit_opacity: bool,
+) {
+    let b = boost.clamp(0.0, 1.0);
+    let is_light = p.color_mode == ColorMode::Light;
+    let (surf_tgt, ink_tgt) = if is_light {
+        (Color::WHITE, Color::BLACK)
+    } else {
+        (Color::BLACK, Color::WHITE)
+    };
+    let (c_k, s1_k, s2_k, s3_k, ev_k) = if is_light {
+        (0.45, 0.65, 0.45, 0.35, 0.80)
+    } else {
+        (0.55, 0.55, 0.45, 0.40, 0.40)
+    };
+    let (t_k, sec_k, bs_k, bg_k) = match (is_light, has_custom_surface1) {
+        (true, true) => (0.55, 0.65, 0.42, 0.60),
+        (true, false) => (0.35, 0.55, 0.30, 0.45),
+        (false, true) => (0.45, 0.65, 0.40, 0.58),
+        (false, false) => (0.25, 0.55, 0.28, 0.42),
+    };
+    p.canvas = p.canvas.lerp(surf_tgt, b * c_k);
+    if !has_custom_surface1 {
+        p.surface1 = p.surface1.lerp(surf_tgt, b * s1_k);
+    }
+    p.surface2 = p.surface2.lerp(surf_tgt, b * s2_k);
+    p.surface3 = p.surface3.lerp(surf_tgt, b * s3_k);
+    p.surface_elevated = p.surface_elevated.lerp(surf_tgt, b * ev_k);
+    p.text_primary = p.text_primary.lerp(ink_tgt, b * t_k);
+    p.text_secondary = p.text_secondary.lerp(p.text_primary, b * sec_k);
+    p.text_disabled = p.text_disabled.lerp(p.text_secondary, b * 0.28);
+    p.border_subtle = p.border_subtle.lerp(ink_tgt, b * bs_k);
+    p.border_strong = p.border_strong.lerp(ink_tgt, b * bg_k);
+    if !has_explicit_opacity {
+        *surface_opacity =
+            (*surface_opacity + (1.0 - *surface_opacity) * b * 0.30).clamp(0.35, 1.0);
+    }
 }
 
 fn apply_forced_high_contrast(p: &mut BasePalette, windows: &WindowsSystemPalette) {
@@ -418,4 +494,95 @@ pub fn resolve_theme_by_id(
 /// Resolves the default Aurora Crystal v9 theme (`aurora-glass-dark` / Tahoe Liquid Glass).
 pub fn resolve_default_theme() -> ThemeSnapshot {
     resolve_theme_by_id("aurora-glass-dark", &WindowsSystemPalette::default(), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use aurora_core::tokens::ThemeColorCustomization;
+
+    use super::*;
+
+    #[test]
+    fn contrast_boost_preserves_custom_surface1_and_explicit_opacity_on_dark_and_light() {
+        let win = WindowsSystemPalette::default();
+        for (theme_id, custom_hex, expected_mode) in [
+            ("aurora-glass-light", "#D3BA92", ColorMode::Light),
+            ("aurora-glass-dark", "#1E293B", ColorMode::Dark),
+        ] {
+            let expected_s1 = Color::from_hex(custom_hex);
+            let base = resolve_theme_by_id(
+                theme_id,
+                &win,
+                Some(&UserOverrides {
+                    colors: ThemeColorCustomization {
+                        surface1: Some(custom_hex.into()),
+                        surface_opacity: Some(0.50),
+                        ..Default::default()
+                    },
+                    material: Some(MaterialKind::ClearCrystal),
+                    contrast_boost: 0.0,
+                    ..Default::default()
+                }),
+            );
+            let boosted = resolve_theme_by_id(
+                theme_id,
+                &win,
+                Some(&UserOverrides {
+                    colors: ThemeColorCustomization {
+                        surface1: Some(custom_hex.into()),
+                        surface_opacity: Some(0.50),
+                        ..Default::default()
+                    },
+                    material: Some(MaterialKind::ClearCrystal),
+                    contrast_boost: 0.5,
+                    ..Default::default()
+                }),
+            );
+
+            assert_eq!(boosted.color_mode, expected_mode);
+            assert_eq!(
+                boosted.surface1, expected_s1,
+                "custom surface1 must stay intact under contrast_boost ({theme_id})"
+            );
+            assert!(
+                (boosted.surface_opacity - 0.50).abs() < 1e-4,
+                "explicit surface_opacity 0.50 must stay exact ({theme_id}): {}",
+                boosted.surface_opacity
+            );
+            assert!(
+                (boosted.material.tint_opacity - 0.50).abs() < 1e-4,
+                "explicit material.tint_opacity 0.50 must not be raised by contrast_boost ({theme_id}): {}",
+                boosted.material.tint_opacity
+            );
+            assert!(
+                (boosted.material.tint_color.a - 0.50).abs() < 1e-4,
+                "material.tint_color alpha must stay 0.50 ({theme_id})"
+            );
+            assert!(
+                boosted.material.border_width_dip > base.material.border_width_dip + 0.25,
+                "border_width_dip must thicken under contrast_boost ({theme_id}): {} -> {}",
+                base.material.border_width_dip,
+                boosted.material.border_width_dip
+            );
+            assert!(
+                boosted.material.rim.stroke_dip >= boosted.material.border_width_dip - 1e-4,
+                "rim.stroke_dip must track contrast_boost border width ({theme_id})"
+            );
+            assert!(
+                contrast_ratio_colors(boosted.text_primary, boosted.surface1)
+                    > contrast_ratio_colors(base.text_primary, base.surface1),
+                "text_primary contrast must increase ({theme_id})"
+            );
+            assert!(
+                contrast_ratio_colors(boosted.text_secondary, boosted.surface1)
+                    > contrast_ratio_colors(base.text_secondary, base.surface1),
+                "text_secondary contrast must increase ({theme_id})"
+            );
+            assert!(
+                contrast_ratio_colors(boosted.border_strong, boosted.surface1)
+                    > contrast_ratio_colors(base.border_strong, base.surface1),
+                "border_strong contrast must increase ({theme_id})"
+            );
+        }
+    }
 }

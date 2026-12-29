@@ -49,6 +49,7 @@ fn mk_gallery_card(
 
 fn build_styles_gallery_canvas(light: bool) -> DesktopCanvas {
     let mut canvas = DesktopCanvas::new(776.0, 1344.0);
+    canvas.set_sync_theme_to_widgets(false);
     let glass = if light {
         "clear-crystal"
     } else {

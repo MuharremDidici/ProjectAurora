@@ -1395,6 +1395,14 @@ pub struct ShellRuntimePreferences {
     pub island_hover_open: bool,
     #[serde(default)]
     pub enabled_dock_widget_ids: Option<Vec<String>>,
+    #[serde(default)]
+    pub auto_sync_theme_wallpaper: bool,
+    #[serde(default)]
+    pub saved_original_wallpaper_path: Option<String>,
+    #[serde(default = "default_true")]
+    pub sync_theme_to_widgets: bool,
+    #[serde(default)]
+    pub theme_contrast_boost: f32,
 }
 
 impl Default for ShellRuntimePreferences {
@@ -1468,6 +1476,10 @@ impl Default for ShellRuntimePreferences {
             app_midclick_action: default_app_midclick_action(),
             island_hover_open: true,
             enabled_dock_widget_ids: None,
+            auto_sync_theme_wallpaper: false,
+            saved_original_wallpaper_path: None,
+            sync_theme_to_widgets: true,
+            theme_contrast_boost: 0.0,
         }
     }
 }
@@ -1542,6 +1554,21 @@ impl ShellRuntimePreferences {
                 }
             }
             *ids = deduped;
+        }
+        self.saved_original_wallpaper_path = self
+            .saved_original_wallpaper_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        self.theme_contrast_boost = self.effective_theme_contrast_boost();
+    }
+
+    pub fn effective_theme_contrast_boost(&self) -> f32 {
+        if self.theme_contrast_boost.is_finite() {
+            self.theme_contrast_boost.clamp(0.0, 1.0)
+        } else {
+            0.0
         }
     }
 
@@ -1827,10 +1854,10 @@ impl ShellRuntimePreferences {
     }
 
     pub fn effective_dock_bar_layout(&self) -> &'static str {
-        if self.dock_bar_layout == "Split3Zone" {
-            "Split3Zone"
-        } else {
-            "Centered"
+        match self.dock_bar_layout.trim().to_ascii_lowercase().as_str() {
+            "split3zone" | "split-3-zone" | "split" | "islands" => "Split3Zone",
+            "fullwidth" | "full-width" | "full" | "flush" | "edge-to-edge" => "FullWidth",
+            _ => "Unified",
         }
     }
 
@@ -2995,6 +3022,10 @@ mod tests {
         assert_eq!(from_legacy.app_midclick_action, "new-window");
         assert!(from_legacy.island_hover_open);
         assert_eq!(from_legacy.enabled_dock_widget_ids, None);
+        assert!(!from_legacy.auto_sync_theme_wallpaper);
+        assert_eq!(from_legacy.saved_original_wallpaper_path, None);
+        assert!(from_legacy.sync_theme_to_widgets);
+        assert!((from_legacy.theme_contrast_boost - 0.0).abs() < 1e-6);
 
         // Out-of-range, dirty, and non-finite inputs normalize cleanly.
         let mut prefs = ShellRuntimePreferences {
@@ -3011,6 +3042,10 @@ mod tests {
                 "dw-media".into(),
                 "dw-clock".into(),
             ]),
+            auto_sync_theme_wallpaper: true,
+            saved_original_wallpaper_path: Some(r"  C:\Users\Test\wall.jpg  ".into()),
+            sync_theme_to_widgets: false,
+            theme_contrast_boost: 1.75,
             ..Default::default()
         };
         prefs.normalize();
@@ -3031,6 +3066,14 @@ mod tests {
             prefs.effective_enabled_dock_widget_ids(),
             Some(&["dw-clock".to_string(), "dw-media".to_string()][..])
         );
+        assert!(prefs.auto_sync_theme_wallpaper);
+        assert_eq!(
+            prefs.saved_original_wallpaper_path.as_deref(),
+            Some(r"C:\Users\Test\wall.jpg")
+        );
+        assert!(!prefs.sync_theme_to_widgets);
+        assert!((prefs.theme_contrast_boost - 1.0).abs() < 1e-6);
+        assert!((prefs.effective_theme_contrast_boost() - 1.0).abs() < 1e-6);
 
         let json = serde_json::to_string(&prefs).unwrap();
         assert!(json.contains("\"activeThemeId\":\"obsidian-pro-dark\""));
@@ -3041,10 +3084,14 @@ mod tests {
         assert!(json.contains("\"appMidclickAction\":\"toggle-minimize\""));
         assert!(json.contains("\"islandHoverOpen\":false"));
         assert!(json.contains("\"enabledDockWidgetIds\":[\"dw-clock\",\"dw-media\"]"));
+        assert!(json.contains("\"autoSyncThemeWallpaper\":true"));
+        assert!(json.contains("\"savedOriginalWallpaperPath\":"));
+        assert!(json.contains("\"syncThemeToWidgets\":false"));
+        assert!(json.contains("\"themeContrastBoost\":1.0"));
         let roundtrip: ShellRuntimePreferences = serde_json::from_str(&json).unwrap();
         assert_eq!(roundtrip, prefs);
 
-        // Invalid values fall back cleanly and NaN/Inf clear to None.
+        // Invalid values fall back cleanly and NaN/Inf clear to None/0.0.
         let mut invalid = ShellRuntimePreferences {
             active_theme_id: Some("   ".into()),
             material_override: Some("unsupported-material".into()),
@@ -3053,6 +3100,8 @@ mod tests {
             icon_look: "not-a-look".into(),
             app_midclick_action: "explode".into(),
             enabled_dock_widget_ids: Some(vec![]),
+            saved_original_wallpaper_path: Some("   \t  ".into()),
+            theme_contrast_boost: f32::NAN,
             ..Default::default()
         };
         invalid.normalize();
@@ -3063,6 +3112,15 @@ mod tests {
         assert_eq!(invalid.icon_look, "original");
         assert_eq!(invalid.app_midclick_action, "new-window");
         assert_eq!(invalid.enabled_dock_widget_ids, Some(vec![]));
+        assert_eq!(invalid.saved_original_wallpaper_path, None);
+        assert!((invalid.theme_contrast_boost - 0.0).abs() < 1e-6);
+
+        let mut negative_boost = ShellRuntimePreferences {
+            theme_contrast_boost: -0.5,
+            ..Default::default()
+        };
+        negative_boost.normalize();
+        assert!((negative_boost.theme_contrast_boost - 0.0).abs() < 1e-6);
 
         // All documented material, icon_look, and app_midclick_action variants round-trip.
         for mat in [
@@ -3183,6 +3241,47 @@ mod tests {
             assert_eq!(
                 dw.variant, variant,
                 "dock widget `{kind}` variant `{variant}` must survive normalize()"
+            );
+        }
+    }
+
+    #[test]
+    fn effective_dock_bar_layout_preserves_fullwidth_split3zone_and_unified_aliases() {
+        assert_eq!(
+            ShellRuntimePreferences::default().effective_dock_bar_layout(),
+            "Split3Zone"
+        );
+
+        for (raw, expected) in [
+            ("FullWidth", "FullWidth"),
+            ("fullwidth", "FullWidth"),
+            ("full-width", "FullWidth"),
+            ("  FULL-WIDTH  ", "FullWidth"),
+            ("full", "FullWidth"),
+            ("flush", "FullWidth"),
+            ("edge-to-edge", "FullWidth"),
+            ("Split3Zone", "Split3Zone"),
+            ("split3zone", "Split3Zone"),
+            ("split-3-zone", "Split3Zone"),
+            ("split", "Split3Zone"),
+            ("islands", "Split3Zone"),
+            ("Unified", "Unified"),
+            ("unified", "Unified"),
+            ("Centered", "Unified"),
+            ("centered", "Unified"),
+            ("single", "Unified"),
+            ("divided", "Unified"),
+            ("", "Unified"),
+            ("unknown-layout", "Unified"),
+        ] {
+            let prefs = ShellRuntimePreferences {
+                dock_bar_layout: raw.into(),
+                ..Default::default()
+            };
+            assert_eq!(
+                prefs.effective_dock_bar_layout(),
+                expected,
+                "effective_dock_bar_layout failed for `{raw}`"
             );
         }
     }

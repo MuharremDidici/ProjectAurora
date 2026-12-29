@@ -32,6 +32,7 @@ fn skin_for_clock_variant(var_id: &str, light: bool) -> &'static str {
 
 fn build_horology_clock_canvas(light: bool) -> (DesktopCanvas, Vec<(f32, f32, String)>) {
     let mut canvas = DesktopCanvas::new(780.0, 1020.0);
+    canvas.set_sync_theme_to_widgets(false);
     let mut captions = Vec::new();
     let variants = desktop_widget_variants("clock");
 

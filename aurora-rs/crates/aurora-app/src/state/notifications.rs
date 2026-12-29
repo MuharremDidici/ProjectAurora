@@ -1,15 +1,20 @@
 //! Notifications, WPN badges/presences, server-side Jump List registry (`jl-*`),
 //! and 120s TTL live System Tray menu cache (`tm-*` / `tjl-*`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use aurora_core::{
-    AppJumpListSnapshot, BackgroundTrayApp, JumpListItem, SystemToastNotification,
+    AppJumpListSnapshot, BackgroundTrayApp, DockAppGroup, JumpListItem, SystemToastNotification,
     TrayAppMenuSnapshot, TrayMenuItem,
 };
 use aurora_ui::IslandToastView;
-use aurora_win32::{AppWpnBadge, AppWpnPresence};
+use aurora_win32::{AppWpnBadge, AppWpnPresence, WpnPollUpdate};
+
+use super::badges::{
+    is_notification_app_muted, is_system_noise_primary_id, reconcile_title_badge_hold,
+    resolve_best_group_key_for_primary_id, HeldTitleBadge,
+};
 
 pub const TRAY_MENU_CACHE_TTL: Duration = Duration::from_secs(120);
 
@@ -22,10 +27,13 @@ pub enum ResolvedTrayMenuAction {
 
 /// Notifications, background tray, Jump Lists, and live tray context menu state slice.
 pub struct NotificationsSlice {
+    pub created_at: Instant,
+    pub wpn_current_boot_id: i64,
     pub wpn_badges: Vec<AppWpnBadge>,
     pub wpn_presences: Vec<AppWpnPresence>,
     pub live_toast_unread: HashMap<String, Vec<(i64, i64)>>,
     pub acknowledged_stale_badges: HashMap<String, (i64, i64, Option<u32>, bool)>,
+    pub title_badge_hold: HashMap<String, HeldTitleBadge>,
     pub notification_history: Vec<SystemToastNotification>,
     pub active_island_toast: Option<IslandToastView>,
     pub island_toast_until_ms: u64,
@@ -46,10 +54,13 @@ pub struct NotificationsSlice {
 impl NotificationsSlice {
     pub fn new(history: Vec<SystemToastNotification>) -> Self {
         Self {
+            created_at: Instant::now(),
+            wpn_current_boot_id: 0,
             wpn_badges: Vec::new(),
             wpn_presences: Vec::new(),
             live_toast_unread: HashMap::new(),
             acknowledged_stale_badges: HashMap::new(),
+            title_badge_hold: HashMap::new(),
             notification_history: history,
             active_island_toast: None,
             island_toast_until_ms: 0,
@@ -65,6 +76,156 @@ impl NotificationsSlice {
             active_tray_jump_items: HashMap::new(),
             tray_menu_cache: HashMap::new(),
         }
+    }
+
+    pub fn monotonic_ms(&self) -> u64 {
+        self.created_at.elapsed().as_millis() as u64
+    }
+
+    /// Reconciles title-badge hysteresis, clears active-group toast unreads, and records
+    /// pre-boot stale WPN badges (never live `row_id < 0` watcher badges) on focus.
+    pub fn reconcile_with_dock_groups(&mut self, groups: &[DockAppGroup], now_ms: u64) -> bool {
+        let mut changed = reconcile_title_badge_hold(&mut self.title_badge_hold, groups, now_ms);
+        let active_keys: HashSet<&str> = groups
+            .iter()
+            .filter(|g| g.has_active)
+            .map(|g| g.group_key.as_str())
+            .collect();
+        if active_keys.is_empty() {
+            return changed;
+        }
+        let before = self.live_toast_unread.len();
+        self.live_toast_unread.retain(|pid, _| {
+            resolve_best_group_key_for_primary_id(groups, pid)
+                .is_none_or(|gk| !active_keys.contains(gk))
+        });
+        changed |= self.live_toast_unread.len() != before;
+        if self.wpn_current_boot_id > 0 {
+            for b in &self.wpn_badges {
+                if b.row_id >= 0
+                    && b.boot_id > 0
+                    && b.boot_id < self.wpn_current_boot_id
+                    && resolve_best_group_key_for_primary_id(groups, &b.primary_id)
+                        .is_some_and(|gk| active_keys.contains(gk))
+                {
+                    let pid = b.primary_id.trim().to_ascii_lowercase();
+                    let sig = (b.row_id, b.arrival_ft, b.count, b.is_dot);
+                    if self.acknowledged_stale_badges.get(&pid) != Some(&sig) {
+                        self.acknowledged_stale_badges.insert(pid, sig);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    /// Immediately clears held title badges and toast unreads for the group owning `hwnd`.
+    pub fn clear_active_hwnd_holds(&mut self, groups: &[DockAppGroup], hwnd: isize) -> bool {
+        if hwnd == 0 {
+            return false;
+        }
+        let Some(gk) = groups
+            .iter()
+            .find(|g| g.windows.iter().any(|w| w.hwnd == hwnd))
+            .map(|g| g.group_key.clone())
+        else {
+            return false;
+        };
+        let cleared_hold = self.title_badge_hold.remove(&gk).is_some();
+        let before = self.live_toast_unread.len();
+        self.live_toast_unread.retain(|pid, _| {
+            resolve_best_group_key_for_primary_id(groups, pid).is_none_or(|r| r != gk)
+        });
+        cleared_hold || self.live_toast_unread.len() != before
+    }
+
+    /// Applies a `WpnPollUpdate` with stale-ack pruning, cleared-badge toast cleanup,
+    /// active-app deduplication, and Island toast scheduling. Returns toasts to persist.
+    pub fn apply_wpn_update(
+        &mut self,
+        groups: &[DockAppGroup],
+        muted_apps: &[String],
+        focus_mode_enabled: bool,
+        upd: WpnPollUpdate,
+        now_ms: u64,
+    ) -> Vec<SystemToastNotification> {
+        if upd.current_boot_id > 0 {
+            self.wpn_current_boot_id = upd.current_boot_id;
+        }
+        let next_sigs: HashMap<String, (i64, i64, Option<u32>, bool)> = upd
+            .app_badges
+            .iter()
+            .map(|b| {
+                (
+                    b.primary_id.trim().to_ascii_lowercase(),
+                    (b.row_id, b.arrival_ft, b.count, b.is_dot),
+                )
+            })
+            .collect();
+        self.acknowledged_stale_badges
+            .retain(|pid, sig| sig.0 >= 0 && next_sigs.get(pid) == Some(sig));
+        let cleared: Vec<String> = self
+            .wpn_badges
+            .iter()
+            .map(|b| b.primary_id.trim().to_ascii_lowercase())
+            .filter(|pid| !next_sigs.contains_key(pid))
+            .collect();
+        for pid in cleared {
+            self.live_toast_unread.remove(&pid);
+        }
+        self.wpn_badges = upd.app_badges;
+        self.wpn_presences = upd.app_presences;
+
+        let active_keys: HashSet<&str> = groups
+            .iter()
+            .filter(|g| g.has_active)
+            .map(|g| g.group_key.as_str())
+            .collect();
+        let incoming: HashSet<String> = upd
+            .new_toasts
+            .iter()
+            .map(|(t, _)| t.primary_id.trim().to_ascii_lowercase())
+            .collect();
+        self.live_toast_unread.retain(|pid, evs| {
+            let live = upd.active_toast_primary_ids.contains(pid) || incoming.contains(pid);
+            let active = resolve_best_group_key_for_primary_id(groups, pid)
+                .is_some_and(|gk| active_keys.contains(gk));
+            !evs.is_empty() && live && !active
+        });
+
+        let mut persisted = Vec::with_capacity(upd.new_toasts.len());
+        for (toast, arrival_ft) in upd.new_toasts {
+            let muted = is_notification_app_muted(muted_apps, &toast.app_name, &toast.primary_id);
+            persisted.push(toast.clone());
+            self.notification_history
+                .retain(|e| e.notification_id != toast.notification_id);
+            self.notification_history.insert(0, toast.clone());
+            self.notification_history.truncate(80);
+            if muted || is_system_noise_primary_id(&toast.primary_id) {
+                continue;
+            }
+            let pid = toast.primary_id.trim().to_ascii_lowercase();
+            let active = resolve_best_group_key_for_primary_id(groups, &toast.primary_id)
+                .is_some_and(|gk| active_keys.contains(gk));
+            if !pid.is_empty() && !active {
+                let entry = self.live_toast_unread.entry(pid).or_default();
+                let ev = (toast.notification_id, arrival_ft);
+                if !entry.contains(&ev) {
+                    entry.push(ev);
+                }
+            }
+            if !focus_mode_enabled {
+                self.push_island_toast(
+                    toast.notification_id,
+                    toast.app_name,
+                    toast.title,
+                    toast.body,
+                    now_ms,
+                );
+            }
+        }
+        persisted
     }
 
     pub fn push_island_toast(
@@ -399,5 +560,119 @@ mod tests {
         assert!(slice
             .resolve_tray_menu_action("forticlient", "forged")
             .is_none());
+    }
+
+    #[test]
+    fn wpn_update_reconciles_focus_clear_never_acks_live_teams_watcher_and_honors_focus_mode() {
+        use aurora_core::AppWindowEntry;
+        let mut slice = NotificationsSlice::new(Vec::new());
+        let teams_group = |active: bool| DockAppGroup {
+            group_key: "ms-teams".into(),
+            display_name: "Microsoft Teams".into(),
+            executable_path: "appsfolder:MSTeams_8wekyb3d8bbwe!MSTeams".into(),
+            is_pinned: true,
+            pin_id: Some("pin-teams".into()),
+            has_active: active,
+            needs_attention: false,
+            progress_percent: None,
+            aumid: None,
+            audio_pid: None,
+            audio_volume: None,
+            audio_muted: false,
+            windows: vec![AppWindowEntry {
+                hwnd: 777,
+                title: "Sohbet | Microsoft Teams".into(),
+                process_name: "ms-teams".into(),
+                executable_path: String::new(),
+                process_id: 777,
+                is_active: active,
+                is_minimized: false,
+                is_top_most: false,
+                needs_attention: false,
+                monitor_device_id: "MON1".into(),
+                progress_percent: None,
+                aumid: Some("MSTeams_8wekyb3d8bbwe!MSTeams".into()),
+            }],
+        };
+
+        let ft = 9_000_000_000_000i64;
+        let toast = SystemToastNotification {
+            notification_id: 88,
+            app_name: "Microsoft Teams".into(),
+            title: "Yeni Mesaj".into(),
+            body: "Test".into(),
+            arrived_at_utc: "2026-12-29T12:00:00Z".into(),
+            primary_id: "MSTeams_8wekyb3d8bbwe!MSTeams".into(),
+            handler_type: "app:immersive".into(),
+            launch_arguments: String::new(),
+            activation_type: String::new(),
+        };
+        let mut active_pids = HashSet::new();
+        active_pids.insert("msteams_8wekyb3d8bbwe!msteams".into());
+
+        // Focus mode suppresses Island toast pop-in, but still tracks Dock unread toast.
+        let upd = WpnPollUpdate {
+            new_toasts: vec![(toast, ft)],
+            active_toast_primary_ids: active_pids,
+            app_badges: vec![AppWpnBadge {
+                row_id: -1,
+                primary_id: "MSTeams_8wekyb3d8bbwe!MSTeams".into(),
+                count: Some(2),
+                is_dot: false,
+                arrival_ft: ft,
+                boot_id: 100,
+            }],
+            current_boot_id: 200,
+            ..Default::default()
+        };
+        let persisted = slice.apply_wpn_update(&[teams_group(false)], &[], true, upd, 1_000);
+        assert_eq!(persisted.len(), 1);
+        assert!(slice.active_island_toast.is_none());
+        assert_eq!(
+            slice
+                .live_toast_unread
+                .get("msteams_8wekyb3d8bbwe!msteams")
+                .map(Vec::len),
+            Some(1)
+        );
+
+        // Focusing Teams clears live_toast_unread, and NEVER inserts row_id == -1 into stale ack.
+        slice.reconcile_with_dock_groups(&[teams_group(true)], 2_000);
+        assert!(slice.live_toast_unread.is_empty());
+        assert!(slice.acknowledged_stale_badges.is_empty());
+
+        // Pre-boot stale WPN badge (row_id >= 0, boot_id < current_boot_id) IS acknowledged on focus.
+        let stale_upd = WpnPollUpdate {
+            app_badges: vec![AppWpnBadge {
+                row_id: 42,
+                primary_id: "MSTeams_8wekyb3d8bbwe!MSTeams".into(),
+                count: Some(1),
+                is_dot: false,
+                arrival_ft: ft,
+                boot_id: 100,
+            }],
+            current_boot_id: 200,
+            ..Default::default()
+        };
+        let _ = slice.apply_wpn_update(&[teams_group(false)], &[], false, stale_upd, 2_500);
+        slice.reconcile_with_dock_groups(&[teams_group(true)], 3_000);
+        assert_eq!(
+            slice
+                .acknowledged_stale_badges
+                .get("msteams_8wekyb3d8bbwe!msteams"),
+            Some(&(42, ft, Some(1), false))
+        );
+
+        // clear_active_hwnd_holds immediately drops held title badge on foreground focus event.
+        slice.title_badge_hold.insert(
+            "ms-teams".into(),
+            super::super::badges::HeldTitleBadge {
+                count: 2,
+                is_dot: false,
+                last_seen_ms: 3_000,
+            },
+        );
+        assert!(slice.clear_active_hwnd_holds(&[teams_group(false)], 777));
+        assert!(!slice.title_badge_hold.contains_key("ms-teams"));
     }
 }

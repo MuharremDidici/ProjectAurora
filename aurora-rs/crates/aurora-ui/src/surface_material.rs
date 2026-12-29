@@ -32,8 +32,30 @@ pub fn resolve_surface_material(
                 sigma.clamp(0.0, 32.0)
             };
         }
-        if let Some(op) = prefs.effective_surface_opacity_override() {
+        let explicit_op = prefs
+            .effective_surface_opacity_override()
+            .map(|op| op.clamp(0.35, 1.0));
+        if let Some(op) = explicit_op {
             mat = mat.with_user_opacity(op);
+        }
+        let theme_boost = ((theme.material.border_width_dip - 1.0) / 0.65).clamp(0.0, 1.0);
+        let boost = prefs.effective_theme_contrast_boost().max(theme_boost);
+        if boost > 0.01 {
+            if explicit_op.is_none() {
+                let boosted_op = (mat.tint_opacity + (1.0 - mat.tint_opacity) * boost * 0.35)
+                    .clamp(mat.tint_opacity, 1.0);
+                mat.tint_opacity = boosted_op;
+                mat.tint_color = mat.tint_color.with_alpha(boosted_op);
+            }
+            mat.border_width_dip = mat
+                .border_width_dip
+                .max(theme.material.border_width_dip)
+                .max(1.0 + boost * 0.65);
+            mat.rim.stroke_dip = mat.rim.stroke_dip.max(mat.border_width_dip);
+            let key_a = (mat.rim.key_light_color.a + boost * 0.18).min(0.96);
+            let exit_a = (mat.rim.exit_light_color.a + boost * 0.22).min(0.92);
+            mat.rim.key_light_color = mat.rim.key_light_color.with_alpha(key_a);
+            mat.rim.exit_light_color = mat.rim.exit_light_color.with_alpha(exit_a);
         }
     }
     mat
@@ -90,5 +112,37 @@ mod tests {
         let hc_mat = resolve_surface_material(MaterialKind::ClearCrystal, &hc_theme, &op_prefs);
         assert_eq!(hc_mat.kind, MaterialKind::ForcedHighContrast);
         assert!((hc_mat.tint_opacity - 1.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn resolve_surface_material_honors_contrast_border_width_and_low_explicit_opacity() {
+        use aurora_design::UserOverrides;
+
+        let pal = WindowsSystemPalette::default();
+        let boosted_theme = resolve_theme_by_id(
+            "aurora-glass-dark",
+            &pal,
+            Some(&UserOverrides {
+                contrast_boost: 0.5,
+                ..Default::default()
+            }),
+        );
+        let mut prefs = ShellRuntimePreferences {
+            material_override: Some("frosted-mica".into()),
+            surface_opacity_override: Some(0.50),
+            theme_contrast_boost: 0.5,
+            ..Default::default()
+        };
+        prefs.normalize();
+
+        let mat = resolve_surface_material(MaterialKind::ClearCrystal, &boosted_theme, &prefs);
+        assert_eq!(mat.kind, MaterialKind::FrostedMica);
+        assert!(
+            (mat.tint_opacity - 0.50).abs() < 1e-4,
+            "explicit 0.50 opacity must not be raised by contrast boost or FrostedMica floor"
+        );
+        assert!((mat.tint_color.a - 0.50).abs() < 1e-4);
+        assert!(mat.border_width_dip > 1.30);
+        assert!(mat.rim.stroke_dip >= mat.border_width_dip - 1e-4);
     }
 }

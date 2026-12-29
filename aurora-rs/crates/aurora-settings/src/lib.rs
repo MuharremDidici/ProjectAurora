@@ -16,6 +16,7 @@ pub mod hsv;
 pub mod layout;
 pub mod model;
 mod model_actions;
+mod model_actions_optics;
 mod model_actions_prefs;
 mod model_actions_widgets;
 mod model_hydrate;
@@ -46,6 +47,7 @@ pub use model::{
     StudioState, ThemeGalleryFilter, ThemesSubTab, WidgetCatalogEntry, WidgetGalleryFilter,
     DESKTOP_PRESETS, DESKTOP_WIDGET_SKINS,
 };
+pub use model_tabs::QUICK_COLOR_SWATCHES;
 pub use search::{normalize_tr_search, search_settings, SearchMatch, SettingSearchEntry};
 pub use studio_host::{
     apply_external_sync, should_trigger_external_sync, widgets_changed_message_id,
@@ -109,6 +111,7 @@ pub fn render_studio_frame(
     let clip = layout.content_viewport;
     painter.push_clip(clip);
     let start_y = clip.y + 14.0 - state.scroll_y;
+    let mut design_anchors = state.design_section_anchors;
     let end_y = {
         let mut ctx = PageCtx {
             painter,
@@ -121,10 +124,12 @@ pub fn render_studio_frame(
             atlas,
             frame: &mut builder,
             focus_seq: &mut focus_seq,
+            design_anchors: &mut design_anchors,
         };
         pages::render_active_page(&mut ctx, start_y)
     };
     painter.pop_clip();
+    state.design_section_anchors = design_anchors;
 
     let content_total_h = (end_y - start_y + 20.0).max(0.0);
     state.max_scroll_y = (content_total_h - clip.h).max(0.0);

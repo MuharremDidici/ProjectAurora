@@ -226,10 +226,18 @@ fn draw_sidebar_item(
     } else {
         theme.text_secondary
     };
+    let text_w = if matches!(
+        sec,
+        StudioSection::WidgetsGallery | StudioSection::DockAndShell
+    ) {
+        r.w - 84.0
+    } else {
+        r.w - 46.0
+    };
     p.draw_icon(sec.icon(), r.x + 20.0, r.center_y(), 15.0, ico_col);
     p.draw_text_role(
         sec.title_tr(),
-        RectF::new(r.x + 36.0, r.y, r.w - 78.0, r.h),
+        RectF::new(r.x + 36.0, r.y, text_w, r.h),
         if active {
             TypeRole::RowTitle
         } else {

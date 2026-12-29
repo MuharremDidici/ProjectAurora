@@ -79,9 +79,18 @@ impl HoverHubController {
         if over_hub
             || over_dock_app
             || surfaces.flyout.pressed_node.is_some()
-            || actions
+            || surfaces
+                .docks
                 .iter()
-                .any(|a| matches!(a, UiAction::FocusWindow { .. }))
+                .any(|d| d.state.pressed_node.is_some())
+            || actions.iter().any(|a| {
+                matches!(
+                    a,
+                    UiAction::FocusWindow { .. }
+                        | UiAction::ActivateAppGroup { .. }
+                        | UiAction::LaunchNewInstance { .. }
+                )
+            })
         {
             self.close_grace_until_ms = None;
             return;

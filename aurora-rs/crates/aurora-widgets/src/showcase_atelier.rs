@@ -71,6 +71,7 @@ pub(crate) fn draw_studio_wallpaper(p: &Painter<'_>, r: RectF, light: bool) {
 
 fn build_atelier_panel_canvas(light: bool) -> DesktopCanvas {
     let mut canvas = DesktopCanvas::new(776.0, 980.0);
+    canvas.set_sync_theme_to_widgets(false);
     let card_skin = if light {
         "porcelain-matte"
     } else {

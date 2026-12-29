@@ -91,6 +91,7 @@ pub(crate) fn build_demo_album_atlas(theme: &aurora_design::ThemeSnapshot) -> Ic
 
 fn build_media_and_flagship_canvas(light: bool) -> DesktopCanvas {
     let mut canvas = DesktopCanvas::new(776.0, 1112.0);
+    canvas.set_sync_theme_to_widgets(false);
     let glass = if light {
         "clear-crystal"
     } else {

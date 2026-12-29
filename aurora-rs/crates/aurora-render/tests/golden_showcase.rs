@@ -2,10 +2,11 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use aurora_core::Color;
-use aurora_design::TypeRole;
+use aurora_design::{AuroraSceneId, TypeRole, SIGNATURE_THEME_IDS};
 use aurora_render::{
-    generate_golden_showcases, GpuContext, PaintCache, Painter, RectF, TextAlign, TextLayoutCache,
-    MAX_TEXT_LAYOUT_CACHE_ENTRIES,
+    draw_aurora_scene, generate_golden_showcases, render_aurora_wallpaper_png,
+    render_offscreen_rgba, render_signature_showcase_poster, GpuContext, PaintCache, Painter,
+    RectF, TextAlign, TextLayoutCache, MAX_TEXT_LAYOUT_CACHE_ENTRIES,
 };
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_PIXEL_FORMAT, D2D_SIZE_U,
@@ -226,5 +227,88 @@ fn text_cache_enforces_512_cap_tnum_unicode_and_ime_hit_testing() -> Result<()> 
         )?;
     }
     assert_eq!(cache.len(), MAX_TEXT_LAYOUT_CACHE_ENTRIES);
+    Ok(())
+}
+
+#[test]
+fn golden_aurora_signature_themes_showcase() -> Result<()> {
+    let gpu = GpuContext::new()?;
+    let out_path = golden_output_dir().join("v9-aurora-signature-themes-showcase.png");
+    render_signature_showcase_poster(&gpu, &out_path)?;
+    assert!(
+        out_path.exists(),
+        "missing poster PNG: {}",
+        out_path.display()
+    );
+
+    let img = image::open(&out_path)?.to_rgba8();
+    assert_eq!(img.dimensions(), (2400, 1040));
+    let non_bg_pixels = img
+        .pixels()
+        .filter(|px| px[3] > 200 && (px[0] > 28 || px[1] > 28 || px[2] > 28))
+        .count();
+    assert!(
+        non_bg_pixels > (2400 * 1040) / 5,
+        "signature showcase poster looks unexpectedly blank ({non_bg_pixels} lit px)"
+    );
+    Ok(())
+}
+
+#[test]
+fn aurora_wallpaper_png_and_all_16_scenes_render_cleanly() -> Result<()> {
+    let gpu = GpuContext::new()?;
+    let tmp =
+        std::env::temp_dir().join(format!("aurora-render-wp-test-{}.png", std::process::id()));
+    let _ = std::fs::remove_file(&tmp);
+
+    for &suite_id in &SIGNATURE_THEME_IDS[..2] {
+        render_aurora_wallpaper_png(&gpu, suite_id, 640, 360, &tmp)?;
+        let img = image::open(&tmp)?.to_rgba8();
+        assert_eq!(img.dimensions(), (640, 360));
+        let lit = img
+            .pixels()
+            .filter(|px| px[3] == 255 && (px[0] > 14 || px[1] > 14 || px[2] > 14))
+            .count();
+        assert!(lit > 10_000, "wallpaper for {suite_id} appears empty");
+    }
+    let _ = std::fs::remove_file(&tmp);
+
+    let all_scenes = [
+        AuroraSceneId::BosphorusDusk,
+        AuroraSceneId::ObsidianSilk,
+        AuroraSceneId::AlpineFjord,
+        AuroraSceneId::AmberAtelier,
+        AuroraSceneId::CobaltPrism,
+        AuroraSceneId::SagePavilion,
+        AuroraSceneId::SolarCeramic,
+        AuroraSceneId::VelvetNebula,
+        AuroraSceneId::TahoeCrystal,
+        AuroraSceneId::OledCarbon,
+        AuroraSceneId::EmeraldCanopy,
+        AuroraSceneId::VelvetTwilight,
+        AuroraSceneId::CyberGrid,
+        AuroraSceneId::PorcelainHorizon,
+        AuroraSceneId::KyotoSilk,
+        AuroraSceneId::HardwareAtelier,
+    ];
+    for scene in all_scenes {
+        let img = render_offscreen_rgba(&gpu, 220, 124, 96.0, |p, w, h| {
+            draw_aurora_scene(
+                p,
+                RectF::new(0.0, 0.0, w, h),
+                scene,
+                Color::from_hex("#38BDF8"),
+                matches!(
+                    scene,
+                    AuroraSceneId::SolarCeramic
+                        | AuroraSceneId::PorcelainHorizon
+                        | AuroraSceneId::KyotoSilk
+                ),
+            );
+        })?;
+        assert_eq!(img.dimensions(), (220, 124));
+        let opaque = img.pixels().filter(|px| px[3] == 255).count();
+        assert_eq!(opaque, 220 * 124, "scene {scene:?} left transparent pixels");
+    }
     Ok(())
 }

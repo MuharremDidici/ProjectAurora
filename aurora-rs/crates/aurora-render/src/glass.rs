@@ -1,4 +1,3 @@
-use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -6,15 +5,19 @@ use aurora_core::{Color, ColorMode};
 use aurora_design::{MaterialKind, MaterialSpec, EFFECT_GRAPH_DEBOUNCE_MS};
 use windows::core::{IUnknown, Interface};
 use windows::Foundation::Numerics::{Vector2, Vector3};
-use windows::Win32::Foundation::{HMODULE, HWND};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice, IDCompositionDevice2};
-use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::WinRT::Composition::ICompositorDesktopInterop;
 use windows::UI::Composition::Desktop::DesktopWindowTarget;
 use windows::UI::Composition::{
     CompositionBrush, CompositionColorBrush, CompositionGeometricClip,
     CompositionRoundedRectangleGeometry, Compositor, ContainerVisual, SpriteVisual, Visual,
 };
+
+#[path = "glass_blur.rs"]
+pub mod glass_blur;
+
+use glass_blur::{ensure_thread_dispatcher_queue, to_winrt_color};
 
 pub use crate::glass_guard::{
     is_os_high_contrast, is_rdp_session, is_windows_transparency_enabled, probe_glass_environment,
@@ -42,12 +45,21 @@ struct StructuralGlassSig {
 
 impl StructuralGlassSig {
     fn from_spec(spec: &MaterialSpec, live_backdrop: bool) -> Self {
+        let sigma = if spec.blur_sigma.is_finite() {
+            spec.blur_sigma.clamp(0.0, 32.0)
+        } else {
+            0.0
+        };
         Self {
             kind: spec.kind,
-            blur_tenths: (spec.blur_sigma.clamp(0.0, 64.0) * 10.0).round() as u16,
+            blur_tenths: (sigma * 10.0).round() as u16,
             sat_hundredths: (spec.saturation.clamp(0.0, 4.0) * 100.0).round() as u16,
             live_backdrop,
         }
+    }
+
+    fn blur_sigma(self) -> f32 {
+        f32::from(self.blur_tenths) / 10.0
     }
 }
 
@@ -80,12 +92,8 @@ impl GlassSlot {
         let clip = compositor.CreateGeometricClipWithGeometry(&clip_geometry)?;
         visual.SetClip(&clip)?;
         visual.SetBrush(brush)?;
-        let z2 = Vector2 { X: 0.0, Y: 0.0 };
-        visual.SetOffset(Vector3 {
-            X: 0.0,
-            Y: 0.0,
-            Z: 0.0,
-        })?;
+        let z2 = Vector2::default();
+        visual.SetOffset(Vector3::default())?;
         visual.SetSize(z2)?;
         clip_geometry.SetOffset(z2)?;
         clip_geometry.SetSize(z2)?;
@@ -135,6 +143,8 @@ pub struct OpticalGlassHost {
     fallback_brush: CompositionColorBrush,
     active_rects: usize,
     live_backdrop_active: bool,
+    blur_effect_active: bool,
+    applied_blur_sigma: f32,
     last_structural: Option<StructuralGlassSig>,
     last_rebuild_at: Option<Instant>,
     pending_structural: Option<(StructuralGlassSig, MaterialSpec, ColorMode)>,
@@ -197,6 +207,8 @@ impl OpticalGlassHost {
             fallback_brush,
             active_rects: 0,
             live_backdrop_active,
+            blur_effect_active: false,
+            applied_blur_sigma: 0.0,
             last_structural: None,
             last_rebuild_at: None,
             pending_structural: None,
@@ -207,6 +219,17 @@ impl OpticalGlassHost {
         self.live_backdrop_active
     }
 
+    /// Returns `true` when a hardware `CLSID_D2D1GaussianBlur` WinRT `CompositionEffectBrush`
+    /// is actively bound to the pooled backdrop visuals.
+    pub fn is_blur_effect_active(&self) -> bool {
+        self.blur_effect_active
+    }
+
+    /// Last applied Gaussian blur standard deviation in DIPs (`0.0` when unblurred or opaque).
+    pub fn applied_blur_sigma(&self) -> f32 {
+        self.applied_blur_sigma
+    }
+
     /// Number of currently active non-empty glass backdrop rectangles (`0..=MAX_GLASS_RECTS`).
     pub fn active_rect_count(&self) -> usize {
         self.active_rects
@@ -214,18 +237,12 @@ impl OpticalGlassHost {
 
     /// Current applied visual offset in physical pixels for slot 0 relative to the HWND origin.
     pub fn offset_px(&self) -> (f32, f32) {
-        self.slots
-            .first()
-            .map(|s| s.offset_px)
-            .unwrap_or((0.0, 0.0))
+        self.slots.first().map_or((0.0, 0.0), |s| s.offset_px)
     }
 
     /// Current applied visual & clip geometry bounds in physical pixels for slot 0.
     pub fn size_px(&self) -> (f32, f32) {
-        self.slots
-            .first()
-            .map(|s| s.bounds_px)
-            .unwrap_or((0.0, 0.0))
+        self.slots.first().map_or((0.0, 0.0), |s| s.bounds_px)
     }
 
     /// Current applied rounded-rectangle clip corner radius in physical pixels for slot 0.
@@ -314,14 +331,16 @@ impl OpticalGlassHost {
         let want_live = policy.is_live_glass_allowed() && material.kind.uses_host_backdrop();
         let next_sig = StructuralGlassSig::from_spec(material, want_live);
 
-        let effective_tint = if want_live {
-            material.tint_color
-        } else {
-            MaterialSpec::degraded_opaque(mode, material.tint_color.with_alpha(1.0), Color::WHITE)
-                .tint_color
-        };
+        // Layer-0 fallback tint policy (zero alpha-over-alpha double compositing):
+        // - Live backdrop: Layer 0 only blurs the desktop; Layer 1 (`draw_crystal_surface`)
+        //   paints `material.tint_color` at exact user opacity.
+        // - Opaque materials (`PorcelainMatte`, `OledInk`, `ForcedHighContrast`): Layer 1 already
+        //   paints the exact shaped opaque surface, so Layer 0 stays transparent (`Color::TRANSPARENT`).
+        // - Degraded translucent glass (e.g., RDP/WARP/transparency disabled): fill Layer 0 with
+        //   the safe opaque fallback tint so translucent Layer 1 remains readable.
+        let fallback_tint = resolve_fallback_tint(material, mode, want_live);
         self.fallback_brush
-            .SetColor(to_winrt_color(effective_tint))?;
+            .SetColor(to_winrt_color(fallback_tint))?;
 
         if self.last_structural == Some(next_sig) {
             self.commit_compositor();
@@ -338,7 +357,7 @@ impl OpticalGlassHost {
             return Ok(GlassUpdateOutcome::Debounced);
         }
 
-        let outcome = self.apply_structural(next_sig, policy, now)?;
+        let outcome = self.apply_structural(next_sig, material, mode, policy, now)?;
         self.commit_compositor();
         Ok(outcome)
     }
@@ -367,14 +386,14 @@ impl OpticalGlassHost {
         policy: &mut dyn GlassPolicy,
         now: Instant,
     ) -> Result<Option<GlassUpdateOutcome>> {
-        let Some((sig, _, _)) = self.pending_structural else {
+        let Some((sig, mat, mode)) = self.pending_structural else {
             return Ok(None);
         };
         if should_debounce_effect_rebuild(self.last_rebuild_at, now) {
             return Ok(None);
         }
         self.pending_structural = None;
-        let outcome = self.apply_structural(sig, policy, now)?;
+        let outcome = self.apply_structural(sig, &mat, mode, policy, now)?;
         self.commit_compositor();
         Ok(Some(outcome))
     }
@@ -395,29 +414,47 @@ impl OpticalGlassHost {
     fn apply_structural(
         &mut self,
         sig: StructuralGlassSig,
+        material: &MaterialSpec,
+        mode: ColorMode,
         policy: &mut dyn GlassPolicy,
         now: Instant,
     ) -> Result<GlassUpdateOutcome> {
         self.last_structural = Some(sig);
         self.last_rebuild_at = Some(now);
         if sig.live_backdrop {
-            if let Ok(backdrop) = self.compositor.CreateHostBackdropBrush() {
-                if let Ok(brush) = backdrop.cast::<CompositionBrush>() {
-                    for slot in &self.slots {
-                        slot.visual.SetBrush(&brush)?;
-                    }
-                    self.live_backdrop_active = true;
-                    return Ok(GlassUpdateOutcome::RebuiltBackdrop);
+            let sigma = sig.blur_sigma();
+            if let Ok((brush, blur_active)) =
+                glass_blur::build_live_backdrop_brush(&self.compositor, sigma)
+            {
+                for slot in &self.slots {
+                    slot.visual.SetBrush(&brush)?;
                 }
+                self.live_backdrop_active = true;
+                self.blur_effect_active = blur_active;
+                self.applied_blur_sigma = if blur_active { sigma } else { 0.0 };
+                return Ok(GlassUpdateOutcome::RebuiltBackdrop);
             }
             policy.mark_compositor_unavailable();
+            let degraded = resolve_fallback_tint(material, mode, false);
+            self.fallback_brush.SetColor(to_winrt_color(degraded))?;
         }
         let brush: CompositionBrush = self.fallback_brush.cast()?;
         for slot in &self.slots {
             slot.visual.SetBrush(&brush)?;
         }
         self.live_backdrop_active = false;
+        self.blur_effect_active = false;
+        self.applied_blur_sigma = 0.0;
         Ok(GlassUpdateOutcome::DegradedOpaque)
+    }
+}
+
+fn resolve_fallback_tint(material: &MaterialSpec, mode: ColorMode, want_live: bool) -> Color {
+    if want_live || material.kind.is_opaque() {
+        Color::TRANSPARENT
+    } else {
+        MaterialSpec::degraded_opaque(mode, material.tint_color.with_alpha(1.0), Color::WHITE)
+            .tint_color
     }
 }
 
@@ -450,67 +487,6 @@ pub fn should_debounce_effect_rebuild(last_rebuild: Option<Instant>, now: Instan
     match last_rebuild {
         Some(prev) => now.saturating_duration_since(prev) < EFFECT_REBUILD_DEBOUNCE,
         None => false,
-    }
-}
-
-fn to_winrt_color(c: Color) -> windows::UI::Color {
-    windows::UI::Color {
-        A: (c.a.clamp(0.0, 1.0) * 255.0).round() as u8,
-        R: (c.r.clamp(0.0, 1.0) * 255.0).round() as u8,
-        G: (c.g.clamp(0.0, 1.0) * 255.0).round() as u8,
-        B: (c.b.clamp(0.0, 1.0) * 255.0).round() as u8,
-    }
-}
-
-#[repr(C)]
-struct DispatcherQueueOptionsRaw {
-    dw_size: u32,
-    thread_type: i32,
-    apartment_type: i32,
-}
-
-type CreateDispatcherQueueControllerFn = unsafe extern "system" fn(
-    DispatcherQueueOptionsRaw,
-    *mut *mut std::ffi::c_void,
-) -> windows::core::HRESULT;
-
-static CREATE_DISPATCHER_QUEUE_FN: OnceLock<Option<CreateDispatcherQueueControllerFn>> =
-    OnceLock::new();
-
-fn resolve_dispatcher_queue_fn() -> Option<CreateDispatcherQueueControllerFn> {
-    *CREATE_DISPATCHER_QUEUE_FN.get_or_init(|| {
-        // SAFETY: `LoadLibraryW` loads standard system DLL `CoreMessaging.dll` at most once per
-        // process via `OnceLock` (zero repeated refcount leaks), and `GetProcAddress` resolves the
-        // documented `CreateDispatcherQueueController` entry point matching `DispatcherQueueOptionsRaw`.
-        unsafe {
-            let module: HMODULE = LoadLibraryW(windows::core::w!("CoreMessaging.dll")).ok()?;
-            let proc =
-                GetProcAddress(module, windows::core::s!("CreateDispatcherQueueController"))?;
-            Some(std::mem::transmute::<
-                unsafe extern "system" fn() -> isize,
-                CreateDispatcherQueueControllerFn,
-            >(proc))
-        }
-    })
-}
-
-fn ensure_thread_dispatcher_queue() -> Option<IUnknown> {
-    let func = resolve_dispatcher_queue_fn()?;
-    let opts = DispatcherQueueOptionsRaw {
-        dw_size: std::mem::size_of::<DispatcherQueueOptionsRaw>() as u32,
-        thread_type: 2,
-        apartment_type: 0,
-    };
-    let mut raw_ctrl: *mut std::ffi::c_void = std::ptr::null_mut();
-    // SAFETY: `func` is the cached `CoreMessaging!CreateDispatcherQueueController` entry point;
-    // `opts.dw_size` equals `size_of::<DispatcherQueueOptionsRaw>()` and `raw_ctrl` receives an
-    // owned COM interface wrapped immediately into `IUnknown::from_raw`.
-    let hr = unsafe { func(opts, &mut raw_ctrl) };
-    if hr.is_ok() && !raw_ctrl.is_null() {
-        // SAFETY: `CreateDispatcherQueueController` returned S_OK with a non-null owned COM ptr.
-        Some(unsafe { IUnknown::from_raw(raw_ctrl) })
-    } else {
-        None
     }
 }
 
@@ -624,6 +600,170 @@ mod tests {
             for slot in glass.debug_slot_sizes()? {
                 assert_eq!(slot.1, (0.0, 0.0));
             }
+            Ok(())
+        })();
+        // SAFETY: Destroys our owned hidden test HWND after `OpticalGlassHost` drops.
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+        res
+    }
+
+    #[test]
+    fn structural_sig_tracks_blur_sigma_and_fallback_tint_avoids_double_composite() {
+        let base = MaterialSpec::resolve(
+            MaterialKind::ClearCrystal,
+            ColorMode::Dark,
+            Color::from_hex("#141E30"),
+            Color::from_hex("#3B4D6B"),
+            false,
+            true,
+        );
+        let sig_4 = StructuralGlassSig::from_spec(&base.with_user_blur(4.0), true);
+        let sig_24 = StructuralGlassSig::from_spec(&base.with_user_blur(24.0), true);
+        assert_ne!(sig_4, sig_24);
+        assert!((sig_4.blur_sigma() - 4.0).abs() < 1e-4);
+        assert!((sig_24.blur_sigma() - 24.0).abs() < 1e-4);
+
+        // Live glass and opaque materials keep Layer-0 fallback transparent (no double-composite).
+        assert_eq!(
+            resolve_fallback_tint(&base, ColorMode::Dark, true),
+            Color::TRANSPARENT
+        );
+        let oled = MaterialSpec::resolve(
+            MaterialKind::OledInk,
+            ColorMode::Dark,
+            Color::from_hex("#0A0D14"),
+            Color::WHITE,
+            false,
+            true,
+        );
+        assert_eq!(
+            resolve_fallback_tint(&oled, ColorMode::Dark, false),
+            Color::TRANSPARENT
+        );
+        // Degraded translucent glass gets a readable opaque Layer-0 fallback tint.
+        let degraded = resolve_fallback_tint(&base, ColorMode::Dark, false);
+        assert!(degraded.a >= 0.95);
+    }
+
+    #[test]
+    fn optical_glass_host_applies_live_gaussian_blur_and_flushes_debounced_sigma() -> Result<()> {
+        use windows::core::w;
+        use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+        use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WNDCLASSW,
+            WS_EX_NOREDIRECTIONBITMAP, WS_POPUP,
+        };
+
+        unsafe extern "system" fn wp(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            // SAFETY: Standard Win32 fallback for hidden test window.
+            unsafe { DefWindowProcW(h, m, w, l) }
+        }
+        // SAFETY: Creates a minimal hidden test HWND cleaned up unconditionally before return.
+        let hwnd = unsafe {
+            let hi = GetModuleHandleW(None)?;
+            let cls = w!("ProjectAuroraGlassBlurEffectTest");
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(wp),
+                hInstance: hi.into(),
+                lpszClassName: cls,
+                ..Default::default()
+            };
+            let _ = RegisterClassW(&wc);
+            CreateWindowExW(
+                WS_EX_NOREDIRECTIONBITMAP,
+                cls,
+                w!("GlassBlurEffectTest"),
+                WS_POPUP,
+                -32000,
+                -32000,
+                640,
+                90,
+                None,
+                None,
+                hi,
+                None,
+            )?
+        };
+        let mut policy = StaticGlassPolicy::from_environment(GlassEnvironment {
+            is_warp: false,
+            is_rdp: false,
+            is_high_contrast: false,
+            transparency_enabled: true,
+        });
+        let res = (|| -> Result<()> {
+            let Ok(mut glass) = OpticalGlassHost::attach(hwnd, &mut policy) else {
+                return Ok(());
+            };
+            let t0 = Instant::now();
+            let base = MaterialSpec::resolve(
+                MaterialKind::ClearCrystal,
+                ColorMode::Dark,
+                Color::from_hex("#141E30"),
+                Color::from_hex("#3B4D6B"),
+                false,
+                true,
+            );
+            let out1 = glass.update_material(
+                &base.with_user_blur(14.0),
+                ColorMode::Dark,
+                &mut policy,
+                t0,
+            )?;
+            if glass.is_live_backdrop_active() {
+                assert_eq!(out1, GlassUpdateOutcome::RebuiltBackdrop);
+                assert!(
+                    glass.is_blur_effect_active(),
+                    "live GaussianBlurEffect must bind on Windows 11"
+                );
+                assert!((glass.applied_blur_sigma() - 14.0).abs() < 0.05);
+
+                // Rapid blur slider change inside 150ms debounces, then flushes cleanly at +160ms
+                let out2 = glass.update_material(
+                    &base.with_user_blur(24.0),
+                    ColorMode::Dark,
+                    &mut policy,
+                    t0 + Duration::from_millis(50),
+                )?;
+                assert_eq!(out2, GlassUpdateOutcome::Debounced);
+                let flushed =
+                    glass.flush_debounced_rebuild(&mut policy, t0 + Duration::from_millis(165))?;
+                assert_eq!(flushed, Some(GlassUpdateOutcome::RebuiltBackdrop));
+                assert!(glass.is_blur_effect_active());
+                assert!((glass.applied_blur_sigma() - 24.0).abs() < 0.05);
+
+                // Zero blur disables effect graph and uses crisp unblurred HostBackdropBrush
+                let out3 = glass.update_material(
+                    &base.with_user_blur(0.0),
+                    ColorMode::Dark,
+                    &mut policy,
+                    t0 + Duration::from_millis(400),
+                )?;
+                assert_eq!(out3, GlassUpdateOutcome::RebuiltBackdrop);
+                assert!(!glass.is_blur_effect_active());
+                assert_eq!(glass.applied_blur_sigma(), 0.0);
+            }
+
+            // Opaque OLED Ink deactivates live backdrop cleanly
+            let oled = MaterialSpec::resolve(
+                MaterialKind::OledInk,
+                ColorMode::Dark,
+                Color::from_hex("#0A0D14"),
+                Color::WHITE,
+                false,
+                true,
+            );
+            let out4 = glass.update_material(
+                &oled,
+                ColorMode::Dark,
+                &mut policy,
+                t0 + Duration::from_millis(700),
+            )?;
+            assert_eq!(out4, GlassUpdateOutcome::DegradedOpaque);
+            assert!(!glass.is_live_backdrop_active());
+            assert!(!glass.is_blur_effect_active());
             Ok(())
         })();
         // SAFETY: Destroys our owned hidden test HWND after `OpticalGlassHost` drops.

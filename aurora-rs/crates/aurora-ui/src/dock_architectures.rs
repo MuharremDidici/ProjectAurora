@@ -32,12 +32,6 @@ struct Draw<'a, 'b> {
 }
 
 impl<'a, 'b> Draw<'a, 'b> {
-    fn pick(&self, light: &str, dark: &str) -> Color {
-        h(sel(self.l, light, dark))
-    }
-    fn pick_a(&self, light: &str, dark: &str, a: f32) -> Color {
-        self.pick(light, dark).with_alpha(a)
-    }
     fn a(&self, light: f32, dark: f32) -> f32 {
         sel(self.l, light, dark)
     }
@@ -46,9 +40,6 @@ impl<'a, 'b> Draw<'a, 'b> {
     }
     fn acc(&self, a: f32) -> Color {
         self.t.accent_primary.with_alpha(a)
-    }
-    fn ha(&self, hex: &str, a: f32) -> Color {
-        h(hex).with_alpha(a)
     }
     fn fill(&self, r: RectF, rad: f32, c: Color) {
         self.p.fill_rounded_rect(r, rad, c);
@@ -78,11 +69,6 @@ impl<'a, 'b> Draw<'a, 'b> {
     }
     fn cry(&self, r: RectF, rad: f32, m: &MaterialSpec) {
         self.p.draw_crystal_surface(r, rad, self.t, m, true);
-    }
-    fn slab(&self, r: RectF, rad: f32, bg: Color, rim: Color) {
-        self.p.draw_soft_shadow(r, rad, 0.60, 4.0, 8.0);
-        self.fill(r, rad, bg);
-        self.rim(r, rad, rim, 1.3);
     }
 }
 
@@ -114,17 +100,8 @@ pub fn draw_architecture_shell(
         l: t.color_mode == ColorMode::Light,
     };
 
-    if arch == "magnetic-beads" {
-        return draw_magnetic(&d, lay);
-    }
-    if arch == "floating-cards" {
-        for w in &lay.widget_slots {
-            d.cry(w.bounds.outset(3.0, 2.0), 11.0, &mat);
-        }
-        if !lay.status_rect.is_empty() {
-            d.cry(lay.status_rect.outset(3.0, 1.0), 11.0, &mat);
-        }
-        return;
+    if arch == "magnetic-beads" || arch == "floating-cards" {
+        return draw_detached_shell(&d, lay, &mat, arch == "magnetic-beads");
     }
     if lay.zone_rects.len() >= 2 && !lay.edge.is_vertical() {
         for pr in lay.zone_rects.windows(2) {
@@ -180,45 +157,39 @@ pub fn draw_architecture_item_chrome(
     match DockStyleSpec::canonical_id(arch_id) {
         "keycap-deck" => {
             let o = r.outset(3.0, 3.0);
+            let well_op = t.material.tint_opacity.clamp(0.45, 0.92);
+            let well = t.surface_recessed.lerp(Color::BLACK, d.a(0.10, 0.30));
             let face = if act {
                 t.surface_elevated.lerp(t.accent_primary, 0.22)
             } else if hov {
-                t.surface_elevated.lerp(Color::WHITE, 0.08)
+                t.surface_elevated.lerp(Color::WHITE, d.a(0.16, 0.08))
             } else {
-                d.pick("#F1F5F9", "#1D2433")
+                t.surface2.lerp(t.surface_elevated, 0.50)
             };
-            d.fill(o, 9.0, d.pick("#CBD5E1", "#0B0F17"));
-            let cap = rf(
-                o.x + 1.5,
-                o.y + 1.0,
-                (o.w - 3.0).max(4.0),
-                (o.h - 4.0).max(4.0),
-            );
-            let rim = sel(act, d.acc(0.75), d.w(0.85, 0.16));
-            d.fill(cap, 7.5, face);
-            d.rim(cap, 7.5, rim, 1.0);
+            d.fill(o, 9.0, well.with_alpha(well_op));
+            let (cw, ch) = ((o.w - 3.0).max(4.0), (o.h - 4.0).max(4.0));
+            let cap = rf(o.x + 1.5, o.y + 1.0, cw, ch);
+            let rim = sel(act, d.acc(0.80), t.border_strong.with_alpha(0.68));
+            d.fill(cap, 7.5, face.with_alpha(t.material.tint_opacity.max(0.55)));
+            d.rim(cap, 7.5, rim, t.material.border_width_dip.max(1.0));
         }
         "magnetic-beads" => {
             let (rad, cx, cy) = (r.w.max(r.h) * 0.5 + 5.5, r.center_x(), r.center_y());
-            d.dot(cx, cy + 3.0, rad + 1.5, Color::BLACK.with_alpha(0.26));
-            let bg = sel(d.l, d.ha("#F8FAFC", 0.92), t.surface1.with_alpha(0.86));
-            d.dot(cx, cy, rad, bg);
+            d.dot(cx, cy + 3.0, rad + 1.5, Color::BLACK.with_alpha(0.24));
+            d.dot(cx, cy, rad, t.material.tint_color);
             if hov || act {
                 d.glow(cx, cy - rad * 0.25, rad * 0.9, rad * 0.7, d.acc(0.24));
             }
-            let ring = sel(act, d.acc(0.85), d.w(0.90, 0.30));
-            d.ring(cx, cy, rad, ring, 1.25);
+            let ring = sel(act, d.acc(0.85), t.border_strong.with_alpha(0.78));
+            d.ring(cx, cy, rad, ring, t.material.border_width_dip.max(1.2));
         }
         "floating-cards" => {
             let c = r.outset(4.0, 4.0);
-            let bg = sel(
-                d.l,
-                Color::WHITE.with_alpha(0.90),
-                t.surface1.with_alpha(0.88),
-            );
-            let rim = sel(act, d.acc(0.80), t.border_strong.with_alpha(0.70));
-            d.slab(c, 11.0, bg, rim);
-            d.hspan(c, 8.0, c.y + 1.0, d.w(0.85, 0.24), 1.0);
+            let rim = sel(act, d.acc(0.80), t.border_strong.with_alpha(0.75));
+            d.p.draw_soft_shadow(c, 11.0, 0.52, 4.0, 8.0);
+            d.fill(c, 11.0, t.material.tint_color);
+            d.rim(c, 11.0, rim, t.material.border_width_dip.max(1.2));
+            d.hspan(c, 8.0, c.y + 1.0, d.w(0.65, 0.24), 1.0);
         }
         "bento-bricks" => {
             let b = r.outset(3.0, 3.0);
@@ -229,12 +200,12 @@ pub fn draw_architecture_item_chrome(
         }
         "braun-atelier" if hov || act => {
             let w = r.outset(3.0, 3.0);
-            let rim = sel(act, d.ha("#FF5A1F", 0.75), t.border_subtle);
+            let rim = sel(act, h("#FF5A1F").with_alpha(0.75), t.border_subtle);
             d.fill(w, 6.0, Color::BLACK.with_alpha(0.18));
             d.rim(w, 6.0, rim, 1.0);
         }
         "leica-dial" if hov || act => {
-            let rim = sel(act, d.ha("#E11D48", 0.75), d.w(0.35, 0.24));
+            let rim = sel(act, h("#E11D48").with_alpha(0.75), d.w(0.35, 0.24));
             d.rim(r.outset(3.0, 3.0), 6.0, rim, 1.0);
         }
         "neon-monorail" if hov || act => {
@@ -271,9 +242,8 @@ fn draw_zone(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, z: usize) {
             d.hspan(r, 1.0, y0 + 1.0, d.acc(0.32), 1.5);
         }
         "linear-studio" => {
-            let bg = d.pick_a("#F1F5F9", "#0A0D14", 0.95);
-            d.slab(r, ro(6.0), bg, t.border_strong.with_alpha(0.85));
-            d.hspan(r, 4.0, y0 + 1.0, d.acc(0.70), 1.2);
+            d.cry(r, ro(6.0), m);
+            d.hspan(r, 4.0, y0 + 1.0, d.acc(0.75), 1.3);
             if z == 0 {
                 d.dot(x0 + 6.0, r.center_y(), 2.2, t.accent_primary);
             }
@@ -286,12 +256,23 @@ fn draw_zone(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, z: usize) {
         "braun-atelier" => draw_braun(d, c, r, z, ro(6.0)),
         "zen-ghost" => {
             if c.inside {
-                d.fill(r, rad, t.surface1.with_alpha(0.32));
-                d.rim(r, rad, t.border_subtle.with_alpha(0.55), 0.8);
+                let op = (m.tint_opacity * 0.55).clamp(0.24, 0.65);
+                d.fill(r, rad, t.surface1.with_alpha(op));
+                d.rim(
+                    r,
+                    rad,
+                    t.border_subtle.with_alpha(0.60),
+                    m.border_width_dip.max(0.8),
+                );
             } else {
-                let lc = t.text_secondary.with_alpha(0.28);
                 d.fill(r, rad, t.surface1.with_alpha(0.05));
-                d.hspan(r, r.w * 0.22, y1 - 1.5, lc, 1.0);
+                d.hspan(
+                    r,
+                    r.w * 0.22,
+                    y1 - 1.5,
+                    t.text_secondary.with_alpha(0.28),
+                    1.0,
+                );
             }
         }
         "tri-island" => {
@@ -325,9 +306,8 @@ fn draw_zone(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, z: usize) {
         }
         "keycap-deck" => {
             let kr = ro(12.0);
-            let bg = d.pick_a("#DCE2EC", "#121620", 0.95);
-            d.slab(r, kr, bg, t.border_strong.with_alpha(0.90));
-            let inner = Color::BLACK.with_alpha(d.a(0.14, 0.45));
+            d.cry(r, kr, m);
+            let inner = Color::BLACK.with_alpha(d.a(0.14, 0.42));
             d.rim(r.inset(3.0, 3.0), (kr - 3.0).max(2.0), inner, 1.0);
         }
         "command-rail" => {
@@ -352,20 +332,25 @@ fn draw_zone(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, z: usize) {
         }
         "aurora-halo" => {
             for (fx, hex, al) in [(0.28, "#14B8A6", 0.28), (0.72, "#8B5CF6", 0.26)] {
-                d.glow(x0 + r.w * fx, y0 + 2.0, r.w * 0.32, 22.0, d.ha(hex, al));
+                let c = h(hex).with_alpha(al);
+                d.glow(x0 + r.w * fx, y0 + 2.0, r.w * 0.32, 22.0, c);
             }
             d.glow(r.center_x(), y0 + 1.0, r.w * 0.36, 16.0, d.acc(0.32));
             d.cry(r, pill, m);
             d.rim(r, pill, d.acc(0.55), 1.4);
         }
         "bento-bricks" => {
-            let bg = d.pick_a("#F8FAFC", "#181C26", 0.94);
-            d.slab(r, 11.0, bg, t.border_strong.with_alpha(0.85));
+            d.cry(r, 11.0, m);
+            let (bc, bw) = (
+                t.border_strong.with_alpha(0.85),
+                m.border_width_dip.max(1.2),
+            );
+            d.rim(r, 11.0, bc, bw);
         }
         "leica-dial" => draw_leica(d, c, r, z, ro(7.0)),
         "kinetic-wave" => draw_wave(d, c, r, pill),
         "neon-monorail" => {
-            let bot = h("#22D3EE");
+            let bot = t.accent_secondary;
             d.glow(r.center_x(), y0 + 1.0, r.w * 0.48, 14.0, d.acc(0.32));
             d.glow(
                 r.center_x(),
@@ -374,9 +359,9 @@ fn draw_zone(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, z: usize) {
                 12.0,
                 bot.with_alpha(0.24),
             );
-            d.fill(r, ro(5.0), d.pick_a("#0F172A", "#070B14", 0.92));
+            d.cry(r, ro(5.0), m);
             d.hspan(r, 4.0, y0 + 1.0, t.accent_primary, 2.2);
-            d.hspan(r, 8.0, y1 - 1.0, bot.with_alpha(0.85), 1.8);
+            d.hspan(r, 8.0, y1 - 1.0, bot.with_alpha(0.88), 1.8);
             d.dot(x0 + 4.0, r.center_y(), 2.2, t.accent_primary);
             d.dot(x1 - 4.0, r.center_y(), 2.2, bot);
         }
@@ -401,7 +386,8 @@ fn draw_origami(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF) {
     d.p.draw_soft_shadow(r, ch, 0.55, 4.0, 7.0);
     let top = c.mat.tint_color;
     let bot = top.lerp(d.t.surface2, 0.22).with_alpha(top.a);
-    d.p.draw_chamfered_shell(&pts, top, bot, d.t.border_strong, d.acc(0.42), 1.35);
+    let bw = c.mat.border_width_dip.max(1.35);
+    d.p.draw_chamfered_shell(&pts, top, bot, d.t.border_strong, d.acc(0.42), bw);
     d.hspan(r, ch + 2.0, y0 + 1.0, d.w(0.65, 0.22), 1.0);
     if r.w >= 88.0 {
         let fold = d.w(0.35, 0.12);
@@ -411,12 +397,12 @@ fn draw_origami(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF) {
 }
 
 fn draw_braun(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, z: usize, rad: f32) {
-    let bg = d.pick_a("#E6E4DE", "#1B1D1F", 0.96);
-    d.slab(r, rad, bg, d.pick("#94A3B8", "#3F444A"));
+    d.cry(r, rad, c.mat);
     let ir = (rad - 2.0).max(2.0);
-    d.rim(r.inset(2.5, 2.5), ir, d.w(0.55, 0.08), 0.8);
+    let rc = d.t.border_subtle.with_alpha(d.a(0.65, 0.35));
+    d.rim(r.inset(2.5, 2.5), ir, rc, 0.9);
     if r.w >= 96.0 && !c.edge.is_vertical() {
-        let dots = sel(d.l, d.ha("#475569", 0.45), d.w(0.20, 0.20));
+        let dots = d.t.text_muted.with_alpha(d.a(0.55, 0.42));
         let gh = (r.h - 16.0).max(8.0);
         d.p.draw_dot_matrix(rf(r.x + 4.0, r.y + 8.0, 10.0, gh), 4.5, dots);
         d.p.draw_dot_matrix(rf(r.right() - 14.0, r.y + 8.0, 10.0, gh), 4.5, dots);
@@ -427,19 +413,23 @@ fn draw_braun(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, z: usize, rad: f32) {
 }
 
 fn draw_vinyl(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, pill: f32, z: usize) {
-    let chrome = d.ha("#CBD5E1", d.a(0.85, 0.45));
-    d.slab(r, pill, d.pick_a("#E2E8F0", "#111318", 0.96), chrome);
-    let hl = rf(
-        r.x + pill,
-        r.y + 3.0,
-        (r.w - pill * 2.0).max(8.0),
-        r.h * 0.38,
+    d.cry(r, pill, c.mat);
+    let sw = (r.w - pill * 2.0).max(8.0);
+    d.sheen(
+        rf(r.x + pill, r.y + 3.0, sw, r.h * 0.38),
+        4.0,
+        d.a(0.32, 0.12),
     );
-    d.sheen(hl, 4.0, d.a(0.40, 0.10));
     if !c.edge.is_vertical() && r.w > r.h * 2.0 {
-        let (er, rc) = ((r.h * 0.34).max(8.0), chrome.with_alpha(0.35));
-        d.ring(r.x + pill * 0.65, r.center_y(), er, rc, 1.0);
-        d.ring(r.right() - pill * 0.65, r.center_y(), er, rc, 1.0);
+        let er = (r.h * 0.34).max(8.0);
+        let (rc, ic) = (
+            d.t.border_strong.with_alpha(d.a(0.50, 0.40)),
+            d.t.text_muted.with_alpha(0.30),
+        );
+        for cx in [r.x + pill * 0.65, r.right() - pill * 0.65] {
+            d.ring(cx, r.center_y(), er, rc, 1.0);
+            d.ring(cx, r.center_y(), er * 0.52, ic, 0.8);
+        }
         if z == 0 {
             d.dot(r.x + 11.0, r.center_y(), 2.5, h("#F59E0B"));
         }
@@ -447,10 +437,9 @@ fn draw_vinyl(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, pill: f32, z: usize) 
 }
 
 fn draw_leica(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, z: usize, rad: f32) {
-    let rim = d.ha("#9CA3AF", d.a(0.85, 0.42));
-    d.slab(r, rad, d.pick_a("#E5E7EB", "#141518", 0.96), rim);
+    d.cry(r, rad, c.mat);
     if !c.edge.is_vertical() {
-        let tc = sel(d.l, d.ha("#334155", 0.55), d.w(0.36, 0.36));
+        let tc = d.t.text_secondary.with_alpha(d.a(0.62, 0.46));
         let (mut x, mut i) = (r.x + 22.0, 0u32);
         while x < r.right() - 12.0 {
             let y2 = r.y + sel(i.is_multiple_of(4), 7.0, 4.5);
@@ -479,21 +468,109 @@ fn draw_wave(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, pill: f32) {
     }
 }
 
-fn draw_magnetic(d: &Draw<'_, '_>, lay: &DockComputedLayout) {
-    let (r, lc) = (lay.shell_rect, d.acc(0.42));
-    if lay.edge.is_vertical() {
-        let cx = r.center_x();
-        return d.line(cx, r.y + 16.0, cx, r.bottom() - 16.0, lc, 2.0);
+fn draw_detached_shell(d: &Draw<'_, '_>, lay: &DockComputedLayout, m: &MaterialSpec, beads: bool) {
+    if beads {
+        let (r, lc) = (lay.shell_rect, d.acc(0.42));
+        if lay.edge.is_vertical() {
+            let cx = r.center_x();
+            return d.line(cx, r.y + 16.0, cx, r.bottom() - 16.0, lc, 2.0);
+        }
+        d.hspan(r, 18.0, r.center_y(), lc, 2.0);
     }
-    d.hspan(r, 18.0, r.center_y(), lc, 2.0);
-    let pill = |br: RectF| {
-        d.fill(br, br.h * 0.5, d.t.surface1.with_alpha(0.84));
-        d.rim(br, br.h * 0.5, d.t.border_strong.with_alpha(0.65), 1.0);
-    };
+    let ox = sel(beads, 2.0, 3.0);
     for w in &lay.widget_slots {
-        pill(w.bounds.outset(2.0, 2.0));
+        let br = w.bounds.outset(ox, 2.0);
+        d.cry(br, sel(beads, br.h * 0.5, 11.0), m);
     }
     if !lay.status_rect.is_empty() {
-        pill(lay.status_rect.outset(2.0, 1.0));
+        let br = lay.status_rect.outset(ox, 1.0);
+        d.cry(br, sel(beads, br.h * 0.5, 11.0), m);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dock::{compute_dock_layout, DockState};
+    use crate::snapshot::ShellViewModel;
+    use aurora_core::tokens::ThemeColorCustomization;
+    use aurora_design::{resolve_theme_by_id, MaterialKind, UserOverrides, WindowsSystemPalette};
+    use aurora_render::{render_offscreen_rgba, GpuContext};
+
+    #[test]
+    fn dock_architectures_honor_custom_surface1_and_opacity_without_hardcoded_fills() {
+        let Ok(gpu) = GpuContext::new() else {
+            return;
+        };
+        let win = WindowsSystemPalette::default();
+        let theme = resolve_theme_by_id(
+            "aurora-glass-light",
+            &win,
+            Some(&UserOverrides {
+                colors: ThemeColorCustomization {
+                    surface1: Some("#D3BA92".into()),
+                    surface_opacity: Some(0.59),
+                    ..Default::default()
+                },
+                material: Some(MaterialKind::ClearCrystal),
+                ..Default::default()
+            }),
+        );
+        let state = DockState::new();
+        let vp = RectF::new(0.0, 0.0, 640.0, 96.0);
+
+        for arch in [
+            "leica-dial",
+            "braun-atelier",
+            "linear-studio",
+            "keycap-deck",
+            "vinyl-deck",
+            "bento-bricks",
+            "neon-monorail",
+            "tahoe-glass",
+        ] {
+            let mut vm = ShellViewModel::default();
+            vm.preferences.shell_architecture = arch.into();
+            vm.preferences.material_override = Some("clear-crystal".into());
+            vm.preferences.surface_opacity_override = Some(0.59);
+            vm.preferences.normalize();
+
+            let lay = compute_dock_layout(vp, &vm, &state);
+            let zone = lay.zone_rects[0];
+            let img = render_offscreen_rgba(&gpu, 640, 96, 96.0, |p, _, _| {
+                draw_architecture_shell(p, &lay, &vm.preferences, &theme, 1.0, false);
+            })
+            .expect("offscreen render succeeded");
+
+            let sx = zone.center_x().clamp(2.0, 637.0) as u32;
+            let sy = zone.center_y().clamp(2.0, 93.0) as u32;
+            let px = img.get_pixel(sx, sy).0;
+            assert!(
+                px[3] >= 120 && px[3] <= 228,
+                "{arch}: expected translucent alpha honoring 0.59 opacity, got rgba={px:?}"
+            );
+            assert!(
+                px[0] > px[2].saturating_add(16),
+                "{arch}: expected warm #D3BA92 surface1 hue (R > B + 16), got rgba={px:?}"
+            );
+        }
+
+        // Verify magnetic-beads and floating-cards item frames honor custom surface1 + opacity.
+        let item_r = RectF::new(80.0, 24.0, 36.0, 36.0);
+        for arch in ["magnetic-beads", "floating-cards"] {
+            let img = render_offscreen_rgba(&gpu, 200, 84, 96.0, |p, _, _| {
+                draw_architecture_item_chrome(p, arch, item_r, false, false, &theme);
+            })
+            .expect("offscreen item chrome render succeeded");
+            let px = img.get_pixel(98, 42).0;
+            assert!(
+                px[3] >= 120 && px[3] <= 228,
+                "{arch}: expected translucent item frame alpha, got rgba={px:?}"
+            );
+            assert!(
+                px[0] > px[2].saturating_add(16),
+                "{arch}: expected warm #D3BA92 item fill, got rgba={px:?}"
+            );
+        }
     }
 }

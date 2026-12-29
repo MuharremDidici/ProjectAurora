@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use aurora_core::{ColorMode, ShellRuntimePreferences, WorkspaceProfile};
 use aurora_design::{
-    resolve_theme_by_id, IconLook, MaterialKind, MaterialSpec, ThemeSnapshot, UserOverrides,
-    WindowsSystemPalette,
+    canonical_theme_id, resolve_theme_by_id, IconLook, MaterialKind, MaterialSpec, ThemeSnapshot,
+    UserOverrides, WindowsSystemPalette,
 };
 use aurora_render::{IconKind, NodeId};
 use aurora_storage::{GlassFallbackReason, GlassGuardStatus};
@@ -74,7 +74,7 @@ impl StudioSection {
     pub const fn title_tr(self) -> &'static str {
         match self {
             Self::Overview => "Genel Bakış",
-            Self::ThemesAndOptics => "Temalar ve Optik",
+            Self::ThemesAndOptics => "Tasarım Stüdyosu",
             Self::DockAndShell => "Dock ve Kabuk",
             Self::DynamicIsland => "Dynamic Island",
             Self::WidgetsGallery => "Widget Galerisi",
@@ -144,6 +144,8 @@ impl Default for PreviewFixture {
 #[derive(Debug, Clone, PartialEq)]
 pub enum StudioCommand {
     SelectTheme(String),
+    ApplyThemeWallpaper(String),
+    RestoreOriginalWallpaper,
     ToggleDarkLight(ColorMode),
     UpdateCustomColor { slot: ColorSlot, hex: String },
     ResetCustomColors,
@@ -151,6 +153,7 @@ pub enum StudioCommand {
     SetMaterial(MaterialKind),
     SetBlurSigma(f32),
     SetSurfaceOpacity(f32),
+    SetContrastBoost(f32),
     SetIconLook(IconLook),
     SetShellArchitecture(String),
     SetDockBarLayout(String),
@@ -250,6 +253,7 @@ pub struct StudioState {
     pub is_maximized: bool,
     pub scroll_y: f32,
     pub max_scroll_y: f32,
+    pub(crate) design_section_anchors: [f32; 4],
     pub hovered_node: Option<NodeId>,
     pub pressed_node: Option<NodeId>,
     pub focused_node: Option<NodeId>,
@@ -258,6 +262,7 @@ pub struct StudioState {
     pub glass_fallback_reason: Option<GlassFallbackReason>,
     pub live_toast: Option<String>,
     pub status_banner: Option<String>,
+    pub wallpaper_status_msg: Option<String>,
     pub preview: PreviewFixture,
     pub revision: u64,
     pub(crate) pending_commands: Vec<StudioCommand>,
@@ -287,11 +292,38 @@ impl StudioState {
     }
 
     pub fn resolved_theme(&self) -> ThemeSnapshot {
-        resolve_theme_by_id(
-            &self.active_theme_id,
-            &self.windows_palette,
-            Some(&self.user_overrides),
-        )
+        let canonical = canonical_theme_id(&self.active_theme_id);
+        let mut overrides = self.user_overrides.clone();
+        overrides.contrast_boost = self.prefs.theme_contrast_boost.clamp(0.0, 1.0);
+        if let Some(custom) = self.prefs.theme_customization(canonical) {
+            if overrides.colors.accent_primary.is_none() {
+                overrides.colors.accent_primary = custom.accent_primary.clone();
+            }
+            if overrides.colors.accent_secondary.is_none() {
+                overrides.colors.accent_secondary = custom.accent_secondary.clone();
+            }
+            if overrides.colors.surface1.is_none() {
+                overrides.colors.surface1 = custom.surface1.clone();
+            }
+            if overrides.colors.surface2.is_none() {
+                overrides.colors.surface2 = custom.surface2.clone();
+            }
+        }
+        if overrides.blur_sigma.is_none() {
+            overrides.blur_sigma = self.prefs.effective_blur_sigma_override();
+        }
+        if overrides.colors.surface_opacity.is_none() {
+            if let Some(op) = self.prefs.effective_surface_opacity_override() {
+                overrides.colors.surface_opacity = Some(f64::from(op));
+            }
+        }
+        if overrides.material.is_none() {
+            overrides.material = self
+                .prefs
+                .effective_material_override()
+                .map(MaterialKind::from_str_lossy);
+        }
+        resolve_theme_by_id(canonical, &self.windows_palette, Some(&overrides))
     }
 
     /// Resolves the Settings Studio window's own high-legibility material (`FrostedMica` in dark,

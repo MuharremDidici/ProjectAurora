@@ -55,12 +55,14 @@ pub fn sync_taskbar_and_appbar(
         let edge = state.shell.prefs.effective_dock_edge();
         let density = state.shell.prefs.effective_dock_density();
         let arch = state.shell.prefs.effective_shell_architecture();
+        let bar_layout = state.shell.prefs.effective_dock_bar_layout();
         let outcome = appbar.apply_dock_reservation_detailed(
             edge,
             state.shell.prefs.dock_scale_percent,
             reserve,
             density,
             arch,
+            bar_layout,
             force_reapply,
             reapply_autohide,
         );
@@ -86,7 +88,7 @@ pub fn sync_taskbar_and_appbar(
 
 /// Runs a safe one-shot refit pass for maximized windows once Explorer settles `ABS_AUTOHIDE`
 /// (skipped whenever any monitor has an active fullscreen application).
-pub fn refit_maximized_windows_if_safe(appbar: &NativeAppBarManager, state: &AppState) {
+pub fn refit_maximized_windows_if_safe(appbar: &mut NativeAppBarManager, state: &AppState) {
     if effective_tb_hidden(appbar, state)
         && should_reserve_work_area(state)
         && state.shell.fullscreen_monitors.is_empty()
@@ -165,9 +167,6 @@ pub fn run_periodic_taskbar_guard(
     if state.shell.fullscreen_monitors.is_empty() {
         if sync_taskbar_and_appbar(appbar, state, false, false, false, logger) {
             *work_area_grace_until = Some(now + WORK_AREA_GRACE);
-        }
-        if should_reserve_work_area(state) {
-            refit_maximized_windows_if_safe(appbar, state);
         }
     } else {
         *deferred_appbar_resync_after_fs = true;

@@ -1,16 +1,23 @@
-//! Sub-tab 2 (**Cam ve Materyal**) and Sub-tab 4 (**İkon Görünümü**) of **Temalar ve Optik**.
+//! **Bölüm 4 — Cam, Kontrast, Opaklık, Bulanıklık & İkon Görünümü** inside the unified
+//! **Tasarım Stüdyosu** workbench ("Tek Bakışta İnce Ayar").
+//!
+//! Renders:
+//! - **Cam Materyali**: 5 sleek compact pills (`Saydam Kristal · Sıvı Cam · Buzlu Mica · Porselen Mat · OLED Mürekkep`)
+//! - **Kontrast, Opaklık ve Bulanıklık**: `Kontrast Güçlendirme` (`Standart · Yüksek · Maksimum` + slider + live WCAG badge),
+//!   `Yüzey Opaklığı (%50–%100)` slider, and `Cam Bulanıklığı (0–32 DIP)` slider
+//! - **İkon Görünümü**: 6 sleek compact pills (`Orijinal · Sıvı Cam · Buzlu · Monokrom · Yuvarlatılmış · Minimal Çizgi`)
+//!   with crisp live GPU-baked mini icon previews.
 
-use aurora_core::ColorMode;
-use aurora_design::{
-    pick_readable_ink_color, IconBakeContext, IconLook, InteractionState, MaterialKind,
-    MaterialSpec, TypeRole,
-};
-use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
+use aurora_core::{Color, ColorMode};
+use aurora_design::{IconBakeContext, IconLook, InteractionState, MaterialKind, TypeRole};
+use aurora_render::{A11yRole, RectF, TextAlign};
 
 use crate::action_ids::StudioHitTarget;
 use crate::pages::preview_icons::ensure_preview_icons;
-use crate::pages::preview_stage::render_live_preview_stage;
 use crate::pages::rows::PageCtx;
+use crate::pages::themes_contrast_section::{
+    draw_contrast_boost_section, render_opacity_and_blur_card,
+};
 use crate::pages::turkish_copy::{
     icon_look_desc_tr, icon_look_name_tr, material_desc_tr, material_name_tr,
 };
@@ -23,112 +30,109 @@ const STUDIO_MATERIALS: [MaterialKind; 5] = [
     MaterialKind::OledInk,
 ];
 
-/// Sub-tab 2: **Cam ve Materyal**
-pub(crate) fn render_glass_material_tab(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
-    let mut y = ctx.draw_kicker(
-        start_y,
-        "Değişiklik ne yapar? · Canlı Dock ve Dynamic Island Önizlemesi",
-    );
-    y = render_live_preview_stage(ctx, y, 148.0);
-    y = ctx.draw_kicker(y + 2.0, "Yüzey Materyali Seçin (5 Donanım Camı)");
-
+/// Renders **Bölüm 4 — Cam, Kontrast, Opaklık, Bulanıklık & İkon Görünümü** and returns `(end_y, icons_y)`.
+pub(crate) fn render_optics_and_icons_section(
+    ctx: &mut PageCtx<'_, '_>,
+    start_y: f32,
+) -> (f32, f32) {
     let x = ctx.content_x();
     let w = ctx.content_w();
-    let cols = if w >= 920.0 {
-        3
-    } else if w >= 540.0 {
-        2
-    } else {
-        1
-    };
-    let gap = 12.0_f32;
-    let card_w = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-    let card_h = 84.0_f32;
     let is_light = ctx.theme.color_mode == ColorMode::Light;
 
-    for (idx, &kind) in STUDIO_MATERIALS.iter().enumerate() {
-        let col = idx % cols;
-        let row = idx / cols;
-        let card = RectF::new(
-            x + col as f32 * (card_w + gap),
-            y + row as f32 * (card_h + gap),
-            card_w,
-            card_h,
-        );
-        draw_material_card(ctx, card, kind, is_light);
-    }
-
-    let rows = STUDIO_MATERIALS.len().div_ceil(cols);
-    y += rows as f32 * (card_h + gap) + 10.0;
-    ctx.painter
-        .draw_hairline_divider(x, y, x + w, y, ctx.theme, ctx.dpi_scale);
-    y += 10.0;
-
-    y = ctx.draw_kicker(y, "Cam Yoğunluğu Ayarları");
-    let blur_pct = ((ctx.state.blur_sigma / 32.0) * 100.0).round() as u32;
-    y = ctx.draw_slider_row(
-        y,
-        "blur-sigma",
-        "Bulanıklık",
-        "Duvar kağıdının cam arkasında ne kadar yumuşatılacağı (%0 net, %100 yoğun buzlu).",
-        (ctx.state.blur_sigma / 32.0).clamp(0.0, 1.0),
-        &format!("%{blur_pct}"),
-        StudioHitTarget::BlurSlider,
+    ctx.painter.draw_text_role(
+        "Cam, Kontrast & İkon Görünümü",
+        RectF::new(x, start_y, w, 20.0),
+        TypeRole::SectionTitle,
+        ctx.theme.text_primary,
+        TextAlign::Left,
         true,
-    );
-    let op_pct = (ctx.state.surface_opacity * 100.0).round() as u32;
-    y = ctx.draw_slider_row(
-        y,
-        "surface-opacity",
-        "Opaklık",
-        "Dock ve ada yüzeyinin şeffaflık (%55) ile tam dolgunluk (%100) arasındaki dengesi.",
-        ((ctx.state.surface_opacity - 0.55) / 0.45).clamp(0.0, 1.0),
-        &format!("%{op_pct}"),
-        StudioHitTarget::OpacitySlider,
         false,
+        ctx.dpi_scale,
+        ctx.text_cache,
     );
-    y
+    ctx.painter.draw_text_role(
+        "Cam materyali, okunabilirlik, şeffaflık, bulanıklık ve ikon stilini tek bakışta ince ayarla.",
+        RectF::new(x, start_y + 21.0, w, 16.0),
+        TypeRole::Caption,
+        ctx.theme.text_secondary,
+        TextAlign::Left,
+        true,
+        false,
+        ctx.dpi_scale,
+        ctx.text_cache,
+    );
+
+    let mut y = start_y + 36.0;
+    y = render_material_pills_card(ctx, y, is_light);
+    y = draw_contrast_boost_section(ctx, y, is_light);
+    y = render_opacity_and_blur_card(ctx, y, is_light);
+    let icons_y = y;
+    y = render_icon_look_pills_card(ctx, y, is_light);
+    (y, icons_y)
 }
 
-fn draw_material_card(ctx: &mut PageCtx<'_, '_>, card: RectF, kind: MaterialKind, is_light: bool) {
-    let selected = ctx.state.active_material == kind;
-    let target = StudioHitTarget::SelectMaterial(kind);
-    let st = ctx.interaction(target, selected);
-    let bg = if is_light {
+fn render_material_pills_card(ctx: &mut PageCtx<'_, '_>, y: f32, is_light: bool) -> f32 {
+    let (x, w) = (ctx.content_x(), ctx.content_w());
+    let pad = 10.0_f32;
+    let inner_x = x + pad;
+    let inner_w = (w - pad * 2.0).max(200.0);
+    let pill_h = 27.0_f32;
+    let gap = 7.0_f32;
+
+    // Pre-compute wrapping pill rectangles (single crisp row at >= 660 DIP!)
+    let mut rects: Vec<(MaterialKind, RectF)> = Vec::with_capacity(STUDIO_MATERIALS.len());
+    let single_row = inner_w >= 620.0;
+    let pills_y = y + 29.0;
+    let mut cur_y = pills_y;
+    if single_row {
+        let pw = (inner_w - gap * 4.0) / 5.0;
+        for (i, &kind) in STUDIO_MATERIALS.iter().enumerate() {
+            rects.push((
+                kind,
+                RectF::new(inner_x + i as f32 * (pw + gap), pills_y, pw, pill_h),
+            ));
+        }
+    } else {
+        let mut cur_x = inner_x;
+        let max_x = inner_x + inner_w;
+        for &kind in &STUDIO_MATERIALS {
+            let label = material_name_tr(kind);
+            let pw = (label.chars().count() as f32 * 6.8 + 30.0).clamp(92.0, 148.0);
+            if cur_x + pw > max_x + 0.5 && cur_x > inner_x {
+                cur_x = inner_x;
+                cur_y += pill_h + gap;
+            }
+            rects.push((kind, RectF::new(cur_x, cur_y, pw, pill_h)));
+            cur_x += pw + gap;
+        }
+    }
+
+    let card_h = (cur_y + pill_h + pad) - y;
+    let card = RectF::new(x, y, w, card_h);
+    let hl = ctx.state.highlighted_setting_id.as_deref() == Some("material-selector");
+    let bg = if hl {
+        ctx.theme.accent_soft
+    } else if is_light {
         ctx.theme.surface_elevated
     } else {
         ctx.theme.surface2.with_alpha(0.76)
     };
     ctx.painter.fill_rounded_rect(card, 11.0, bg);
-
-    let swatch = RectF::new(card.x + 12.0, card.y + 14.0, 40.0, 56.0);
-    let sample_mat = MaterialSpec::resolve(
-        kind,
-        ctx.theme.color_mode,
-        ctx.theme.surface1,
-        ctx.theme.border_strong,
-        ctx.theme.is_high_contrast,
-        true,
+    ctx.painter.stroke_rounded_rect(
+        card,
+        11.0,
+        if hl {
+            ctx.theme.accent_primary
+        } else {
+            ctx.theme.border_subtle
+        },
+        if hl { 1.4 } else { 1.0 },
+        false,
     );
-    let clipped = ctx.painter.push_rounded_clip(swatch, 8.0);
-    ctx.painter.fill_linear_gradient_rounded(
-        swatch,
-        0.0,
-        ctx.theme.accent_primary.with_alpha(0.42),
-        ctx.theme.accent_secondary.with_alpha(0.32),
-        true,
-    );
-    ctx.painter
-        .draw_crystal_surface(swatch.inset(3.0, 6.0), 6.0, ctx.theme, &sample_mat, true);
-    if clipped {
-        ctx.painter.pop_rounded_clip();
-    }
 
-    let text_x = swatch.right() + 12.0;
-    let text_w = (card.right() - text_x - 36.0).max(100.0);
     ctx.painter.draw_text_role(
-        material_name_tr(kind),
-        RectF::new(text_x, card.y + 13.0, text_w, 20.0),
+        "Cam Materyali",
+        RectF::new(inner_x, y + 9.0, 120.0, 18.0),
         TypeRole::RowTitle,
         ctx.theme.text_primary,
         TextAlign::Left,
@@ -137,147 +141,154 @@ fn draw_material_card(ctx: &mut PageCtx<'_, '_>, card: RectF, kind: MaterialKind
         ctx.dpi_scale,
         ctx.text_cache,
     );
-    ctx.painter.draw_text_role(
-        material_desc_tr(kind),
-        RectF::new(text_x, card.y + 34.0, card.right() - text_x - 12.0, 38.0),
-        TypeRole::Caption,
-        ctx.theme.text_secondary,
-        TextAlign::Left,
-        false,
-        true,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
+    if inner_w >= 440.0 {
+        ctx.painter.draw_text_role(
+            material_desc_tr(ctx.state.active_material),
+            RectF::new(inner_x + 118.0, y + 10.0, inner_w - 118.0, 16.0),
+            TypeRole::Caption,
+            ctx.theme.text_secondary,
+            TextAlign::Right,
+            true,
+            false,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+    }
 
-    if selected {
-        let chk = RectF::new(card.right() - 28.0, card.y + 12.0, 18.0, 18.0);
-        ctx.painter.fill_circle(
-            chk.center_x(),
-            chk.center_y(),
-            9.0,
+    for (kind, pr) in rects {
+        let selected = ctx.state.active_material == kind;
+        let target = StudioHitTarget::SelectMaterial(kind);
+        let st = ctx.interaction(target, selected);
+        if selected {
+            ctx.painter
+                .fill_rounded_rect(pr, 7.5, ctx.theme.accent_primary);
+        } else {
+            let _ = ctx
+                .painter
+                .draw_interaction_frame(pr, 7.5, st, false, ctx.theme);
+        }
+        if st == InteractionState::FocusVisible {
+            ctx.painter.draw_focus_ring(pr, 7.5, ctx.theme);
+        }
+        let dot_col = material_dot_color(
+            kind,
             ctx.theme.accent_primary,
+            ctx.theme.accent_ink,
+            selected,
         );
-        ctx.painter.draw_icon(
-            IconKind::Check,
-            chk.center_x(),
-            chk.center_y(),
-            10.5,
-            pick_readable_ink_color(ctx.theme.accent_primary),
+        ctx.painter
+            .fill_circle(pr.x + 11.0, pr.center_y(), 3.2, dot_col);
+        ctx.painter.draw_text_role(
+            material_name_tr(kind),
+            RectF::new(pr.x + 18.0, pr.y, pr.w - 22.0, pr.h),
+            if selected {
+                TypeRole::RowTitle
+            } else {
+                TypeRole::ChipSecondary
+            },
+            if selected {
+                ctx.theme.accent_ink
+            } else {
+                ctx.theme.text_primary
+            },
+            TextAlign::Left,
+            true,
+            false,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+        ctx.push_node(
+            target,
+            pr,
+            A11yRole::TabItem,
+            material_name_tr(kind),
+            Some(material_desc_tr(kind).to_string()),
+            selected,
         );
     }
 
-    let (b_col, b_w) = if selected {
-        (ctx.theme.accent_primary, 2.0)
-    } else if st == InteractionState::Hover {
-        (ctx.theme.border_strong, 1.2)
+    card.bottom() + 6.0
+}
+
+fn material_dot_color(
+    kind: MaterialKind,
+    accent: Color,
+    accent_ink: Color,
+    selected: bool,
+) -> Color {
+    if selected {
+        return accent_ink.with_alpha(0.92);
+    }
+    match kind {
+        MaterialKind::ClearCrystal => accent,
+        MaterialKind::LiquidGlass => Color::from_hex("#38BDF8"),
+        MaterialKind::FrostedMica => Color::from_hex("#94A3B8"),
+        MaterialKind::PorcelainMatte => Color::from_hex("#F1F5F9"),
+        MaterialKind::OledInk => Color::from_hex("#0F172A"),
+        MaterialKind::ForcedHighContrast => Color::from_hex("#FACC15"),
+    }
+}
+
+fn render_icon_look_pills_card(ctx: &mut PageCtx<'_, '_>, y: f32, is_light: bool) -> f32 {
+    let (x, w) = (ctx.content_x(), ctx.content_w());
+    let pad = 10.0_f32;
+    let inner_x = x + pad;
+    let inner_w = (w - pad * 2.0).max(200.0);
+    let pill_h = 28.0_f32;
+    let gap = 7.0_f32;
+    let pills_y = y + 29.0;
+
+    let mut rects: Vec<(IconLook, RectF)> = Vec::with_capacity(IconLook::ALL.len());
+    let mut cur_x = inner_x;
+    let mut cur_y = pills_y;
+    let max_x = inner_x + inner_w;
+    if inner_w >= 650.0 {
+        let pw = (inner_w - gap * 5.0) / 6.0;
+        for (i, &look) in IconLook::ALL.iter().enumerate() {
+            rects.push((
+                look,
+                RectF::new(inner_x + i as f32 * (pw + gap), pills_y, pw, pill_h),
+            ));
+        }
     } else {
-        (ctx.theme.border_subtle, 1.0)
-    };
-    ctx.painter
-        .stroke_rounded_rect(card, 11.0, b_col, b_w, false);
-    if st == InteractionState::FocusVisible {
-        ctx.painter.draw_focus_ring(card, 11.0, ctx.theme);
-    }
-    ctx.push_node(
-        target,
-        card,
-        A11yRole::ListItem,
-        material_name_tr(kind),
-        Some(material_desc_tr(kind).to_string()),
-        selected,
-    );
-}
-
-/// Sub-tab 4: **İkon Görünümü** (6 spacious visual cards with real GPU-baked icon previews)
-pub(crate) fn render_icon_appearance_tab(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
-    let mut y = render_live_preview_stage(ctx, start_y, 134.0);
-    y = ctx.draw_kicker(y + 2.0, "Dock Uygulama Simgeleri Nasıl Görünsün?");
-
-    let x = ctx.content_x();
-    let w = ctx.content_w();
-    let cols = ctx.layout.gallery_columns.clamp(1, 3);
-    let gap = 14.0_f32;
-    let card_w = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-    let card_h = 122.0_f32;
-    let is_light = ctx.theme.color_mode == ColorMode::Light;
-    let bake_ctx = IconBakeContext::from_theme(ctx.theme);
-
-    for (idx, &look) in IconLook::ALL.iter().enumerate() {
-        let col = idx % cols;
-        let row = idx / cols;
-        let card = RectF::new(
-            x + col as f32 * (card_w + gap),
-            y + row as f32 * (card_h + gap),
-            card_w,
-            card_h,
-        );
-        draw_icon_look_card(ctx, card, look, is_light, &bake_ctx);
+        for &look in &IconLook::ALL {
+            let label = icon_look_name_tr(look);
+            let pw = (label.chars().count() as f32 * 6.5 + 34.0).clamp(84.0, 134.0);
+            if cur_x + pw > max_x + 0.5 && cur_x > inner_x {
+                cur_x = inner_x;
+                cur_y += pill_h + gap;
+            }
+            rects.push((look, RectF::new(cur_x, cur_y, pw, pill_h)));
+            cur_x += pw + gap;
+        }
     }
 
-    let rows = IconLook::ALL.len().div_ceil(cols);
-    y + rows as f32 * (card_h + gap)
-}
-
-fn draw_icon_look_card(
-    ctx: &mut PageCtx<'_, '_>,
-    card: RectF,
-    look: IconLook,
-    is_light: bool,
-    bake_ctx: &IconBakeContext,
-) {
-    let selected = ctx.state.icon_look == look;
-    let target = StudioHitTarget::SelectIconLook(look);
-    let st = ctx.interaction(target, selected);
-    let bg = if is_light {
+    let card_h = (cur_y + pill_h + pad) - y;
+    let card = RectF::new(x, y, w, card_h);
+    let hl = ctx.state.highlighted_setting_id.as_deref() == Some("icon-look");
+    let bg = if hl {
+        ctx.theme.accent_soft
+    } else if is_light {
         ctx.theme.surface_elevated
     } else {
         ctx.theme.surface2.with_alpha(0.76)
     };
-    ctx.painter.fill_rounded_rect(card, 12.0, bg);
-
-    let tray = RectF::new(card.x + 10.0, card.y + 10.0, card.w - 20.0, 52.0);
-    ctx.painter.fill_rounded_rect(
-        tray,
-        8.0,
-        if is_light {
-            ctx.theme.surface2
+    ctx.painter.fill_rounded_rect(card, 11.0, bg);
+    ctx.painter.stroke_rounded_rect(
+        card,
+        11.0,
+        if hl {
+            ctx.theme.accent_primary
         } else {
-            ctx.theme.surface_recessed
+            ctx.theme.border_subtle
         },
+        if hl { 1.4 } else { 1.0 },
+        false,
     );
-    let keys = ensure_preview_icons(ctx.atlas, look, bake_ctx);
-    let icon_sz = 34.0_f32;
-    let icon_gap = 12.0_f32;
-    let total_w = 3.0 * icon_sz + 2.0 * icon_gap;
-    let mut ix = tray.center_x() - total_w * 0.5;
-    for key in keys.iter().skip(1).take(3) {
-        let ir = RectF::new(ix, tray.center_y() - icon_sz * 0.5, icon_sz, icon_sz);
-        let _ = ctx
-            .painter
-            .draw_atlas_icon(ctx.atlas, ctx.dev_gen, key, ir, 0.0);
-        ix += icon_sz + icon_gap;
-    }
-
-    if selected {
-        let chk = RectF::new(tray.right() - 22.0, tray.y + 5.0, 17.0, 17.0);
-        ctx.painter.fill_circle(
-            chk.center_x(),
-            chk.center_y(),
-            8.5,
-            ctx.theme.accent_primary,
-        );
-        ctx.painter.draw_icon(
-            IconKind::Check,
-            chk.center_x(),
-            chk.center_y(),
-            10.0,
-            pick_readable_ink_color(ctx.theme.accent_primary),
-        );
-    }
 
     ctx.painter.draw_text_role(
-        icon_look_name_tr(look),
-        RectF::new(card.x + 12.0, tray.bottom() + 8.0, card.w - 24.0, 19.0),
+        "İkon Görünümü",
+        RectF::new(inner_x, y + 9.0, 126.0, 18.0),
         TypeRole::RowTitle,
         ctx.theme.text_primary,
         TextAlign::Left,
@@ -286,36 +297,72 @@ fn draw_icon_look_card(
         ctx.dpi_scale,
         ctx.text_cache,
     );
-    ctx.painter.draw_text_role(
-        icon_look_desc_tr(look),
-        RectF::new(card.x + 12.0, tray.bottom() + 27.0, card.w - 24.0, 30.0),
-        TypeRole::Caption,
-        ctx.theme.text_secondary,
-        TextAlign::Left,
-        false,
-        true,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-
-    let (b_col, b_w) = if selected {
-        (ctx.theme.accent_primary, 2.0)
-    } else if st == InteractionState::Hover {
-        (ctx.theme.border_strong, 1.2)
-    } else {
-        (ctx.theme.border_subtle, 1.0)
-    };
-    ctx.painter
-        .stroke_rounded_rect(card, 12.0, b_col, b_w, false);
-    if st == InteractionState::FocusVisible {
-        ctx.painter.draw_focus_ring(card, 12.0, ctx.theme);
+    if inner_w >= 440.0 {
+        ctx.painter.draw_text_role(
+            icon_look_desc_tr(ctx.state.icon_look),
+            RectF::new(inner_x + 124.0, y + 10.0, inner_w - 124.0, 16.0),
+            TypeRole::Caption,
+            ctx.theme.text_secondary,
+            TextAlign::Right,
+            true,
+            false,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
     }
-    ctx.push_node(
-        target,
-        card,
-        A11yRole::ListItem,
-        icon_look_name_tr(look),
-        Some(icon_look_desc_tr(look).to_string()),
-        selected,
-    );
+
+    let bake_ctx = IconBakeContext::from_theme(ctx.theme);
+    for (look, pr) in rects {
+        let selected = ctx.state.icon_look == look;
+        let target = StudioHitTarget::SelectIconLook(look);
+        let st = ctx.interaction(target, selected);
+        if selected {
+            ctx.painter
+                .fill_rounded_rect(pr, 7.5, ctx.theme.accent_primary);
+        } else {
+            let _ = ctx
+                .painter
+                .draw_interaction_frame(pr, 7.5, st, false, ctx.theme);
+        }
+        if st == InteractionState::FocusVisible {
+            ctx.painter.draw_focus_ring(pr, 7.5, ctx.theme);
+        }
+
+        let keys = ensure_preview_icons(ctx.atlas, look, &bake_ctx);
+        if let Some(key) = keys.get(1) {
+            let ir = RectF::new(pr.x + 6.0, pr.center_y() - 8.5, 17.0, 17.0);
+            let _ = ctx
+                .painter
+                .draw_atlas_icon(ctx.atlas, ctx.dev_gen, key, ir, 0.0);
+        }
+        ctx.painter.draw_text_role(
+            icon_look_name_tr(look),
+            RectF::new(pr.x + 26.0, pr.y, pr.w - 30.0, pr.h),
+            if selected {
+                TypeRole::RowTitle
+            } else {
+                TypeRole::ChipSecondary
+            },
+            if selected {
+                ctx.theme.accent_ink
+            } else {
+                ctx.theme.text_primary
+            },
+            TextAlign::Left,
+            true,
+            false,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+        ctx.push_node(
+            target,
+            pr,
+            A11yRole::TabItem,
+            icon_look_name_tr(look),
+            Some(icon_look_desc_tr(look).to_string()),
+            selected,
+        );
+    }
+
+    card.bottom() + 6.0
 }

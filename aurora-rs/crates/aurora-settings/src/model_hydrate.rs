@@ -9,7 +9,7 @@ use aurora_core::{
 };
 use aurora_design::{
     built_in_theme_packs, canonical_theme_id, resolve_theme_by_id, IconLook, MaterialKind,
-    ThemePack, UserOverrides, WindowsSystemPalette,
+    ThemePack, UserOverrides, WindowsSystemPalette, SIGNATURE_THEME_IDS,
 };
 use aurora_storage::GlassGuardStatus;
 
@@ -34,7 +34,6 @@ pub(crate) fn canonical_dock_bar_layout(raw: &str) -> &'static str {
         _ => "Split3Zone",
     }
 }
-
 /// Canonicalizes Window Hover Preview Hub style into `"cards"` | `"fan3d"` | `"dendritic"` | `"radial"`.
 pub(crate) fn canonical_dock_hub_style(raw: &str) -> &'static str {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -44,7 +43,6 @@ pub(crate) fn canonical_dock_hub_style(raw: &str) -> &'static str {
         _ => "dendritic",
     }
 }
-
 /// Canonicalizes running-app indicator style into `"glow"` | `"dot"` | `"pill"` | `"line"`.
 pub(crate) fn canonical_dock_indicator_style(raw: &str) -> &'static str {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -54,7 +52,6 @@ pub(crate) fn canonical_dock_indicator_style(raw: &str) -> &'static str {
         _ => "pill",
     }
 }
-
 /// Canonicalizes Dock icon hover effect into `"lift"` | `"wave"` | `"glow"` | `"scale"`.
 pub(crate) fn canonical_dock_hover_style(raw: &str) -> &'static str {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -64,7 +61,6 @@ pub(crate) fn canonical_dock_hover_style(raw: &str) -> &'static str {
         _ => "lift",
     }
 }
-
 /// Canonicalizes 4-zone Dock widget placement into
 /// `"far-left"` | `"apps-left"` | `"apps-right"` | `"far-right"`,
 /// migrating legacy `"before-apps"` / `"after-apps"` cleanly.
@@ -135,6 +131,8 @@ impl StudioState {
         let widgets_locked = source_prefs.widgets_locked;
         let dock_folders =
             normalize_dock_folders(source_prefs.dock_folder_paths.as_deref().unwrap_or(&[]));
+        let contrast_boost = source_prefs.theme_contrast_boost.clamp(0.0, 1.0);
+        let sync_theme_to_widgets = source_prefs.sync_theme_to_widgets;
 
         let mut prefs = source_prefs.clone();
         prefs.normalize();
@@ -145,6 +143,8 @@ impl StudioState {
         prefs.dock_hover_style = dock_hover_style.clone();
         prefs.dock_folder_paths = (!dock_folders.is_empty()).then(|| dock_folders.clone());
         prefs.widgets_locked = widgets_locked;
+        prefs.theme_contrast_boost = contrast_boost;
+        prefs.sync_theme_to_widgets = sync_theme_to_widgets;
 
         let requested_theme = if !active_theme_id.trim().is_empty() {
             active_theme_id.trim()
@@ -156,7 +156,10 @@ impl StudioState {
         let canonical = canonical_theme_id(requested_theme).to_string();
         prefs.active_theme_id = Some(canonical.clone());
 
-        let mut user_overrides = UserOverrides::default();
+        let mut user_overrides = UserOverrides {
+            contrast_boost: prefs.theme_contrast_boost.clamp(0.0, 1.0),
+            ..Default::default()
+        };
         if let Some(custom) = prefs.theme_customization(&canonical) {
             user_overrides.colors = custom.clone();
         }
@@ -179,7 +182,7 @@ impl StudioState {
             .unwrap_or(snap.material.blur_sigma);
         let surface_opacity = prefs
             .effective_surface_opacity_override()
-            .unwrap_or(snap.surface_opacity);
+            .unwrap_or(snap.material.tint_opacity);
         let icon_look = IconLook::from_str_lossy(prefs.effective_icon_look());
 
         let enabled_dock_widgets: BTreeSet<String> = if !enabled_widget_ids.is_empty() {
@@ -230,7 +233,7 @@ impl StudioState {
             active_section: StudioSection::ThemesAndOptics,
             themes_sub_tab: ThemesSubTab::PresetThemes,
             dock_sub_tab: DockSubTab::DesignStyle,
-            theme_filter: ThemeGalleryFilter::All,
+            theme_filter: ThemeGalleryFilter::Signature,
             arch_filter: 0,
             widget_filter: WidgetGalleryFilter::All,
             enabled_dock_widgets,
@@ -249,6 +252,7 @@ impl StudioState {
             is_maximized: false,
             scroll_y: 0.0,
             max_scroll_y: 0.0,
+            design_section_anchors: [0.0, 960.0, 620.0, 1200.0],
             hovered_node: None,
             pressed_node: None,
             focused_node: None,
@@ -257,6 +261,7 @@ impl StudioState {
             glass_fallback_reason: None,
             live_toast: Some("✓ Canlı Uygulandı".into()),
             status_banner: None,
+            wallpaper_status_msg: None,
             preview: PreviewFixture::default(),
             revision: 1,
             pending_commands: Vec::new(),
@@ -303,20 +308,17 @@ impl StudioState {
         S: Into<String>,
     {
         let raw: Vec<String> = folders.into_iter().map(Into::into).collect();
-        self.dock_folders = normalize_dock_folders(&raw);
-        self.prefs.dock_folder_paths =
-            (!self.dock_folders.is_empty()).then(|| self.dock_folders.clone());
+        self.hydrate_dock_folders(&raw);
         self
     }
 
-    /// Overlays persisted Dock widget visual variants from `widgets_layout.json`
-    /// cleanly alongside [`Self::hydrate_dock_widget_zones`].
+    /// Overlays persisted Dock widget visual variants from `widgets_layout.json`.
     pub fn hydrate_dock_widget_variants(&mut self, widgets: &[DockWidgetConfig]) {
         for cfg in widgets {
             let key = cfg.kind.trim().to_ascii_lowercase();
             if !key.is_empty() {
-                let canonical = canonical_dock_widget_variant(&key, &cfg.variant);
-                self.dock_widget_variants.insert(key, canonical.to_string());
+                let c = canonical_dock_widget_variant(&key, &cfg.variant);
+                self.dock_widget_variants.insert(key, c.to_string());
             }
         }
         self.bump_revision();
@@ -338,8 +340,8 @@ impl StudioState {
         for (k, v) in variants {
             let key = k.into().trim().to_ascii_lowercase();
             if !key.is_empty() {
-                let canonical = canonical_dock_widget_variant(&key, v.as_ref());
-                self.dock_widget_variants.insert(key, canonical.to_string());
+                let c = canonical_dock_widget_variant(&key, v.as_ref());
+                self.dock_widget_variants.insert(key, c.to_string());
             }
         }
         self
@@ -360,9 +362,8 @@ impl StudioState {
             let key = w.kind.trim().to_ascii_lowercase();
             if !key.is_empty() {
                 self.enabled_desktop_widgets.insert(key.clone());
-                let canonical = canonical_desktop_widget_variant(&key, &w.variant);
-                self.desktop_widget_variants
-                    .insert(key, canonical.to_string());
+                let c = canonical_desktop_widget_variant(&key, &w.variant);
+                self.desktop_widget_variants.insert(key, c.to_string());
             }
         }
         self.bump_revision();
@@ -378,9 +379,8 @@ impl StudioState {
         for (k, v) in variants {
             let key = k.into().trim().to_ascii_lowercase();
             if !key.is_empty() {
-                let canonical = canonical_desktop_widget_variant(&key, v.as_ref());
-                self.desktop_widget_variants
-                    .insert(key, canonical.to_string());
+                let c = canonical_desktop_widget_variant(&key, v.as_ref());
+                self.desktop_widget_variants.insert(key, c.to_string());
             }
         }
         self
@@ -389,20 +389,21 @@ impl StudioState {
     /// Returns the active canonical Desktop widget visual variant for `kind`.
     pub fn desktop_widget_variant(&self, kind: &str) -> &str {
         let trimmed = kind.trim();
-        if let Some(val) = self.desktop_widget_variants.get(trimmed) {
-            return val.as_str();
-        }
-        if let Some((_, v)) = self
-            .desktop_widget_variants
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(trimmed))
-        {
-            return v.as_str();
-        }
-        desktop_widget_variant_options(trimmed)
-            .first()
-            .map(|&(id, _)| id)
-            .unwrap_or("default")
+        self.desktop_widget_variants
+            .get(trimmed)
+            .or_else(|| {
+                self.desktop_widget_variants
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(trimmed))
+                    .map(|(_, v)| v)
+            })
+            .map(String::as_str)
+            .unwrap_or_else(|| {
+                desktop_widget_variant_options(trimmed)
+                    .first()
+                    .map(|&(id, _)| id)
+                    .unwrap_or("default")
+            })
     }
 
     /// Builder variant allowing tests or hosts to supply explicit `(widget_id, zone)` pairs.
@@ -441,22 +442,25 @@ impl StudioState {
                 .filter(|p| self.theme_filter.matches(p.category))
                 .collect();
         }
-        const FLAGSHIP_ORDER: &[&str] = &[
-            "aurora-glass-dark",
-            "aurora-glass-light",
+        const FLAGSHIP_HEAD: &[&str] = &["aurora-glass-dark", "aurora-glass-light"];
+        const FLAGSHIP_TAIL: &[&str] = &[
             "oled-obsidian-dark",
             "warm-latte-light",
             "braun-atelier-theme",
             "aurora-high-contrast",
         ];
         let mut ordered = Vec::with_capacity(all.len());
-        for &id in FLAGSHIP_ORDER {
+        for &id in FLAGSHIP_HEAD
+            .iter()
+            .chain(SIGNATURE_THEME_IDS.iter())
+            .chain(FLAGSHIP_TAIL.iter())
+        {
             if let Some(pack) = all.iter().find(|p| p.id == id) {
                 ordered.push(pack.clone());
             }
         }
         for pack in all {
-            if !FLAGSHIP_ORDER.contains(&pack.id.as_str()) {
+            if !ordered.iter().any(|p| p.id == pack.id) {
                 ordered.push(pack);
             }
         }
@@ -488,6 +492,8 @@ impl StudioState {
             PrefToggleId::IslandHoverOpen => self.prefs.island_hover_open,
             PrefToggleId::DockScrubGestures => self.prefs.dock_scrub_gestures_enabled,
             PrefToggleId::WidgetsLocked => self.widgets_locked,
+            PrefToggleId::AutoSyncThemeWallpaper => self.prefs.auto_sync_theme_wallpaper,
+            PrefToggleId::SyncThemeToWidgets => self.prefs.sync_theme_to_widgets,
         }
     }
 }

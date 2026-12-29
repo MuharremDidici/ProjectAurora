@@ -1,9 +1,14 @@
 //! Strictly isolated OmniSearch command parser and executor (`UiAction::RunOmniCommand`).
-//! Covers all 26 built-in Studio, Tool, Focus, Media, Shell, and Power commands while keeping
-//! `LaunchApp` strictly isolated (`cmdrun:` is always rejected).
+//! Covers all 30 built-in Studio, Tool, Focus, Media, Shell, and Power/Session commands while
+//! keeping `LaunchApp` strictly isolated (`cmdrun:` is always rejected).
+
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 use aurora_core::{SnipMode, AURORA_VERSION};
 use aurora_design::built_in_theme_packs;
+use aurora_storage::PrivacySafeLogger;
 use aurora_ui::{FlyoutTarget, QuickControlKind};
 use aurora_win32::{lock_workstation, sleep_system};
 
@@ -11,10 +16,90 @@ use crate::workers::BgCommand;
 
 use super::{media_cmds, productivity_cmds, widget_cmds, CommandContext};
 
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Deferred Windows Power/Session action executed after OmniSearch closes and (for terminal
+/// session transitions) after Aurora cleanly restores the native Windows taskbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingPowerAction {
+    Shutdown,
+    Restart,
+    Hibernate,
+    SignOut,
+}
+
+impl PendingPowerAction {
+    /// Returns `true` when Aurora must restore the native Windows taskbar and write clean-exit
+    /// state before invoking Windows so the next session never starts with a hidden taskbar.
+    pub const fn requires_taskbar_restore(self) -> bool {
+        matches!(self, Self::Shutdown | Self::Restart | Self::SignOut)
+    }
+
+    pub const fn shutdown_exe_args(self) -> &'static [&'static str] {
+        match self {
+            Self::Shutdown => &["/s", "/t", "0"],
+            Self::Restart => &["/r", "/t", "0"],
+            Self::Hibernate => &["/h"],
+            Self::SignOut => &["/l"],
+        }
+    }
+
+    pub const fn log_tag(self) -> &'static str {
+        match self {
+            Self::Shutdown => "shutdown",
+            Self::Restart => "restart",
+            Self::Hibernate => "hibernate",
+            Self::SignOut => "signout",
+        }
+    }
+}
+
+/// Resolves the canonical `%SystemRoot%\System32\shutdown.exe` binary path safely (zero PATH lookup).
+pub fn system32_shutdown_exe() -> PathBuf {
+    let root = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join("System32").join("shutdown.exe")
+}
+
+/// Launches `System32\shutdown.exe` directly with `CREATE_NO_WINDOW` (zero shell, zero UAC).
+pub fn execute_windows_power_action(action: PendingPowerAction, logger: &PrivacySafeLogger) {
+    let exe = system32_shutdown_exe();
+    let args = action.shutdown_exe_args();
+    logger.info(
+        "POWER",
+        "OMNI_POWER_ACTION",
+        &format!("Executing Windows power action={}", action.log_tag()),
+    );
+    if Command::new(&exe)
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_err()
+    {
+        logger.warn(
+            "POWER",
+            "OMNI_POWER_ACTION_FAILED",
+            &format!(
+                "Failed spawning shutdown.exe for action={}",
+                action.log_tag()
+            ),
+        );
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OmniCommandKind {
     Lock,
     Sleep,
+    PowerShutdown,
+    PowerRestart,
+    PowerHibernate,
+    PowerSignOut,
     ToggleFocus,
     ToggleKeepAwake,
     ToggleMasterMute,
@@ -40,6 +125,10 @@ pub fn parse_omni_command(raw: &str) -> OmniCommandKind {
     match low.as_str() {
         "aurora:lock" => OmniCommandKind::Lock,
         "aurora:sleep" => OmniCommandKind::Sleep,
+        "aurora:power:shutdown" => OmniCommandKind::PowerShutdown,
+        "aurora:power:restart" => OmniCommandKind::PowerRestart,
+        "aurora:power:hibernate" => OmniCommandKind::PowerHibernate,
+        "aurora:power:signout" => OmniCommandKind::PowerSignOut,
         "aurora:focus" => OmniCommandKind::ToggleFocus,
         "aurora:keep-awake" => OmniCommandKind::ToggleKeepAwake,
         "aurora:toggle-mute" => OmniCommandKind::ToggleMasterMute,
@@ -92,6 +181,22 @@ pub fn run_omni_command(ctx: &mut CommandContext<'_>, command: &str) {
         OmniCommandKind::Sleep => {
             ctx.effects.close_omni = true;
             sleep_system();
+        }
+        OmniCommandKind::PowerShutdown => {
+            ctx.effects.close_omni = true;
+            ctx.effects.pending_power_action = Some(PendingPowerAction::Shutdown);
+        }
+        OmniCommandKind::PowerRestart => {
+            ctx.effects.close_omni = true;
+            ctx.effects.pending_power_action = Some(PendingPowerAction::Restart);
+        }
+        OmniCommandKind::PowerHibernate => {
+            ctx.effects.close_omni = true;
+            ctx.effects.pending_power_action = Some(PendingPowerAction::Hibernate);
+        }
+        OmniCommandKind::PowerSignOut => {
+            ctx.effects.close_omni = true;
+            ctx.effects.pending_power_action = Some(PendingPowerAction::SignOut);
         }
         OmniCommandKind::ToggleFocus => {
             media_cmds::toggle_quick_control(ctx, QuickControlKind::FocusMode);
@@ -224,7 +329,7 @@ mod tests {
     #[test]
     fn all_default_omni_commands_parse_and_cmdrun_remains_rejected() {
         let cmds = ShellViewModel::default_omni_commands();
-        assert!(cmds.len() >= 25);
+        assert!(cmds.len() >= 29);
         for c in &cmds {
             assert_ne!(
                 parse_omni_command(&c.command),
@@ -234,8 +339,48 @@ mod tests {
             );
         }
         assert_eq!(
+            parse_omni_command("aurora:power:shutdown"),
+            OmniCommandKind::PowerShutdown
+        );
+        assert_eq!(
+            parse_omni_command("aurora:power:restart"),
+            OmniCommandKind::PowerRestart
+        );
+        assert_eq!(
+            parse_omni_command("aurora:power:hibernate"),
+            OmniCommandKind::PowerHibernate
+        );
+        assert_eq!(
+            parse_omni_command("aurora:power:signout"),
+            OmniCommandKind::PowerSignOut
+        );
+        assert_eq!(
             parse_omni_command("cmdrun:calc.exe"),
             OmniCommandKind::Unknown
         );
+        assert_eq!(
+            parse_omni_command("cmdrun:shutdown /s /t 0"),
+            OmniCommandKind::Unknown
+        );
+
+        assert!(PendingPowerAction::Shutdown.requires_taskbar_restore());
+        assert!(PendingPowerAction::Restart.requires_taskbar_restore());
+        assert!(PendingPowerAction::SignOut.requires_taskbar_restore());
+        assert!(!PendingPowerAction::Hibernate.requires_taskbar_restore());
+        assert_eq!(
+            PendingPowerAction::Shutdown.shutdown_exe_args(),
+            &["/s", "/t", "0"]
+        );
+        assert_eq!(
+            PendingPowerAction::Restart.shutdown_exe_args(),
+            &["/r", "/t", "0"]
+        );
+        assert_eq!(PendingPowerAction::Hibernate.shutdown_exe_args(), &["/h"]);
+        assert_eq!(PendingPowerAction::SignOut.shutdown_exe_args(), &["/l"]);
+        let exe = system32_shutdown_exe();
+        assert!(exe
+            .to_string_lossy()
+            .to_ascii_lowercase()
+            .ends_with(r"system32\shutdown.exe"));
     }
 }

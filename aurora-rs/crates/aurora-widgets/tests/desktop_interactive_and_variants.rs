@@ -5,7 +5,7 @@
 
 use anyhow::Result;
 use aurora_core::DesktopWidgetInstance;
-use aurora_design::{resolve_theme_by_id, WindowsSystemPalette};
+use aurora_design::{resolve_theme_by_id, UserOverrides, WindowsSystemPalette};
 use aurora_render::{GpuContext, RectF, TextLayoutCache};
 use aurora_widgets::{
     desktop_widget_skin_label_tr, desktop_widget_variants, dock_widget_variants,
@@ -301,6 +301,7 @@ fn all_six_desktop_skins_cycle_and_render_unmistakably_distinct_pixels() -> Resu
     let mut renders: Vec<(&str, Vec<u8>)> = Vec::new();
     for &(skin_id, _) in DESKTOP_WIDGET_SKINS {
         let mut c = DesktopCanvas::new(420.0, 240.0);
+        c.set_sync_theme_to_widgets(false);
         c.widgets = vec![mk_widget("w-skin-test", "notes", skin_id, 24, 24)];
         let rgba = aurora_render::render_offscreen_rgba(&gpu, 420, 240, 96.0, |p, _, _| {
             let _ = c.paint(p, &mut tc, &reg, &dark, 1.0, &data, 1, 1, true);
@@ -739,5 +740,109 @@ fn five_media_styles_four_clock_styles_and_new_flagship_widget_actions() -> Resu
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn sync_theme_to_widgets_inherits_active_theme_material_and_contrast_boost() -> Result<()> {
+    let mut canvas = DesktopCanvas::new(420.0, 240.0);
+    assert!(
+        canvas.is_sync_theme_to_widgets(),
+        "DesktopCanvas must default to sync_theme_to_widgets == true"
+    );
+    canvas.widgets = vec![mk_widget("w-sync", "notes", "hardware-dial", 24, 24)];
+
+    let gpu = GpuContext::new()?;
+    let reg = WidgetRegistry::new();
+    let win = WindowsSystemPalette::default();
+    let data = WidgetDataSnapshot::sample_showcase();
+    let mut tc = TextLayoutCache::new();
+
+    let bosphorus = resolve_theme_by_id("bosphorus-dusk", &win, None);
+    let ceramic = resolve_theme_by_id("solar-ceramic", &win, None);
+    let boosted_ov = UserOverrides {
+        contrast_boost: 1.0,
+        ..Default::default()
+    };
+    let bosphorus_boosted = resolve_theme_by_id("bosphorus-dusk", &win, Some(&boosted_ov));
+
+    let render_with =
+        |c: &DesktopCanvas, theme: &aurora_design::ThemeSnapshot| -> Result<Vec<u8>> {
+            let mut local_tc = TextLayoutCache::new();
+            let img = aurora_render::render_offscreen_rgba(&gpu, 420, 240, 96.0, |p, _, _| {
+                let _ = c.paint(p, &mut local_tc, &reg, theme, 1.0, &data, 1, 1, true);
+            })?;
+            Ok(img.into_raw())
+        };
+    let px_diff = |a: &[u8], b: &[u8]| -> usize {
+        a.as_chunks::<4>()
+            .0
+            .iter()
+            .zip(b.as_chunks::<4>().0.iter())
+            .filter(|(p, q)| {
+                p[0].abs_diff(q[0]) > 4
+                    || p[1].abs_diff(q[1]) > 4
+                    || p[2].abs_diff(q[2]) > 4
+                    || p[3].abs_diff(q[3]) > 4
+            })
+            .count()
+    };
+
+    // 1. With sync_theme_to_widgets ON, switching dark Bosphorus -> light SolarCeramic dramatically
+    //    transforms the card surface/ink even when inst.skin was originally "hardware-dial".
+    let synced_dark = render_with(&canvas, &bosphorus)?;
+    let synced_light = render_with(&canvas, &ceramic)?;
+    assert!(
+        px_diff(&synced_dark, &synced_light) > 15_000,
+        "theme-synced widget must transform completely between dark & light themes"
+    );
+
+    // 2. Contrast boost 1.0 visibly sharpens theme-synced widget chrome vs 0.0.
+    let synced_boosted = render_with(&canvas, &bosphorus_boosted)?;
+    assert!(
+        px_diff(&synced_dark, &synced_boosted) > 400,
+        "contrast_boost == 1.0 must visibly sharpen synced desktop widget contrast"
+    );
+
+    // 3. Turning sync_theme_to_widgets OFF restores the explicit "hardware-dial" skin distinctly.
+    canvas.set_sync_theme_to_widgets(false);
+    assert!(!canvas.is_sync_theme_to_widgets());
+    let explicit_hw = render_with(&canvas, &bosphorus)?;
+    assert!(
+        px_diff(&synced_dark, &explicit_hw) > 1_000,
+        "explicit hardware-dial skin must differ from theme-synced ClearCrystal card"
+    );
+
+    // 4. Dock widgets also honor active Signature themes & contrast boost seamlessly.
+    let dock_std = aurora_render::render_offscreen_rgba(&gpu, 200, 52, 96.0, |p, _, _| {
+        render_dock_widget_in_slot_variant(
+            p,
+            RectF::new(8.0, 4.0, 140.0, 44.0),
+            "clock",
+            "default",
+            &data,
+            &bosphorus,
+            1.0,
+            &mut tc,
+        );
+    })?
+    .into_raw();
+    let dock_light = aurora_render::render_offscreen_rgba(&gpu, 200, 52, 96.0, |p, _, _| {
+        render_dock_widget_in_slot_variant(
+            p,
+            RectF::new(8.0, 4.0, 140.0, 44.0),
+            "clock",
+            "default",
+            &data,
+            &ceramic,
+            1.0,
+            &mut tc,
+        );
+    })?
+    .into_raw();
+    assert!(
+        px_diff(&dock_std, &dock_light) > 250,
+        "Dock widgets must adapt crisply between dark & light Signature themes"
+    );
     Ok(())
 }

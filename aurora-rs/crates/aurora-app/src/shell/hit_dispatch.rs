@@ -3,11 +3,9 @@
 
 use aurora_render::HitAction;
 use aurora_ui::{
-    crown_node_action, dispatch_dock_double_click, dispatch_dock_left_click_with_subhit,
-    dispatch_dock_middle_click, dispatch_dock_wheel, UiAction, WindowEvent, NODE_OMNI_ESC,
-    NODE_TRAY_MENU_BACK,
+    crown_node_action, dispatch_dock_double_click, dispatch_dock_middle_click, dispatch_dock_wheel,
+    UiAction, WindowEvent, NODE_TRAY_MENU_BACK,
 };
-use aurora_widgets::dock_media_controls_sub_hit;
 
 use crate::commands::drop_shelf_cmds::{
     handle_crown_drag_hover, handle_crown_drag_leave, handle_crown_files_dropped_at,
@@ -18,8 +16,8 @@ use crate::state::AppState;
 use super::fullscreen_sync::apply_fullscreen_sync_outcome;
 pub use super::node_map::handle_a11y_command;
 use super::node_map::{
-    handle_key_down_event, handle_right_click_event, map_dock_node, map_hotkey_action,
-    map_node_click, push_slider_action,
+    handle_dock_left_down, handle_key_down_event, handle_right_click_event, map_hotkey_action,
+    map_node_click, push_slider_action, resolve_dock_click,
 };
 use super::surfaces::{ShellSurfaces, CROWN_WIN_ID, DOCK_WIN_ID_BASE, FLYOUT_WIN_ID, OMNI_WIN_ID};
 
@@ -92,9 +90,10 @@ pub fn handle_window_event(
             win_id,
             x_dip,
             y_dip,
+            shift_down,
             ..
         } => {
-            handle_left_down(surfaces, state, win_id, x_dip, y_dip, &mut out);
+            handle_left_down(surfaces, state, win_id, x_dip, y_dip, shift_down, &mut out);
         }
         WindowEvent::LeftUp {
             win_id,
@@ -104,35 +103,15 @@ pub fn handle_window_event(
             ..
         } => {
             if let Some(d) = surfaces.docks.iter_mut().find(|d| d.win_id == win_id) {
-                d.state.pressed_node = None;
-                if let Some(act) = d.state.finish_drag() {
+                let pressed = d.state.pressed_node.take();
+                if std::mem::take(&mut d.state.suppress_next_left_up) {
+                    let _ = d.state.finish_drag();
+                } else if let Some(act) = d.state.finish_drag() {
                     out.actions.push(act);
-                } else {
-                    let frame = d.window.current_frame();
-                    let act = if let Some(ref lay) = d.last_layout {
-                        let sr = d.window.screen_rect_px();
-                        dispatch_dock_left_click_with_subhit(
-                            &frame,
-                            lay,
-                            (sr.x, sr.y),
-                            d.window.dpi_scale,
-                            x_dip,
-                            y_dip,
-                            shift_down,
-                            |slot_rect, kind, variant, x, y| {
-                                kind.eq_ignore_ascii_case("media")
-                                    .then(|| dock_media_controls_sub_hit(slot_rect, variant, x, y))
-                                    .flatten()
-                            },
-                        )
-                    } else {
-                        frame
-                            .hit_test(x_dip, y_dip)
-                            .and_then(|n| map_dock_node(n.id, state))
-                    };
-                    if let Some(a) = act {
-                        out.actions.push(a);
-                    }
+                } else if let Some(a) =
+                    resolve_dock_click(d, state, x_dip, y_dip, shift_down, pressed)
+                {
+                    out.actions.push(a);
                 }
                 state.bump_dock();
             } else if win_id == CROWN_WIN_ID {
@@ -148,15 +127,25 @@ pub fn handle_window_event(
             win_id,
             x_dip,
             y_dip,
+            shift_down,
             ..
         } => {
-            if let Some(d) = surfaces.docks.iter().find(|d| d.win_id == win_id) {
-                if let Some(ref lay) = d.last_layout {
-                    let frame = d.window.current_frame();
-                    if let Some(act) = dispatch_dock_double_click(&frame, lay, x_dip, y_dip) {
-                        out.actions.push(act);
-                    }
+            if win_id == CROWN_WIN_ID || win_id == FLYOUT_WIN_ID || win_id == OMNI_WIN_ID {
+                handle_left_down(surfaces, state, win_id, x_dip, y_dip, shift_down, &mut out);
+            } else if let Some(d) = surfaces.docks.iter_mut().find(|d| d.win_id == win_id) {
+                let frame = d.window.current_frame();
+                let empty = d
+                    .last_layout
+                    .as_ref()
+                    .and_then(|lay| dispatch_dock_double_click(&frame, lay, x_dip, y_dip));
+                if let Some(act) =
+                    empty.or_else(|| resolve_dock_click(d, state, x_dip, y_dip, shift_down, None))
+                {
+                    d.state.pressed_node = None;
+                    d.state.suppress_next_left_up = true;
+                    out.actions.push(act);
                 }
+                state.bump_dock();
             }
         }
         WindowEvent::MiddleClick {
@@ -213,7 +202,7 @@ pub fn handle_window_event(
         }
         WindowEvent::CharInput { win_id, ch } => {
             let changed =
-                (win_id == OMNI_WIN_ID && surfaces.omni.open && surfaces.omni.input.on_char(ch))
+                (win_id == OMNI_WIN_ID && surfaces.omni.open && surfaces.omni.on_char(ch))
                     || (win_id == FLYOUT_WIN_ID
                         && surfaces.flyout.is_open()
                         && surfaces.flyout.handle_char(ch));
@@ -230,7 +219,6 @@ pub fn handle_window_event(
                 && surfaces.omni.open
                 && surfaces
                     .omni
-                    .input
                     .on_ime_composition(composition.clone(), committed.clone()))
                 || (win_id == FLYOUT_WIN_ID
                     && surfaces.flyout.is_open()
@@ -280,7 +268,9 @@ pub fn handle_window_event(
             }
         }
         WindowEvent::Deactivated { win_id } => {
-            if win_id == OMNI_WIN_ID && surfaces.omni.open {
+            if win_id == OMNI_WIN_ID
+                && (surfaces.omni.open || surfaces.omni_win.as_ref().is_some_and(|w| w.visible))
+            {
                 out.actions.push(UiAction::CloseOmniSearch);
             } else if win_id == FLYOUT_WIN_ID && surfaces.flyout.is_open() {
                 out.actions.push(UiAction::CloseActiveOverlay);
@@ -408,6 +398,7 @@ fn handle_left_down(
     win_id: usize,
     x_dip: f32,
     y_dip: f32,
+    shift_down: bool,
     out: &mut DispatchResult,
 ) {
     if win_id == CROWN_WIN_ID {
@@ -470,9 +461,7 @@ fn handle_left_down(
             (nid, in_card)
         });
         if let Some((Some(nid), _)) = hit {
-            if nid == NODE_OMNI_ESC {
-                out.actions.push(UiAction::CloseOmniSearch);
-            } else if let Some(act) = surfaces.omni.handle_node_click(nid) {
+            if let Some(act) = surfaces.omni.handle_node_click(nid) {
                 out.actions.push(act);
             }
         } else if let Some((None, false)) = hit {
@@ -480,18 +469,8 @@ fn handle_left_down(
         }
         state.bump_flyout();
     } else if let Some(d) = surfaces.docks.iter_mut().find(|d| d.win_id == win_id) {
-        d.state.clear_hover_hub();
-        let frame = d.window.current_frame();
-        if let Some(node) = frame.hit_test(x_dip, y_dip) {
-            d.state.pressed_node = Some(node.id);
-            if let Some(ref lay) = d.last_layout {
-                if let Some(slot) = lay.app_by_node_id(node.id) {
-                    d.state.begin_app_drag(slot.app_index, (x_dip, y_dip));
-                } else if let Some(wslot) = lay.widget_slots.iter().find(|w| w.node_id == node.id) {
-                    d.state
-                        .begin_widget_drag(wslot.widget_id.clone(), wslot.zone, (x_dip, y_dip));
-                }
-            }
+        if let Some(act) = handle_dock_left_down(d, state, x_dip, y_dip, shift_down) {
+            out.actions.push(act);
         }
         state.bump_dock();
     }

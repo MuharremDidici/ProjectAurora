@@ -327,7 +327,9 @@ pub fn run_bench_mode(enable_66_widgets: bool, exit_after_secs: Option<u64>) -> 
                 &state.media_audio.media,
                 &mev.snapshot,
             ) {
-                state.media_audio.media = mev.snapshot;
+                state
+                    .media_audio
+                    .apply_media_snapshot(mev.snapshot, Instant::now());
                 state.bump_crown();
             }
         }

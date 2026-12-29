@@ -22,8 +22,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::HDROP;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, GetCursorPos, GetWindowLongPtrW, LoadCursorW, RegisterClassW,
-    CS_DBLCLKS, GWLP_USERDATA, HTCLIENT, HTTRANSPARENT, HWND_BOTTOM, IDC_ARROW, MA_NOACTIVATE,
-    OBJID_CLIENT, SWP_NOZORDER, WA_INACTIVE, WINDOWPOS, WM_ACTIVATE, WM_CANCELMODE,
+    CS_DBLCLKS, GWLP_USERDATA, HTCLIENT, HTTRANSPARENT, HWND_BOTTOM, IDC_ARROW, MA_ACTIVATE,
+    MA_NOACTIVATE, OBJID_CLIENT, SWP_NOZORDER, WA_INACTIVE, WINDOWPOS, WM_ACTIVATE, WM_CANCELMODE,
     WM_CAPTURECHANGED, WM_CHAR, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_DROPFILES, WM_ERASEBKGND,
     WM_GETOBJECT, WM_HOTKEY, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_KEYDOWN,
     WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE,
@@ -130,7 +130,7 @@ fn client_dip(hwnd: HWND, lparam: Option<LPARAM>, dpi_scale: f32) -> (f32, f32) 
 
 /// Minimum pointer movement in physical pixels while holding LMB before engaging `SetCapture`
 /// on drag-capable windows (`allow_activate || capture_on_drag`). Passive clicks NEVER capture.
-pub(crate) const DRAG_CAPTURE_THRESHOLD_PX: i32 = 4;
+pub(crate) const DRAG_CAPTURE_THRESHOLD_PX: i32 = 12;
 
 fn should_capture_on_move(
     allow_activate: bool,
@@ -166,11 +166,24 @@ macro_rules! mouse_ev {
 }
 
 pub(crate) fn frame_hit_test_is_client(frame: &LayoutFrame, x_dip: f32, y_dip: f32) -> bool {
+    if frame.opaque_shells().is_empty() && frame.nodes().is_empty() {
+        return false;
+    }
     frame
         .opaque_shells()
         .iter()
         .any(|r| r.contains(x_dip, y_dip))
         || frame.hit_test(x_dip, y_dip).is_some()
+}
+
+/// Returns the explicit `WM_MOUSEACTIVATE` result: `MA_ACTIVATE` when the surface accepts focus,
+/// or `MA_NOACTIVATE` for passive overlays — NEVER `MA_ACTIVATEANDEAT` or `MA_NOACTIVATEANDEAT`.
+pub(crate) fn mouse_activate_result(allow_activate: bool) -> isize {
+    if allow_activate {
+        MA_ACTIVATE as isize
+    } else {
+        MA_NOACTIVATE as isize
+    }
 }
 
 unsafe extern "system" fn overlay_v2_wnd_proc(
@@ -216,7 +229,7 @@ unsafe extern "system" fn overlay_v2_wnd_proc(
                 };
                 return LRESULT(h);
             }
-            WM_MOUSEACTIVATE if !b.allow_activate => return LRESULT(MA_NOACTIVATE as isize),
+            WM_MOUSEACTIVATE => return LRESULT(mouse_activate_result(b.allow_activate)),
             WM_ACTIVATE if ((wparam.0 & 0xFFFF) as u32) == WA_INACTIVE => {
                 let _ = b.tx.try_send(WindowEvent::Deactivated { win_id });
             }
@@ -477,27 +490,27 @@ mod tests {
             Some((10, 10)),
             (40, 10)
         ));
-        // Drag-enabled overlay requires >= 4px movement while mouse_down is true.
+        // Drag-enabled overlay requires >= 12px movement while mouse_down is true.
         assert!(!should_capture_on_move(
             false,
             true,
             true,
             Some((10, 10)),
-            (13, 12)
+            (21, 20)
         ));
         assert!(should_capture_on_move(
             false,
             true,
             true,
             Some((10, 10)),
-            (14, 10)
+            (22, 10)
         ));
         assert!(should_capture_on_move(
             true,
             false,
             true,
             Some((10, 10)),
-            (10, 14)
+            (10, 22)
         ));
         assert!(!should_capture_on_move(
             true,
@@ -515,6 +528,16 @@ mod tests {
             (true, true)
         );
         assert_eq!(mouse_modifiers(WPARAM(0)), (false, false));
+
+        // Verify WM_MOUSEACTIVATE never eats clicks (`MA_ACTIVATE` / `MA_NOACTIVATE` only).
+        assert_eq!(mouse_activate_result(true), MA_ACTIVATE as isize);
+        assert_eq!(mouse_activate_result(false), MA_NOACTIVATE as isize);
+        assert_ne!(mouse_activate_result(true), 2); // MA_ACTIVATEANDEAT
+        assert_ne!(mouse_activate_result(false), 4); // MA_NOACTIVATEANDEAT
+
+        // Empty LayoutFrame returns false (`HTTRANSPARENT`) so stale bounds never eat clicks.
+        let empty = LayoutFrame::builder(0, 0, aurora_render::RectF::default(), 1.0).build();
+        assert!(!frame_hit_test_is_client(&empty, 10.0, 10.0));
 
         // Verify WM_WINDOWPOSCHANGING pins DesktopBottom overlays cleanly to HWND_BOTTOM
         // (preserving DefView owner Z-order above wallpaper during Win+D).

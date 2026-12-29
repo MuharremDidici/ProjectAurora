@@ -5,15 +5,14 @@
 //! context menu vs empty-dock quick menu with exact screen [`AnchorRectPx`]), and mouse wheel
 //! (4-zone Dock widget scrubbing vs empty-dock wheel).
 
-use aurora_core::{classify_tidy_category, TidyCategory};
+use aurora_core::TidyCategory;
 use aurora_render::{LayoutFrame, NodeId, RectF};
 
 use crate::actions::{FlyoutTarget, UiAction};
 use crate::anchor::AnchorRectPx;
-use crate::dock::{DockDragState, DockState, DOCK_HOVER_HUB_DELAY_MS};
+pub(crate) use crate::dock_drag::resolve_visible_apps;
 use crate::dock_layout::{
-    DockAppSlot, DockComputedLayout, DockFolderSlot, DockWidgetHitSlot, DockWidgetZone,
-    TidyHeaderSlot, NODE_DOCK_CLOCK, NODE_DOCK_TRAY_CHEVRON, NODE_DOCK_WIDGET_BASE,
+    DockComputedLayout, NODE_DOCK_CLOCK, NODE_DOCK_TRAY_CHEVRON, NODE_DOCK_WIDGET_BASE,
     NODE_FOLDER_STACK_BASE,
 };
 pub use crate::dock_quick_menu::{
@@ -21,7 +20,6 @@ pub use crate::dock_quick_menu::{
     window_hub_action, window_hub_hovered_hwnd,
 };
 pub use crate::dock_widget_menu::resolve_widget_drop_target;
-use crate::snapshot::ShellViewModel;
 
 /// Dispatches a Dock left-click at logical `(x_dip, y_dip)`.
 pub fn dispatch_dock_left_click(
@@ -131,6 +129,37 @@ fn map_dock_node_action(
         }
         _ => None,
     }
+}
+
+/// Fallback click resolver when a Dock `LeftDown` hit `node_id` and hover magnification or
+/// minor cursor drift shifted bounds before `LeftUp`, ensuring clicks NEVER silently drop.
+pub fn dispatch_dock_pressed_node_fallback(
+    layout: &DockComputedLayout,
+    window_origin_px: (i32, i32),
+    dpi_scale: f32,
+    node_id: NodeId,
+    x_dip: f32,
+    shift_down: bool,
+) -> Option<UiAction> {
+    let rect = match node_id.0 {
+        100 => layout.start_rect,
+        101 => layout.search_rect,
+        id if id == NODE_DOCK_TRAY_CHEVRON.0 => layout.tray_chevron_rect,
+        id if id == NODE_DOCK_CLOCK.0 => layout.clock_rect,
+        id if (1_000..NODE_DOCK_WIDGET_BASE).contains(&id) => {
+            layout.app_by_node_id(node_id)?.base_rect
+        }
+        id if (NODE_DOCK_WIDGET_BASE..NODE_FOLDER_STACK_BASE).contains(&id) => {
+            layout.widget_by_node_id(node_id)?.bounds
+        }
+        id if (NODE_FOLDER_STACK_BASE..3_000).contains(&id) => {
+            layout.folder_by_node_id(node_id)?.rect
+        }
+        id if (3_000..3_100).contains(&id) => layout.tidy_by_node_id(node_id)?.rect,
+        _ => return None,
+    };
+    let anchor = AnchorRectPx::from_local_dip(window_origin_px, rect, dpi_scale);
+    map_dock_node_action(node_id, layout, shift_down, Some((x_dip, anchor)))
 }
 
 /// Dispatches a Dock double-click at logical `(x_dip, y_dip)`.
@@ -267,222 +296,6 @@ pub fn dock_node_id_to_action(
     shift_down: bool,
 ) -> Option<UiAction> {
     map_dock_node_action(node_id, layout, shift_down, None)
-}
-
-impl DockState {
-    /// Arms a `220 ms` hover-dwell timer whenever hovering a running Dock application icon.
-    pub fn update_hover_hub(&mut self, lay: &DockComputedLayout, vm: &ShellViewModel, now: u64) {
-        let running = self
-            .hovered_node
-            .and_then(|nid| lay.app_by_node_id(nid))
-            .and_then(|s| {
-                vm.dock_apps
-                    .get(s.app_index)
-                    .filter(|a| a.is_running())
-                    .map(|_| (s.group_key.as_str(), s.base_rect))
-            });
-        match running {
-            Some((gk, rect)) => {
-                if self.hovered_app_group.as_deref() != Some(gk) {
-                    self.hovered_app_group = Some(gk.into());
-                    let already = self.hover_hub_emitted_group.as_deref() == Some(gk);
-                    self.hover_hub_due_ms =
-                        (!already).then(|| now.saturating_add(DOCK_HOVER_HUB_DELAY_MS));
-                }
-                self.hovered_app_rect = Some(rect);
-            }
-            None => self.clear_hover_hub(),
-        }
-    }
-
-    pub fn clear_hover_hub(&mut self) {
-        (self.hovered_app_group, self.hovered_app_rect) = (None, None);
-        (self.hover_hub_due_ms, self.hover_hub_emitted_group) = (None, None);
-    }
-
-    pub fn next_hover_hub_wait_ms(&self, now_ms: u64) -> Option<u32> {
-        Some(
-            self.hover_hub_due_ms?
-                .saturating_sub(now_ms)
-                .min(u64::from(u32::MAX)) as u32,
-        )
-    }
-
-    pub fn poll_hover_hub(
-        &mut self,
-        now: u64,
-        origin_px: (i32, i32),
-        dpi: f32,
-    ) -> Option<UiAction> {
-        if now < self.hover_hub_due_ms? {
-            return None;
-        }
-        let (group_key, rect) = (self.hovered_app_group.clone()?, self.hovered_app_rect?);
-        self.hover_hub_due_ms = None;
-        self.hover_hub_emitted_group = Some(group_key.clone());
-        let anchor = AnchorRectPx::from_local_dip(origin_px, rect, dpi);
-        Some(UiAction::OpenWindowHub {
-            group_key,
-            anchor: Some(anchor),
-        })
-    }
-
-    pub fn begin_app_drag(&mut self, from_index: usize, pointer_dip: (f32, f32)) {
-        self.clear_hover_hub();
-        self.drag = DockDragState::ReorderingApp {
-            from_index,
-            target_index: from_index,
-            pointer_dip,
-        };
-    }
-
-    pub fn update_drag(&mut self, ptr: (f32, f32), slots: &[DockAppSlot], vert: bool) {
-        if let DockDragState::ReorderingApp {
-            target_index,
-            pointer_dip,
-            ..
-        } = &mut self.drag
-        {
-            *pointer_dip = ptr;
-            let dist = |s: &DockAppSlot| {
-                if vert {
-                    (s.base_rect.center_y() - ptr.1).abs()
-                } else {
-                    (s.base_rect.center_x() - ptr.0).abs()
-                }
-            };
-            if let Some(best) = slots.iter().min_by(|a, b| dist(a).total_cmp(&dist(b))) {
-                *target_index = best.app_index;
-            }
-        }
-    }
-
-    pub fn update_drag_layout(&mut self, ptr: (f32, f32), lay: &DockComputedLayout) {
-        match self.drag {
-            DockDragState::ReorderingApp { .. } => {
-                self.update_drag(ptr, &lay.app_slots, lay.edge.is_vertical());
-            }
-            DockDragState::ReorderingWidget { .. } => {
-                let _ = self.update_widget_drag(ptr, lay);
-            }
-            _ => {}
-        }
-    }
-
-    pub fn finish_drag(&mut self) -> Option<UiAction> {
-        match std::mem::replace(&mut self.drag, DockDragState::Idle) {
-            DockDragState::ReorderingApp {
-                from_index,
-                target_index,
-                ..
-            } if from_index != target_index => Some(UiAction::ReorderDockApp {
-                from_index,
-                to_index: target_index,
-            }),
-            DockDragState::ReorderingWidget {
-                widget_id,
-                target_zone,
-                target_order,
-                activated: true,
-                ..
-            } => Some(UiAction::ReorderDockWidget {
-                widget_id,
-                target_zone: target_zone.as_str().to_string(),
-                target_order,
-            }),
-            DockDragState::DroppingExternalFiles {
-                insert_index,
-                paths,
-            } if !paths.is_empty() => Some(UiAction::DropPinPaths {
-                insert_index,
-                paths,
-            }),
-            _ => None,
-        }
-    }
-
-    pub fn stage_external_drop(&mut self, paths: Vec<String>, insert_index: usize) {
-        if !paths.is_empty() {
-            self.drag = DockDragState::DroppingExternalFiles {
-                insert_index,
-                paths,
-            };
-        }
-    }
-}
-
-impl DockComputedLayout {
-    pub fn is_on_shell(&self, x: f32, y: f32) -> bool {
-        self.zone_rects.iter().any(|r| r.contains(x, y)) || self.shell_rect.contains(x, y)
-    }
-    pub fn app_by_node_id(&self, id: NodeId) -> Option<&DockAppSlot> {
-        self.app_slots.iter().find(|s| s.node_id == id)
-    }
-    pub fn tidy_by_node_id(&self, id: NodeId) -> Option<&TidyHeaderSlot> {
-        self.tidy_headers.iter().find(|h| h.node_id == id)
-    }
-    pub fn widget_by_node_id(&self, id: NodeId) -> Option<&DockWidgetHitSlot> {
-        self.widget_slots.iter().find(|w| w.node_id == id)
-    }
-    pub fn folder_by_node_id(&self, id: NodeId) -> Option<&DockFolderSlot> {
-        self.folder_slots.iter().find(|f| f.node_id == id)
-    }
-    pub fn widget_at(&self, x: f32, y: f32) -> Option<&DockWidgetHitSlot> {
-        self.widget_slots
-            .iter()
-            .rev()
-            .find(|w| w.bounds.contains(x, y))
-    }
-    pub fn push_widget_slot(&mut self, id: impl Into<String>, node_id: NodeId, bounds: RectF) {
-        let wid = id.into();
-        let slot_index = self.widget_slots.len();
-        self.widget_slots.push(DockWidgetHitSlot {
-            kind: wid.clone(),
-            widget_id: wid,
-            variant: "default".into(),
-            zone: DockWidgetZone::AppsRight,
-            slot_index,
-            node_id,
-            bounds,
-        });
-    }
-}
-
-pub(crate) fn resolve_visible_apps(
-    vm: &ShellViewModel,
-    st: &DockState,
-) -> (Vec<usize>, Vec<(TidyCategory, usize)>) {
-    if !vm.preferences.smart_tidy_enabled {
-        return ((0..vm.dock_apps.len()).collect(), Vec::new());
-    }
-    const CATS: [TidyCategory; 5] = [
-        TidyCategory::Dev,
-        TidyCategory::Web,
-        TidyCategory::Comm,
-        TidyCategory::Media,
-        TidyCategory::App,
-    ];
-    let mut vis = Vec::with_capacity(vm.dock_apps.len());
-    let mut cats: [Vec<usize>; 5] = Default::default();
-    for (idx, app) in vm.dock_apps.iter().enumerate() {
-        if app.group.is_pinned {
-            vis.push(idx);
-        } else {
-            let c = classify_tidy_category(&app.group.display_name);
-            let ci = CATS.iter().position(|&x| x == c).unwrap_or(4);
-            cats[ci].push(idx);
-        }
-    }
-    let mut counts = Vec::new();
-    for (ci, &cat) in CATS.iter().enumerate() {
-        if !cats[ci].is_empty() {
-            counts.push((cat, cats[ci].len()));
-            if !st.collapsed_tidy.contains(&cat) {
-                vis.extend_from_slice(&cats[ci]);
-            }
-        }
-    }
-    (vis, counts)
 }
 
 #[cfg(test)]
@@ -742,6 +555,55 @@ mod tests {
             Some(UiAction::OpenFlyout {
                 target: FlyoutTarget::CalendarAgenda,
                 anchor: Some(_),
+            })
+        ));
+
+        // Pressed-node fallback ensures slight cursor drift or hover magnification shift on LeftUp
+        // NEVER drops clicks on apps, widgets, folders, tray chevron, or clock!
+        let app_nid = layout.app_slots[0].node_id;
+        assert_eq!(
+            dispatch_dock_pressed_node_fallback(
+                &layout,
+                (0, 1000),
+                1.0,
+                app_nid,
+                app_cx + 4.0,
+                false
+            ),
+            Some(UiAction::ActivateAppGroup {
+                group_key: "vscode".into()
+            })
+        );
+        assert_eq!(
+            dispatch_dock_pressed_node_fallback(
+                &layout,
+                (0, 1000),
+                1.0,
+                app_nid,
+                app_cx + 4.0,
+                true
+            ),
+            Some(UiAction::LaunchNewInstance {
+                group_key: "vscode".into()
+            })
+        );
+        let w_nid = layout.widget_slots[0].node_id;
+        assert!(matches!(
+            dispatch_dock_pressed_node_fallback(&layout, (0, 1000), 1.0, w_nid, w_cx, false),
+            Some(UiAction::InvokeDockWidgetAt { ref widget_id, .. }) if widget_id == "volume"
+        ));
+        assert!(matches!(
+            dispatch_dock_pressed_node_fallback(
+                &layout,
+                (0, 1000),
+                1.0,
+                NODE_DOCK_TRAY_CHEVRON,
+                tc_x,
+                false
+            ),
+            Some(UiAction::OpenFlyout {
+                target: FlyoutTarget::SystemTray,
+                anchor: Some(_)
             })
         ));
     }

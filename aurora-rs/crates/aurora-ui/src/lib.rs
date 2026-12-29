@@ -30,6 +30,7 @@ pub mod crown_tabs;
 pub mod crown_tabs_b;
 pub mod display_power;
 pub mod dock;
+mod dock_drag;
 pub mod dock_events;
 pub mod dock_hubs;
 pub mod dock_layout;
@@ -48,7 +49,10 @@ mod imm32;
 pub mod jump_list_menu;
 pub mod menus;
 pub mod omni;
+mod omni_chrome;
 pub mod omni_commands;
+pub mod omni_confirm;
+mod omni_eval;
 pub mod omni_paint;
 pub mod osd;
 pub mod snapshot;
@@ -96,13 +100,14 @@ pub use display_power::{
 };
 pub use dock::{
     compute_dock_layout, dispatch_dock_double_click, dispatch_dock_left_click,
-    dispatch_dock_left_click_with_subhit, dispatch_dock_middle_click, dispatch_dock_right_click,
-    dispatch_dock_wheel, dock_node_id_to_action, has_clock_dock_widget, render_dock,
-    render_dock_with_widgets, render_dock_with_widgets_and_atlas, resolve_empty_dock_double_click,
+    dispatch_dock_left_click_with_subhit, dispatch_dock_middle_click,
+    dispatch_dock_pressed_node_fallback, dispatch_dock_right_click, dispatch_dock_wheel,
+    dock_node_id_to_action, has_clock_dock_widget, render_dock, render_dock_with_widgets,
+    render_dock_with_widgets_and_atlas, resolve_empty_dock_double_click,
     resolve_empty_dock_middle_click, resolve_empty_dock_wheel, resolve_widget_drop_target,
     teams_presence_visual, DockAppSlot, DockBarLayout, DockComputedLayout, DockDragState, DockEdge,
-    DockState, DockWidgetHitSlot, DockWidgetZone, TidyHeaderSlot, NODE_DOCK_CLOCK,
-    NODE_DOCK_TRAY_CHEVRON, WIDGET_DRAG_THRESHOLD_DIP,
+    DockState, DockWidgetHitSlot, DockWidgetZone, TidyHeaderSlot, APP_DRAG_THRESHOLD_DIP,
+    NODE_DOCK_CLOCK, NODE_DOCK_TRAY_CHEVRON, WIDGET_DRAG_THRESHOLD_DIP,
 };
 pub use dock_hubs::{
     compute_window_hub_layout, render_window_hub, DwmThumbnailSlot, WindowHubLayout, WindowHubStyle,
@@ -141,8 +146,9 @@ pub use menus::{
     TrayRowHit, NODE_TRAY_MENU_BACK, TRAY_ROW_HIT_TAG,
 };
 pub use omni::{
-    action_for_smart_card, render_omnisearch, OmniQueryEvaluation, OmniResultItem, OmniSearchState,
-    OmniTab, NODE_OMNI_ESC, NODE_OMNI_PIN_BASE,
+    action_for_smart_card, render_omnisearch, requires_power_confirmation, OmniQueryEvaluation,
+    OmniResultItem, OmniSearchState, OmniTab, NODE_OMNI_CONFIRM_CANCEL, NODE_OMNI_CONFIRM_OK,
+    NODE_OMNI_ESC, NODE_OMNI_PIN_BASE,
 };
 pub use osd::{draw_osd_pill, render_osd_hud, OsdHudState, OsdKind};
 pub use snapshot::{

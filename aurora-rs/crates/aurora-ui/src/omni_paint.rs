@@ -8,13 +8,15 @@ use aurora_render::{
     Painter, RectF, TextAlign, TextLayoutCache,
 };
 
+use crate::actions::UiAction;
 use crate::controls::{ControlCtx, SegmentOption, SegmentedControl};
 use crate::focus::FocusManager;
 use crate::icon_draw::draw_atlas_icon_with_fallback;
 use crate::omni::{OmniSearchState, OmniTab};
+use crate::omni_chrome::{draw_omni_esc_pill, draw_omni_smart_card};
+use crate::omni_confirm::draw_omni_inline_confirm_row;
+pub use crate::omni_confirm::{NODE_OMNI_CONFIRM_CANCEL, NODE_OMNI_CONFIRM_OK, NODE_OMNI_ESC};
 
-/// Retained [`NodeId`] for the clickable `ESC` pill button inside the OmniSearch input bar.
-pub const NODE_OMNI_ESC: NodeId = NodeId(4_002);
 /// Base [`NodeId`] for 1-click Dock pin/unpin buttons on OmniSearch result rows (`z_index: 9`).
 pub const NODE_OMNI_PIN_BASE: u64 = 4_300;
 
@@ -85,71 +87,19 @@ pub fn render_omnisearch(
         text_cache,
         &mut builder,
     );
-    let esc_r = RectF::new(
-        input_r.right() - 46.0,
-        input_r.center_y() - 12.0,
-        38.0,
-        24.0,
-    );
-    let esc_state = focus.resolve_state(
-        NODE_OMNI_ESC,
-        state.hovered_node,
-        state.pressed_node,
-        false,
-        false,
-        false,
-    );
-    let esc_fill = match esc_state {
-        InteractionState::Pressed => theme.control_pressed,
-        InteractionState::Hover => theme.control_hover,
-        _ => theme.surface_recessed,
-    };
-    let esc_border = if matches!(
-        esc_state,
-        InteractionState::Hover | InteractionState::Pressed
-    ) {
-        theme.border_strong
-    } else {
-        theme.border_subtle
-    };
-    painter.fill_rounded_rect(esc_r, radii.micro, esc_fill);
-    painter.stroke_rounded_rect(esc_r, radii.micro, esc_border, 1.0, false);
-    if esc_state.shows_focus_ring() {
-        painter.draw_focus_ring(esc_r, radii.micro, theme);
-    }
-    let esc_ink = if matches!(
-        esc_state,
-        InteractionState::Hover | InteractionState::Pressed
-    ) {
-        theme.text_primary
-    } else {
-        theme.text_secondary
-    };
-    txt(
+    draw_omni_esc_pill(
+        painter,
+        modal_r,
+        input_r,
+        radii,
+        state,
+        theme,
+        focus,
+        dpi_scale,
+        generation_token,
         text_cache,
-        "ESC",
-        esc_r,
-        TypeRole::ControlNumeric,
-        esc_ink,
-        TextAlign::Center,
+        &mut builder,
     );
-    builder.push_node(LayoutNode {
-        id: NODE_OMNI_ESC,
-        bounds: esc_r,
-        clip: Some(modal_r),
-        z_index: 10,
-        interactive: true,
-        focusable: true,
-        focus_order: Some(2),
-        action: HitAction::Invoke(NODE_OMNI_ESC.0),
-        a11y: A11yNode::new(A11yRole::Button, "OmniSearch kapat (ESC)", generation_token)
-            .with_state(A11yState {
-                focused: focus.focused() == Some(NODE_OMNI_ESC),
-                pressed: esc_state == InteractionState::Pressed,
-                ..Default::default()
-            }),
-        tooltip: Some("Kapat (Esc)".into()),
-    });
 
     let seg_options = [
         SegmentOption {
@@ -217,99 +167,30 @@ pub fn render_omnisearch(
     );
     y += 10.0;
 
-    if let Some(ref smart) = state.last_eval.smart_card {
-        let card_r = RectF::new(modal_r.x + 16.0, y, modal_r.w - 32.0, 62.0);
-        let selected = state.selected_index == 0;
-        let fill = if selected {
-            theme.selection_fill
-        } else {
-            theme.surface_elevated
-        };
-        painter.fill_rounded_rect(card_r, radii.card, fill);
-        painter.stroke_rounded_rect(
-            card_r,
-            radii.card,
-            if selected {
-                theme.accent_primary
-            } else {
-                theme.border_subtle
-            },
-            if selected { 1.5 } else { 1.0 },
-            false,
-        );
-        let badge_r = RectF::new(card_r.x + 14.0, card_r.center_y() - 11.0, 62.0, 22.0);
-        painter.fill_rounded_rect(badge_r, 6.0, theme.accent_primary);
-        txt(
-            text_cache,
-            smart.badge,
-            badge_r,
-            TypeRole::MicroBadge,
-            theme.accent_ink,
-            TextAlign::Center,
-        );
-        let st_r = RectF::new(
-            badge_r.right() + 14.0,
-            card_r.y + 10.0,
-            card_r.w - 236.0,
-            24.0,
-        );
-        txt(
-            text_cache,
-            &smart.display_title,
-            st_r,
-            TypeRole::WidgetMetric,
-            theme.text_primary,
-            TextAlign::Left,
-        );
-        let ss_r = RectF::new(
-            badge_r.right() + 14.0,
-            card_r.y + 36.0,
-            card_r.w - 236.0,
-            16.0,
-        );
-        txt(
-            text_cache,
-            &smart.subtitle,
-            ss_r,
-            TypeRole::Caption,
-            theme.text_secondary,
-            TextAlign::Left,
-        );
-        let hint = if smart.is_copy_value {
-            "Enter · Kopyala"
-        } else {
-            "Enter · Çalıştır"
-        };
-        let hr = RectF::new(card_r.right() - 156.0, card_r.y, 142.0, card_r.h);
-        txt(
-            text_cache,
-            hint,
-            hr,
-            TypeRole::ControlNumeric,
-            theme.text_secondary,
-            TextAlign::Right,
-        );
-        builder.push_node(LayoutNode {
-            id: NodeId(4_100),
-            bounds: card_r,
-            clip: Some(modal_r),
-            z_index: 7,
-            interactive: true,
-            focusable: true,
-            focus_order: Some(20),
-            action: HitAction::Invoke(4_100),
-            a11y: A11yNode::new(
-                A11yRole::ListItem,
-                smart.display_title.clone(),
-                generation_token,
+    let smart_is_armed = state.pending_confirm.as_ref().is_some_and(|(cmd, _)| {
+        state.selected_index == 0
+            && matches!(
+                &state.last_eval.smart_action,
+                Some(UiAction::RunOmniCommand { command }) if command.eq_ignore_ascii_case(cmd)
             )
-            .with_state(A11yState {
-                selected,
-                ..Default::default()
-            }),
-            tooltip: None,
-        });
-        y = card_r.bottom() + 10.0;
+    });
+    if let Some(ref smart) = state.last_eval.smart_card {
+        y = draw_omni_smart_card(
+            painter,
+            modal_r,
+            y,
+            smart,
+            state.selected_index == 0,
+            smart_is_armed,
+            radii,
+            state,
+            theme,
+            focus,
+            dpi_scale,
+            generation_token,
+            text_cache,
+            &mut builder,
+        );
     }
 
     let fy = modal_r.bottom() - 28.0;
@@ -356,6 +237,50 @@ pub fn render_omnisearch(
             let selected = state.selected_index == sel_idx;
             let nid = NodeId(4_200 + idx as u64);
             let pin_nid = NodeId(NODE_OMNI_PIN_BASE + idx as u64);
+            let row_is_armed = !smart_is_armed
+                && state.pending_confirm.as_ref().is_some_and(|(cmd, _)| {
+                    matches!(
+                        &item.action,
+                        UiAction::RunOmniCommand { command } if command.eq_ignore_ascii_case(cmd)
+                    )
+                });
+            if let Some(vis_bounds) = row_r.intersect(list_r) {
+                builder.push_node(LayoutNode {
+                    id: nid,
+                    bounds: vis_bounds,
+                    clip: Some(list_r),
+                    z_index: 7,
+                    interactive: true,
+                    focusable: true,
+                    focus_order: Some(30 + idx as u32),
+                    action: HitAction::Invoke(nid.0),
+                    a11y: A11yNode::new(A11yRole::ListItem, item.title.clone(), generation_token)
+                        .with_state(A11yState {
+                            selected: selected || row_is_armed,
+                            ..Default::default()
+                        }),
+                    tooltip: None,
+                });
+            }
+            if row_is_armed {
+                draw_omni_inline_confirm_row(
+                    painter,
+                    row_r,
+                    list_r,
+                    item.icon,
+                    &item.title,
+                    radii,
+                    state,
+                    theme,
+                    focus,
+                    dpi_scale,
+                    generation_token,
+                    text_cache,
+                    &mut builder,
+                );
+                continue;
+            }
+
             let row_hovered =
                 state.hovered_node == Some(nid) || state.hovered_node == Some(pin_nid);
             if selected {
@@ -417,24 +342,7 @@ pub fn render_omnisearch(
                 theme.text_muted,
                 TextAlign::Right,
             );
-            if let Some(vis_bounds) = row_r.intersect(list_r) {
-                builder.push_node(LayoutNode {
-                    id: nid,
-                    bounds: vis_bounds,
-                    clip: Some(list_r),
-                    z_index: 7,
-                    interactive: true,
-                    focusable: true,
-                    focus_order: Some(30 + idx as u32),
-                    action: HitAction::Invoke(nid.0),
-                    a11y: A11yNode::new(A11yRole::ListItem, item.title.clone(), generation_token)
-                        .with_state(A11yState {
-                            selected,
-                            ..Default::default()
-                        }),
-                    tooltip: None,
-                });
-            }
+
             if let Some((is_pinned, _)) = item.pin_action.as_ref() {
                 let pin_r = RectF::new(row_r.right() - 36.0, row_r.center_y() - 14.0, 28.0, 28.0);
                 let p_state = focus.resolve_state(

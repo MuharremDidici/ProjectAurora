@@ -39,6 +39,8 @@ pub struct DesktopCanvas {
     pub hovered_id: Option<String>,
     /// True when a fullscreen/maximized application occludes the desktop (pauses animations).
     pub occluded: bool,
+    /// When `true` (default), desktop widgets adopt the active `ThemeSnapshot` material & palette.
+    pub sync_theme_to_widgets: bool,
     /// Optional per-widget custom DIP `(width, height)` overrides from interactive resizing.
     pub custom_sizes: HashMap<String, (f32, f32)>,
     pub(crate) interaction: CanvasInteractionState,
@@ -59,6 +61,7 @@ impl DesktopCanvas {
             selected_id: None,
             hovered_id: None,
             occluded: false,
+            sync_theme_to_widgets: true,
             custom_sizes: HashMap::new(),
             interaction: CanvasInteractionState::default(),
             undo_stack: Vec::new(),
@@ -430,6 +433,7 @@ impl DesktopCanvas {
                     instance: inst,
                     bounds,
                     skin,
+                    sync_theme_to_widgets: self.sync_theme_to_widgets,
                     theme,
                     dpi_scale,
                     edit_mode: self.edit_mode,

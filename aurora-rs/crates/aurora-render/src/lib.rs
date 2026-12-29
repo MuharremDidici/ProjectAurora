@@ -21,6 +21,12 @@ pub mod surface;
 pub mod text_cache;
 pub mod vector_icons;
 mod vector_icons_ext;
+pub mod wallpaper_scenes;
+mod wallpaper_scenes_a;
+mod wallpaper_scenes_b;
+mod wallpaper_scenes_c;
+mod wallpaper_scenes_classic;
+pub mod wallpaper_showcase;
 
 pub use capture::*;
 pub use device::*;
@@ -35,3 +41,7 @@ pub use scheduler::*;
 pub use showcase::*;
 pub use surface::*;
 pub use text_cache::*;
+pub use wallpaper_scenes::draw_aurora_scene;
+pub use wallpaper_showcase::{
+    draw_aurora_mini_dock, render_aurora_wallpaper_png, render_signature_showcase_poster,
+};

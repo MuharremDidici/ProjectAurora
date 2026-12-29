@@ -19,12 +19,16 @@ pub enum StudioHitTarget {
     SearchResult(u16),
     ToggleDarkLight,
     SelectSection(StudioSection),
+    JumpConfigStep(u8),
     ResetSectionDefaults,
     // Themes & 2D HSV Studio
     SetThemesSubTab(ThemesSubTab),
     SelectTheme(u16),
     SetThemeFilter(ThemeGalleryFilter),
+    ApplyThemeWallpaper,
+    RestoreOriginalWallpaper,
     SelectColorSlot(ColorSlot),
+    PickQuickSwatch(u8),
     HsvSvPad,
     HsvHueBar,
     ExtractWallpaperAccent,
@@ -32,6 +36,8 @@ pub enum StudioHitTarget {
     SelectMaterial(MaterialKind),
     BlurSlider,
     OpacitySlider,
+    ContrastSlider,
+    SetContrastPreset(u8),
     SelectIconLook(IconLook),
     // Dock & Shell + Dynamic Island
     SetDockSubTab(DockSubTab),
@@ -113,6 +119,8 @@ pub enum PrefToggleId {
     IslandHoverOpen = 21,
     DockScrubGestures = 22,
     WidgetsLocked = 23,
+    AutoSyncThemeWallpaper = 24,
+    SyncThemeToWidgets = 25,
 }
 
 impl PrefToggleId {
@@ -141,6 +149,8 @@ impl PrefToggleId {
             21 => Some(Self::IslandHoverOpen),
             22 => Some(Self::DockScrubGestures),
             23 => Some(Self::WidgetsLocked),
+            24 => Some(Self::AutoSyncThemeWallpaper),
+            25 => Some(Self::SyncThemeToWidgets),
             _ => None,
         }
     }
@@ -170,6 +180,8 @@ impl PrefToggleId {
             Self::IslandHoverOpen => "island_hover_open",
             Self::DockScrubGestures => "dock_scrub_gestures",
             Self::WidgetsLocked => "widgets_locked",
+            Self::AutoSyncThemeWallpaper => "auto_sync_theme_wallpaper",
+            Self::SyncThemeToWidgets => "sync_theme_to_widgets",
         }
     }
 }
@@ -197,6 +209,7 @@ impl StudioHitTarget {
             Self::SearchBox => HitAction::TextInput(id),
             Self::BlurSlider
             | Self::OpacitySlider
+            | Self::ContrastSlider
             | Self::DockScaleSlider
             | Self::DockMagSlider => HitAction::Slider(((u64::from(tag)) << 32) | id),
             Self::TitlebarDrag => HitAction::DragHandle(id),
@@ -227,13 +240,17 @@ impl StudioHitTarget {
             Self::ToggleDarkLight => (TAG_WINDOW, 5),
             Self::ResetSectionDefaults => (TAG_WINDOW, 6),
             Self::SelectSection(s) => (TAG_NAV, s.index() as u64),
+            Self::JumpConfigStep(step) => (TAG_NAV, 100 + u64::from(step.min(3))),
             Self::SearchBox => (TAG_SEARCH, 1),
             Self::SearchClear => (TAG_SEARCH, 2),
             Self::SearchResult(i) => (TAG_SEARCH, 100 + u64::from(i)),
             Self::SelectTheme(i) => (TAG_THEME, u64::from(i)),
             Self::SetThemeFilter(f) => (TAG_THEME, 1000 + f.index() as u64),
             Self::SetThemesSubTab(t) => (TAG_THEME, 2000 + t.index() as u64),
+            Self::ApplyThemeWallpaper => (TAG_THEME, 3000),
+            Self::RestoreOriginalWallpaper => (TAG_THEME, 3001),
             Self::SelectColorSlot(s) => (TAG_OPTICS, 1 + s.index() as u64),
+            Self::PickQuickSwatch(i) => (TAG_OPTICS, 60 + u64::from(i.min(11))),
             Self::HsvSvPad => (TAG_OPTICS, 10),
             Self::HsvHueBar => (TAG_OPTICS, 11),
             Self::ExtractWallpaperAccent => (TAG_OPTICS, 12),
@@ -241,6 +258,8 @@ impl StudioHitTarget {
             Self::SelectMaterial(m) => (TAG_OPTICS, 20 + material_to_u64(m)),
             Self::BlurSlider => (TAG_OPTICS, 30),
             Self::OpacitySlider => (TAG_OPTICS, 31),
+            Self::ContrastSlider => (TAG_OPTICS, 32),
+            Self::SetContrastPreset(p) => (TAG_OPTICS, 35 + u64::from(p.min(2))),
             Self::SelectIconLook(l) => (TAG_OPTICS, 40 + icon_look_to_u64(l)),
             Self::SelectDockArch(i) => (TAG_SHELL, u64::from(i)),
             Self::SetArchFilter(f) => (TAG_SHELL, 100 + u64::from(f)),
@@ -323,22 +342,28 @@ impl StudioHitTarget {
                 6 => Some(Self::ResetSectionDefaults),
                 _ => None,
             },
-            TAG_NAV => StudioSection::from_index(id as usize).map(Self::SelectSection),
+            TAG_NAV => match id {
+                100..=103 => Some(Self::JumpConfigStep((id - 100) as u8)),
+                _ => StudioSection::from_index(id as usize).map(Self::SelectSection),
+            },
             TAG_SEARCH => match id {
                 1 => Some(Self::SearchBox),
                 2 => Some(Self::SearchClear),
                 100..=250 => Some(Self::SearchResult((id - 100) as u16)),
                 _ => None,
             },
-            TAG_THEME => {
-                if id < 1000 {
-                    Some(Self::SelectTheme(id as u16))
-                } else if id < 2000 {
+            TAG_THEME => match id {
+                0..=999 => Some(Self::SelectTheme(id as u16)),
+                1000..=1999 => {
                     ThemeGalleryFilter::from_index((id - 1000) as usize).map(Self::SetThemeFilter)
-                } else {
+                }
+                2000..=2999 => {
                     ThemesSubTab::from_index((id - 2000) as usize).map(Self::SetThemesSubTab)
                 }
-            }
+                3000 => Some(Self::ApplyThemeWallpaper),
+                3001 => Some(Self::RestoreOriginalWallpaper),
+                _ => None,
+            },
             TAG_OPTICS => match id {
                 1..=4 => ColorSlot::from_index((id - 1) as usize).map(Self::SelectColorSlot),
                 10 => Some(Self::HsvSvPad),
@@ -348,7 +373,10 @@ impl StudioHitTarget {
                 20..=25 => material_from_u64(id - 20).map(Self::SelectMaterial),
                 30 => Some(Self::BlurSlider),
                 31 => Some(Self::OpacitySlider),
+                32 => Some(Self::ContrastSlider),
+                35..=37 => Some(Self::SetContrastPreset((id - 35) as u8)),
                 40..=45 => icon_look_from_u64(id - 40).map(Self::SelectIconLook),
+                60..=71 => Some(Self::PickQuickSwatch((id - 60) as u8)),
                 _ => None,
             },
             TAG_SHELL => match id {
@@ -436,49 +464,19 @@ impl StudioHitTarget {
 }
 
 fn material_to_u64(m: MaterialKind) -> u64 {
-    match m {
-        MaterialKind::ClearCrystal => 0,
-        MaterialKind::LiquidGlass => 1,
-        MaterialKind::FrostedMica => 2,
-        MaterialKind::PorcelainMatte => 3,
-        MaterialKind::OledInk => 4,
-        MaterialKind::ForcedHighContrast => 5,
-    }
+    MaterialKind::ALL.iter().position(|&k| k == m).unwrap_or(0) as u64
 }
 
 fn material_from_u64(v: u64) -> Option<MaterialKind> {
-    match v {
-        0 => Some(MaterialKind::ClearCrystal),
-        1 => Some(MaterialKind::LiquidGlass),
-        2 => Some(MaterialKind::FrostedMica),
-        3 => Some(MaterialKind::PorcelainMatte),
-        4 => Some(MaterialKind::OledInk),
-        5 => Some(MaterialKind::ForcedHighContrast),
-        _ => None,
-    }
+    MaterialKind::ALL.get(v as usize).copied()
 }
 
 fn icon_look_to_u64(l: IconLook) -> u64 {
-    match l {
-        IconLook::Original => 0,
-        IconLook::LiquidGlass => 1,
-        IconLook::Frosted => 2,
-        IconLook::Monochrome => 3,
-        IconLook::Squircle => 4,
-        IconLook::MinimalLine => 5,
-    }
+    IconLook::ALL.iter().position(|&k| k == l).unwrap_or(0) as u64
 }
 
 fn icon_look_from_u64(v: u64) -> Option<IconLook> {
-    match v {
-        0 => Some(IconLook::Original),
-        1 => Some(IconLook::LiquidGlass),
-        2 => Some(IconLook::Frosted),
-        3 => Some(IconLook::Monochrome),
-        4 => Some(IconLook::Squircle),
-        5 => Some(IconLook::MinimalLine),
-        _ => None,
-    }
+    IconLook::ALL.get(v as usize).copied()
 }
 
 #[cfg(test)]
@@ -507,6 +505,52 @@ mod tests {
                     Some(desk_t)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn signature_wallpaper_contrast_step_and_filter_targets_roundtrip() {
+        let targets = [
+            StudioHitTarget::ApplyThemeWallpaper,
+            StudioHitTarget::RestoreOriginalWallpaper,
+            StudioHitTarget::ContrastSlider,
+            StudioHitTarget::SetContrastPreset(0),
+            StudioHitTarget::SetContrastPreset(1),
+            StudioHitTarget::SetContrastPreset(2),
+            StudioHitTarget::JumpConfigStep(0),
+            StudioHitTarget::JumpConfigStep(1),
+            StudioHitTarget::JumpConfigStep(2),
+            StudioHitTarget::JumpConfigStep(3),
+            StudioHitTarget::TogglePref(PrefToggleId::AutoSyncThemeWallpaper),
+            StudioHitTarget::TogglePref(PrefToggleId::SyncThemeToWidgets),
+            StudioHitTarget::SetThemeFilter(ThemeGalleryFilter::All),
+            StudioHitTarget::SetThemeFilter(ThemeGalleryFilter::Signature),
+            StudioHitTarget::SetThemeFilter(ThemeGalleryFilter::DarkFlagships),
+            StudioHitTarget::SetThemeFilter(ThemeGalleryFilter::LightFlagships),
+            StudioHitTarget::SetThemeFilter(ThemeGalleryFilter::TactileHardware),
+            StudioHitTarget::SetThemeFilter(ThemeGalleryFilter::Accessibility),
+            StudioHitTarget::PickQuickSwatch(0),
+            StudioHitTarget::PickQuickSwatch(5),
+            StudioHitTarget::PickQuickSwatch(11),
+        ];
+        assert_eq!(
+            PrefToggleId::from_u16(24),
+            Some(PrefToggleId::AutoSyncThemeWallpaper)
+        );
+        assert_eq!(
+            PrefToggleId::AutoSyncThemeWallpaper.key_name(),
+            "auto_sync_theme_wallpaper"
+        );
+        assert_eq!(
+            PrefToggleId::from_u16(25),
+            Some(PrefToggleId::SyncThemeToWidgets)
+        );
+        assert_eq!(
+            PrefToggleId::SyncThemeToWidgets.key_name(),
+            "sync_theme_to_widgets"
+        );
+        for t in targets {
+            assert_eq!(StudioHitTarget::from_hit_action(t.to_hit_action()), Some(t));
         }
     }
 }

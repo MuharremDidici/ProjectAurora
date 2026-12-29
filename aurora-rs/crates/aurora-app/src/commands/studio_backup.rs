@@ -2,14 +2,95 @@
 
 use std::path::Path;
 
-use aurora_core::AURORA_VERSION;
+use aurora_core::{ShellRuntimePreferences, AURORA_VERSION};
 use aurora_design::canonical_theme_id;
+use aurora_settings::StudioSection;
 use aurora_storage::{sanitize_backup_bundle, AuroraBackupBundle, CURRENT_DOCK_WIDGETS_SCHEMA_VER};
 use aurora_win32::{pick_file_dialog, save_file_dialog};
 
 use crate::shell::theme_sync::resolve_effective_theme_id;
 
 use super::studio_apply::StudioPersistCtx;
+
+pub(super) fn reset_section_defaults(ctx: &mut StudioPersistCtx, sec: StudioSection) {
+    let def = ShellRuntimePreferences::default();
+    match sec {
+        StudioSection::ThemesAndOptics => {
+            let tid = resolve_effective_theme_id(&ctx.prefs, &ctx.user_prefs.active_theme_id);
+            ctx.prefs.material_override = None;
+            ctx.prefs.blur_sigma_override = None;
+            ctx.prefs.surface_opacity_override = None;
+            ctx.prefs.theme_contrast_boost = def.theme_contrast_boost;
+            ctx.prefs.sync_theme_to_widgets = def.sync_theme_to_widgets;
+            ctx.prefs.icon_look = def.icon_look;
+            if let Some(map) = ctx.prefs.theme_customizations.as_mut() {
+                map.remove(&tid);
+            }
+        }
+        StudioSection::DockAndShell => {
+            ctx.prefs.shell_architecture = def.shell_architecture;
+            ctx.prefs.dock_bar_layout = def.dock_bar_layout;
+            ctx.prefs.dock_hub_style = def.dock_hub_style;
+            ctx.prefs.dock_indicator_style = def.dock_indicator_style;
+            ctx.prefs.dock_hover_style = def.dock_hover_style;
+            ctx.prefs.dock_edge = def.dock_edge;
+            ctx.prefs.dock_density = def.dock_density;
+            ctx.prefs.dock_visibility_mode = def.dock_visibility_mode;
+            ctx.prefs.dock_auto_hide = def.dock_auto_hide;
+            ctx.prefs.dock_scale_percent = def.dock_scale_percent;
+            ctx.prefs.dock_magnification_percent = def.dock_magnification_percent;
+            ctx.prefs.reserve_dock_work_area = def.reserve_dock_work_area;
+            ctx.prefs.per_monitor_window_filter = def.per_monitor_window_filter;
+            ctx.prefs.dock_empty_dblclick_action = def.dock_empty_dblclick_action;
+            ctx.prefs.dock_empty_midclick_action = def.dock_empty_midclick_action;
+            ctx.prefs.dock_empty_wheel_action = def.dock_empty_wheel_action;
+            ctx.prefs.app_midclick_action = def.app_midclick_action;
+            ctx.prefs.dock_scrub_gestures_enabled = def.dock_scrub_gestures_enabled;
+        }
+        StudioSection::DynamicIsland => {
+            ctx.prefs.island_style = def.island_style;
+            ctx.prefs.island_idle_mode = def.island_idle_mode;
+            ctx.prefs.crown_visibility_mode = def.crown_visibility_mode;
+            ctx.prefs.island_hover_open = def.island_hover_open;
+            ctx.prefs.crown_pinned = def.crown_pinned;
+            ctx.prefs.island_bt_popin = def.island_bt_popin;
+            ctx.prefs.island_privacy_guard = def.island_privacy_guard;
+            ctx.prefs.hardware_osd_enabled = def.hardware_osd_enabled;
+        }
+        _ => ctx.prefs = def,
+    }
+    ctx.save_prefs();
+}
+
+pub(super) fn apply_pref_toggle(prefs: &mut ShellRuntimePreferences, key: &str, enabled: bool) {
+    match key {
+        "reserve_work_area" => prefs.reserve_dock_work_area = Some(enabled),
+        "per_monitor_filter" => prefs.per_monitor_window_filter = enabled,
+        "hide_native_taskbar" => prefs.hide_native_taskbar_while_active = enabled,
+        "teams_presence" => prefs.dock_presence_badges_enabled = enabled,
+        "per_app_audio" => prefs.dock_per_app_audio_enabled = enabled,
+        "show_clock_seconds" => prefs.show_clock_seconds = enabled,
+        "crown_pinned" => prefs.crown_pinned = enabled,
+        "island_hover_open" => prefs.island_hover_open = enabled,
+        "island_bt_popin" => prefs.island_bt_popin = enabled,
+        "island_privacy_guard" => prefs.island_privacy_guard = enabled,
+        "hardware_osd" => prefs.hardware_osd_enabled = enabled,
+        "win_key_omni" => prefs.win_key_opens_omni_search = enabled,
+        "clipboard_auto_paste" => prefs.clipboard_auto_paste_enabled = enabled,
+        "notification_bridge" => prefs.system_notification_bridge_enabled = enabled,
+        "snap_zones" => prefs.snap_zones_enabled = enabled,
+        "alt_drag" => prefs.alt_drag_enabled = enabled,
+        "eco_low_battery" => prefs.eco_mode_auto_on_low_battery = enabled,
+        "auto_check_updates" => prefs.auto_check_updates_enabled = enabled,
+        "auto_day_night" => prefs.auto_day_night_theme = enabled,
+        "widgets_enabled" => prefs.widgets_enabled = enabled,
+        "widgets_snap_grid" => prefs.widgets_snap_grid = enabled,
+        "dock_scrub_gestures" => prefs.dock_scrub_gestures_enabled = enabled,
+        "auto_sync_theme_wallpaper" => prefs.auto_sync_theme_wallpaper = enabled,
+        "sync_theme_to_widgets" => prefs.sync_theme_to_widgets = enabled,
+        _ => {}
+    }
+}
 
 pub(super) fn export_studio_backup(ctx: &mut StudioPersistCtx) {
     ctx.reload_wdoc_from_disk();

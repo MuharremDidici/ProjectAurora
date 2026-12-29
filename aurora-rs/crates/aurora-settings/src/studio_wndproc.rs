@@ -18,10 +18,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, GetClientRect, GetWindowLongPtrW, IsZoomed, PostQuitMessage, GWLP_USERDATA,
     HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT,
-    HTTOPRIGHT, MINMAXINFO, SIZE_MAXIMIZED, SIZE_MINIMIZED, WM_ACTIVATE, WM_CHAR, WM_CLOSE,
-    WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_KEYDOWN,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCALCSIZE,
-    WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_PAINT, WM_SIZE, WM_SIZING,
+    HTTOPRIGHT, MA_ACTIVATE, MINMAXINFO, SIZE_MAXIMIZED, SIZE_MINIMIZED, WM_ACTIVATE, WM_CHAR,
+    WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_GETMINMAXINFO,
+    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_PAINT, WM_SIZE, WM_SIZING,
 };
 
 use crate::action_ids::StudioHitTarget;
@@ -34,6 +34,12 @@ use crate::studio_window::{handle_studio_char_input, handle_studio_key_event};
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const RESIZE_BORDER_DIP: f32 = 6.0;
+
+/// Explicitly activates the Studio window WITHOUT eating the activating click (`MA_ACTIVATE`),
+/// guaranteeing every button, card, and toggle responds on the VERY FIRST click when unfocused.
+pub(crate) fn mouse_activate_response(msg: u32) -> Option<LRESULT> {
+    (msg == WM_MOUSEACTIVATE).then_some(LRESULT(MA_ACTIVATE as isize))
+}
 
 pub(crate) unsafe extern "system" fn studio_wnd_proc(
     hwnd: HWND,
@@ -90,17 +96,11 @@ pub(crate) unsafe extern "system" fn studio_wnd_proc(
             cb(cmd);
         }
     }
-    let needs_folder_reload = callback_cmds.iter().any(|c| {
-        matches!(
-            c,
-            StudioCommand::AddDockFolder | StudioCommand::ImportBackup
-        )
-    });
-    if detached_cb.is_some() || needs_folder_reload {
-        // SAFETY: Restores the command callback and drains any deferred external sync or folder
+    if detached_cb.is_some() || !callback_cmds.is_empty() {
+        // SAFETY: Restores the command callback and drains any deferred external sync or disk
         // re-hydration once `host` is no longer borrowed by `cb`.
         if let Ok(mut host) = (unsafe { &*cell }).try_borrow_mut() {
-            host.finish_command_callback(detached_cb, needs_folder_reload);
+            host.finish_command_callback(detached_cb, &callback_cmds);
         }
     }
 
@@ -130,6 +130,7 @@ fn dispatch_studio_message(
     }
 
     match msg {
+        WM_MOUSEACTIVATE => mouse_activate_response(msg),
         WM_ACTIVATE => {
             if should_trigger_external_sync(msg, wparam.0, host.widgets_changed_msg) {
                 let _ = host.run_external_sync();
@@ -159,9 +160,10 @@ fn dispatch_studio_message(
                 == Some(StudioHitTarget::TitlebarDrag);
             if is_caption {
                 deferred.push(DeferredWinAction::ToggleMaximize);
-                return Some(LRESULT(0));
+            } else {
+                on_left_button_down(host, hwnd, lparam, deferred, callback_cmds);
             }
-            None
+            Some(LRESULT(0))
         }
         WM_DPICHANGED => {
             let new_dpi = ((wparam.0 & 0xFFFF) as u32).max(96) as f32;
@@ -463,6 +465,7 @@ fn on_left_button_down(
                 | StudioHitTarget::HsvHueBar
                 | StudioHitTarget::BlurSlider
                 | StudioHitTarget::OpacitySlider
+                | StudioHitTarget::ContrastSlider
                 | StudioHitTarget::DockScaleSlider
                 | StudioHitTarget::DockMagSlider
         ) {
@@ -479,4 +482,18 @@ fn on_left_button_down(
     let _ = host.state.apply_hit_action(action, x, y, bounds);
     host.collect_commands(deferred, callback_cmds);
     host.repaint();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{MA_ACTIVATEANDEAT, WM_MOUSEMOVE};
+
+    #[test]
+    fn wm_mouseactivate_returns_ma_activate_without_eating_first_click() {
+        let res = mouse_activate_response(WM_MOUSEACTIVATE);
+        assert_eq!(res, Some(LRESULT(MA_ACTIVATE as isize)));
+        assert_ne!(res, Some(LRESULT(MA_ACTIVATEANDEAT as isize)));
+        assert_eq!(mouse_activate_response(WM_MOUSEMOVE), None);
+    }
 }

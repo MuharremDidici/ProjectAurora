@@ -4,7 +4,7 @@
   <p><strong>Windows 11 için %100 Saf Native GPU (Direct3D 11 · Direct2D 1.3 · DirectWrite · WinRT Composition) Masaüstü Kabuğu, 89 Yerel Widget &amp; Aurora Crystal v9 Stüdyosu</strong></p>
   <p>
     <a href="https://github.com/MuharremDidici/ProjectAurora/releases/latest">
-      <img src="https://img.shields.io/github/v/release/MuharremDidici/ProjectAurora?style=flat-square&color=10B981&label=S%C3%BCr%C3%BCm%20v9.0.2" alt="Latest Release" />
+      <img src="https://img.shields.io/github/v/release/MuharremDidici/ProjectAurora?style=flat-square&color=10B981&label=S%C3%BCr%C3%BCm%20v9.1.0" alt="Latest Release" />
     </a>
     <img src="https://img.shields.io/badge/Motor-%25100%20Saf%20Native%20Rust%20GPU-F97316?style=flat-square" alt="Pure Native Rust GPU Engine" />
     <img src="https://img.shields.io/badge/WebView2%20%2F%20Chromium-0%20S%C3%BCre%C3%A7-06B6D4?style=flat-square" alt="Zero WebView2" />
@@ -42,6 +42,12 @@
 
 <table>
   <tr>
+    <td colspan="2" align="center">
+      <strong>8 Özgün Project Aurora İmza Teması &amp; Saf Direct2D Prosedürel Duvar Kağıdı Paketleri</strong><br />
+      <img src="docs/screenshots/v9_aurora_signature_themes_showcase.png" alt="8 Original Project Aurora Signature Themes" />
+    </td>
+  </tr>
+  <tr>
     <td width="50%" align="center">
       <strong>Tahoe Liquid Glass Yüzen Dock — Snell Prizma Kenar &amp; 6 İkon Görünümü</strong><br />
       <img src="docs/screenshots/v9_floating_dock_tahoe_dark.png" alt="Tahoe Liquid Glass Floating Dock" />
@@ -63,12 +69,22 @@
   </tr>
   <tr>
     <td width="50%" align="center">
-      <strong>İsteğe Bağlı Ayarlar Stüdyosu (Koyu) — Canlı Önizleme, 2D HSV &amp; WCAG AAA</strong><br />
-      <img src="docs/screenshots/v9_settings_studio_dark.png" alt="Settings Studio Dark" />
+      <strong>Birleşik Tasarım Stüdyosu (Üst) — Canlı Sahne, Dock Şekli &amp; İmza (8) Duvar Kağıdı</strong><br />
+      <img src="docs/screenshots/v9_settings_studio_dark.png" alt="Unified Design Studio Top View" />
     </td>
+    <td width="50%" align="center">
+      <strong>Birleşik Tasarım Stüdyosu — Bağımsız Renk Özelleştirici, Gerçek GPU Bulanıklık &amp; Kontrast</strong><br />
+      <img src="docs/screenshots/v9_design_studio_colors_glass.png" alt="Unified Design Studio Colors and Glass Controls" />
+    </td>
+  </tr>
+  <tr>
     <td width="50%" align="center">
       <strong>İsteğe Bağlı Ayarlar Stüdyosu (Porcelain Silk Açık) — Sıfır Karmaşa Satırları</strong><br />
       <img src="docs/screenshots/v9_settings_studio_porcelain_light.png" alt="Settings Studio Porcelain Light" />
+    </td>
+    <td width="50%" align="center">
+      <strong>OmniSearch Satır İçi Güç Onayı &amp; Tam Kaydırma (27+ Komut)</strong><br />
+      <img src="docs/screenshots/v9_omnisearch_confirm.png" alt="OmniSearch Inline Power Confirmation" />
     </td>
   </tr>
   <tr>
@@ -150,7 +166,7 @@
 
 ## Tek Tık Kurulum &amp; Sıfır-Kayıplı Yükseltme (Windows 11 x64 — 4.48 MiB)
 
-1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v9.0.2-x64.exe`** dosyasını indirin.
+1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v9.1.0-x64.exe`** dosyasını indirin.
 2. Çift tıklayıp **"Kurulumu Başlat"** butonuna basın — **Yönetici izni (UAC), WebView2 veya .NET gerekmez**.
 3. **Eski Sürümlerden (`v2.x` ve `v8.4.x`) Yükseltme:**
    - Kurulum eski `v8.x` `WebView2Loader.dll`, `cache\ui\` ve `cache\wv2_rs\` artıklarını otomatik temizlerken `%LOCALAPPDATA%\ProjectAurora\data\` içindeki tüm ayarlarınızı, sabit uygulamalarınızı, widget yerleşiminizi, SQLite pano kasasını, profillerinizi ve DPAPI anahtarlarınızı **%100 korur**.
@@ -190,7 +206,7 @@ cargo build --manifest-path .\aurora-rs\Cargo.toml --release --bin aurora
 cargo run --manifest-path .\aurora-rs\Cargo.toml -p aurora-xtask -- bench --launch .\aurora-rs\target\release\aurora.exe --duration-secs 10 --terminate -- --bench-mode
 
 # Tek dosya zstd-19 kurulum paketi ve SHA-256 manifesti (dist/)
-.\Build-Installer.ps1 -Version "9.0.2"
+.\Build-Installer.ps1 -Version "9.1.0"
 ```
 
 Diğer belgeler: [Mimari (ARCHITECTURE.md)](ARCHITECTURE.md) · [Tasarım Sistemi (DESIGN_SYSTEM.md)](DESIGN_SYSTEM.md) · [Yol Haritası (ROADMAP.md)](ROADMAP.md) · [ADR-014 Pure Native](docs/ADR/ADR-014-Pure-Native-Zero-WebView2-GPU-Shell.md) · [Güvenlik (SECURITY.md)](SECURITY.md) · [Gizlilik (PRIVACY.md)](PRIVACY.md) · [Görev Çubuğu Kurtarma](docs/QA/Native_Taskbar_Recovery_Guide.md) · [Kod İmzalama](docs/Kod-Imzalama-ve-Dagitim.md)

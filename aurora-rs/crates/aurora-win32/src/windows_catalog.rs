@@ -14,23 +14,18 @@ use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-    VK_MENU,
-};
 use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, BringWindowToTop, DestroyIcon, EnumWindows, GetAncestor,
-    GetClassNameW, GetForegroundWindow, GetIconInfo, GetLastActivePopup,
-    GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, IsZoomed,
-    PostMessageW, SendMessageTimeoutW, SetForegroundWindow, SetWindowPos, ShowWindow,
-    ShowWindowAsync, SwitchToThisWindow, ASFW_ANY, GA_ROOTOWNER, GCLP_HICON, GCLP_HICONSM,
-    GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV, GW_OWNER, HICON, HWND_NOTOPMOST, HWND_TOPMOST, ICON_BIG,
-    ICON_SMALL, ICON_SMALL2, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, SMTO_ABORTIFHUNG,
-    SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
-    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL, WM_CLOSE, WM_GETICON, WS_CAPTION,
-    WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    DestroyIcon, EnumWindows, GetAncestor, GetClassNameW, GetForegroundWindow, GetIconInfo,
+    GetLastActivePopup, GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+    IsZoomed, PostMessageW, SendMessageTimeoutW, SetWindowPos, ShowWindow, ShowWindowAsync,
+    GA_ROOTOWNER, GCLP_HICON, GCLP_HICONSM, GWL_EXSTYLE, GWL_STYLE, GW_HWNDPREV, GW_OWNER, HICON,
+    HWND_NOTOPMOST, HWND_TOPMOST, ICON_BIG, ICON_SMALL, ICON_SMALL2,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, SMTO_ABORTIFHUNG, SWP_ASYNCWINDOWPOS,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+    WM_CLOSE, WM_GETICON, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
 use crate::appbar::is_native_taskbar_window;
@@ -457,118 +452,17 @@ pub(crate) fn should_minimize_on_dock_toggle(
     not_minimized && is_fg && !occluded
 }
 
-/// Constructs a single non-blocking `VK_MENU` key-up `INPUT` event used only as a last-resort
-/// Windows 11 foreground-lock unlock when `SetForegroundWindow` + `SwitchToThisWindow` were
-/// ignored from a `WS_EX_NOACTIVATE` overlay process (ZERO `AttachThreadInput` per `AGENTS.md` §4.4).
-pub(crate) fn build_alt_keyup_unlock_input() -> INPUT {
-    INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: VK_MENU,
-                dwFlags: KEYEVENTF_KEYUP,
-                ..Default::default()
-            },
-        },
-    }
-}
-
-/// Hardened deadlock-free window activator for Dock & `WindowHub` clicks (ZERO `AttachThreadInput`!):
-/// 1. Restores minimized (`IsIconic`) or hidden target windows synchronously when healthy (`SW_RESTORE` / `SW_SHOWNORMAL`).
-/// 2. Grants foreground permission (`AllowSetForegroundWindow(pid)` + `ASFW_ANY`) and calls `BringWindowToTop` + `SetForegroundWindow`.
-/// 3. If Windows 11 foreground lock resists (common for Chromium/Opera GX clicked from `WS_EX_NOACTIVATE` overlays),
-///    lifts Z-order cleanly, invokes `SwitchToThisWindow(target, true)`, and if still not foreground emits a tiny
-///    non-blocking `SendInput(VK_MENU, KEYEVENTF_KEYUP)` unlock + `SetForegroundWindow` + `BringWindowToTop`.
+/// Hardened deadlock-free window activator for Dock, `WindowHub`, and OmniSearch clicks
+/// (ZERO `AttachThreadInput`, ZERO unmasked `VK_MENU` key-up `SC_KEYMENU` trap).
+/// Delegates directly to [`crate::hooks_and_overlays::force_foreground_window`] so every
+/// activation restores iconic/hidden windows, resolves modal popups, lifts Z-order cleanly,
+/// and unlocks Windows 11 Foreground Lock via the menu-masked `[VK_MENU DOWN, 0xE8 DOWN,
+/// 0xE8 UP, VK_MENU UP]` sequence only when needed.
 pub fn focus_window(hwnd_raw: isize) {
     if hwnd_raw == 0 {
         return;
     }
-    let hwnd = HWND(hwnd_raw as *mut _);
-    // SAFETY: Validates `hwnd` and resolved modal popup with `IsWindow` before invoking standard
-    // Win32 restore, Z-order lift, foreground transfer, `SwitchToThisWindow`, and single-event
-    // stack-allocated `SendInput` fallback without ever calling `AttachThreadInput`.
-    unsafe {
-        if hwnd.0.is_null() || !IsWindow(hwnd).as_bool() {
-            return;
-        }
-        let target = crate::hooks_and_overlays::resolve_active_popup_target(hwnd);
-        let hwnd_hung = target != hwnd && IsHungAppWindow(hwnd).as_bool();
-        let target_hung = IsHungAppWindow(target).as_bool();
-
-        // Stage 1: Restore iconic or hidden window synchronously when healthy.
-        if target != hwnd && IsIconic(hwnd).as_bool() {
-            if hwnd_hung {
-                let _ = ShowWindowAsync(hwnd, SW_RESTORE);
-            } else {
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-            }
-        }
-        if IsIconic(target).as_bool() {
-            if target_hung {
-                let _ = ShowWindowAsync(target, SW_RESTORE);
-            } else {
-                let _ = ShowWindow(target, SW_RESTORE);
-            }
-        } else if !IsWindowVisible(target).as_bool() {
-            if target_hung {
-                let _ = ShowWindowAsync(target, SW_SHOWNORMAL);
-            } else {
-                let _ = ShowWindow(target, SW_SHOWNORMAL);
-            }
-        }
-
-        // Stage 2: Grant foreground permission + direct raise & focus.
-        let mut target_pid = 0u32;
-        GetWindowThreadProcessId(target, Some(&mut target_pid));
-        if target_pid != 0 {
-            let _ = AllowSetForegroundWindow(target_pid);
-        }
-        let _ = AllowSetForegroundWindow(ASFW_ANY);
-        let _ = BringWindowToTop(target);
-        let _ = SetForegroundWindow(target);
-
-        // Stage 3: If foreground lock resisted, lift Z-order + SwitchToThisWindow.
-        if GetForegroundWindow() != target {
-            let lift_z = |w: HWND| {
-                if w.0.is_null() || !IsWindow(w).as_bool() {
-                    return;
-                }
-                let hung = IsHungAppWindow(w).as_bool();
-                let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW;
-                if hung {
-                    flags |= SWP_ASYNCWINDOWPOS;
-                }
-                let was_topmost =
-                    ((GetWindowLongPtrW(w, GWL_EXSTYLE) as u32) & WS_EX_TOPMOST.0) != 0;
-                if was_topmost {
-                    let _ = SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, flags);
-                } else if SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, flags).is_ok() {
-                    let _ = SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
-                }
-            };
-            if target != hwnd {
-                lift_z(hwnd);
-            }
-            lift_z(target);
-            SwitchToThisWindow(target, true);
-            let _ = BringWindowToTop(target);
-            let _ = SetForegroundWindow(target);
-        }
-
-        // Stage 4: Tiny non-blocking VK_MENU key-up unlock if still blocked by OS foreground lock.
-        if GetForegroundWindow() != target && !target_hung {
-            let alt_physically_down = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
-            if !alt_physically_down {
-                let unlock = [build_alt_keyup_unlock_input()];
-                let _ = SendInput(&unlock, std::mem::size_of::<INPUT>() as i32);
-                let _ = SetForegroundWindow(target);
-                let _ = BringWindowToTop(target);
-                if GetForegroundWindow() != target {
-                    SwitchToThisWindow(target, true);
-                }
-            }
-        }
-    }
+    crate::hooks_and_overlays::force_foreground_window(HWND(hwnd_raw as *mut _));
 }
 
 /// Activates/raises `hwnd_raw` cleanly, or minimizes it ONLY when it is genuinely visible, already
@@ -1361,14 +1255,31 @@ mod tests {
     }
 
     #[test]
-    fn focus_window_alt_keyup_unlock_is_single_non_blocking_keyup_and_null_safe() {
+    fn focus_window_is_null_safe_and_delegates_to_menu_masked_unlock() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            INPUT_KEYBOARD, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_MENU,
+        };
+
         focus_window(0);
-        let inp = build_alt_keyup_unlock_input();
-        assert_eq!(inp.r#type, INPUT_KEYBOARD);
-        // SAFETY: `inp` was constructed with `INPUT_KEYBOARD`, so the `ki` union variant is active.
+        assert!(!activate_or_toggle_window(0));
+
+        // Verify the shared foreground unlock path brackets 0xE8 inside VK_MENU (never an
+        // unmasked standalone VK_MENU key-up that would enter SC_KEYMENU menu focus mode).
+        let seq = crate::hooks_and_overlays::build_foreground_unlock_inputs();
+        assert_eq!(seq.len(), 4);
+        for inp in &seq {
+            assert_eq!(inp.r#type, INPUT_KEYBOARD);
+        }
+        // SAFETY: All 4 `INPUT` items have `r#type == INPUT_KEYBOARD`, so the `ki` union field is active.
         unsafe {
-            assert_eq!(inp.Anonymous.ki.wVk, VK_MENU);
-            assert_eq!(inp.Anonymous.ki.dwFlags, KEYEVENTF_KEYUP);
+            assert_eq!(seq[0].Anonymous.ki.wVk, VK_MENU);
+            assert_eq!(seq[0].Anonymous.ki.dwFlags, Default::default());
+            assert_eq!(seq[1].Anonymous.ki.wVk, VIRTUAL_KEY(0xE8));
+            assert_eq!(seq[1].Anonymous.ki.dwFlags, Default::default());
+            assert_eq!(seq[2].Anonymous.ki.wVk, VIRTUAL_KEY(0xE8));
+            assert_eq!(seq[2].Anonymous.ki.dwFlags, KEYEVENTF_KEYUP);
+            assert_eq!(seq[3].Anonymous.ki.wVk, VK_MENU);
+            assert_eq!(seq[3].Anonymous.ki.dwFlags, KEYEVENTF_KEYUP);
         }
     }
 

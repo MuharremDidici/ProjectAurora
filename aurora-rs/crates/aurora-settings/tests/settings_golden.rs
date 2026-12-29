@@ -15,8 +15,9 @@ use aurora_settings::{
     color_to_hsv, handle_studio_char_input, handle_studio_key_event, hsv_to_color,
     normalize_tr_search, render_studio_frame, search_settings, ColorSlot, DockSubTab, HsvColor,
     NavMode, PrefToggleId, StorageGlassPolicy, StudioCommand, StudioHitTarget, StudioLayout,
-    StudioSection, StudioState, ThemesSubTab, WcagBadgeSummary, WidgetGalleryFilter,
-    DESKTOP_PRESETS, DESKTOP_WIDGET_CATALOG, DOCK_WIDGET_CATALOG,
+    StudioSection, StudioState, ThemeGalleryFilter, ThemesSubTab, WcagBadgeSummary,
+    WidgetGalleryFilter, DESKTOP_PRESETS, DESKTOP_WIDGET_CATALOG, DOCK_WIDGET_CATALOG,
+    QUICK_COLOR_SWATCHES,
 };
 use aurora_storage::GlassCrashGuard;
 
@@ -184,7 +185,7 @@ fn storage_glass_policy_bridges_crash_guard_without_duplicate_persistence() {
 }
 
 #[test]
-fn headless_gpu_renders_all_8_sections_and_all_17_themes_without_panic() -> Result<()> {
+fn headless_gpu_renders_all_8_sections_and_all_25_themes_without_panic() -> Result<()> {
     let gpu = GpuContext::new()?;
     let mut text_cache = TextLayoutCache::new();
     let mut atlas = IconAtlas::new();
@@ -227,9 +228,9 @@ fn headless_gpu_renders_all_8_sections_and_all_17_themes_without_panic() -> Resu
         }
     }
 
-    // Zero-panic verification across all 17 curated built-in themes + all 5 materials + 6 icon looks
+    // Zero-panic verification across all 25 curated built-in themes + all 5 materials + 6 icon looks
     let packs = built_in_theme_packs();
-    assert_eq!(packs.len(), 17);
+    assert_eq!(packs.len(), 25);
     for (idx, pack) in packs.iter().enumerate() {
         let mut state = StudioState::new(ShellRuntimePreferences::default(), &pack.id);
         state.icon_look = IconLook::ALL[idx % IconLook::ALL.len()];
@@ -464,14 +465,23 @@ fn generate_high_dpi_settings_studio_golden_showcases() -> Result<()> {
     })?;
     assert_eq!(read_png_dimensions(&beh_path)?, (1560, 1110));
 
-    // Showcase 4: Maximized 1600x1000 @ 150% DPI (2400x1500 px) — Zero transparent void, 4-col responsive grid
+    // Showcase 4: Maximized 1600x1000 @ 150% DPI (2400x1500 px) — All 8 Original Project Aurora
+    // Signature 16:9 Theme Suites in 4x2 museum grid with Boğaz Şafağı active + 4-Step Modular Flow Bar
     let max_w_px = (1600.0_f32 * scale).round() as u32;
     let max_h_px = (1000.0_f32 * scale).round() as u32;
     assert_eq!((max_w_px, max_h_px), (2400, 1500));
 
-    let mut max_state = StudioState::new(ShellRuntimePreferences::default(), "braun-atelier-theme");
+    let max_prefs = ShellRuntimePreferences {
+        auto_sync_theme_wallpaper: true,
+        sync_theme_to_widgets: true,
+        saved_original_wallpaper_path: Some(r"C:\Windows\Web\Wallpaper\Windows\img0.jpg".into()),
+        ..Default::default()
+    };
+    let mut max_state = StudioState::new(max_prefs, "bosphorus-dusk");
     max_state.set_section(StudioSection::ThemesAndOptics);
     max_state.set_themes_sub_tab(ThemesSubTab::PresetThemes);
+    max_state.theme_filter = ThemeGalleryFilter::Signature;
+    max_state.wallpaper_status_msg = Some("Duvar kağıdı uygulandı".into());
     max_state.is_maximized = true;
 
     let max_path = out_dir.join("settings-studio-maximized-150dpi.png");
@@ -491,6 +501,479 @@ fn generate_high_dpi_settings_studio_golden_showcases() -> Result<()> {
         );
     })?;
     assert_eq!(read_png_dimensions(&max_path)?, (2400, 1500));
+
+    // Showcase 5: Default 1040x740 @ 150% DPI (1560x1110 px) — Temalar ve Optik -> Hazır Temalar (İmza 8)
+    let mut themes_state = max_state.clone();
+    themes_state.is_maximized = false;
+    themes_state.scroll_y = 0.0;
+    let themes_path = out_dir.join("settings-themes-dark-150dpi.png");
+    let mut th_text_cache = TextLayoutCache::new();
+    let mut th_atlas = IconAtlas::new();
+    render_offscreen_to_png(&gpu, w_px, h_px, dpi, &themes_path, |p, dw, dh| {
+        let _ = render_studio_frame(
+            p,
+            dw,
+            dh,
+            scale,
+            dev_gen,
+            true,
+            &mut themes_state,
+            &mut th_text_cache,
+            &mut th_atlas,
+        );
+    })?;
+    assert_eq!(read_png_dimensions(&themes_path)?, (1560, 1110));
+
+    // Showcase 6: Default 1040x740 @ 150% DPI — Scrolled lower view of unified Tasarım Stüdyosu
+    // showing BOTH Bölüm 3 (Bağımsız Renk Özelleştirici: 4 clear Turkish roles, 12 quick swatches,
+    // 2D HSV pad, live WCAG readability meter) AND Bölüm 4 (Cam, Kontrast, Opaklık, Bulanıklık, İkon).
+    let mut contrast_state = StudioState::new(ShellRuntimePreferences::default(), "bosphorus-dusk");
+    contrast_state.set_section(StudioSection::ThemesAndOptics);
+    contrast_state.theme_filter = ThemeGalleryFilter::Signature;
+    contrast_state.set_contrast_boost(0.5);
+    let contrast_path = out_dir.join("settings-contrast-dark-150dpi.png");
+    let mut ct_text_cache = TextLayoutCache::new();
+    let mut ct_atlas = IconAtlas::new();
+    // Pass 1 measures exact Design Studio section anchors at 1040x740, then jumps to Bölüm 3!
+    let _ = render_offscreen_rgba(&gpu, w_px, h_px, dpi, |p, dw, dh| {
+        let _ = render_studio_frame(
+            p,
+            dw,
+            dh,
+            scale,
+            dev_gen,
+            true,
+            &mut contrast_state,
+            &mut ct_text_cache,
+            &mut ct_atlas,
+        );
+    })?;
+    contrast_state.set_themes_sub_tab(ThemesSubTab::CustomColors);
+    render_offscreen_to_png(&gpu, w_px, h_px, dpi, &contrast_path, |p, dw, dh| {
+        let _ = render_studio_frame(
+            p,
+            dw,
+            dh,
+            scale,
+            dev_gen,
+            true,
+            &mut contrast_state,
+            &mut ct_text_cache,
+            &mut ct_atlas,
+        );
+    })?;
+    assert_eq!(read_png_dimensions(&contrast_path)?, (1560, 1110));
+
+    Ok(())
+}
+
+#[test]
+fn signature_gallery_modular_ux_contrast_sync_and_search_work() -> Result<()> {
+    // 1. Verify unified Design Studio sidebar title, clear ColorSlot copy, and 12 quick swatches
+    assert_eq!(
+        StudioSection::ThemesAndOptics.title_tr(),
+        "Tasarım Stüdyosu"
+    );
+    assert_eq!(ColorSlot::AccentPrimary.label_tr(), "Butonlar & Seçili Öğe");
+    assert_eq!(
+        ColorSlot::AccentSecondary.label_tr(),
+        "Widget & Rozet Rengi"
+    );
+    assert_eq!(ColorSlot::Surface1.label_tr(), "Dock & Panel Zemini");
+    assert_eq!(ColorSlot::Surface2.label_tr(), "Kart & İkincil Yüzey");
+    assert_eq!(QUICK_COLOR_SWATCHES.len(), 12);
+
+    // Verify ThemeGalleryFilter::Signature returns all 8 original Project Aurora Signature themes
+    assert_eq!(ThemeGalleryFilter::ALL.len(), 6);
+    assert_eq!(ThemeGalleryFilter::ALL[1], ThemeGalleryFilter::Signature);
+    assert_eq!(ThemeGalleryFilter::Signature.label_tr(), "İmza (8)");
+
+    let mut state = StudioState::new(ShellRuntimePreferences::default(), "bosphorus-dusk");
+    assert_eq!(state.theme_filter, ThemeGalleryFilter::Signature);
+    assert!(state.pref_value(PrefToggleId::SyncThemeToWidgets));
+    assert!((state.prefs.theme_contrast_boost - 0.0).abs() < 0.001);
+
+    state.set_section(StudioSection::ThemesAndOptics);
+    state.set_themes_sub_tab(ThemesSubTab::PresetThemes);
+    assert!(state.apply_hit_action(
+        StudioHitTarget::SetThemeFilter(ThemeGalleryFilter::Signature).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    let sig_packs = state.visible_theme_packs();
+    assert_eq!(sig_packs.len(), 8);
+    let ids: Vec<&str> = sig_packs.iter().map(|p| p.id.as_str()).collect();
+    for expected in [
+        "bosphorus-dusk",
+        "obsidian-silk",
+        "alpine-fjord",
+        "amber-atelier",
+        "cobalt-prism",
+        "sage-pavilion",
+        "solar-ceramic",
+        "velvet-nebula",
+    ] {
+        assert!(ids.contains(&expected), "missing Signature pack {expected}");
+    }
+
+    // 2. Verify Strict Independence of Axes: Theme, Dock Shape/Layout, Contrast Boost, Widget Sync
+    state.prefs.shell_architecture = "leica-dial".into();
+    state.dock_bar_layout = "FullWidth".into();
+    state.prefs.dock_bar_layout = "FullWidth".into();
+    state.prefs.dock_edge = "Left".into();
+    let base_wcag = WcagBadgeSummary::from_theme(&state.resolved_theme());
+    assert!(state.apply_hit_action(
+        StudioHitTarget::SetContrastPreset(1).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert!((state.prefs.theme_contrast_boost - 0.5).abs() < 0.001);
+    assert!(state.apply_hit_action(
+        StudioHitTarget::SetContrastPreset(2).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert!((state.prefs.theme_contrast_boost - 1.0).abs() < 0.001);
+    let boosted_wcag = WcagBadgeSummary::from_theme(&state.resolved_theme());
+    assert!(boosted_wcag.passes_v9_contract);
+    assert!(
+        boosted_wcag.report.secondary_on_surface2 >= base_wcag.report.secondary_on_surface2 - 0.01
+    );
+
+    // Selecting another theme MUST preserve Dock shape, layout, edge, and Contrast Boost
+    state.select_theme("solar-ceramic");
+    assert_eq!(state.active_theme_id, "solar-ceramic");
+    assert_eq!(state.prefs.shell_architecture, "leica-dial");
+    assert_eq!(state.dock_bar_layout, "FullWidth");
+    assert_eq!(state.prefs.dock_edge, "Left");
+    assert!((state.prefs.theme_contrast_boost - 1.0).abs() < 0.001);
+
+    // Switching Dock layout/arch MUST preserve active_theme_id and Contrast Boost
+    assert!(state.apply_hit_action(
+        StudioHitTarget::SetDockBarLayout(0).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert_eq!(state.active_theme_id, "solar-ceramic");
+    assert!((state.prefs.theme_contrast_boost - 1.0).abs() < 0.001);
+
+    // Contrast slider + Standart preset
+    assert!(state.apply_hit_action(
+        StudioHitTarget::ContrastSlider.to_hit_action(),
+        50.0,
+        10.0,
+        RectF::new(0.0, 0.0, 100.0, 20.0),
+    ));
+    assert!((state.prefs.theme_contrast_boost - 0.5).abs() < 0.02);
+    assert!(state.apply_hit_action(
+        StudioHitTarget::SetContrastPreset(0).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert!((state.prefs.theme_contrast_boost - 0.0).abs() < 0.001);
+
+    // 3. Verify 4-Step Modular Flow Bar navigation (`JumpConfigStep(0..=3)`)
+    assert!(state.apply_hit_action(
+        StudioHitTarget::JumpConfigStep(0).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert_eq!(state.active_section, StudioSection::DockAndShell);
+    assert_eq!(state.dock_sub_tab, DockSubTab::DesignStyle);
+
+    assert!(state.apply_hit_action(
+        StudioHitTarget::JumpConfigStep(2).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert_eq!(state.active_section, StudioSection::ThemesAndOptics);
+    assert_eq!(state.themes_sub_tab, ThemesSubTab::GlassAndMaterial);
+
+    assert!(state.apply_hit_action(
+        StudioHitTarget::JumpConfigStep(3).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert_eq!(state.active_section, StudioSection::WidgetsGallery);
+
+    // Explicit skin click disables SyncThemeToWidgets cleanly so user intent is never fought
+    assert!(state.pref_value(PrefToggleId::SyncThemeToWidgets));
+    let _ = state.drain_commands();
+    assert!(state.apply_hit_action(
+        StudioHitTarget::SetDesktopWidgetSkin(2).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert!(!state.pref_value(PrefToggleId::SyncThemeToWidgets));
+    let skin_cmds = state.drain_commands();
+    assert!(skin_cmds.contains(&StudioCommand::TogglePreference {
+        key: "sync_theme_to_widgets".into(),
+        enabled: false,
+    }));
+    assert!(skin_cmds.contains(&StudioCommand::SetDesktopWidgetSkin(
+        "porcelain-matte".into()
+    )));
+
+    // Re-enable SyncThemeToWidgets and jump back to Step 1 (Renk Teması)
+    assert!(state.apply_hit_action(
+        StudioHitTarget::TogglePref(PrefToggleId::SyncThemeToWidgets).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert!(state.pref_value(PrefToggleId::SyncThemeToWidgets));
+    assert!(state.apply_hit_action(
+        StudioHitTarget::JumpConfigStep(1).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert_eq!(state.active_section, StudioSection::ThemesAndOptics);
+    assert_eq!(state.themes_sub_tab, ThemesSubTab::PresetThemes);
+
+    // 4. Verify ApplyThemeWallpaper, RestoreOriginalWallpaper, and AutoSyncThemeWallpaper commands
+    state.select_theme("bosphorus-dusk");
+    let _ = state.drain_commands();
+    assert!(!state.pref_value(PrefToggleId::AutoSyncThemeWallpaper));
+    assert!(state.apply_hit_action(
+        StudioHitTarget::ApplyThemeWallpaper.to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert_eq!(
+        state.wallpaper_status_msg.as_deref(),
+        Some("Duvar kağıdı uygulanıyor…")
+    );
+    assert!(state.apply_hit_action(
+        StudioHitTarget::RestoreOriginalWallpaper.to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert_eq!(
+        state.wallpaper_status_msg.as_deref(),
+        Some("Orijinal duvar kağıdı geri yüklendi")
+    );
+    assert!(state.apply_hit_action(
+        StudioHitTarget::TogglePref(PrefToggleId::AutoSyncThemeWallpaper).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert!(state.prefs.auto_sync_theme_wallpaper);
+    assert!(state.pref_value(PrefToggleId::AutoSyncThemeWallpaper));
+
+    let cmds = state.drain_commands();
+    assert_eq!(
+        cmds,
+        vec![
+            StudioCommand::ApplyThemeWallpaper("bosphorus-dusk".into()),
+            StudioCommand::RestoreOriginalWallpaper,
+            StudioCommand::TogglePreference {
+                key: "auto_sync_theme_wallpaper".into(),
+                enabled: true,
+            },
+        ]
+    );
+
+    // 5. Verify unified single-screen Tasarım Stüdyosu renders ALL 4 sections in ONE frame:
+    //    Bölüm 1 (Dock Şekli & Düzeni + Tüm 21 Stil →), Bölüm 2 (Themes + Wallpaper/Widget Sync),
+    //    Bölüm 3 (4 ColorSlot roles + 12 Quick Swatches + 2D HSV + Hue + Extract/Reset),
+    //    Bölüm 4 (5 Materials + Contrast presets/slider + Opacity 50-100% + Blur + 6 Icon Looks)
+    //    with ZERO redundant 4-subtab bar or 4-step top banner!
+    let gpu = GpuContext::new()?;
+    let dev_gen = gpu.device_generation();
+    let mut text_cache = TextLayoutCache::new();
+    let mut atlas = IconAtlas::new();
+
+    state.prefs.saved_original_wallpaper_path = None;
+    let mut has_apply = false;
+    let mut has_restore = false;
+    let mut has_sync = false;
+    let mut has_widget_sync = false;
+    let mut has_all_21_jump = false;
+    let mut subtab_nodes = 0usize;
+    let mut dock_layout_nodes = 0usize;
+    let mut dock_quick_shape_nodes = 0usize;
+    let mut color_slot_nodes = 0usize;
+    let mut quick_swatch_nodes = 0usize;
+    let mut material_nodes = 0usize;
+    let mut icon_look_nodes = 0usize;
+    let mut has_hsv_pad = false;
+    let mut has_hsv_hue = false;
+    let mut has_opacity = false;
+    let mut has_blur = false;
+    let mut has_contrast_slider = false;
+    let mut contrast_presets = [false; 3];
+    let _ = render_offscreen_rgba(&gpu, 1040, 740, 96.0, |p, dw, dh| {
+        let f = render_studio_frame(
+            p,
+            dw,
+            dh,
+            1.0,
+            dev_gen,
+            true,
+            &mut state,
+            &mut text_cache,
+            &mut atlas,
+        );
+        for n in f.nodes() {
+            match StudioHitTarget::from_hit_action(n.action) {
+                Some(StudioHitTarget::ApplyThemeWallpaper) => has_apply = true,
+                Some(StudioHitTarget::RestoreOriginalWallpaper) => has_restore = true,
+                Some(StudioHitTarget::TogglePref(PrefToggleId::AutoSyncThemeWallpaper)) => {
+                    has_sync = true;
+                }
+                Some(StudioHitTarget::TogglePref(PrefToggleId::SyncThemeToWidgets)) => {
+                    has_widget_sync = true;
+                }
+                Some(StudioHitTarget::JumpConfigStep(0)) => has_all_21_jump = true,
+                Some(StudioHitTarget::SetThemesSubTab(_)) => subtab_nodes += 1,
+                Some(StudioHitTarget::SetDockBarLayout(_)) => dock_layout_nodes += 1,
+                Some(StudioHitTarget::SelectDockArch(_)) => dock_quick_shape_nodes += 1,
+                Some(StudioHitTarget::SelectColorSlot(_)) => color_slot_nodes += 1,
+                Some(StudioHitTarget::PickQuickSwatch(_)) => quick_swatch_nodes += 1,
+                Some(StudioHitTarget::HsvSvPad) => has_hsv_pad = true,
+                Some(StudioHitTarget::HsvHueBar) => has_hsv_hue = true,
+                Some(StudioHitTarget::SelectMaterial(_)) => material_nodes += 1,
+                Some(StudioHitTarget::SelectIconLook(_)) => icon_look_nodes += 1,
+                Some(StudioHitTarget::OpacitySlider) => has_opacity = true,
+                Some(StudioHitTarget::BlurSlider) => has_blur = true,
+                Some(StudioHitTarget::ContrastSlider) => has_contrast_slider = true,
+                Some(StudioHitTarget::SetContrastPreset(i)) if (i as usize) < 3 => {
+                    contrast_presets[i as usize] = true;
+                }
+                _ => {}
+            }
+        }
+    })?;
+    assert!(has_apply && has_sync && has_widget_sync && !has_restore && has_all_21_jump);
+    assert_eq!(
+        subtab_nodes, 0,
+        "4-subtab bar must be removed on unified Design Studio"
+    );
+    assert_eq!(dock_layout_nodes, 3);
+    assert_eq!(dock_quick_shape_nodes, 6);
+    assert_eq!(color_slot_nodes, 4);
+    assert_eq!(quick_swatch_nodes, 12);
+    assert_eq!(material_nodes, 5);
+    assert_eq!(icon_look_nodes, 6);
+    assert!(has_hsv_pad && has_hsv_hue && has_opacity && has_blur && has_contrast_slider);
+    assert_eq!(contrast_presets, [true, true, true]);
+
+    // Verify 12 1-click quick color swatches apply exact hex to the selected ColorSlot
+    let _ = state.drain_commands();
+    assert!(state.apply_hit_action(
+        StudioHitTarget::SelectColorSlot(ColorSlot::AccentSecondary).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert!(state.apply_hit_action(
+        StudioHitTarget::PickQuickSwatch(2).to_hit_action(), // #10B981 Zümrüt
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert_eq!(
+        state.user_overrides.colors.accent_secondary.as_deref(),
+        Some("#10B981")
+    );
+    assert!(state
+        .drain_commands()
+        .contains(&StudioCommand::UpdateCustomColor {
+            slot: ColorSlot::AccentSecondary,
+            hex: "#10B981".into(),
+        }));
+
+    // Verify OpacitySlider maps 0..1 cleanly to 50%..100%
+    assert!(state.apply_hit_action(
+        StudioHitTarget::OpacitySlider.to_hit_action(),
+        0.0,
+        10.0,
+        RectF::new(0.0, 0.0, 100.0, 20.0),
+    ));
+    assert!((state.surface_opacity - 0.50).abs() < 0.005);
+
+    state.prefs.saved_original_wallpaper_path =
+        Some(r"C:\Windows\Web\Wallpaper\Windows\img0.jpg".into());
+    let mut restore_bounds = None;
+    let mut apply_bounds = None;
+    let mut sync_bounds = None;
+    let _ = render_offscreen_rgba(&gpu, 1040, 740, 96.0, |p, dw, dh| {
+        let f = render_studio_frame(
+            p,
+            dw,
+            dh,
+            1.0,
+            dev_gen,
+            true,
+            &mut state,
+            &mut text_cache,
+            &mut atlas,
+        );
+        for n in f.nodes() {
+            match StudioHitTarget::from_hit_action(n.action) {
+                Some(StudioHitTarget::ApplyThemeWallpaper) => apply_bounds = Some(n.bounds),
+                Some(StudioHitTarget::RestoreOriginalWallpaper) => restore_bounds = Some(n.bounds),
+                Some(StudioHitTarget::TogglePref(PrefToggleId::AutoSyncThemeWallpaper)) => {
+                    sync_bounds = Some(n.bounds);
+                }
+                _ => {}
+            }
+        }
+    })?;
+    let (ab, rb, sb) = (
+        apply_bounds.ok_or_else(|| anyhow::anyhow!("ApplyThemeWallpaper missing"))?,
+        restore_bounds.ok_or_else(|| anyhow::anyhow!("RestoreOriginalWallpaper missing"))?,
+        sync_bounds.ok_or_else(|| anyhow::anyhow!("AutoSyncThemeWallpaper missing"))?,
+    );
+    assert!(ab.right() <= rb.x && rb.right() <= sb.x);
+
+    // 6. Verify Turkish search finds all 8 Signature themes, new ColorSlot roles, Contrast & Widget Sync
+    for (q, expected_id) in [
+        ("Boğaz Şafağı", "theme-bosphorus"),
+        ("Obsidyen İpek", "theme-obsidian-silk"),
+        ("Kuzey Fiyort", "theme-alpine-fjord"),
+        ("Bakır Atölye", "theme-amber-atelier"),
+        ("Kobalt Prizma", "theme-cobalt-prism"),
+        ("Adaçayı Pavyon", "theme-sage-pavilion"),
+        ("Porselen Gün", "theme-solar-ceramic"),
+        ("İndigo Ufuk", "theme-velvet-nebula"),
+        ("Butonlar & Seçili Öğe", "hsv-color-studio"),
+        ("Dock & Panel Zemini", "hsv-color-studio"),
+        ("Kontrast Güçlendirme", "theme-contrast-boost"),
+        ("Temayı Widget'lara Yedir", "widgets-sync-theme"),
+        ("Duvar Kağıdı Eşleme", "theme-wallpaper-sync"),
+    ] {
+        let hits = search_settings(q);
+        assert!(
+            hits.iter().any(|m| m.entry.setting_id == expected_id),
+            "query '{q}' did not match '{expected_id}'"
+        );
+    }
+
+    state.theme_filter = ThemeGalleryFilter::All;
+    state.set_search_query("Boğaz Şafağı".into());
+    assert!(state.apply_hit_action(
+        StudioHitTarget::SearchResult(0).to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert_eq!(state.active_section, StudioSection::ThemesAndOptics);
+    assert_eq!(state.themes_sub_tab, ThemesSubTab::PresetThemes);
+    assert_eq!(state.theme_filter, ThemeGalleryFilter::Signature);
 
     Ok(())
 }
