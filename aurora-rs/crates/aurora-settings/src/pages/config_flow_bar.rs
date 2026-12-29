@@ -4,13 +4,13 @@
 //! Keeps every visual axis 100% independent and crystal clear:
 //! `1 · Dock Şekli` -> `2 · Renk Teması` -> `3 · Cam & Kontrast` -> `4 · Widget & Ada`.
 
-use aurora_core::ColorMode;
 use aurora_design::{InteractionState, TypeRole};
 use aurora_render::{A11yRole, RectF, TextAlign};
 
 use crate::action_ids::StudioHitTarget;
 use crate::model::{StudioSection, StudioState, ThemesSubTab};
 use crate::pages::rows::PageCtx;
+use crate::studio_palette::{draw_elevated_card, StudioRadii};
 
 const CONFIG_STEPS: [(&str, &str, u8); 4] = [
     ("1 · Dock Şekli", "Bağımsız Dock formu ve yerleşimi", 0),
@@ -34,9 +34,9 @@ pub(crate) fn active_config_step(state: &StudioState) -> u8 {
 
 /// Renders the compact 4-Step Modular Configuration Guide Bar and returns the next Y coordinate.
 pub(crate) fn render_config_flow_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
+    let pal = ctx.palette();
     let x = ctx.content_x();
     let w = ctx.content_w();
-    let is_light = ctx.theme.color_mode == ColorMode::Light;
     let active_step = active_config_step(ctx.state);
     let single_row = w >= 560.0;
     let (pad, pill_h) = (4.0_f32, 28.0_f32);
@@ -46,14 +46,7 @@ pub(crate) fn render_config_flow_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
         pill_h * 2.0 + 4.0 + pad * 2.0
     };
     let bar = RectF::new(x, y, w, bar_h);
-    let bar_bg = if is_light {
-        ctx.theme.surface_elevated
-    } else {
-        ctx.theme.surface2.with_alpha(0.66)
-    };
-    ctx.painter.fill_rounded_rect(bar, 10.0, bar_bg);
-    ctx.painter
-        .stroke_rounded_rect(bar, 10.0, ctx.theme.border_subtle, 1.0, false);
+    draw_elevated_card(ctx.painter, bar, StudioRadii::NESTED_CARD, &pal, false);
 
     let inner = bar.inset(pad, pad);
     let chev_gap = 12.0_f32;
@@ -61,6 +54,11 @@ pub(crate) fn render_config_flow_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
         (inner.w - chev_gap * 3.0) / 4.0
     } else {
         (inner.w - 4.0) * 0.5
+    };
+    let chev_ink = if pal.is_high_contrast {
+        pal.text_secondary
+    } else {
+        pal.text_secondary.with_alpha(0.75)
     };
     for (i, &(label, desc, step_idx)) in CONFIG_STEPS.iter().enumerate() {
         let sr = if single_row {
@@ -78,21 +76,13 @@ pub(crate) fn render_config_flow_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
                 pill_h,
             )
         };
-        draw_step_pill(
-            ctx,
-            sr,
-            label,
-            desc,
-            step_idx,
-            active_step == step_idx,
-            is_light,
-        );
+        draw_step_pill(ctx, sr, label, desc, step_idx, active_step == step_idx);
         if single_row && i < 3 {
             ctx.painter.draw_text_role(
                 "›",
                 RectF::new(sr.right(), inner.y, chev_gap, inner.h),
                 TypeRole::ChipSecondary,
-                ctx.theme.text_secondary.with_alpha(0.75),
+                chev_ink,
                 TextAlign::Center,
                 true,
                 false,
@@ -101,7 +91,7 @@ pub(crate) fn render_config_flow_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
             );
         }
     }
-    bar.bottom() + 10.0
+    bar.bottom() + 12.0
 }
 
 fn draw_step_pill(
@@ -111,36 +101,34 @@ fn draw_step_pill(
     desc: &str,
     step_idx: u8,
     active: bool,
-    is_light: bool,
 ) {
+    let pal = ctx.palette();
     let target = StudioHitTarget::JumpConfigStep(step_idx);
     let st = ctx.interaction(target, active);
+    let r = StudioRadii::CONTROL;
+
     if active {
-        ctx.painter.fill_rounded_rect(
-            sr,
-            7.0,
-            ctx.theme
-                .accent_primary
-                .with_alpha(if is_light { 0.14 } else { 0.22 }),
-        );
-        ctx.painter.stroke_rounded_rect(
-            sr,
-            7.0,
-            ctx.theme.accent_primary.with_alpha(0.85),
-            1.25,
-            false,
-        );
+        let border = if pal.is_high_contrast {
+            pal.outline_strong
+        } else {
+            pal.primary
+        };
+        let bw = if pal.is_high_contrast { 1.5 } else { 1.25 };
+        ctx.painter.fill_rounded_rect(sr, r, pal.primary_soft);
+        ctx.painter.stroke_rounded_rect(sr, r, border, bw, false);
         ctx.painter
-            .fill_circle(sr.x + 11.0, sr.center_y(), 3.2, ctx.theme.accent_primary);
+            .fill_circle(sr.x + 11.0, sr.center_y(), 3.2, pal.primary);
     } else if st == InteractionState::Hover {
+        ctx.painter.fill_rounded_rect(sr, r, pal.surface_card_inset);
         ctx.painter
-            .fill_rounded_rect(sr, 7.0, ctx.theme.control_hover);
+            .stroke_rounded_rect(sr, r, pal.outline_variant, 1.0, false);
     } else if st == InteractionState::Pressed {
+        ctx.painter.fill_rounded_rect(sr, r, pal.surface_track);
         ctx.painter
-            .fill_rounded_rect(sr, 7.0, ctx.theme.control_pressed);
+            .stroke_rounded_rect(sr, r, pal.outline_strong, 1.0, false);
     }
     if st == InteractionState::FocusVisible {
-        ctx.painter.draw_focus_ring(sr, 7.0, ctx.theme);
+        ctx.painter.draw_focus_ring(sr, r, ctx.theme);
     }
 
     let text_r = if active {
@@ -148,10 +136,10 @@ fn draw_step_pill(
     } else {
         sr.inset(6.0, 0.0)
     };
-    let ink = if active || st == InteractionState::Hover {
-        ctx.theme.text_primary
+    let ink = if active || matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+        pal.text_primary
     } else {
-        ctx.theme.text_secondary
+        pal.text_secondary
     };
     ctx.painter.draw_text_role(
         label,

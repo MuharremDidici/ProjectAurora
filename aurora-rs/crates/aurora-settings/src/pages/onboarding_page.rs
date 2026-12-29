@@ -1,12 +1,12 @@
 //! **6-Step First-Run Onboarding Wizard** page for Project Aurora v9.0 Settings Studio.
 
-use aurora_core::ColorMode;
 use aurora_design::{InteractionState, TypeRole};
 use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::StudioHitTarget;
 use crate::pages::preview_stage::render_live_preview_stage;
 use crate::pages::rows::PageCtx;
+use crate::studio_palette::{draw_elevated_card, StudioRadii};
 
 const ONBOARDING_STEPS: [(&str, &str, &str); 6] = [
     (
@@ -43,6 +43,7 @@ const ONBOARDING_STEPS: [(&str, &str, &str); 6] = [
 
 /// Renders the **6-Step First-Run Onboarding Wizard** page.
 pub fn render_onboarding_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
+    let pal = ctx.palette();
     let step = usize::from(ctx.state.onboarding_step.min(5));
     let mut y = ctx.draw_page_header(
         start_y,
@@ -51,41 +52,36 @@ pub fn render_onboarding_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
         false,
     );
 
+    // Full-pill step progress segments
     let gap = 8.0_f32;
     let sw = (ctx.content_w() - gap * 5.0) / 6.0;
     for i in 0..6 {
         let r = RectF::new(ctx.content_x() + i as f32 * (sw + gap), y, sw, 6.0);
         let fill = if i <= step {
-            ctx.theme.accent_primary
+            pal.primary
         } else {
-            ctx.theme.surface3
+            pal.surface_track
         };
         ctx.painter.fill_rounded_rect(r, 3.0, fill);
+        if pal.is_high_contrast && i > step {
+            ctx.painter
+                .stroke_rounded_rect(r, 3.0, pal.outline_variant, 1.0, false);
+        }
     }
     y += 18.0;
 
     y = render_live_preview_stage(ctx, y, 168.0);
 
+    // Elevated main step card (`CARD_OUTER`)
     let (heading, kicker, body) = ONBOARDING_STEPS[step];
-    let card = RectF::new(ctx.content_x(), y, ctx.content_w(), 156.0);
-    let is_light = ctx.theme.color_mode == ColorMode::Light;
-    ctx.painter.fill_rounded_rect(
-        card,
-        12.0,
-        if is_light {
-            ctx.theme.surface_elevated
-        } else {
-            ctx.theme.surface2.with_alpha(0.76)
-        },
-    );
-    ctx.painter
-        .stroke_rounded_rect(card, 12.0, ctx.theme.border_subtle, 1.0, false);
+    let card = RectF::new(ctx.content_x(), y, ctx.content_w(), 164.0);
+    draw_elevated_card(ctx.painter, card, StudioRadii::CARD_OUTER, &pal, false);
 
     ctx.painter.draw_text_role(
         kicker,
-        RectF::new(card.x + 20.0, card.y + 16.0, card.w - 40.0, 16.0),
+        RectF::new(card.x + 24.0, card.y + 20.0, card.w - 48.0, 16.0),
         TypeRole::SectionKicker,
-        ctx.theme.accent_primary,
+        pal.primary,
         TextAlign::Left,
         true,
         false,
@@ -94,9 +90,9 @@ pub fn render_onboarding_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
     );
     ctx.painter.draw_text_role(
         heading,
-        RectF::new(card.x + 20.0, card.y + 36.0, card.w - 40.0, 26.0),
+        RectF::new(card.x + 24.0, card.y + 40.0, card.w - 48.0, 26.0),
         TypeRole::SectionTitle,
-        ctx.theme.text_primary,
+        pal.text_primary,
         TextAlign::Left,
         true,
         false,
@@ -105,9 +101,9 @@ pub fn render_onboarding_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
     );
     ctx.painter.draw_text_role(
         body,
-        RectF::new(card.x + 20.0, card.y + 68.0, card.w - 40.0, 68.0),
+        RectF::new(card.x + 24.0, card.y + 72.0, card.w - 48.0, 72.0),
         TypeRole::Body,
-        ctx.theme.text_secondary,
+        pal.text_secondary,
         TextAlign::Left,
         false,
         true,
@@ -115,28 +111,58 @@ pub fn render_onboarding_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
         ctx.text_cache,
     );
 
+    // Footer controls: outlined `Önceki` + primary `Devam Et` / `Tamamla`
     let fy = card.bottom() + 18.0;
-    let prev_r = RectF::new(ctx.content_x(), fy, 112.0, 34.0);
+    let prev_r = RectF::new(ctx.content_x(), fy, 114.0, 36.0);
     let prev_st = if step == 0 {
         InteractionState::Disabled
     } else {
         ctx.interaction(StudioHitTarget::OnboardingPrev, false)
     };
-    let prev_style = ctx
-        .painter
-        .draw_interaction_frame(prev_r, 8.0, prev_st, false, ctx.theme);
+    let prev_alpha = if prev_st == InteractionState::Disabled {
+        0.48
+    } else {
+        1.0
+    };
+    let prev_fill = match prev_st {
+        InteractionState::Hover => pal.surface_card_inset,
+        InteractionState::Pressed => pal.surface_track,
+        _ => pal.surface_card,
+    };
+    ctx.painter.fill_rounded_rect(
+        prev_r,
+        StudioRadii::CONTROL,
+        prev_fill.with_alpha(prev_alpha),
+    );
+    ctx.painter.stroke_rounded_rect(
+        prev_r,
+        StudioRadii::CONTROL,
+        if prev_st == InteractionState::Hover {
+            pal.outline_strong
+        } else {
+            pal.outline_variant
+        }
+        .with_alpha(prev_alpha),
+        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        false,
+    );
+    if prev_st == InteractionState::FocusVisible {
+        ctx.painter
+            .draw_focus_ring(prev_r, StudioRadii::CONTROL, ctx.theme);
+    }
+    let prev_ink = pal.text_primary.with_alpha(prev_alpha);
     ctx.painter.draw_icon(
         IconKind::ChevronLeft,
         prev_r.x + 18.0,
         prev_r.center_y(),
         13.0,
-        prev_style.ink,
+        prev_ink,
     );
     ctx.painter.draw_text_role(
         "Önceki",
         RectF::new(prev_r.x + 24.0, prev_r.y, prev_r.w - 30.0, prev_r.h),
         TypeRole::Control,
-        prev_style.ink,
+        prev_ink,
         TextAlign::Center,
         true,
         false,
@@ -157,9 +183,9 @@ pub fn render_onboarding_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
     let step_txt = format!("Adım {} / 6", step + 1);
     ctx.painter.draw_text_role(
         &step_txt,
-        RectF::new(ctx.content_x() + 120.0, fy, ctx.content_w() - 260.0, 34.0),
+        RectF::new(ctx.content_x() + 122.0, fy, ctx.content_w() - 266.0, 36.0),
         TypeRole::ControlNumeric,
-        ctx.theme.text_secondary,
+        pal.text_secondary,
         TextAlign::Center,
         true,
         false,
@@ -172,16 +198,33 @@ pub fn render_onboarding_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
     } else {
         (StudioHitTarget::OnboardingFinish, "Tamamla")
     };
-    let next_r = RectF::new(ctx.content_x() + ctx.content_w() - 134.0, fy, 134.0, 34.0);
+    let next_r = RectF::new(ctx.content_x() + ctx.content_w() - 136.0, fy, 136.0, 36.0);
     let next_st = ctx.interaction(next_target, false);
-    let next_style = ctx
-        .painter
-        .draw_interaction_frame(next_r, 8.0, next_st, true, ctx.theme);
+    let next_bg = match next_st {
+        InteractionState::Hover => pal.primary.lerp(pal.text_primary, 0.08),
+        InteractionState::Pressed => pal.primary.lerp(pal.text_primary, 0.14),
+        _ => pal.primary,
+    };
+    ctx.painter
+        .fill_rounded_rect(next_r, StudioRadii::CONTROL, next_bg);
+    if pal.is_high_contrast {
+        ctx.painter.stroke_rounded_rect(
+            next_r,
+            StudioRadii::CONTROL,
+            pal.outline_strong,
+            1.5,
+            false,
+        );
+    }
+    if next_st == InteractionState::FocusVisible {
+        ctx.painter
+            .draw_focus_ring(next_r, StudioRadii::CONTROL, ctx.theme);
+    }
     ctx.painter.draw_text_role(
         next_label,
         RectF::new(next_r.x + 8.0, next_r.y, next_r.w - 28.0, next_r.h),
         TypeRole::Control,
-        next_style.ink,
+        pal.on_primary,
         TextAlign::Center,
         true,
         false,
@@ -197,7 +240,7 @@ pub fn render_onboarding_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
         next_r.right() - 18.0,
         next_r.center_y(),
         13.0,
-        next_style.ink,
+        pal.on_primary,
     );
     ctx.push_node(
         next_target,

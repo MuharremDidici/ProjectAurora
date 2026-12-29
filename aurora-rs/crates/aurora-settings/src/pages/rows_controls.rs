@@ -1,39 +1,190 @@
-//! Reusable high-clarity UI primitives on [`PageCtx`]:
-//! - **Top Active Status Ribbon** with bright green `"✓ Canlı Uygulandı"` badge
-//! - **Spacious Sub-Tab Switcher Bar** (one focal `accent_primary` active tab — Law 4)
-//! - **Full-Width Wrapping Choice Pills Row** for 4–6 plain-Turkish options (zero text clipping!)
+//! Reusable Material 3 Atelier UI primitives on [`PageCtx`]:
+//! - **Page Header** with outlined `"Varsayılana Sıfırla"` button & refresh icon
+//! - **Elevated Card Frame & Header** helpers for grouped setting cards
+//! - **Top Active Status Ribbon** with Material 3 `success_container` `"✓ Canlı Uygulandı"` pill
+//! - **Sub-Tab Switcher Bar** with single solid `primary` active pill
+//! - **Wrapping Choice Pills Row** using full-pill tactile chips
 
-use aurora_core::ColorMode;
 use aurora_design::{InteractionState, TypeRole};
 use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::StudioHitTarget;
-use crate::pages::rows::PageCtx;
+use crate::pages::rows::{row_height_for_copy, PageCtx};
+use crate::studio_palette::{draw_elevated_card, draw_pill_chip, draw_status_pill, StudioRadii};
 
 impl PageCtx<'_, '_> {
-    /// Renders the calm **Top Active Status Ribbon** showing current active choices on the left
-    /// and a crisp bright-green `"✓ Canlı Uygulandı"` confirmation badge on the right.
+    /// Draws an elevated Material 3 card container using the current [`StudioPalette`].
+    pub fn draw_card_surface(&self, r: RectF, radius: f32, is_stage: bool) {
+        let pal = self.palette();
+        draw_elevated_card(self.painter, r, radius, &pal, is_stage);
+    }
+
+    /// Draws a standard grouped settings card surface (`StudioRadii::CARD_OUTER`).
+    pub fn draw_grouped_card_bg(&self, card: RectF) {
+        self.draw_card_surface(card, StudioRadii::CARD_OUTER, false);
+    }
+
+    /// Returns the deterministic vertical height consumed by [`Self::draw_card_header`].
+    pub fn card_header_height(w: f32, subtitle: &str) -> f32 {
+        if subtitle.is_empty() {
+            26.0
+        } else {
+            let wraps =
+                subtitle.contains('\n') || (subtitle.chars().count() as f32 * 6.0 > w * 0.94);
+            let sub_h = if wraps { 32.0 } else { 16.0 };
+            21.0 + sub_h + 10.0
+        }
+    }
+
+    /// Renders a clean card title and optional wrapped subtitle, returning the next `y`.
+    pub fn draw_card_header(&mut self, x: f32, y: f32, w: f32, title: &str, subtitle: &str) -> f32 {
+        let pal = self.palette();
+        self.painter.draw_text_role(
+            title,
+            RectF::new(x, y, w, 20.0),
+            TypeRole::SectionTitle,
+            pal.text_primary,
+            TextAlign::Left,
+            true,
+            false,
+            self.dpi_scale,
+            self.text_cache,
+        );
+        if !subtitle.is_empty() {
+            let h = Self::card_header_height(w, subtitle);
+            let sub_h = (h - 31.0).max(16.0);
+            self.painter.draw_text_role(
+                subtitle,
+                RectF::new(x, y + 21.0, w, sub_h),
+                TypeRole::Caption,
+                pal.text_secondary,
+                TextAlign::Left,
+                false,
+                true,
+                self.dpi_scale,
+                self.text_cache,
+            );
+            y + h
+        } else {
+            y + 26.0
+        }
+    }
+
+    /// Renders a crisp page heading (`PageTitle` + `Caption`) with optional outlined Reset button.
+    pub fn draw_page_header(
+        &mut self,
+        y: f32,
+        title: &str,
+        subtitle: &str,
+        show_reset: bool,
+    ) -> f32 {
+        let pal = self.palette();
+        let x = self.content_x();
+        let w = self.content_w();
+        let title_w = if show_reset {
+            (w - 166.0).max(180.0)
+        } else {
+            w
+        };
+
+        self.painter.draw_text_role(
+            title,
+            RectF::new(x, y, title_w, 26.0),
+            TypeRole::PageTitle,
+            pal.text_primary,
+            TextAlign::Left,
+            true,
+            false,
+            self.dpi_scale,
+            self.text_cache,
+        );
+        self.painter.draw_text_role(
+            subtitle,
+            RectF::new(x, y + 26.0, title_w, 16.0),
+            TypeRole::Caption,
+            pal.text_secondary,
+            TextAlign::Left,
+            true,
+            false,
+            self.dpi_scale,
+            self.text_cache,
+        );
+
+        if show_reset {
+            let btn = RectF::new(x + w - 152.0, y + 5.0, 152.0, 30.0);
+            let st = self.interaction(StudioHitTarget::ResetSectionDefaults, false);
+            let fill = match st {
+                InteractionState::Hover => pal.surface_card_inset,
+                InteractionState::Pressed => pal.surface_track,
+                _ => pal.surface_card,
+            };
+            let border = if st == InteractionState::Hover {
+                pal.outline_strong
+            } else {
+                pal.outline_variant
+            };
+            self.painter
+                .fill_rounded_rect(btn, StudioRadii::CONTROL, fill);
+            self.painter.stroke_rounded_rect(
+                btn,
+                StudioRadii::CONTROL,
+                border,
+                if pal.is_high_contrast { 1.5 } else { 1.0 },
+                false,
+            );
+            if st == InteractionState::FocusVisible {
+                self.painter
+                    .draw_focus_ring(btn, StudioRadii::CONTROL, self.theme);
+            }
+            self.painter.draw_icon(
+                IconKind::Refresh,
+                btn.x + 15.0,
+                btn.center_y(),
+                13.0,
+                if pal.is_high_contrast {
+                    pal.text_primary
+                } else {
+                    pal.primary
+                },
+            );
+            self.painter.draw_text_role(
+                "Varsayılana Sıfırla",
+                RectF::new(btn.x + 26.0, btn.y, btn.w - 34.0, btn.h),
+                TypeRole::Control,
+                pal.text_primary,
+                TextAlign::Left,
+                true,
+                false,
+                self.dpi_scale,
+                self.text_cache,
+            );
+            self.push_node(
+                StudioHitTarget::ResetSectionDefaults,
+                btn,
+                A11yRole::Button,
+                "Varsayılana Sıfırla",
+                None,
+                false,
+            );
+        }
+        y + 46.0
+    }
+
+    /// Renders the elevated **Top Active Status Ribbon** with a Material 3 success status pill.
     pub fn draw_status_ribbon(&mut self, y: f32, summary_text: &str) -> f32 {
+        let pal = self.palette();
         let x = self.content_x();
         let w = self.content_w();
         let ribbon = RectF::new(x, y, w, 36.0);
-        let is_light = self.theme.color_mode == ColorMode::Light;
-
-        let bg = if is_light {
-            self.theme.surface_elevated
-        } else {
-            self.theme.surface2.with_alpha(0.76)
-        };
-        self.painter.fill_rounded_rect(ribbon, 10.0, bg);
-        self.painter
-            .stroke_rounded_rect(ribbon, 10.0, self.theme.border_subtle, 1.0, false);
+        draw_elevated_card(self.painter, ribbon, StudioRadii::NESTED_CARD, &pal, false);
 
         let toast_label = self
             .state
             .live_toast
             .as_deref()
             .unwrap_or("✓ Canlı Uygulandı");
-        let badge_w = (toast_label.chars().count() as f32 * 6.8 + 26.0).clamp(118.0, 176.0);
+        let badge_text = toast_label.trim_start_matches('✓').trim();
+        let badge_w = (badge_text.chars().count() as f32 * 6.5 + 34.0).clamp(118.0, 178.0);
         let badge = RectF::new(
             ribbon.right() - badge_w - 8.0,
             ribbon.y + 6.0,
@@ -41,13 +192,8 @@ impl PageCtx<'_, '_> {
             24.0,
         );
 
-        // Left active summary with subtle accent indicator dot
-        self.painter.fill_circle(
-            ribbon.x + 14.0,
-            ribbon.center_y(),
-            3.5,
-            self.theme.accent_primary,
-        );
+        self.painter
+            .fill_circle(ribbon.x + 14.0, ribbon.center_y(), 3.5, pal.primary);
         self.painter.draw_text_role(
             summary_text,
             RectF::new(
@@ -57,7 +203,7 @@ impl PageCtx<'_, '_> {
                 ribbon.h,
             ),
             TypeRole::Control,
-            self.theme.text_primary,
+            pal.text_primary,
             TextAlign::Left,
             true,
             false,
@@ -65,35 +211,13 @@ impl PageCtx<'_, '_> {
             self.text_cache,
         );
 
-        // Right bright green live-applied badge
-        let ok_col = self.theme.state_success;
-        self.painter.fill_rounded_rect(
+        draw_status_pill(
+            self.painter,
             badge,
-            7.0,
-            ok_col.with_alpha(if is_light { 0.16 } else { 0.20 }),
-        );
-        self.painter
-            .stroke_rounded_rect(badge, 7.0, ok_col.with_alpha(0.75), 1.0, false);
-        self.painter.draw_icon(
-            IconKind::Check,
-            badge.x + 12.0,
-            badge.center_y(),
-            11.0,
-            ok_col,
-        );
-        let badge_text = toast_label.trim_start_matches('✓').trim();
-        self.painter.draw_text_role(
             badge_text,
-            RectF::new(badge.x + 22.0, badge.y, badge.w - 28.0, badge.h),
-            TypeRole::MicroBadge,
-            if is_light {
-                self.theme.text_primary
-            } else {
-                ok_col
-            },
-            TextAlign::Left,
+            Some(IconKind::Check),
             true,
-            false,
+            &pal,
             self.dpi_scale,
             self.text_cache,
         );
@@ -101,25 +225,21 @@ impl PageCtx<'_, '_> {
         ribbon.bottom() + 12.0
     }
 
-    /// Renders a clean, airy horizontal sub-tab bar with a single solid `accent_primary` active
-    /// pill (`Law 4 — One Focal Accent Per Surface`).
+    /// Renders an airy horizontal sub-tab bar with a single solid `primary` active pill.
     pub fn draw_sub_tabs(&mut self, y: f32, tabs: &[(&str, StudioHitTarget, bool)]) -> f32 {
+        let pal = self.palette();
         let x = self.content_x();
         let w = self.content_w();
         let bar = RectF::new(x, y, w, 36.0);
-        let is_light = self.theme.color_mode == ColorMode::Light;
 
-        self.painter.fill_rounded_rect(
+        self.painter.fill_rounded_rect(bar, 10.0, pal.surface_track);
+        self.painter.stroke_rounded_rect(
             bar,
             10.0,
-            if is_light {
-                self.theme.surface2
-            } else {
-                self.theme.surface_recessed
-            },
+            pal.outline_variant,
+            if pal.is_high_contrast { 1.5 } else { 1.0 },
+            false,
         );
-        self.painter
-            .stroke_rounded_rect(bar, 10.0, self.theme.border_subtle, 1.0, false);
 
         let count = tabs.len().max(1) as f32;
         let inner = bar.inset(3.0, 3.0);
@@ -130,22 +250,20 @@ impl PageCtx<'_, '_> {
             let tr = RectF::new(inner.x + i as f32 * (tab_w + gap), inner.y, tab_w, inner.h);
             let st = self.interaction(target, active);
             if active {
-                self.painter
-                    .fill_rounded_rect(tr, 7.5, self.theme.accent_primary);
+                self.painter.fill_rounded_rect(tr, 7.0, pal.primary);
             } else if st == InteractionState::Hover {
                 self.painter
-                    .fill_rounded_rect(tr, 7.5, self.theme.control_hover);
+                    .fill_rounded_rect(tr, 7.0, pal.surface_card_inset);
             } else if st == InteractionState::Pressed {
-                self.painter
-                    .fill_rounded_rect(tr, 7.5, self.theme.control_pressed);
+                self.painter.fill_rounded_rect(tr, 7.0, pal.surface_card);
             }
             if st == InteractionState::FocusVisible {
-                self.painter.draw_focus_ring(tr, 7.5, self.theme);
+                self.painter.draw_focus_ring(tr, 7.0, self.theme);
             }
             let ink = if active {
-                self.theme.accent_ink
+                pal.on_primary
             } else {
-                self.theme.text_primary
+                pal.text_primary
             };
             self.painter.draw_text_role(
                 label,
@@ -168,8 +286,30 @@ impl PageCtx<'_, '_> {
         bar.bottom() + 16.0
     }
 
-    /// Renders a calm hairline-delimited setting row whose options sit below the title/description
-    /// as full-width wrapping tactile choice pills — so 4–6 Turkish labels NEVER truncate!
+    /// Computes exact wrapped height for [`Self::draw_choice_pills_row`] at row width `w`.
+    pub fn choice_pills_row_height(w: f32, description: &str, labels: &[&str]) -> f32 {
+        let desc_h = if row_height_for_copy(w.min(580.0), description, 50.0) > 50.0 {
+            32.0
+        } else {
+            17.0
+        };
+        let mut px = 0.0_f32;
+        let mut py = 8.0 + 21.0 + desc_h + 6.0;
+        let pill_h = 28.0_f32;
+        let gap_x = 8.0_f32;
+        let gap_y = 7.0_f32;
+        for &label in labels {
+            let pw = (label.chars().count() as f32 * 7.1 + 26.0).clamp(76.0, 210.0);
+            if px + pw > w && px > 0.0 {
+                px = 0.0;
+                py += pill_h + gap_y;
+            }
+            px += pw + gap_x;
+        }
+        py + pill_h + 12.0
+    }
+
+    /// Renders a setting row whose options wrap cleanly underneath as full-pill chips.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_choice_pills_row(
         &mut self,
@@ -181,15 +321,20 @@ impl PageCtx<'_, '_> {
         active_idx: usize,
         draw_bottom_divider: bool,
     ) -> f32 {
-        let x = self.content_x();
-        let w = self.content_w();
+        let pal = self.palette();
+        let x = self.row_x();
+        let w = self.row_w();
         let max_x = x + w;
         let top_y = y + 8.0;
+        let desc_h = if row_height_for_copy(w.min(580.0), description, 50.0) > 50.0 {
+            32.0
+        } else {
+            17.0
+        };
 
-        // Pre-compute wrapping pill rectangles so row highlight & divider fit exact height.
         let mut pill_rects: Vec<RectF> = Vec::with_capacity(options.len());
         let mut px = x;
-        let mut py = top_y + 42.0;
+        let mut py = top_y + 21.0 + desc_h + 6.0;
         let pill_h = 28.0_f32;
         let gap_x = 8.0_f32;
         let gap_y = 7.0_f32;
@@ -204,24 +349,13 @@ impl PageCtx<'_, '_> {
         }
         let bottom_y = py + pill_h + 12.0;
         let full_row = RectF::new(x, y, w, bottom_y - y);
-
-        if self.state.highlighted_setting_id.as_deref() == Some(setting_id) {
-            self.painter
-                .fill_rounded_rect(full_row.inset(-6.0, 2.0), 8.0, self.theme.accent_soft);
-            self.painter.stroke_rounded_rect(
-                full_row.inset(-6.0, 2.0),
-                8.0,
-                self.theme.accent_primary,
-                1.2,
-                false,
-            );
-        }
+        self.draw_row_highlight(full_row, setting_id, &pal);
 
         self.painter.draw_text_role(
             title,
             RectF::new(x, top_y, w, 18.0),
             TypeRole::RowTitle,
-            self.theme.text_primary,
+            pal.text_primary,
             TextAlign::Left,
             true,
             false,
@@ -230,12 +364,12 @@ impl PageCtx<'_, '_> {
         );
         self.painter.draw_text_role(
             description,
-            RectF::new(x, top_y + 19.0, w.min(580.0), 17.0),
+            RectF::new(x, top_y + 19.0, w.min(580.0), desc_h),
             TypeRole::Caption,
-            self.theme.text_secondary,
+            pal.text_secondary,
             TextAlign::Left,
-            true,
             false,
+            desc_h > 20.0,
             self.dpi_scale,
             self.text_cache,
         );
@@ -243,30 +377,13 @@ impl PageCtx<'_, '_> {
         for (i, (&(label, target), &pr)) in options.iter().zip(pill_rects.iter()).enumerate() {
             let selected = i == active_idx;
             let st = self.interaction(target, selected);
-            let style = self
-                .painter
-                .draw_interaction_frame(pr, 7.5, st, selected, self.theme);
-            if selected {
-                self.painter
-                    .fill_rounded_rect(pr, 7.5, self.theme.accent_primary);
-            }
-            let ink = if selected {
-                self.theme.accent_ink
-            } else {
-                style.ink
-            };
-            self.painter.draw_text_role(
-                label,
+            draw_pill_chip(
+                self.painter,
                 pr,
-                if selected {
-                    TypeRole::RowTitle
-                } else {
-                    TypeRole::Control
-                },
-                ink,
-                TextAlign::Center,
-                true,
-                false,
+                label,
+                selected,
+                st,
+                &pal,
                 self.dpi_scale,
                 self.text_cache,
             );
@@ -274,14 +391,7 @@ impl PageCtx<'_, '_> {
         }
 
         if draw_bottom_divider {
-            self.painter.draw_hairline_divider(
-                x,
-                bottom_y,
-                x + w,
-                bottom_y,
-                self.theme,
-                self.dpi_scale,
-            );
+            self.draw_row_divider(full_row, &pal);
         }
         bottom_y
     }

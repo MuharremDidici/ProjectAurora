@@ -16,6 +16,10 @@ use crate::pages::preview_icons::{
     ensure_preview_icons,
 };
 use crate::pages::rows::PageCtx;
+use crate::studio_palette::{draw_elevated_card, StudioRadii};
+
+const STAGE_BEZEL_DIP: f32 = 8.0;
+const STAGE_INNER_RADIUS_DIP: f32 = StudioRadii::STAGE_OUTER - STAGE_BEZEL_DIP;
 
 /// Paints an optical preview surface inside the Live Preview Stage.
 ///
@@ -73,11 +77,15 @@ pub(crate) fn draw_preview_frosted_surface(
         .draw_crystal_surface(r, rad, ctx.theme, mat, true);
 }
 
-/// Renders the live miniature Desktop Stage showcasing the active Theme, Optical Material,
-/// Shell Architecture (all 21 styles), Bar Layout (`Split3Zone` / `Unified` / `FullWidth`),
-/// Indicator & Hover styles, Dynamic Island Silhouette (all 8 styles), App Icon Look, and WCAG badge.
+/// Renders the framed Hero Live Preview Stage showcasing the active Theme, Optical Material,
+/// Shell Architecture (all 21 styles), Bar Layout, Indicator & Hover styles, Dynamic Island
+/// Silhouette (all 8 styles), App Icon Look, Mini Widget Card, and Material 3 WCAG status pill.
 pub fn render_live_preview_stage(ctx: &mut PageCtx<'_, '_>, y: f32, height: f32) -> f32 {
-    let stage = RectF::new(ctx.content_x(), y, ctx.content_w(), height);
+    let pal = ctx.palette();
+    let outer = RectF::new(ctx.content_x(), y, ctx.content_w(), height);
+    draw_elevated_card(ctx.painter, outer, StudioRadii::STAGE_OUTER, &pal, true);
+
+    let stage = outer.inset(STAGE_BEZEL_DIP, STAGE_BEZEL_DIP);
     let is_light = ctx.theme.color_mode == ColorMode::Light;
     let dock_spec = DockStyleSpec::by_id(&ctx.state.prefs.shell_architecture);
     let island_spec = IslandStyleSpec::by_id(&ctx.state.prefs.island_style);
@@ -100,7 +108,7 @@ pub fn render_live_preview_stage(ctx: &mut PageCtx<'_, '_>, y: f32, height: f32)
         preview_mat = preview_mat.with_user_opacity(ctx.state.surface_opacity);
     }
 
-    let clipped = ctx.painter.push_rounded_clip(stage, 14.0);
+    let clipped = ctx.painter.push_rounded_clip(stage, STAGE_INNER_RADIUS_DIP);
     let scene = scene_for_theme(&ctx.state.active_theme_id);
     draw_aurora_scene(
         ctx.painter,
@@ -110,7 +118,7 @@ pub fn render_live_preview_stage(ctx: &mut PageCtx<'_, '_>, y: f32, height: f32)
         is_light,
     );
 
-    draw_stage_overlay_badges(ctx, stage, dock_spec, island_spec);
+    draw_stage_overlay_badges(ctx, stage, island_spec);
     draw_mini_dynamic_island(ctx, stage, island_spec, &preview_mat);
     draw_preview_mini_widget_card(ctx, stage);
     draw_mini_dock(ctx, stage, dock_spec, &preview_mat);
@@ -118,9 +126,14 @@ pub fn render_live_preview_stage(ctx: &mut PageCtx<'_, '_>, y: f32, height: f32)
     if clipped {
         ctx.painter.pop_rounded_clip();
     }
-    ctx.painter
-        .stroke_rounded_rect(stage, 14.0, ctx.theme.border_subtle, 1.0, false);
-    stage.bottom() + 12.0
+    ctx.painter.stroke_rounded_rect(
+        stage,
+        STAGE_INNER_RADIUS_DIP,
+        pal.outline_variant,
+        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        false,
+    );
+    outer.bottom() + 16.0
 }
 
 fn draw_mini_dynamic_island(
@@ -129,22 +142,19 @@ fn draw_mini_dynamic_island(
     spec: &IslandStyleSpec,
     mat: &MaterialSpec,
 ) {
+    let pal = ctx.palette();
     let isl_y = match spec.shape {
         IslandSilhouetteShape::TopNotch
         | IslandSilhouetteShape::SlimBar
         | IslandSilhouetteShape::EdgeHairline => stage.y + 2.0,
-        _ => stage.y + 12.0,
+        _ => stage.y + 7.0,
     };
-    let isl_w = match spec.shape {
-        IslandSilhouetteShape::SlimBar => 300.0_f32.min(stage.w * 0.42),
-        IslandSilhouetteShape::EdgeHairline => 184.0,
-        IslandSilhouetteShape::SplitPills => 286.0,
-        _ => 256.0_f32.min(stage.w * 0.36),
-    };
-    let isl_h = match spec.shape {
-        IslandSilhouetteShape::EdgeHairline => 18.0,
-        IslandSilhouetteShape::SlimBar | IslandSilhouetteShape::StudioBar => 24.0,
-        _ => 28.0,
+    let (isl_w, isl_h) = match spec.shape {
+        IslandSilhouetteShape::SlimBar => (296.0_f32.min(stage.w * 0.40), 22.0),
+        IslandSilhouetteShape::EdgeHairline => (184.0, 16.0),
+        IslandSilhouetteShape::SplitPills => (282.0_f32.min(stage.w * 0.39), 24.0),
+        IslandSilhouetteShape::StudioBar => (248.0_f32.min(stage.w * 0.34), 22.0),
+        _ => (248.0_f32.min(stage.w * 0.34), 24.0),
     };
     let isl_r = RectF::new(stage.center_x() - isl_w * 0.5, isl_y, isl_w, isl_h);
 
@@ -155,7 +165,7 @@ fn draw_mini_dynamic_island(
         draw_preview_frosted_surface(ctx, right_r, isl_h * 0.5, mat);
     } else {
         let rad = if spec.shape == IslandSilhouetteShape::SlimBar {
-            8.0
+            StudioRadii::CONTROL
         } else {
             isl_h * 0.5
         };
@@ -164,7 +174,7 @@ fn draw_mini_dynamic_island(
             ctx.painter.draw_dot_matrix(
                 isl_r.inset(4.0, 4.0),
                 5.0,
-                ctx.theme.border_strong.with_alpha(0.35),
+                pal.outline_strong.with_alpha(0.35),
             );
         }
     }
@@ -172,54 +182,58 @@ fn draw_mini_dynamic_island(
     if spec.shape == IslandSilhouetteShape::EdgeHairline {
         return;
     }
-    ctx.painter.fill_circle(
-        isl_r.x + 14.0,
-        isl_r.center_y(),
-        6.5,
-        ctx.theme.accent_primary,
-    );
-    ctx.painter.draw_icon(
-        IconKind::Headphones,
-        isl_r.x + 14.0,
-        isl_r.center_y(),
-        8.5,
-        ctx.theme.accent_ink,
-    );
-    ctx.painter.draw_text_role(
+    let icon_cx = isl_r.x + 13.0;
+    let cy = isl_r.center_y();
+    ctx.painter.fill_circle(icon_cx, cy, 6.5, pal.primary);
+    ctx.painter
+        .draw_icon(IconKind::Headphones, icon_cx, cy, 8.5, pal.on_primary);
+    let title_r = RectF::new(isl_r.x + 25.0, isl_r.y, (isl_r.w - 116.0).max(52.0), isl_h);
+    draw_stage_text(
+        ctx,
         &ctx.state.preview.media_title,
-        RectF::new(isl_r.x + 26.0, isl_r.y, 114.0, isl_r.h),
+        title_r,
         TypeRole::ChipSecondary,
-        ctx.theme.text_primary,
+        pal.text_primary,
         TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
     );
     for (i, bh) in [5.0_f32, 11.0, 7.0, 9.0].iter().enumerate() {
-        ctx.painter.fill_rounded_rect(
-            RectF::new(
-                isl_r.right() - 86.0 + i as f32 * 5.0,
-                isl_r.center_y() - bh * 0.5,
-                2.5,
-                *bh,
-            ),
-            1.2,
-            ctx.theme.accent_primary,
-        );
+        let bx = isl_r.right() - 84.0 + i as f32 * 5.0;
+        ctx.painter
+            .fill_rounded_rect(RectF::new(bx, cy - bh * 0.5, 2.5, *bh), 1.2, pal.primary);
     }
-    ctx.painter.fill_circle(
-        isl_r.right() - 54.0,
-        isl_r.center_y(),
-        3.0,
-        ctx.theme.state_success,
-    );
-    ctx.painter.draw_text_role(
-        &ctx.state.preview.clock_hhmmss[..5],
-        RectF::new(isl_r.right() - 48.0, isl_r.y, 38.0, isl_r.h),
+    ctx.painter
+        .fill_circle(isl_r.right() - 52.0, cy, 3.0, pal.success);
+    let clk = ctx
+        .state
+        .preview
+        .clock_hhmmss
+        .get(..5)
+        .unwrap_or(&ctx.state.preview.clock_hhmmss);
+    let clk_r = RectF::new(isl_r.right() - 46.0, isl_r.y, 36.0, isl_h);
+    draw_stage_text(
+        ctx,
+        clk,
+        clk_r,
         TypeRole::ControlNumeric,
-        ctx.theme.text_primary,
+        pal.text_primary,
         TextAlign::Right,
+    );
+}
+
+fn draw_stage_text(
+    ctx: &mut PageCtx<'_, '_>,
+    text: &str,
+    rect: RectF,
+    role: TypeRole,
+    color: Color,
+    align: TextAlign,
+) {
+    ctx.painter.draw_text_role(
+        text,
+        rect,
+        role,
+        color,
+        align,
         true,
         false,
         ctx.dpi_scale,
@@ -233,6 +247,7 @@ fn draw_mini_dock(
     spec: &DockStyleSpec,
     mat: &MaterialSpec,
 ) {
+    let pal = ctx.palette();
     let bar_layout = ctx.state.dock_bar_layout.clone();
     let dock_h = if spec.id == "linear-studio" {
         40.0
@@ -249,9 +264,10 @@ fn draw_mini_dock(
     } else {
         (stage.w - 48.0).min(640.0)
     };
+    let float_margin = if stage.h >= 136.0 { 10.0 } else { 8.0 };
     let dock_r = RectF::new(
         stage.center_x() - dock_w * 0.5,
-        stage.bottom() - dock_h - if is_flush { 0.0 } else { 10.0 },
+        stage.bottom() - dock_h - if is_flush { 0.0 } else { float_margin },
         dock_w,
         dock_h,
     );
@@ -259,37 +275,18 @@ fn draw_mini_dock(
 
     paint_preview_dock_body(ctx, dock_r, radii.outer, spec, mat, &bar_layout);
 
+    let rad = radii.control.min(StudioRadii::CONTROL);
     let start_r = RectF::new(dock_r.x + 12.0, dock_r.center_y() - 14.0, 28.0, 28.0);
-    ctx.painter.draw_interaction_frame(
-        start_r,
-        radii.control.min(8.0),
-        InteractionState::Default,
-        false,
-        ctx.theme,
-    );
-    ctx.painter.draw_icon(
-        IconKind::Grid,
-        start_r.center_x(),
-        start_r.center_y(),
-        13.0,
-        ctx.theme.accent_primary,
-    );
-
-    let search_r = RectF::new(start_r.right() + 6.0, dock_r.center_y() - 14.0, 28.0, 28.0);
-    ctx.painter.draw_interaction_frame(
-        search_r,
-        radii.control.min(8.0),
-        InteractionState::Default,
-        false,
-        ctx.theme,
-    );
-    ctx.painter.draw_icon(
-        IconKind::Search,
-        search_r.center_x(),
-        search_r.center_y(),
-        12.5,
-        ctx.theme.text_primary,
-    );
+    let search_r = RectF::new(start_r.right() + 6.0, start_r.y, 28.0, 28.0);
+    for (rect, icon, col, sz) in [
+        (start_r, IconKind::Grid, pal.primary, 13.0),
+        (search_r, IconKind::Search, pal.text_primary, 12.5),
+    ] {
+        ctx.painter
+            .draw_interaction_frame(rect, rad, InteractionState::Default, false, ctx.theme);
+        ctx.painter
+            .draw_icon(icon, rect.center_x(), rect.center_y(), sz, col);
+    }
 
     let is_split = bar_layout == "Split3Zone"
         || matches!(spec.id, "tri-island" | "bento-bricks" | "floating-cards");
@@ -346,15 +343,14 @@ fn draw_mini_dock(
             let cap_r = ir.outset(2.5, 2.0);
             ctx.painter.fill_rounded_rect(
                 cap_r,
-                6.0,
-                ctx.theme
-                    .surface2
+                StudioRadii::SEGMENT_INNER,
+                pal.surface_card_inset
                     .with_alpha(mat.tint_opacity.clamp(0.65, 0.96)),
             );
             ctx.painter.stroke_rounded_rect(
                 cap_r,
-                6.0,
-                ctx.theme.border_subtle,
+                StudioRadii::SEGMENT_INNER,
+                pal.outline_variant,
                 mat.border_width_dip.max(1.0),
                 false,
             );
@@ -375,9 +371,9 @@ fn draw_mini_dock(
                 ir.center_y(),
                 sz * 0.58,
                 if hovered {
-                    ctx.theme.accent_primary
+                    pal.primary
                 } else {
-                    ctx.theme.border_strong
+                    pal.outline_strong
                 },
                 mat.border_width_dip.max(1.0),
                 false,
@@ -391,12 +387,12 @@ fn draw_mini_dock(
                     ir.center_y(),
                     22.0,
                     18.0,
-                    ctx.theme.accent_primary.with_alpha(0.38),
+                    pal.primary.with_alpha(0.38),
                 );
             }
             ctx.painter.fill_rounded_rect(
                 ir.outset(3.0, 2.5),
-                radii.control.min(8.0),
+                radii.control.min(StudioRadii::CONTROL),
                 ctx.theme.control_hover,
             );
         }
@@ -406,9 +402,9 @@ fn draw_mini_dock(
 
         if idx != 3 {
             let ind_col = if hovered {
-                ctx.theme.accent_primary
+                pal.primary
             } else {
-                ctx.theme.text_secondary
+                pal.text_secondary
             };
             draw_preview_indicator(
                 ctx,
@@ -423,7 +419,7 @@ fn draw_mini_dock(
             ctx.painter.draw_presence_jewel(
                 ir.right() - 2.0,
                 ir.bottom() - 2.0,
-                ctx.theme.state_success,
+                pal.success,
                 ctx.theme.surface1,
             );
             ctx.painter.draw_unread_badge(
@@ -451,8 +447,11 @@ fn draw_mini_dock(
             );
         }
         let weather_r = RectF::new(right_x, dock_r.y + 4.0, 82.0, dock_h - 8.0);
-        ctx.painter
-            .fill_rounded_rect(weather_r, 8.0, ctx.theme.accent_secondary.with_alpha(0.16));
+        ctx.painter.fill_rounded_rect(
+            weather_r,
+            StudioRadii::CONTROL,
+            pal.secondary.with_alpha(0.16),
+        );
         ctx.painter.draw_dock_chip_2line(
             weather_r,
             None,
@@ -468,7 +467,7 @@ fn draw_mini_dock(
             weather_r.right() - 8.5,
             weather_r.y + 9.5,
             2.8,
-            ctx.theme.accent_secondary,
+            pal.secondary,
         );
         let clk_r = RectF::new(weather_r.right() + 4.0, dock_r.y + 4.0, 92.0, dock_h - 8.0);
         ctx.painter.draw_dock_chip_2line(

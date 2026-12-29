@@ -502,6 +502,90 @@ fn generate_high_dpi_settings_studio_golden_showcases() -> Result<()> {
     })?;
     assert_eq!(read_png_dimensions(&max_path)?, (2400, 1500));
 
+    // Showcase 4b: Maximized 1600x1000 @ 150% DPI (2400x1500 px) — Porselen Gün Light 2-col 7:5 Atelier Studio
+    let light_2col_prefs = ShellRuntimePreferences {
+        dock_bar_layout: "FullWidth".into(),
+        auto_sync_theme_wallpaper: true,
+        sync_theme_to_widgets: true,
+        saved_original_wallpaper_path: Some(r"C:\Windows\Web\Wallpaper\Windows\img0.jpg".into()),
+        ..Default::default()
+    };
+    let mut solar_2col_state = StudioState::new(light_2col_prefs, "solar-ceramic");
+    solar_2col_state.set_section(StudioSection::ThemesAndOptics);
+    solar_2col_state.set_themes_sub_tab(ThemesSubTab::PresetThemes);
+    solar_2col_state.theme_filter = ThemeGalleryFilter::Signature;
+    solar_2col_state.active_material = MaterialKind::PorcelainMatte;
+    solar_2col_state.dock_bar_layout = "FullWidth".into();
+    solar_2col_state.wallpaper_status_msg = Some("Duvar kağıdı uygulandı".into());
+    solar_2col_state.is_maximized = true;
+
+    let solar_2col_path = out_dir.join("settings-studio-solar-ceramic-2col-150dpi.png");
+    let mut solar_text_cache = TextLayoutCache::new();
+    let mut solar_atlas = IconAtlas::new();
+    render_offscreen_to_png(
+        &gpu,
+        max_w_px,
+        max_h_px,
+        dpi,
+        &solar_2col_path,
+        |p, dw, dh| {
+            let _ = render_studio_frame(
+                p,
+                dw,
+                dh,
+                scale,
+                dev_gen,
+                true,
+                &mut solar_2col_state,
+                &mut solar_text_cache,
+                &mut solar_atlas,
+            );
+        },
+    )?;
+    assert_eq!(read_png_dimensions(&solar_2col_path)?, (2400, 1500));
+
+    // Showcase 4c: Maximized 1600x1000 @ 150% DPI (2400x1500 px) — Bakır Atölye Dark 2-col 7:5 Atelier Studio
+    let dark_2col_prefs = ShellRuntimePreferences {
+        dock_bar_layout: "FullWidth".into(),
+        auto_sync_theme_wallpaper: true,
+        sync_theme_to_widgets: true,
+        saved_original_wallpaper_path: Some(r"C:\Windows\Web\Wallpaper\Windows\img0.jpg".into()),
+        ..Default::default()
+    };
+    let mut amber_2col_state = StudioState::new(dark_2col_prefs, "amber-atelier");
+    amber_2col_state.set_section(StudioSection::ThemesAndOptics);
+    amber_2col_state.set_themes_sub_tab(ThemesSubTab::PresetThemes);
+    amber_2col_state.theme_filter = ThemeGalleryFilter::Signature;
+    amber_2col_state.active_material = MaterialKind::ClearCrystal;
+    amber_2col_state.dock_bar_layout = "FullWidth".into();
+    amber_2col_state.wallpaper_status_msg = Some("Duvar kağıdı uygulandı".into());
+    amber_2col_state.is_maximized = true;
+
+    let amber_2col_path = out_dir.join("settings-studio-amber-atelier-2col-150dpi.png");
+    let mut amber_text_cache = TextLayoutCache::new();
+    let mut amber_atlas = IconAtlas::new();
+    render_offscreen_to_png(
+        &gpu,
+        max_w_px,
+        max_h_px,
+        dpi,
+        &amber_2col_path,
+        |p, dw, dh| {
+            let _ = render_studio_frame(
+                p,
+                dw,
+                dh,
+                scale,
+                dev_gen,
+                true,
+                &mut amber_2col_state,
+                &mut amber_text_cache,
+                &mut amber_atlas,
+            );
+        },
+    )?;
+    assert_eq!(read_png_dimensions(&amber_2col_path)?, (2400, 1500));
+
     // Showcase 5: Default 1040x740 @ 150% DPI (1560x1110 px) — Temalar ve Optik -> Hazır Temalar (İmza 8)
     let mut themes_state = max_state.clone();
     themes_state.is_maximized = false;

@@ -24,6 +24,7 @@ pub mod model_tabs;
 pub mod pages;
 pub mod search;
 mod studio_host;
+pub mod studio_palette;
 pub mod studio_updater;
 pub mod studio_window;
 mod studio_wndproc;
@@ -54,6 +55,7 @@ pub use studio_host::{
     apply_external_sync, should_trigger_external_sync, widgets_changed_message_id,
     WIDGETS_CHANGED_MESSAGE_NAME,
 };
+pub use studio_palette::{StudioPalette, StudioRadii};
 pub use studio_updater::{
     apply_update_event, official_release_page_url, StudioUpdateEvent, StudioUpdatePhase,
 };
@@ -129,6 +131,7 @@ pub fn render_studio_frame(
             frame: &mut builder,
             focus_seq: &mut focus_seq,
             design_anchors: &mut design_anchors,
+            row_inset_x: 0.0,
         };
         pages::render_active_page(&mut ctx, start_y)
     };
@@ -142,20 +145,21 @@ pub fn render_studio_frame(
     }
 
     if state.max_scroll_y > 2.0 {
+        let pal = StudioPalette::from_theme(&theme);
         let track_r = RectF::new(
             clip.right() - 8.0,
             clip.y + 10.0,
             5.0,
             (clip.h - 20.0).max(24.0),
         );
-        painter.fill_rounded_rect(track_r, 2.5, theme.control_rest.with_alpha(0.45));
+        painter.fill_rounded_rect(track_r, 2.5, pal.surface_track);
         let thumb_h = ((clip.h / content_total_h.max(1.0)) * track_r.h).clamp(32.0, track_r.h);
         let frac = (state.scroll_y / state.max_scroll_y).clamp(0.0, 1.0);
         let thumb_y = track_r.y + frac * (track_r.h - thumb_h);
         painter.fill_rounded_rect(
             RectF::new(track_r.x, thumb_y, track_r.w, thumb_h),
             2.5,
-            theme.border_strong.with_alpha(0.75),
+            pal.outline_strong.with_alpha(0.65),
         );
     }
 

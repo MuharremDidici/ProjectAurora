@@ -2,12 +2,12 @@
 //! Per-App Mute, Workspace Profiles) Studio page + re-export of **Widgets Gallery** and
 //! **System / Onboarding** renderers.
 
-use aurora_core::ColorMode;
 use aurora_design::{InteractionState, TypeRole};
 use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::{PrefToggleId, StudioHitTarget};
 use crate::pages::rows::PageCtx;
+use crate::studio_palette::{draw_elevated_card, StudioRadii};
 
 pub use crate::pages::system_and_onboarding::{
     render_onboarding_page, render_overview_page, render_system_and_recovery_page,
@@ -17,6 +17,7 @@ pub use crate::pages::widgets_gallery_page::render_widgets_gallery_page;
 /// Renders the **Tools & Privacy** page (Workspace Profiles, OmniSearch, Clipboard Vault,
 /// LAN QR AirDrop, Notification History, Per-App Mute, Snap Zones & Alt+Drag).
 pub fn render_tools_and_privacy_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
+    let pal = ctx.palette();
     let mut y = ctx.draw_page_header(
         start_y,
         "Araçlar, Profiller ve Gizlilik",
@@ -24,7 +25,7 @@ pub fn render_tools_and_privacy_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
         false,
     );
 
-    // Workspace Profiles 4-column selector
+    // Workspace Profiles 4-column elevated card selector
     y = ctx.draw_kicker(y, "Çalışma Profilleri (Tek Tıkla Tema + Odak + Düzen)");
     let prof_count = ctx.state.profiles.len().min(4);
     let cols = if ctx.content_w() >= 600.0 {
@@ -34,9 +35,8 @@ pub fn render_tools_and_privacy_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
     };
     let gap = 10.0_f32;
     let cw = (ctx.content_w() - gap * (cols as f32 - 1.0)) / cols as f32;
-    let ch = 64.0_f32;
+    let ch = 70.0_f32;
     let profiles_snapshot = ctx.state.profiles.clone();
-    let is_light = ctx.theme.color_mode == ColorMode::Light;
 
     for (idx, prof) in profiles_snapshot.iter().take(4).enumerate() {
         let col = idx % cols;
@@ -50,20 +50,23 @@ pub fn render_tools_and_privacy_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
         let active = ctx.state.active_profile_id == prof.id;
         let target = StudioHitTarget::SelectProfile(idx as u8);
         let st = ctx.interaction(target, active);
-        let bg = if is_light {
-            ctx.theme.surface_elevated
-        } else {
-            ctx.theme.surface2.with_alpha(0.72)
-        };
-        ctx.painter.fill_rounded_rect(r, 10.0, bg);
-        let (bc, bw) = if active {
-            (ctx.theme.accent_primary, 1.6)
+        draw_elevated_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, false);
+        if active {
+            ctx.painter
+                .stroke_rounded_rect(r, StudioRadii::NESTED_CARD, pal.primary, 2.0, false);
         } else if st == InteractionState::Hover {
-            (ctx.theme.border_strong, 1.1)
-        } else {
-            (ctx.theme.border_subtle, 1.0)
-        };
-        ctx.painter.stroke_rounded_rect(r, 10.0, bc, bw, false);
+            ctx.painter.stroke_rounded_rect(
+                r,
+                StudioRadii::NESTED_CARD,
+                pal.outline_strong,
+                1.2,
+                false,
+            );
+        }
+        if st == InteractionState::FocusVisible {
+            ctx.painter
+                .draw_focus_ring(r, StudioRadii::NESTED_CARD, ctx.theme);
+        }
         ctx.painter.draw_icon(
             if prof.focus_mode_enabled {
                 IconKind::Moon
@@ -71,19 +74,23 @@ pub fn render_tools_and_privacy_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
                 IconKind::Sparkles
             },
             r.x + 16.0,
-            r.y + 18.0,
+            r.y + 20.0,
             14.0,
             if active {
-                ctx.theme.accent_primary
+                pal.primary
             } else {
-                ctx.theme.text_secondary
+                pal.text_secondary
             },
         );
         ctx.painter.draw_text_role(
             &prof.name,
-            RectF::new(r.x + 30.0, r.y + 9.0, r.w - 40.0, 18.0),
+            RectF::new(r.x + 30.0, r.y + 11.0, r.w - 42.0, 18.0),
             TypeRole::RowTitle,
-            ctx.theme.text_primary,
+            if active {
+                pal.primary
+            } else {
+                pal.text_primary
+            },
             TextAlign::Left,
             true,
             false,
@@ -92,9 +99,9 @@ pub fn render_tools_and_privacy_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
         );
         ctx.painter.draw_text_role(
             &prof.description,
-            RectF::new(r.x + 12.0, r.y + 30.0, r.w - 24.0, 28.0),
+            RectF::new(r.x + 14.0, r.y + 34.0, r.w - 28.0, 28.0),
             TypeRole::Caption,
-            ctx.theme.text_secondary,
+            pal.text_secondary,
             TextAlign::Left,
             false,
             true,
@@ -109,78 +116,89 @@ pub fn render_tools_and_privacy_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
 
     y = ctx.draw_kicker(y, "Üretkenlik, Pano Gizliliği ve Bildirim Denetimi");
 
-    y = ctx.draw_toggle_row(
-        y,
-        "tool-omnisearch",
-        "Win Tuşu ile OmniSearch Aç (Alt+Space her zaman etkin)",
-        "AST hesap makinesi, döviz/birim çevirici, 300+ uygulama ve > komut paleti.",
-        ctx.state.pref_value(PrefToggleId::WinKeyOmni),
-        StudioHitTarget::TogglePref(PrefToggleId::WinKeyOmni),
-        true,
-    );
     let clip_desc = format!(
         "Parola yöneticilerini otomatik dışlar (ExcludeClipboardContent) · {} kayıt yerel SQLite kasada.",
         ctx.state.preview.clipboard_count
-    );
-    y = ctx.draw_toggle_row(
-        y,
-        "tool-clipboard",
-        "Pano Kasası Otomatik Yapıştırma",
-        &clip_desc,
-        ctx.state.pref_value(PrefToggleId::ClipboardAutoPaste),
-        StudioHitTarget::TogglePref(PrefToggleId::ClipboardAutoPaste),
-        true,
     );
     let notif_desc = format!(
         "WPN yerel bildirim köprüsü ({} kayıt), arama ve {} susturulmuş uygulama.",
         ctx.state.preview.notification_count,
         ctx.state.prefs.muted_notification_apps.len()
     );
-    y = ctx.draw_toggle_row(
-        y,
-        "tool-notifications",
-        "Bildirim Geçmişi ve Uygulama Bazlı Susturma",
-        &notif_desc,
-        ctx.state.pref_value(PrefToggleId::NotificationBridge),
-        StudioHitTarget::TogglePref(PrefToggleId::NotificationBridge),
-        true,
-    );
-    y = ctx.draw_toggle_row(
-        y,
-        "tool-snap-altdrag",
-        "Shift+Sürükle Pencere Yapıştırma Bölgeleri",
-        "Paylaşımlı GpuContext üzerinde sıfır gecikmeli 4 pencere bölme ön ayarı.",
-        ctx.state.pref_value(PrefToggleId::SnapZones),
-        StudioHitTarget::TogglePref(PrefToggleId::SnapZones),
-        true,
-    );
-    y = ctx.draw_toggle_row(
-        y,
-        "tool-altdrag",
-        "Sol-Alt + Sürükle Pencere Taşıma (Türkçe AltGr Korumalı)",
-        "VK_RMENU (AltGr) tuşunu kesinlikle dışlayarak @ ve € karakterlerini korur.",
-        ctx.state.pref_value(PrefToggleId::AltDrag),
-        StudioHitTarget::TogglePref(PrefToggleId::AltDrag),
-        true,
-    );
-    y = ctx.draw_toggle_row(
-        y,
-        "per-app-audio",
-        "Uygulama Bazlı Ses Göstergesi ve Hızlı Susturma",
-        "Bluetooth HFP stereo koruması ve CoreAudio oturum ses denetimi.",
-        ctx.state.pref_value(PrefToggleId::PerAppAudio),
-        StudioHitTarget::TogglePref(PrefToggleId::PerAppAudio),
-        true,
-    );
-    y = ctx.draw_toggle_row(
-        y,
-        "tool-airdrop",
-        "LAN QR AirDrop ve Bırakma Rafı (128-bit Geçici Oturum)",
-        "Yerel ağda telefonlara anlık dosya paylaşımı; internete hiçbir veri gönderilmez.",
-        ctx.state.pref_value(PrefToggleId::WidgetsSnapGrid),
-        StudioHitTarget::TogglePref(PrefToggleId::WidgetsSnapGrid),
-        false,
-    );
+    let rows: [(&str, &str, &str, PrefToggleId); 7] = [
+        (
+            "tool-omnisearch",
+            "Win Tuşu ile OmniSearch Aç (Alt+Space her zaman etkin)",
+            "AST hesap makinesi, döviz/birim çevirici, 300+ uygulama ve > komut paleti.",
+            PrefToggleId::WinKeyOmni,
+        ),
+        (
+            "tool-clipboard",
+            "Pano Kasası Otomatik Yapıştırma",
+            &clip_desc,
+            PrefToggleId::ClipboardAutoPaste,
+        ),
+        (
+            "tool-notifications",
+            "Bildirim Geçmişi ve Uygulama Bazlı Susturma",
+            &notif_desc,
+            PrefToggleId::NotificationBridge,
+        ),
+        (
+            "tool-snap-altdrag",
+            "Shift+Sürükle Pencere Yapıştırma Bölgeleri",
+            "Paylaşımlı GpuContext üzerinde sıfır gecikmeli 4 pencere bölme ön ayarı.",
+            PrefToggleId::SnapZones,
+        ),
+        (
+            "tool-altdrag",
+            "Sol-Alt + Sürükle Pencere Taşıma (Türkçe AltGr Korumalı)",
+            "VK_RMENU (AltGr) tuşunu kesinlikle dışlayarak @ ve € karakterlerini korur.",
+            PrefToggleId::AltDrag,
+        ),
+        (
+            "per-app-audio",
+            "Uygulama Bazlı Ses Göstergesi ve Hızlı Susturma",
+            "Bluetooth HFP stereo koruması ve CoreAudio oturum ses denetimi.",
+            PrefToggleId::PerAppAudio,
+        ),
+        (
+            "tool-airdrop",
+            "LAN QR AirDrop ve Bırakma Rafı (128-bit Geçici Oturum)",
+            "Yerel ağda telefonlara anlık dosya paylaşımı; internete hiçbir veri gönderilmez.",
+            PrefToggleId::WidgetsSnapGrid,
+        ),
+    ];
 
-    y + 18.0
+    let inset = 16.0_f32;
+    let card_pad_v = 8.0_f32;
+    let body_h: f32 = rows
+        .iter()
+        .map(|(_, _, desc, _)| ctx.setting_row_height(desc, 54.0, inset))
+        .sum();
+    ctx.draw_grouped_card_bg(RectF::new(
+        ctx.content_x(),
+        y,
+        ctx.content_w(),
+        card_pad_v * 2.0 + body_h,
+    ));
+
+    let last = rows.len().saturating_sub(1);
+    let end_y = ctx.with_inset(inset, |c| {
+        let mut ry = y + card_pad_v;
+        for (i, &(id, title, desc, pref)) in rows.iter().enumerate() {
+            ry = c.draw_toggle_row(
+                ry,
+                id,
+                title,
+                desc,
+                c.state.pref_value(pref),
+                StudioHitTarget::TogglePref(pref),
+                i < last,
+            );
+        }
+        ry + card_pad_v
+    });
+
+    end_y + 18.0
 }

@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 9.1.1)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 9.1.2)'
         required: true
-        default: '9.1.1'
+        default: '9.1.2'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v9.1.1: Bloklamayan doğrulanmış güncelleme denetimi ve tek tıkla SHA-256 + WinVerifyTrust kurulum akışı, tüm güncelleme çağrı noktalarında manifest URL düzeltmesi, OmniSearch güncelleme tamamlanma bildirimleri, Sistem sayfasında 2 satırlı Türkçe açıklama kırpılma düzeltmesi, Türkçe Cam Koruması etiketi ve dinamik başlık çubuğu sürüm rozeti.'
+        default: 'Project Aurora v9.1.2: Ayarlar ve Tasarım Stüdyosu için tam Material 3 Atelier görsel yenilemesi — 5 katmanlı tonal StudioPalette sistemi, kesintisiz tam boy sol navigasyon rayı, üst araç çubuğu, çerçeveli canlı masaüstü önizleme sahnesi, geniş ekranda 7:5 asimetrik 2 sütunlu Tasarım Stüdyosu, yükseltilmiş kartlar ve tam hap çiplerle yenilenen 8 bölüm.'
 
 permissions:
   contents: write

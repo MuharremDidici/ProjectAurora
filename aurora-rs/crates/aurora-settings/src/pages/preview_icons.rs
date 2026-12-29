@@ -1,14 +1,17 @@
-//! Deterministic synthetic GPU `IconAtlas` artwork for the live Settings Studio preview canvas
-//! (zero filesystem/telemetry I/O).
+//! Deterministic synthetic GPU `IconAtlas` artwork and overlay badges for the live Settings
+//! Studio preview canvas (zero filesystem/telemetry I/O).
 
-use aurora_core::{Color, ColorMode};
-use aurora_design::{pick_readable_ink_color, BgraSurface, IconBakeContext, IconLook, TypeRole};
+use aurora_core::Color;
+use aurora_design::{
+    pick_readable_ink_color, BgraSurface, IconBakeContext, IconLook, IslandSilhouetteShape,
+    IslandStyleSpec, TypeRole,
+};
 use aurora_render::{IconAtlas, IconAtlasKey, IconKind, RectF, TextAlign};
 
 use crate::hsv::WcagBadgeSummary;
 use crate::pages::rows::PageCtx;
-use crate::pages::turkish_copy::{dock_arch_name_tr, dock_bar_layout_name_tr};
-use aurora_design::{DockStyleSpec, IslandSilhouetteShape, IslandStyleSpec};
+use crate::pages::turkish_copy::{dock_bar_layout_name_tr, material_name_tr};
+use crate::studio_palette::{draw_status_pill, StudioRadii};
 
 struct MiniIconSpec {
     id: &'static str,
@@ -140,78 +143,82 @@ fn is_mini_glyph(nx: f32, ny: f32, kind: u8) -> bool {
     }
 }
 
-/// Renders a compact live **Mini Widget Card** in the upper-right of the Live Preview Stage so
-/// users immediately see how `"Widget'lara Tema Yedir"` and custom colors (`Surface2`,
-/// `AccentPrimary`, `AccentSecondary`) paint desktop & dock widgets in real time.
+/// Renders a crisp elevated **Mini Widget Card** in the upper-right of the Live Preview Stage so
+/// users immediately see how `"Widget'lara Tema Yedir"` and custom colors paint widgets live.
 pub(crate) fn draw_preview_mini_widget_card(ctx: &mut PageCtx<'_, '_>, stage: RectF) {
-    if stage.h < 142.0 || stage.w < 540.0 {
+    if stage.h < 128.0 || stage.w < 520.0 {
         return;
     }
-    let is_light = ctx.theme.color_mode == ColorMode::Light;
+    let pal = ctx.palette();
     let synced = ctx.state.prefs.sync_theme_to_widgets;
-    let card = RectF::new(stage.right() - 178.0, stage.y + 38.0, 166.0, 50.0);
+    let card_h = if stage.h >= 140.0 { 46.0 } else { 42.0 };
+    let card_y = if stage.h >= 140.0 {
+        stage.y + 34.0
+    } else {
+        stage.y + 32.0
+    };
+    let card = RectF::new(stage.right() - 180.0, card_y, 168.0, card_h);
 
+    if !pal.is_high_contrast {
+        let shadow = RectF::new(card.x, card.y + 2.0, card.w, card.h);
+        ctx.painter
+            .fill_rounded_rect(shadow, StudioRadii::CONTROL + 0.5, pal.card_shadow);
+    }
     let card_bg = if synced {
-        ctx.theme
-            .surface2
-            .with_alpha(if is_light { 0.94 } else { 0.90 })
-    } else if is_light {
-        Color::rgba(248, 250, 252, 0.86)
+        pal.surface_card
+            .with_alpha(if pal.is_light { 0.94 } else { 0.90 })
     } else {
-        Color::rgba(17, 24, 39, 0.78)
+        pal.surface_card_inset
+            .with_alpha(if pal.is_light { 0.88 } else { 0.80 })
     };
-    let card_border = if synced {
-        ctx.theme.border_strong.with_alpha(0.72)
+    let card_border = if synced && !pal.is_high_contrast {
+        pal.outline_strong.with_alpha(0.60)
     } else {
-        ctx.theme.border_subtle
+        pal.outline_variant
     };
-    ctx.painter.fill_rounded_rect(card, 9.0, card_bg);
     ctx.painter
-        .stroke_rounded_rect(card, 9.0, card_border, 1.0, false);
+        .fill_rounded_rect(card, StudioRadii::CONTROL, card_bg);
+    ctx.painter.stroke_rounded_rect(
+        card,
+        StudioRadii::CONTROL,
+        card_border,
+        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        false,
+    );
 
     let accent_pri = if synced {
-        ctx.theme.accent_primary
+        pal.primary
     } else {
-        Color::from_hex("#64748B")
+        pal.text_secondary
     };
     let accent_sec = if synced {
-        ctx.theme.accent_secondary
+        pal.secondary
     } else {
-        Color::from_hex("#94A3B8")
+        pal.outline_strong
     };
     let text_pri = if synced {
-        ctx.theme.text_primary
-    } else if is_light {
-        Color::from_hex("#1E293B")
+        pal.text_primary
     } else {
-        Color::from_hex("#E2E8F0")
+        pal.text_secondary
     };
-    let text_sec = if synced {
-        ctx.theme.text_secondary
-    } else if is_light {
-        Color::from_hex("#475569")
-    } else {
-        Color::from_hex("#94A3B8")
-    };
+    let text_sec = pal.text_secondary;
 
-    // Subtle left color bar tied to Widget & Rozet Rengi (AccentSecondary)
     ctx.painter.fill_rounded_rect(
-        RectF::new(card.x + 5.0, card.y + 8.0, 3.0, card.h - 16.0),
+        RectF::new(card.x + 5.0, card.y + 7.0, 3.0, card.h - 14.0),
         1.5,
         accent_sec,
     );
 
-    // Top row: Mini icon + label + live "Tema" / "Bağımsız" badge pill
     ctx.painter.draw_icon(
         IconKind::Activity,
         card.x + 17.0,
-        card.y + 15.0,
+        card.y + 13.0,
         10.0,
         accent_sec,
     );
     ctx.painter.draw_text_role(
         "Widget Kartı",
-        RectF::new(card.x + 25.0, card.y + 6.0, 82.0, 17.0),
+        RectF::new(card.x + 25.0, card.y + 5.0, 82.0, 16.0),
         TypeRole::MicroBadge,
         text_pri,
         TextAlign::Left,
@@ -220,14 +227,14 @@ pub(crate) fn draw_preview_mini_widget_card(ctx: &mut PageCtx<'_, '_>, stage: Re
         ctx.dpi_scale,
         ctx.text_cache,
     );
-    let badge = RectF::new(card.right() - 52.0, card.y + 7.0, 44.0, 15.0);
+    let badge = RectF::new(card.right() - 50.0, card.y + 6.0, 43.0, 14.0);
     ctx.painter.fill_rounded_rect(
         badge,
-        5.0,
+        badge.h * 0.5,
         if synced {
             accent_sec
         } else {
-            ctx.theme.control_rest
+            pal.surface_track
         },
     );
     let badge_ink = if synced {
@@ -247,133 +254,89 @@ pub(crate) fn draw_preview_mini_widget_card(ctx: &mut PageCtx<'_, '_>, stage: Re
         ctx.text_cache,
     );
 
-    // Bottom row: CPU & RAM micro progress gauges showing AccentPrimary + AccentSecondary live
-    let track_bg = if is_light {
-        Color::rgba(15, 23, 42, 0.12)
-    } else {
-        Color::rgba(255, 255, 255, 0.14)
-    };
     let cpu_frac = (f32::from(ctx.state.preview.cpu_percent) / 100.0).clamp(0.15, 1.0);
     let ram_frac = (f32::from(ctx.state.preview.ram_percent) / 100.0).clamp(0.15, 1.0);
     let bar_x = card.x + 14.0;
-    let bar_w = 66.0_f32;
-    let row_y = card.y + 27.0;
-    ctx.painter.draw_text_role(
-        &format!("CPU %{}", ctx.state.preview.cpu_percent),
-        RectF::new(bar_x, row_y - 2.0, bar_w, 12.0),
-        TypeRole::MicroBadge,
-        text_sec,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-    let cpu_tr = RectF::new(bar_x, row_y + 11.0, bar_w, 4.0);
-    ctx.painter.fill_rounded_rect(cpu_tr, 2.0, track_bg);
-    ctx.painter.fill_rounded_rect(
-        RectF::new(cpu_tr.x, cpu_tr.y, cpu_tr.w * cpu_frac, cpu_tr.h),
-        2.0,
-        accent_pri,
-    );
-
-    let ram_x = bar_x + bar_w + 10.0;
-    ctx.painter.draw_text_role(
-        &format!("RAM %{}", ctx.state.preview.ram_percent),
-        RectF::new(ram_x, row_y - 2.0, bar_w, 12.0),
-        TypeRole::MicroBadge,
-        text_sec,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-    let ram_tr = RectF::new(ram_x, row_y + 11.0, bar_w, 4.0);
-    ctx.painter.fill_rounded_rect(ram_tr, 2.0, track_bg);
-    ctx.painter.fill_rounded_rect(
-        RectF::new(ram_tr.x, ram_tr.y, ram_tr.w * ram_frac, ram_tr.h),
-        2.0,
-        accent_sec,
-    );
+    let bar_w = 68.0_f32;
+    let row_y = card.bottom() - 21.0;
+    for (offset, label, frac, col) in [
+        (
+            0.0,
+            format!("CPU %{}", ctx.state.preview.cpu_percent),
+            cpu_frac,
+            accent_pri,
+        ),
+        (
+            bar_w + 10.0,
+            format!("RAM %{}", ctx.state.preview.ram_percent),
+            ram_frac,
+            accent_sec,
+        ),
+    ] {
+        let bx = bar_x + offset;
+        ctx.painter.draw_text_role(
+            &label,
+            RectF::new(bx, row_y - 1.0, bar_w, 12.0),
+            TypeRole::MicroBadge,
+            text_sec,
+            TextAlign::Left,
+            true,
+            false,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+        let tr = RectF::new(bx, row_y + 11.0, bar_w, 4.0);
+        ctx.painter.fill_rounded_rect(tr, 2.0, pal.surface_track);
+        ctx.painter
+            .fill_rounded_rect(RectF::new(tr.x, tr.y, tr.w * frac, tr.h), 2.0, col);
+    }
 }
 
-/// Renders the Live Preview Stage top-left desktop clock glance, metadata pill, and top-right WCAG pill.
+/// Renders the Live Preview Stage top-left frosted metadata pill, compact rounded-8 clock/weather
+/// pill, and top-right Material 3 `draw_status_pill` WCAG badge.
 pub(crate) fn draw_stage_overlay_badges(
     ctx: &mut PageCtx<'_, '_>,
     stage: RectF,
-    dock_spec: &DockStyleSpec,
     island_spec: &IslandStyleSpec,
 ) {
-    let is_light = ctx.theme.color_mode == ColorMode::Light;
-    let hero_ink = if is_light {
-        Color::from_hex("#1E293B").with_alpha(0.86)
+    let pal = ctx.palette();
+    let pill_bg = if pal.is_high_contrast {
+        pal.surface_card
+    } else if pal.is_light {
+        pal.surface_card.with_alpha(0.86)
     } else {
-        Color::from_hex("#F8FAFC").with_alpha(0.92)
-    };
-    let sub_ink = if is_light {
-        Color::from_hex("#334155").with_alpha(0.82)
-    } else {
-        Color::from_hex("#E2E8F0").with_alpha(0.82)
-    };
-    ctx.painter.draw_text_role(
-        &ctx.state.preview.clock_hhmmss[..5],
-        RectF::new(stage.x + 18.0, stage.y + 36.0, 110.0, 22.0),
-        TypeRole::SectionTitle,
-        hero_ink,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-    let wx = format!(
-        "{} · {}",
-        ctx.state.preview.weather_city, ctx.state.preview.weather_temp
-    );
-    ctx.painter.draw_text_role(
-        &wx,
-        RectF::new(stage.x + 18.0, stage.y + 57.0, 140.0, 15.0),
-        TypeRole::ChipSecondary,
-        sub_ink,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-
-    let pill_bg = if is_light {
-        Color::rgba(255, 255, 255, 0.84)
-    } else {
-        Color::rgba(15, 23, 42, 0.74)
+        pal.surface_card.with_alpha(0.76)
     };
     let isl_half_w = match island_spec.shape {
-        IslandSilhouetteShape::SlimBar => 300.0_f32.min(stage.w * 0.42) * 0.5,
+        IslandSilhouetteShape::SlimBar => 296.0_f32.min(stage.w * 0.40) * 0.5,
         IslandSilhouetteShape::EdgeHairline => 92.0,
-        IslandSilhouetteShape::SplitPills => 143.0,
-        _ => 256.0_f32.min(stage.w * 0.36) * 0.5,
+        IslandSilhouetteShape::SplitPills => 282.0_f32.min(stage.w * 0.39) * 0.5,
+        _ => 248.0_f32.min(stage.w * 0.34) * 0.5,
     };
-    let meta_pill = RectF::new(
-        stage.x + 12.0,
-        stage.y + 10.0,
-        (stage.w * 0.5 - isl_half_w - 20.0).clamp(150.0, 256.0),
-        22.0,
-    );
-    ctx.painter.fill_rounded_rect(meta_pill, 7.0, pill_bg);
+
+    // Top-left crisp rounded-full frosted pill: {Tema} · {Materyal} · {Düzen}
+    let meta_w = (stage.w * 0.5 - isl_half_w - 20.0).clamp(144.0, 256.0);
+    let meta_pill = RectF::new(stage.x + 12.0, stage.y + 7.0, meta_w, 22.0);
     ctx.painter
-        .stroke_rounded_rect(meta_pill, 7.0, ctx.theme.border_subtle, 1.0, false);
+        .fill_rounded_rect(meta_pill, meta_pill.h * 0.5, pill_bg);
+    ctx.painter.stroke_rounded_rect(
+        meta_pill,
+        meta_pill.h * 0.5,
+        pal.outline_variant,
+        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        false,
+    );
     let meta_text = format!(
         "{} · {} · {}",
         ctx.theme.display_name,
-        dock_arch_name_tr(dock_spec.id),
+        material_name_tr(ctx.state.active_material),
         dock_bar_layout_name_tr(&ctx.state.dock_bar_layout)
     );
     ctx.painter.draw_text_role(
         &meta_text,
-        meta_pill.inset(8.0, 0.0),
+        meta_pill.inset(10.0, 0.0),
         TypeRole::ChipSecondary,
-        ctx.theme.text_primary,
+        pal.text_primary,
         TextAlign::Left,
         true,
         false,
@@ -381,31 +344,51 @@ pub(crate) fn draw_stage_overlay_badges(
         ctx.text_cache,
     );
 
-    let wcag = WcagBadgeSummary::from_theme(ctx.theme);
-    let wcag_pill = RectF::new(stage.right() - 134.0, stage.y + 10.0, 122.0, 22.0);
-    ctx.painter.fill_rounded_rect(wcag_pill, 7.0, pill_bg);
-    let wcag_col = if wcag.passes_v9_contract {
-        ctx.theme.state_success
-    } else {
-        ctx.theme.state_warning
-    };
+    // Compact rounded-8 clock/weather pill underneath top-left metadata pill
+    let clock_short = ctx
+        .state
+        .preview
+        .clock_hhmmss
+        .get(..5)
+        .unwrap_or(&ctx.state.preview.clock_hhmmss);
+    let wx_label = format!(
+        "{clock_short} · {} · {}",
+        ctx.state.preview.weather_city, ctx.state.preview.weather_temp
+    );
+    let wx_w = (wx_label.chars().count() as f32 * 7.4 + 26.0).clamp(184.0, 232.0);
+    let wx_pill = RectF::new(stage.x + 12.0, stage.y + 34.0, wx_w, 26.0);
     ctx.painter
-        .stroke_rounded_rect(wcag_pill, 7.0, wcag_col, 1.1, false);
-    ctx.painter
-        .fill_circle(wcag_pill.x + 11.0, wcag_pill.center_y(), 3.2, wcag_col);
+        .fill_rounded_rect(wx_pill, StudioRadii::CONTROL, pill_bg);
+    ctx.painter.stroke_rounded_rect(
+        wx_pill,
+        StudioRadii::CONTROL,
+        pal.outline_variant,
+        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        false,
+    );
     ctx.painter.draw_text_role(
-        &wcag.studio_badge_text(),
-        RectF::new(
-            wcag_pill.x + 18.0,
-            wcag_pill.y,
-            wcag_pill.w - 22.0,
-            wcag_pill.h,
-        ),
-        TypeRole::MicroBadge,
-        ctx.theme.text_primary,
-        TextAlign::Center,
+        &wx_label,
+        wx_pill.inset(10.0, 0.0),
+        TypeRole::ControlNumeric,
+        pal.text_primary,
+        TextAlign::Left,
         true,
         false,
+        ctx.dpi_scale,
+        ctx.text_cache,
+    );
+
+    // Top-right Material 3 full-pill WCAG status badge
+    let wcag = WcagBadgeSummary::from_theme(ctx.theme);
+    let wcag_w = (stage.w * 0.5 - isl_half_w - 20.0).clamp(118.0, 140.0);
+    let wcag_pill = RectF::new(stage.right() - wcag_w - 12.0, stage.y + 7.0, wcag_w, 22.0);
+    draw_status_pill(
+        ctx.painter,
+        wcag_pill,
+        &wcag.studio_badge_text(),
+        Some(IconKind::Check),
+        wcag.passes_v9_contract,
+        &pal,
         ctx.dpi_scale,
         ctx.text_cache,
     );

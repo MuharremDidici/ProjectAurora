@@ -1,7 +1,7 @@
-//! Shared page rendering context and zero-clutter `1 DIP` hairline control row builders
+//! Shared page rendering context and Material 3 Atelier control row builders
 //! (`DESIGN_SYSTEM.md` §10.1: `420 DIP` wrapped caption left, `180 DIP` right control rail).
 
-use aurora_design::{InteractionState, ThemeSnapshot, TypeRole};
+use aurora_design::{crisp_hairline_dip, InteractionState, ThemeSnapshot, TypeRole};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, IconAtlas, LayoutFrameBuilder, LayoutNode, Painter, RectF,
     TextAlign, TextLayoutCache,
@@ -11,6 +11,7 @@ use crate::action_ids::StudioHitTarget;
 use crate::chrome::node_interaction;
 use crate::layout::StudioLayout;
 use crate::model::StudioState;
+use crate::studio_palette::{StudioPalette, StudioRadii};
 
 /// Mutable drawing context threaded cleanly through all Settings Studio page renderers.
 pub struct PageCtx<'a, 'p> {
@@ -25,6 +26,7 @@ pub struct PageCtx<'a, 'p> {
     pub frame: &'a mut LayoutFrameBuilder,
     pub focus_seq: &'a mut u32,
     pub design_anchors: &'a mut [f32; 4],
+    pub row_inset_x: f32,
 }
 
 impl PageCtx<'_, '_> {
@@ -38,6 +40,52 @@ impl PageCtx<'_, '_> {
 
     pub fn content_clip(&self) -> RectF {
         self.layout.content_viewport
+    }
+
+    /// Returns the active horizontal origin for setting rows (`content_x() + row_inset_x`).
+    pub fn row_x(&self) -> f32 {
+        self.layout.content_inner.x + self.row_inset_x
+    }
+
+    /// Returns the active width for setting rows (`content_w() - 2 * row_inset_x`).
+    pub fn row_w(&self) -> f32 {
+        (self.layout.content_inner.w - self.row_inset_x * 2.0).max(160.0)
+    }
+
+    /// Returns the inset bounding rectangle for a setting row at `(y, h)`.
+    pub fn row_bounds(&self, y: f32, h: f32) -> RectF {
+        RectF::new(self.row_x(), y, self.row_w(), h)
+    }
+
+    /// Resolves the Material 3 Atelier palette for the current frame theme snapshot.
+    pub fn palette(&self) -> StudioPalette {
+        StudioPalette::from_theme(self.theme)
+    }
+
+    /// Runs `f` with `row_inset_x` temporarily set so rows sit neatly inside a grouped card.
+    pub fn with_inset<F: FnOnce(&mut PageCtx<'_, '_>) -> f32>(
+        &mut self,
+        inset_x: f32,
+        f: F,
+    ) -> f32 {
+        let prev = self.row_inset_x;
+        self.row_inset_x = inset_x.max(0.0);
+        let next_y = f(self);
+        self.row_inset_x = prev;
+        next_y
+    }
+
+    /// Computes exact wrapped row height for the given total row width and description copy.
+    pub fn row_height_for_w(w: f32, description: &str, base_h: f32) -> f32 {
+        let probe = RectF::new(0.0, 0.0, w.max(160.0), base_h);
+        let (text_col, _) = StudioLayout::split_setting_row(probe);
+        row_height_for_copy(text_col.w, description, base_h)
+    }
+
+    /// Computes exact wrapped row height when rendered inside a card with `inset_x` side padding.
+    pub fn setting_row_height(&self, description: &str, base_h: f32, inset_x: f32) -> f32 {
+        let w = (self.content_w() - inset_x.max(0.0) * 2.0).max(160.0);
+        Self::row_height_for_w(w, description, base_h)
     }
 
     pub fn interaction(&self, target: StudioHitTarget, selected: bool) -> InteractionState {
@@ -77,81 +125,14 @@ impl PageCtx<'_, '_> {
         });
     }
 
-    /// Renders a clean page heading (`PageTitle` + `Caption`) with optional contextual Reset button.
-    pub fn draw_page_header(
-        &mut self,
-        y: f32,
-        title: &str,
-        subtitle: &str,
-        show_reset: bool,
-    ) -> f32 {
-        let x = self.content_x();
-        let w = self.content_w();
-        let title_w = if show_reset {
-            (w - 150.0).max(180.0)
-        } else {
-            w
-        };
-
-        self.painter.draw_text_role(
-            title,
-            RectF::new(x, y, title_w, 26.0),
-            TypeRole::PageTitle,
-            self.theme.text_primary,
-            TextAlign::Left,
-            true,
-            false,
-            self.dpi_scale,
-            self.text_cache,
-        );
-        self.painter.draw_text_role(
-            subtitle,
-            RectF::new(x, y + 26.0, title_w, 16.0),
-            TypeRole::Caption,
-            self.theme.text_secondary,
-            TextAlign::Left,
-            true,
-            false,
-            self.dpi_scale,
-            self.text_cache,
-        );
-
-        if show_reset {
-            let btn = RectF::new(x + w - 134.0, y + 6.0, 134.0, 29.0);
-            let st = self.interaction(StudioHitTarget::ResetSectionDefaults, false);
-            let style = self
-                .painter
-                .draw_interaction_frame(btn, 7.0, st, false, self.theme);
-            self.painter.draw_text_role(
-                "Varsayılana Sıfırla",
-                btn,
-                TypeRole::Control,
-                style.ink,
-                TextAlign::Center,
-                true,
-                false,
-                self.dpi_scale,
-                self.text_cache,
-            );
-            self.push_node(
-                StudioHitTarget::ResetSectionDefaults,
-                btn,
-                A11yRole::Button,
-                "Varsayılana Sıfırla",
-                None,
-                false,
-            );
-        }
-        y + 48.0
-    }
-
     /// Draws a quiet sentence/title-case section kicker (`SectionKicker`).
     pub fn draw_kicker(&mut self, y: f32, label: &str) -> f32 {
+        let pal = self.palette();
         self.painter.draw_text_role(
             label,
             RectF::new(self.content_x(), y, self.content_w(), 16.0),
             TypeRole::SectionKicker,
-            self.theme.text_secondary,
+            pal.text_secondary,
             TextAlign::Left,
             true,
             false,
@@ -161,7 +142,7 @@ impl PageCtx<'_, '_> {
         y + 20.0
     }
 
-    /// Renders a zero-clutter toggle row separated by a single `1 DIP` bottom hairline.
+    /// Renders a toggle row separated by an optional crisp `1px` `outline_variant` divider.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_toggle_row(
         &mut self,
@@ -173,11 +154,12 @@ impl PageCtx<'_, '_> {
         target: StudioHitTarget,
         draw_bottom_divider: bool,
     ) -> f32 {
-        let row_h = self.row_height_for(description, 54.0);
-        let row = RectF::new(self.content_x(), y, self.content_w(), row_h);
-        self.draw_row_highlight(row, setting_id);
+        let pal = self.palette();
+        let row_h = Self::row_height_for_w(self.row_w(), description, 54.0);
+        let row = self.row_bounds(y, row_h);
+        self.draw_row_highlight(row, setting_id, &pal);
         let (text_col, ctrl_col) = StudioLayout::split_setting_row(row);
-        self.draw_row_copy(text_col, title, description);
+        self.draw_row_copy(text_col, title, description, &pal);
 
         let sw_r = RectF::new(
             ctrl_col.right() - 40.0,
@@ -200,21 +182,13 @@ impl PageCtx<'_, '_> {
             }),
             checked,
         );
-
         if draw_bottom_divider {
-            self.painter.draw_hairline_divider(
-                row.x,
-                row.bottom(),
-                row.right(),
-                row.bottom(),
-                self.theme,
-                self.dpi_scale,
-            );
+            self.draw_row_divider(row, &pal);
         }
         row.bottom()
     }
 
-    /// Renders a zero-clutter segmented choice row inside the fixed `180 DIP` control rail.
+    /// Renders a segmented choice row inside the fixed `180 DIP` control rail.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_segmented_row(
         &mut self,
@@ -226,17 +200,23 @@ impl PageCtx<'_, '_> {
         active_idx: usize,
         draw_bottom_divider: bool,
     ) -> f32 {
-        let row_h = self.row_height_for(description, 54.0);
-        let row = RectF::new(self.content_x(), y, self.content_w(), row_h);
-        self.draw_row_highlight(row, setting_id);
+        let pal = self.palette();
+        let row_h = Self::row_height_for_w(self.row_w(), description, 54.0);
+        let row = self.row_bounds(y, row_h);
+        self.draw_row_highlight(row, setting_id, &pal);
         let (text_col, ctrl_col) = StudioLayout::split_setting_row(row);
-        self.draw_row_copy(text_col, title, description);
+        self.draw_row_copy(text_col, title, description, &pal);
 
         let seg_box = RectF::new(ctrl_col.x, ctrl_col.center_y() - 14.0, ctrl_col.w, 28.0);
         self.painter
-            .fill_rounded_rect(seg_box, 8.0, self.theme.control_rest);
-        self.painter
-            .stroke_rounded_rect(seg_box, 8.0, self.theme.border_subtle, 1.0, false);
+            .fill_rounded_rect(seg_box, StudioRadii::CONTROL, pal.surface_track);
+        self.painter.stroke_rounded_rect(
+            seg_box,
+            StudioRadii::CONTROL,
+            pal.outline_variant,
+            if pal.is_high_contrast { 1.5 } else { 1.0 },
+            false,
+        );
 
         let count = options.len().max(1) as f32;
         let inner = seg_box.inset(2.0, 2.0);
@@ -247,18 +227,22 @@ impl PageCtx<'_, '_> {
             let st = self.interaction(target, selected);
             if selected {
                 self.painter
-                    .fill_rounded_rect(sr, 6.0, self.theme.accent_primary);
+                    .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.primary);
             } else if st == InteractionState::Hover {
-                self.painter
-                    .fill_rounded_rect(sr, 6.0, self.theme.control_hover);
+                self.painter.fill_rounded_rect(
+                    sr,
+                    StudioRadii::SEGMENT_INNER,
+                    pal.surface_card_inset,
+                );
             }
             if st == InteractionState::FocusVisible {
-                self.painter.draw_focus_ring(sr, 6.0, self.theme);
+                self.painter
+                    .draw_focus_ring(sr, StudioRadii::SEGMENT_INNER, self.theme);
             }
             let ink = if selected {
-                self.theme.accent_ink
+                pal.on_primary
             } else {
-                self.theme.text_secondary
+                pal.text_secondary
             };
             self.painter.draw_text_role(
                 label,
@@ -271,30 +255,15 @@ impl PageCtx<'_, '_> {
                 self.dpi_scale,
                 self.text_cache,
             );
-            self.push_node(
-                target,
-                sr,
-                A11yRole::RadioButtonFallback(),
-                label,
-                None,
-                selected,
-            );
+            self.push_node(target, sr, A11yRole::TabItem, label, None, selected);
         }
-
         if draw_bottom_divider {
-            self.painter.draw_hairline_divider(
-                row.x,
-                row.bottom(),
-                row.right(),
-                row.bottom(),
-                self.theme,
-                self.dpi_scale,
-            );
+            self.draw_row_divider(row, &pal);
         }
         row.bottom()
     }
 
-    /// Renders a zero-clutter slider row with right-aligned tabular `ControlNumeric` readout.
+    /// Renders a slider row with right-aligned tabular `ControlNumeric` readout.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_slider_row(
         &mut self,
@@ -307,11 +276,12 @@ impl PageCtx<'_, '_> {
         target: StudioHitTarget,
         draw_bottom_divider: bool,
     ) -> f32 {
-        let row_h = self.row_height_for(description, 54.0);
-        let row = RectF::new(self.content_x(), y, self.content_w(), row_h);
-        self.draw_row_highlight(row, setting_id);
+        let pal = self.palette();
+        let row_h = Self::row_height_for_w(self.row_w(), description, 54.0);
+        let row = self.row_bounds(y, row_h);
+        self.draw_row_highlight(row, setting_id, &pal);
         let (text_col, ctrl_col) = StudioLayout::split_setting_row(row);
-        self.draw_row_copy(text_col, title, description);
+        self.draw_row_copy(text_col, title, description, &pal);
 
         let slider_r = RectF::new(
             ctrl_col.x,
@@ -331,7 +301,7 @@ impl PageCtx<'_, '_> {
                 18.0,
             ),
             TypeRole::ControlNumeric,
-            self.theme.text_primary,
+            pal.text_primary,
             TextAlign::Right,
             true,
             false,
@@ -346,21 +316,13 @@ impl PageCtx<'_, '_> {
             Some(readout.to_string()),
             false,
         );
-
         if draw_bottom_divider {
-            self.painter.draw_hairline_divider(
-                row.x,
-                row.bottom(),
-                row.right(),
-                row.bottom(),
-                self.theme,
-                self.dpi_scale,
-            );
+            self.draw_row_divider(row, &pal);
         }
         row.bottom()
     }
 
-    /// Renders a zero-clutter action button row inside the fixed `180 DIP` control rail.
+    /// Renders an action button row inside the fixed `180 DIP` control rail.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_action_row(
         &mut self,
@@ -373,11 +335,12 @@ impl PageCtx<'_, '_> {
         target: StudioHitTarget,
         draw_bottom_divider: bool,
     ) -> f32 {
-        let row_h = self.row_height_for(description, 50.0);
-        let row = RectF::new(self.content_x(), y, self.content_w(), row_h);
-        self.draw_row_highlight(row, setting_id);
+        let pal = self.palette();
+        let row_h = Self::row_height_for_w(self.row_w(), description, 50.0);
+        let row = self.row_bounds(y, row_h);
+        self.draw_row_highlight(row, setting_id, &pal);
         let (text_col, ctrl_col) = StudioLayout::split_setting_row(row);
-        self.draw_row_copy(text_col, title, description);
+        self.draw_row_copy(text_col, title, description, &pal);
 
         let btn = RectF::new(
             ctrl_col.right() - 146.0,
@@ -386,9 +349,13 @@ impl PageCtx<'_, '_> {
             28.0,
         );
         let st = self.interaction(target, false);
-        let style = self
-            .painter
-            .draw_interaction_frame(btn, 7.0, st, is_primary, self.theme);
+        let style = self.painter.draw_interaction_frame(
+            btn,
+            StudioRadii::CONTROL,
+            st,
+            is_primary,
+            self.theme,
+        );
         self.painter.draw_text_role(
             button_label,
             btn,
@@ -401,46 +368,40 @@ impl PageCtx<'_, '_> {
             self.text_cache,
         );
         self.push_node(target, btn, A11yRole::Button, button_label, None, false);
-
         if draw_bottom_divider {
-            self.painter.draw_hairline_divider(
-                row.x,
-                row.bottom(),
-                row.right(),
-                row.bottom(),
-                self.theme,
-                self.dpi_scale,
-            );
+            self.draw_row_divider(row, &pal);
         }
         row.bottom()
     }
 
-    fn draw_row_highlight(&self, row: RectF, setting_id: &str) {
+    pub(crate) fn draw_row_divider(&self, row: RectF, pal: &StudioPalette) {
+        self.painter.draw_line(
+            row.x,
+            row.bottom(),
+            row.right(),
+            row.bottom(),
+            pal.outline_variant,
+            crisp_hairline_dip(self.dpi_scale),
+            false,
+        );
+    }
+
+    pub(crate) fn draw_row_highlight(&self, row: RectF, setting_id: &str, pal: &StudioPalette) {
         if self.state.highlighted_setting_id.as_deref() == Some(setting_id) {
+            let hl = row.inset(-6.0, 2.0);
             self.painter
-                .fill_rounded_rect(row.inset(-6.0, 2.0), 8.0, self.theme.accent_soft);
-            self.painter.stroke_rounded_rect(
-                row.inset(-6.0, 2.0),
-                8.0,
-                self.theme.accent_primary,
-                1.2,
-                false,
-            );
+                .fill_rounded_rect(hl, StudioRadii::CONTROL, pal.primary_soft);
+            self.painter
+                .stroke_rounded_rect(hl, StudioRadii::CONTROL, pal.primary, 1.2, false);
         }
     }
 
-    fn row_height_for(&self, description: &str, base_h: f32) -> f32 {
-        let probe = RectF::new(self.content_x(), 0.0, self.content_w(), base_h);
-        let (text_col, _) = StudioLayout::split_setting_row(probe);
-        row_height_for_copy(text_col.w, description, base_h)
-    }
-
-    fn draw_row_copy(&mut self, col: RectF, title: &str, description: &str) {
+    fn draw_row_copy(&mut self, col: RectF, title: &str, description: &str, pal: &StudioPalette) {
         self.painter.draw_text_role(
             title,
             RectF::new(col.x, col.y + 6.0, col.w, 18.0),
             TypeRole::RowTitle,
-            self.theme.text_primary,
+            pal.text_primary,
             TextAlign::Left,
             false,
             false,
@@ -451,7 +412,7 @@ impl PageCtx<'_, '_> {
             description,
             RectF::new(col.x, col.y + 25.0, col.w, (col.h - 28.0).max(20.0)),
             TypeRole::Caption,
-            self.theme.text_secondary,
+            pal.text_secondary,
             TextAlign::Left,
             false,
             true,
@@ -469,17 +430,6 @@ pub(crate) fn row_height_for_copy(text_col_w: f32, description: &str, base_h: f3
         base_h.max(62.0)
     } else {
         base_h.max(50.0)
-    }
-}
-
-trait A11yRoleExt {
-    #[allow(non_snake_case)]
-    fn RadioButtonFallback() -> A11yRole;
-}
-
-impl A11yRoleExt for A11yRole {
-    fn RadioButtonFallback() -> A11yRole {
-        A11yRole::TabItem
     }
 }
 

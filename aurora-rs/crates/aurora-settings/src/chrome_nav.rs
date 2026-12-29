@@ -1,14 +1,18 @@
-//! Responsive Settings Studio navigation rail (`232 DIP` full sidebar -> `56 DIP` icon rail
-//! -> `42 DIP` compact top strip) and headless atmospheric backdrop simulation.
+//! Responsive Settings Studio navigation rail: full-height `232 DIP` atelier sidebar (with brand
+//! lockup, elevated active pill cards, footer links, and RAM status card), `56 DIP` icon rail,
+//! `42 DIP` compact top strip, and headless atmospheric backdrop simulation.
 
-use aurora_core::{Color, ColorMode};
-use aurora_design::{InteractionState, ThemeSnapshot, TypeRole};
-use aurora_render::{A11yRole, LayoutFrameBuilder, Painter, RectF, TextAlign, TextLayoutCache};
+use aurora_core::Color;
+use aurora_design::{crisp_hairline_dip, InteractionState, ThemeSnapshot, TypeRole};
+use aurora_render::{
+    A11yRole, IconKind, LayoutFrameBuilder, Painter, RectF, TextAlign, TextLayoutCache,
+};
 
 use crate::action_ids::StudioHitTarget;
 use crate::chrome::{node_interaction, push_chrome_node};
 use crate::layout::{NavMode, StudioLayout};
 use crate::model::{StudioSection, StudioState};
+use crate::studio_palette::{draw_elevated_card, StudioPalette, StudioRadii};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_nav_surface(
@@ -16,80 +20,112 @@ pub(crate) fn render_nav_surface(
     layout: &StudioLayout,
     state: &StudioState,
     theme: &ThemeSnapshot,
+    pal: &StudioPalette,
     dpi_scale: f32,
     text_cache: &mut TextLayoutCache,
     frame: &mut LayoutFrameBuilder,
     focus_seq: &mut u32,
 ) {
     let nav = layout.nav_rect;
-    let is_light = theme.color_mode == ColorMode::Light;
-    let nav_bg = if theme.is_high_contrast {
-        theme.surface1
-    } else if is_light {
-        theme.surface_elevated.with_alpha(0.76)
-    } else {
-        theme.surface2.with_alpha(0.55)
-    };
-    p.fill_rect(nav, nav_bg);
+    let hairline = crisp_hairline_dip(dpi_scale);
 
     match layout.nav_mode {
         NavMode::FullSidebar => {
-            p.draw_hairline_divider(
+            // Continuous full-height left rail from y=0 to viewport bottom.
+            let full_rail = RectF::new(nav.x, 0.0, nav.w, layout.viewport.bottom());
+            p.fill_rect(full_rail, pal.surface_rail);
+            p.draw_line(
                 nav.right(),
-                nav.y,
+                0.0,
                 nav.right(),
-                nav.bottom(),
-                theme,
-                dpi_scale,
+                layout.viewport.bottom(),
+                pal.outline_variant,
+                hairline,
+                false,
+            );
+
+            // Brand lockup at top of rail (y = 4..48) without boxy version pill.
+            let mark = RectF::new(nav.x + 14.0, 10.0, 32.0, 32.0);
+            p.fill_rounded_rect(mark, StudioRadii::CONTROL, pal.primary);
+            p.draw_icon(
+                IconKind::Sparkles,
+                mark.center_x(),
+                mark.center_y(),
+                17.0,
+                pal.on_primary,
             );
             p.draw_text_role(
-                "Stüdyo Bölümleri",
-                RectF::new(nav.x + 18.0, nav.y + 14.0, nav.w - 36.0, 14.0),
-                TypeRole::SectionKicker,
-                theme.text_secondary,
+                "Aurora Studio",
+                RectF::new(mark.right() + 10.0, 9.0, nav.w - 68.0, 18.0),
+                TypeRole::RowTitle,
+                pal.text_primary,
                 TextAlign::Left,
                 true,
                 false,
                 dpi_scale,
                 text_cache,
             );
-            let mut y = nav.y + 36.0;
+            p.draw_text_role(
+                &state.preview.aurora_version,
+                RectF::new(mark.right() + 10.0, 26.0, nav.w - 68.0, 16.0),
+                TypeRole::ControlNumeric,
+                pal.text_secondary,
+                TextAlign::Left,
+                true,
+                false,
+                dpi_scale,
+                text_cache,
+            );
+
+            p.draw_text_role(
+                "STÜDYO BÖLÜMLERİ",
+                RectF::new(nav.x + 16.0, 58.0, nav.w - 32.0, 14.0),
+                TypeRole::SectionKicker,
+                pal.text_secondary,
+                TextAlign::Left,
+                true,
+                false,
+                dpi_scale,
+                text_cache,
+            );
+
+            let mut y = 78.0;
             for sec in StudioSection::PRIMARY {
                 let row = RectF::new(nav.x + 10.0, y, nav.w - 20.0, 36.0);
                 draw_sidebar_item(
-                    p, row, sec, state, theme, dpi_scale, text_cache, frame, focus_seq,
+                    p, row, sec, state, theme, pal, dpi_scale, text_cache, frame, focus_seq,
                 );
                 y += 40.0;
             }
 
-            let footer_y = (nav.bottom() - 148.0).max(y + 12.0);
-            p.draw_hairline_divider(
+            let card = RectF::new(nav.x + 12.0, nav.bottom() - 60.0, nav.w - 24.0, 48.0);
+            let footer_y = (card.y - 90.0).max(y + 12.0);
+            p.draw_line(
                 nav.x + 14.0,
                 footer_y,
                 nav.right() - 14.0,
                 footer_y,
-                theme,
-                dpi_scale,
+                pal.outline_variant,
+                hairline,
+                false,
             );
-            let mut fy = footer_y + 10.0;
+            let mut fy = footer_y + 8.0;
             for sec in StudioSection::FOOTER {
                 let row = RectF::new(nav.x + 10.0, fy, nav.w - 20.0, 34.0);
                 draw_sidebar_item(
-                    p, row, sec, state, theme, dpi_scale, text_cache, frame, focus_seq,
+                    p, row, sec, state, theme, pal, dpi_scale, text_cache, frame, focus_seq,
                 );
-                fy += 38.0;
+                fy += 36.0;
             }
 
-            // On-Demand zero-idle RAM status footer strip
-            let badge = RectF::new(nav.x + 12.0, nav.bottom() - 50.0, nav.w - 24.0, 38.0);
-            p.fill_rounded_rect(badge, 8.0, theme.control_rest);
-            p.stroke_rounded_rect(badge, 8.0, theme.border_subtle, 1.0, false);
-            p.fill_circle(badge.x + 13.0, badge.y + 13.0, 3.5, theme.state_success);
+            // Elevated rounded-12 RAM status footer card.
+            draw_elevated_card(p, card, StudioRadii::NESTED_CARD, pal, false);
+            p.fill_circle(card.x + 14.0, card.y + 16.0, 3.5, pal.success);
             p.draw_text_role(
                 "İsteğe Bağlı Stüdyo",
-                RectF::new(badge.x + 23.0, badge.y + 4.0, badge.w - 30.0, 15.0),
+                RectF::new(card.x + 24.0, card.y + 8.0, card.w - 32.0, 16.0),
                 TypeRole::ChipSecondary,
-                theme.text_primary,
+                pal.text_primary,
                 TextAlign::Left,
                 true,
                 false,
@@ -98,9 +134,9 @@ pub(crate) fn render_nav_surface(
             );
             p.draw_text_role(
                 "Kapalıyken 0 MB RAM · 0 WebView2",
-                RectF::new(badge.x + 12.0, badge.y + 20.0, badge.w - 20.0, 14.0),
+                RectF::new(card.x + 12.0, card.y + 25.0, card.w - 20.0, 15.0),
                 TypeRole::MicroBadge,
-                theme.text_secondary,
+                pal.text_secondary,
                 TextAlign::Left,
                 true,
                 false,
@@ -109,35 +145,39 @@ pub(crate) fn render_nav_surface(
             );
         }
         NavMode::IconRail => {
-            p.draw_hairline_divider(
+            p.fill_rect(nav, pal.surface_rail);
+            p.draw_line(
                 nav.right(),
                 nav.y,
                 nav.right(),
                 nav.bottom(),
-                theme,
-                dpi_scale,
+                pal.outline_variant,
+                hairline,
+                false,
             );
             let mut y = nav.y + 12.0;
             for sec in StudioSection::PRIMARY {
                 let r = RectF::new(nav.x + 10.0, y, 36.0, 36.0);
-                draw_rail_icon_item(p, r, sec, state, theme, frame, focus_seq);
+                draw_rail_icon_item(p, r, sec, state, theme, pal, frame, focus_seq);
                 y += 42.0;
             }
             let mut fy = (nav.bottom() - 92.0).max(y + 12.0);
             for sec in StudioSection::FOOTER {
                 let r = RectF::new(nav.x + 10.0, fy, 36.0, 36.0);
-                draw_rail_icon_item(p, r, sec, state, theme, frame, focus_seq);
+                draw_rail_icon_item(p, r, sec, state, theme, pal, frame, focus_seq);
                 fy += 42.0;
             }
         }
         NavMode::CompactTopStrip => {
-            p.draw_hairline_divider(
+            p.fill_rect(nav, pal.surface_rail);
+            p.draw_line(
                 nav.x,
                 nav.bottom(),
                 nav.right(),
                 nav.bottom(),
-                theme,
-                dpi_scale,
+                pal.outline_variant,
+                hairline,
+                false,
             );
             let count = StudioSection::ALL.len() as f32;
             let item_w = ((nav.w - 20.0) / count).max(36.0);
@@ -152,10 +192,13 @@ pub(crate) fn render_nav_surface(
                 let target = StudioHitTarget::SelectSection(*sec);
                 let st = node_interaction(state, target.node_id(), active);
                 if active {
-                    p.fill_rounded_rect(r, 7.0, theme.selection_fill);
-                    p.stroke_rounded_rect(r, 7.0, theme.accent_primary, 1.2, false);
+                    p.fill_rounded_rect(r, 7.0, pal.surface_active_nav);
+                    p.stroke_rounded_rect(r, 7.0, pal.outline_variant, 1.0, false);
                 } else if st == InteractionState::Hover {
-                    p.fill_rounded_rect(r, 7.0, theme.control_hover);
+                    p.fill_rounded_rect(r, 7.0, pal.surface_track);
+                }
+                if st == InteractionState::FocusVisible {
+                    p.draw_focus_ring(r, 7.0, theme);
                 }
                 p.draw_icon(
                     sec.icon(),
@@ -163,9 +206,9 @@ pub(crate) fn render_nav_surface(
                     r.center_y(),
                     15.0,
                     if active {
-                        theme.accent_primary
+                        pal.primary
                     } else {
-                        theme.text_secondary
+                        pal.text_secondary
                     },
                 );
                 push_chrome_node(
@@ -191,6 +234,7 @@ fn draw_sidebar_item(
     sec: StudioSection,
     state: &StudioState,
     theme: &ThemeSnapshot,
+    pal: &StudioPalette,
     dpi_scale: f32,
     text_cache: &mut TextLayoutCache,
     frame: &mut LayoutFrameBuilder,
@@ -201,30 +245,48 @@ fn draw_sidebar_item(
     let st = node_interaction(state, target.node_id(), active);
 
     if active {
-        p.fill_rounded_rect(r, 8.0, theme.selection_fill);
-        p.fill_rounded_rect(
-            RectF::new(r.x + 2.0, r.y + 7.0, 3.0, r.h - 14.0),
-            1.5,
-            theme.accent_primary,
+        if !pal.is_high_contrast {
+            p.fill_rounded_rect(
+                RectF::new(r.x, r.y + 1.0, r.w, r.h),
+                StudioRadii::CONTROL,
+                pal.card_shadow,
+            );
+        }
+        p.fill_rounded_rect(r, StudioRadii::CONTROL, pal.surface_active_nav);
+        p.stroke_rounded_rect(
+            r,
+            StudioRadii::CONTROL,
+            pal.outline_variant,
+            if pal.is_high_contrast { 1.5 } else { 1.0 },
+            false,
         );
     } else if st == InteractionState::Hover {
-        p.fill_rounded_rect(r, 8.0, theme.control_hover);
+        p.fill_rounded_rect(r, StudioRadii::CONTROL, pal.surface_track);
     } else if st == InteractionState::Pressed {
-        p.fill_rounded_rect(r, 8.0, theme.control_pressed);
+        p.fill_rounded_rect(
+            r,
+            StudioRadii::CONTROL,
+            pal.surface_track.lerp(pal.outline_strong, 0.25),
+        );
     }
     if st == InteractionState::FocusVisible {
-        p.draw_focus_ring(r, 8.0, theme);
+        p.draw_focus_ring(r, StudioRadii::CONTROL, theme);
     }
 
-    let ico_col = if active {
-        theme.accent_primary
+    let active_accent = if pal.is_high_contrast {
+        pal.text_primary
     } else {
-        theme.text_secondary
+        pal.primary
+    };
+    let ico_col = if active {
+        active_accent
+    } else {
+        pal.text_secondary
     };
     let text_col = if active {
-        theme.text_primary
+        active_accent
     } else {
-        theme.text_secondary
+        pal.text_secondary
     };
     let text_w = if matches!(
         sec,
@@ -251,28 +313,22 @@ fn draw_sidebar_item(
         text_cache,
     );
 
-    if sec == StudioSection::WidgetsGallery {
-        let pill = RectF::new(r.right() - 44.0, r.center_y() - 8.5, 36.0, 17.0);
-        p.fill_rounded_rect(pill, 5.0, theme.control_rest);
+    let count_label = match sec {
+        StudioSection::WidgetsGallery => Some(("66+23", 38.0_f32)),
+        StudioSection::DockAndShell => Some(("21", 24.0_f32)),
+        _ => None,
+    };
+    if let Some((label, pw)) = count_label {
+        let pill = RectF::new(r.right() - pw - 8.0, r.center_y() - 8.5, pw, 17.0);
+        p.fill_rounded_rect(pill, 8.5, pal.surface_track);
+        if pal.is_high_contrast {
+            p.stroke_rounded_rect(pill, 8.5, pal.outline_strong, 1.0, false);
+        }
         p.draw_text_role(
-            "66+23",
+            label,
             pill,
             TypeRole::MicroBadge,
-            theme.text_secondary,
-            TextAlign::Center,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
-        );
-    } else if sec == StudioSection::DockAndShell {
-        let pill = RectF::new(r.right() - 30.0, r.center_y() - 8.5, 22.0, 17.0);
-        p.fill_rounded_rect(pill, 5.0, theme.control_rest);
-        p.draw_text_role(
-            "21",
-            pill,
-            TypeRole::MicroBadge,
-            theme.text_secondary,
+            pal.text_secondary,
             TextAlign::Center,
             true,
             false,
@@ -294,12 +350,14 @@ fn draw_sidebar_item(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_rail_icon_item(
     p: &Painter<'_>,
     r: RectF,
     sec: StudioSection,
     state: &StudioState,
     theme: &ThemeSnapshot,
+    pal: &StudioPalette,
     frame: &mut LayoutFrameBuilder,
     focus_seq: &mut u32,
 ) {
@@ -307,17 +365,19 @@ fn draw_rail_icon_item(
     let target = StudioHitTarget::SelectSection(sec);
     let st = node_interaction(state, target.node_id(), active);
     if active {
-        p.fill_rounded_rect(r, 8.0, theme.selection_fill);
-        p.fill_rounded_rect(
-            RectF::new(r.x - 6.0, r.y + 8.0, 3.0, r.h - 16.0),
-            1.5,
-            theme.accent_primary,
+        p.fill_rounded_rect(r, StudioRadii::CONTROL, pal.surface_active_nav);
+        p.stroke_rounded_rect(
+            r,
+            StudioRadii::CONTROL,
+            pal.outline_variant,
+            if pal.is_high_contrast { 1.5 } else { 1.0 },
+            false,
         );
     } else if st == InteractionState::Hover {
-        p.fill_rounded_rect(r, 8.0, theme.control_hover);
+        p.fill_rounded_rect(r, StudioRadii::CONTROL, pal.surface_track);
     }
     if st == InteractionState::FocusVisible {
-        p.draw_focus_ring(r, 8.0, theme);
+        p.draw_focus_ring(r, StudioRadii::CONTROL, theme);
     }
     p.draw_icon(
         sec.icon(),
@@ -325,9 +385,13 @@ fn draw_rail_icon_item(
         r.center_y(),
         16.0,
         if active {
-            theme.accent_primary
+            if pal.is_high_contrast {
+                pal.text_primary
+            } else {
+                pal.primary
+            }
         } else {
-            theme.text_secondary
+            pal.text_secondary
         },
     );
     push_chrome_node(
@@ -348,8 +412,8 @@ pub(crate) fn draw_simulated_desktop_backdrop(p: &Painter<'_>, vp: RectF, light:
         p.fill_linear_gradient_rounded(
             vp,
             0.0,
-            Color::from_hex("#D7E3F0"),
-            Color::from_hex("#EAE4DA"),
+            Color::from_hex("#EFE7E1"),
+            Color::from_hex("#E5DDD7"),
             true,
         );
         p.fill_radial_glow(
@@ -357,21 +421,21 @@ pub(crate) fn draw_simulated_desktop_backdrop(p: &Painter<'_>, vp: RectF, light:
             vp.h * 0.22,
             vp.w * 0.42,
             vp.h * 0.45,
-            Color::from_hex("#93C5FD").with_alpha(0.32),
+            Color::from_hex("#FDBA74").with_alpha(0.20),
         );
         p.fill_radial_glow(
             vp.w * 0.82,
             vp.h * 0.78,
             vp.w * 0.40,
             vp.h * 0.45,
-            Color::from_hex("#FED7AA").with_alpha(0.26),
+            Color::from_hex("#FED7AA").with_alpha(0.18),
         );
     } else {
         p.fill_linear_gradient_rounded(
             vp,
             0.0,
-            Color::from_hex("#070D1D"),
-            Color::from_hex("#101D34"),
+            Color::from_hex("#0D0B0A"),
+            Color::from_hex("#181412"),
             true,
         );
         p.fill_radial_glow(
@@ -379,14 +443,14 @@ pub(crate) fn draw_simulated_desktop_backdrop(p: &Painter<'_>, vp: RectF, light:
             vp.h * 0.18,
             vp.w * 0.42,
             vp.h * 0.45,
-            Color::from_hex("#0EA5E9").with_alpha(0.28),
+            Color::from_hex("#0EA5E9").with_alpha(0.20),
         );
         p.fill_radial_glow(
             vp.w * 0.80,
             vp.h * 0.72,
             vp.w * 0.38,
             vp.h * 0.48,
-            Color::from_hex("#6366F1").with_alpha(0.24),
+            Color::from_hex("#F97316").with_alpha(0.16),
         );
     }
 }

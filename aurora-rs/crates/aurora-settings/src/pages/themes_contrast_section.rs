@@ -1,13 +1,13 @@
-//! Independent **Kontrast Güçlendirme** control rendered inside **Cam ve Materyal**:
-//! `Standart (%0)` · `Yüksek (%50)` · `Maksimum (%100)` quick pills + smooth slider `0%..100%`
-//! + live WCAG AAA/AA readability ratio badge.
+//! Frameless **Kontrast Güçlendirme**, **Yüzey Opaklığı**, and **Cam Bulanıklığı** sub-panels
+//! rendered cleanly inside the unified **Cam, Kontrast & İkon Görünümü** card.
 
 use aurora_design::{InteractionState, MaterialKind, TypeRole};
-use aurora_render::{A11yRole, RectF, TextAlign};
+use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::StudioHitTarget;
 use crate::hsv::WcagBadgeSummary;
 use crate::pages::rows::PageCtx;
+use crate::studio_palette::{draw_status_pill, StudioRadii};
 
 const CONTRAST_PRESETS: [(&str, u8, f32); 3] = [
     ("Standart", 0, 0.0),
@@ -15,13 +15,32 @@ const CONTRAST_PRESETS: [(&str, u8, f32); 3] = [
     ("Maksimum", 2, 1.0),
 ];
 
-/// Renders the independent **Kontrast Güçlendirme** panel and returns the next Y coordinate.
-pub(crate) fn draw_contrast_boost_section(
+/// Exact vertical height required for **Kontrast Güçlendirme** at width `w`.
+pub(crate) fn contrast_boost_height(w: f32) -> f32 {
+    if w < 610.0 {
+        106.0
+    } else {
+        74.0
+    }
+}
+
+/// Exact vertical height required for **Yüzey Opaklığı & Cam Bulanıklığı** at width `w`.
+pub(crate) fn opacity_and_blur_height(w: f32) -> f32 {
+    if w >= 540.0 {
+        56.0
+    } else {
+        118.0
+    }
+}
+
+/// Renders **Kontrast Güçlendirme** cleanly within `(x, y, w)` and returns the next Y coordinate.
+pub(crate) fn draw_contrast_boost_section_in(
     ctx: &mut PageCtx<'_, '_>,
+    x: f32,
     y: f32,
-    is_light: bool,
+    w: f32,
 ) -> f32 {
-    let (x, w) = (ctx.content_x(), ctx.content_w());
+    let pal = ctx.palette();
     let boost = ctx.state.prefs.theme_contrast_boost.clamp(0.0, 1.0);
     let boost_pct = (boost * 100.0).round() as u32;
     let exact_preset: Option<u8> = if boost_pct == 0 {
@@ -34,71 +53,41 @@ pub(crate) fn draw_contrast_boost_section(
         None
     };
     let stacked = w < 610.0;
-    let card = RectF::new(x, y, w, if stacked { 114.0 } else { 80.0 });
-    let hl = ctx.state.highlighted_setting_id.as_deref() == Some("theme-contrast-boost");
-    let bg = if hl {
-        ctx.theme.accent_soft
-    } else if is_light {
-        ctx.theme.surface_elevated
-    } else {
-        ctx.theme.surface2.with_alpha(0.76)
-    };
-    ctx.painter.fill_rounded_rect(card, 11.0, bg);
-    ctx.painter.stroke_rounded_rect(
-        card,
-        11.0,
-        if hl {
-            ctx.theme.accent_primary
-        } else {
-            ctx.theme.border_subtle
-        },
-        if hl { 1.4 } else { 1.0 },
-        false,
-    );
+    let h = contrast_boost_height(w);
+    if ctx.state.highlighted_setting_id.as_deref() == Some("theme-contrast-boost") {
+        let hl = RectF::new(x - 6.0, y - 4.0, w + 12.0, h + 6.0);
+        ctx.painter
+            .fill_rounded_rect(hl, StudioRadii::CONTROL + 2.0, pal.primary_soft);
+        ctx.painter
+            .stroke_rounded_rect(hl, StudioRadii::CONTROL + 2.0, pal.primary, 1.2, false);
+    }
 
-    // Top row: Title + live WCAG ratio badge
+    // Header row: Title + live Material 3 full-pill WCAG status badge
     let wcag = WcagBadgeSummary::from_theme(ctx.theme);
-    let wcag_col = if wcag.passes_v9_contract {
-        ctx.theme.state_success
-    } else {
-        ctx.theme.state_warning
-    };
-    let wb = RectF::new(card.right() - 144.0, card.y + 8.0, 132.0, 22.0);
-    ctx.painter.fill_rounded_rect(
+    let wb_w = 136.0_f32.min(w * 0.44);
+    let wb = RectF::new(x + w - wb_w, y, wb_w, 22.0);
+    draw_status_pill(
+        ctx.painter,
         wb,
-        7.0,
-        wcag_col.with_alpha(if is_light { 0.14 } else { 0.18 }),
-    );
-    ctx.painter
-        .stroke_rounded_rect(wb, 7.0, wcag_col.with_alpha(0.72), 1.0, false);
-    ctx.painter
-        .fill_circle(wb.x + 11.0, wb.center_y(), 3.2, wcag_col);
-    ctx.painter.draw_text_role(
         &wcag.studio_badge_text(),
-        RectF::new(wb.x + 18.0, wb.y, wb.w - 22.0, wb.h),
-        TypeRole::MicroBadge,
-        if is_light {
-            ctx.theme.text_primary
-        } else {
-            wcag_col
-        },
-        TextAlign::Center,
-        true,
-        false,
+        Some(IconKind::Check),
+        wcag.passes_v9_contract,
+        &pal,
         ctx.dpi_scale,
         ctx.text_cache,
     );
     ctx.painter.draw_text_role(
         "Kontrast Güçlendirme",
-        RectF::new(card.x + 12.0, card.y + 8.0, (w - 168.0).max(160.0), 19.0),
+        RectF::new(x, y + 1.0, (w - wb_w - 10.0).max(120.0), 19.0),
         TypeRole::RowTitle,
-        ctx.theme.text_primary,
+        pal.text_primary,
         TextAlign::Left,
         true,
         false,
         ctx.dpi_scale,
         ctx.text_cache,
     );
+
     if boost > 0.005 {
         let border_dip = ctx.theme.material.border_width_dip.max(1.0 + boost * 0.65);
         let live_note = format!(
@@ -108,13 +97,12 @@ pub(crate) fn draw_contrast_boost_section(
             wcag.report.secondary_on_surface2,
             border_dip
         );
-        ctx.painter
-            .fill_circle(card.x + 15.0, card.y + 34.0, 3.0, ctx.theme.accent_primary);
+        ctx.painter.fill_circle(x + 4.0, y + 29.0, 3.0, pal.primary);
         ctx.painter.draw_text_role(
             &live_note,
-            RectF::new(card.x + 23.0, card.y + 26.0, (w - 36.0).max(180.0), 16.0),
+            RectF::new(x + 12.0, y + 21.0, (w - 12.0).max(140.0), 16.0),
             TypeRole::Caption,
-            ctx.theme.text_primary,
+            pal.text_primary,
             TextAlign::Left,
             true,
             false,
@@ -124,9 +112,9 @@ pub(crate) fn draw_contrast_boost_section(
     } else {
         ctx.painter.draw_text_role(
             "Herhangi bir temada metin, yüzey ve kenar netliğini bağımsız olarak artırın.",
-            RectF::new(card.x + 12.0, card.y + 26.0, (w - 24.0).max(180.0), 16.0),
+            RectF::new(x, y + 21.0, w, 16.0),
             TypeRole::Caption,
-            ctx.theme.text_secondary,
+            pal.text_secondary,
             TextAlign::Left,
             true,
             false,
@@ -135,29 +123,22 @@ pub(crate) fn draw_contrast_boost_section(
         );
     }
 
-    // Quick presets (`Standart` / `Yüksek` / `Maksimum`) + smooth slider (`0%..100%`)
-    let ctrl_y = card.y + 44.0;
-    let pills_box = RectF::new(
-        card.x + 12.0,
-        ctrl_y,
-        if stacked { w - 24.0 } else { 258.0 },
-        27.0,
-    );
-    ctx.painter.fill_rounded_rect(
-        pills_box,
-        8.0,
-        if is_light {
-            ctx.theme.surface2
-        } else {
-            ctx.theme.surface_recessed
-        },
-    );
+    // 3-way segmented bar in pal.surface_track + smooth slider
+    let ctrl_y = y + 43.0;
+    let pills_box = RectF::new(x, ctrl_y, if stacked { w } else { 260.0 }, 29.0);
     ctx.painter
-        .stroke_rounded_rect(pills_box, 8.0, ctx.theme.border_subtle, 1.0, false);
+        .fill_rounded_rect(pills_box, StudioRadii::CONTROL, pal.surface_track);
+    ctx.painter.stroke_rounded_rect(
+        pills_box,
+        StudioRadii::CONTROL,
+        pal.outline_variant,
+        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        false,
+    );
 
-    let p_inner = pills_box.inset(2.0, 2.0);
+    let p_inner = pills_box.inset(3.0, 3.0);
     let seg_w = (p_inner.w - 6.0) / 3.0;
-    for (i, &(label, preset_idx, _target_val)) in CONTRAST_PRESETS.iter().enumerate() {
+    for (i, &(label, preset_idx, _val)) in CONTRAST_PRESETS.iter().enumerate() {
         let sr = RectF::new(
             p_inner.x + i as f32 * (seg_w + 3.0),
             p_inner.y,
@@ -169,13 +150,14 @@ pub(crate) fn draw_contrast_boost_section(
         let st = ctx.interaction(target, selected);
         if selected {
             ctx.painter
-                .fill_rounded_rect(sr, 6.0, ctx.theme.accent_primary);
+                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.primary);
         } else if st == InteractionState::Hover {
             ctx.painter
-                .fill_rounded_rect(sr, 6.0, ctx.theme.control_hover);
+                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.surface_card_inset);
         }
         if st == InteractionState::FocusVisible {
-            ctx.painter.draw_focus_ring(sr, 6.0, ctx.theme);
+            ctx.painter
+                .draw_focus_ring(sr, StudioRadii::SEGMENT_INNER, ctx.theme);
         }
         ctx.painter.draw_text_role(
             label,
@@ -186,9 +168,9 @@ pub(crate) fn draw_contrast_boost_section(
                 TypeRole::Control
             },
             if selected {
-                ctx.theme.accent_ink
+                pal.on_primary
             } else {
-                ctx.theme.text_primary
+                pal.text_primary
             },
             TextAlign::Center,
             true,
@@ -200,18 +182,19 @@ pub(crate) fn draw_contrast_boost_section(
     }
 
     let (sl_x, sl_y, sl_w) = if stacked {
-        (card.x + 12.0, ctrl_y + 36.0, w - 24.0)
+        (x, ctrl_y + 38.0, w)
     } else {
         (
             pills_box.right() + 16.0,
-            ctrl_y + 5.0,
-            (card.right() - 12.0 - (pills_box.right() + 16.0)).max(120.0),
+            ctrl_y + 6.0,
+            (x + w - (pills_box.right() + 16.0)).max(120.0),
         )
     };
     let readout_w = 112.0_f32;
     let slider_r = RectF::new(sl_x, sl_y, (sl_w - readout_w - 8.0).max(72.0), 18.0);
     let sl_st = ctx.interaction(StudioHitTarget::ContrastSlider, false);
     ctx.painter.draw_slider(slider_r, boost, sl_st, ctx.theme);
+
     let readout = match exact_preset {
         Some(0) => "%0 · Standart".to_string(),
         Some(1) => format!("%{boost_pct} · Yüksek"),
@@ -221,11 +204,11 @@ pub(crate) fn draw_contrast_boost_section(
     let ro_rect = RectF::new(slider_r.right() + 8.0, sl_y - 2.0, readout_w, 22.0);
     if exact_preset.is_none() {
         ctx.painter
-            .fill_rounded_rect(ro_rect, 6.0, ctx.theme.accent_soft);
+            .fill_rounded_rect(ro_rect, StudioRadii::SEGMENT_INNER, pal.primary_soft);
         ctx.painter.stroke_rounded_rect(
             ro_rect,
-            6.0,
-            ctx.theme.accent_primary.with_alpha(0.60),
+            StudioRadii::SEGMENT_INNER,
+            pal.primary.with_alpha(0.65),
             1.0,
             false,
         );
@@ -234,7 +217,7 @@ pub(crate) fn draw_contrast_boost_section(
         &readout,
         ro_rect,
         TypeRole::ControlNumeric,
-        ctx.theme.text_primary,
+        pal.text_primary,
         if exact_preset.is_none() {
             TextAlign::Center
         } else {
@@ -253,46 +236,24 @@ pub(crate) fn draw_contrast_boost_section(
         Some(readout),
         false,
     );
-    card.bottom() + 6.0
+    y + h
 }
 
-/// Renders the compact side-by-side **Yüzey Opaklığı (%50–%100)** and **Cam Bulanıklığı (0–32 DIP)** card.
-pub(crate) fn render_opacity_and_blur_card(
-    ctx: &mut PageCtx<'_, '_>,
-    y: f32,
-    is_light: bool,
-) -> f32 {
-    let (x, w) = (ctx.content_x(), ctx.content_w());
-    let pad = 10.0_f32;
-    let inner_x = x + pad;
-    let inner_w = (w - pad * 2.0).max(200.0);
-    let side_by_side = inner_w >= 540.0;
-    let card_h = if side_by_side { 66.0 } else { 128.0 };
-    let card = RectF::new(x, y, w, card_h);
-
-    let hl = matches!(
+/// Renders **Yüzey Opaklığı (%50–%100)** and **Cam Bulanıklığı (0–32 DIP)** within `(x, y, w)`.
+pub(crate) fn render_opacity_and_blur_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f32, w: f32) -> f32 {
+    let pal = ctx.palette();
+    let side_by_side = w >= 540.0;
+    let h = opacity_and_blur_height(w);
+    if matches!(
         ctx.state.highlighted_setting_id.as_deref(),
         Some("surface-opacity" | "blur-sigma")
-    );
-    let bg = if hl {
-        ctx.theme.accent_soft
-    } else if is_light {
-        ctx.theme.surface_elevated
-    } else {
-        ctx.theme.surface2.with_alpha(0.76)
-    };
-    ctx.painter.fill_rounded_rect(card, 11.0, bg);
-    ctx.painter.stroke_rounded_rect(
-        card,
-        11.0,
-        if hl {
-            ctx.theme.accent_primary
-        } else {
-            ctx.theme.border_subtle
-        },
-        if hl { 1.4 } else { 1.0 },
-        false,
-    );
+    ) {
+        let hl = RectF::new(x - 6.0, y - 4.0, w + 12.0, h + 6.0);
+        ctx.painter
+            .fill_rounded_rect(hl, StudioRadii::CONTROL + 2.0, pal.primary_soft);
+        ctx.painter
+            .stroke_rounded_rect(hl, StudioRadii::CONTROL + 2.0, pal.primary, 1.2, false);
+    }
 
     let is_hc =
         ctx.theme.is_high_contrast || ctx.state.active_material == MaterialKind::ForcedHighContrast;
@@ -347,15 +308,15 @@ pub(crate) fn render_opacity_and_blur_card(
 
     if side_by_side {
         let gap = 24.0_f32;
-        let col_w = (inner_w - gap) * 0.5;
-        let left_r = RectF::new(inner_x, y + 6.0, col_w, 53.0);
-        let right_r = RectF::new(inner_x + col_w + gap, y + 6.0, col_w, 53.0);
-        let div_x = inner_x + col_w + gap * 0.5;
+        let col_w = (w - gap) * 0.5;
+        let left_r = RectF::new(x, y + 1.0, col_w, 53.0);
+        let right_r = RectF::new(x + col_w + gap, y + 1.0, col_w, 53.0);
+        let div_x = x + col_w + gap * 0.5;
         ctx.painter.draw_hairline_divider(
             div_x,
-            y + 7.0,
+            y + 2.0,
             div_x,
-            card.bottom() - 7.0,
+            y + h - 2.0,
             ctx.theme,
             ctx.dpi_scale,
         );
@@ -380,15 +341,16 @@ pub(crate) fn render_opacity_and_blur_card(
             StudioHitTarget::BlurSlider,
         );
     } else {
-        let top_r = RectF::new(inner_x, y + 6.0, inner_w, 53.0);
-        let bot_r = RectF::new(inner_x, y + 69.0, inner_w, 53.0);
-        ctx.painter.draw_hairline_divider(
-            inner_x,
-            y + 63.0,
-            inner_x + inner_w,
-            y + 63.0,
-            ctx.theme,
-            ctx.dpi_scale,
+        let top_r = RectF::new(x, y + 1.0, w, 53.0);
+        let bot_r = RectF::new(x, y + 63.0, w, 53.0);
+        ctx.painter.draw_line(
+            x,
+            y + 58.0,
+            x + w,
+            y + 58.0,
+            pal.outline_variant,
+            1.0,
+            false,
         );
         draw_compact_slider_cell(
             ctx,
@@ -412,7 +374,7 @@ pub(crate) fn render_opacity_and_blur_card(
         );
     }
 
-    card.bottom() + 6.0
+    y + h
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -426,12 +388,13 @@ fn draw_compact_slider_cell(
     opaque_cue: bool,
     target: StudioHitTarget,
 ) {
+    let pal = ctx.palette();
     let title_w = 138.0_f32.min(cell.w * 0.52);
     ctx.painter.draw_text_role(
         title,
         RectF::new(cell.x, cell.y, title_w, 17.0),
         TypeRole::RowTitle,
-        ctx.theme.text_primary,
+        pal.text_primary,
         TextAlign::Left,
         true,
         false,
@@ -448,9 +411,9 @@ fn draw_compact_slider_cell(
         ),
         TypeRole::ControlNumeric,
         if opaque_cue {
-            ctx.theme.text_secondary
+            pal.text_secondary
         } else {
-            ctx.theme.text_primary
+            pal.text_primary
         },
         TextAlign::Right,
         true,
@@ -471,7 +434,7 @@ fn draw_compact_slider_cell(
         cue,
         RectF::new(cell.x, cell.y + 37.0, cell.w, 15.0),
         TypeRole::Caption,
-        ctx.theme.text_secondary,
+        pal.text_secondary,
         TextAlign::Left,
         true,
         false,

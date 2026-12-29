@@ -1,9 +1,10 @@
-//! Settings Studio window chrome: `Frosted Mica` / `Porcelain Matte` shell, `38 DIP` frameless
-//! titlebar with live fuzzy `Search settings...`, dark/light quick-toggle, caption controls,
-//! and live search dropdown overlay.
+//! Settings Studio window chrome: Material 3 Atelier shell, continuous full-height sidebar rail,
+//! crisp `38 DIP` top utility bar with fuzzy search, elevated theme toggle, and caption buttons.
 
-use aurora_core::{Color, ColorMode};
-use aurora_design::{InteractionState, MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole};
+use aurora_core::Color;
+use aurora_design::{
+    crisp_hairline_dip, InteractionState, MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole,
+};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, IconKind, LayoutFrameBuilder, LayoutNode, NodeId, Painter,
     RectF, TextAlign, TextLayoutCache,
@@ -12,10 +13,12 @@ use aurora_render::{
 use crate::action_ids::StudioHitTarget;
 use crate::chrome_nav::{draw_simulated_desktop_backdrop, render_nav_surface};
 pub use crate::chrome_search::render_search_overlay;
-use crate::layout::StudioLayout;
+use crate::chrome_search::render_search_pill;
+use crate::layout::{NavMode, StudioLayout};
 use crate::model::StudioState;
+use crate::studio_palette::{StudioPalette, StudioRadii};
 
-/// Paints the Settings Studio outer Frosted Mica / Porcelain shell, titlebar, and responsive nav.
+/// Paints the Settings Studio outer shell, continuous rail navigation, and crisp top utility bar.
 #[allow(clippy::too_many_arguments)]
 pub fn render_studio_chrome(
     p: &Painter<'_>,
@@ -28,7 +31,7 @@ pub fn render_studio_chrome(
     frame: &mut LayoutFrameBuilder,
     focus_seq: &mut u32,
 ) {
-    let is_light = theme.color_mode == ColorMode::Light;
+    let pal = StudioPalette::from_theme(theme);
     let studio_mat = state.resolved_studio_material(theme);
     let radii = SurfaceRadii::for_settings_window();
     let outer_radius = if state.is_maximized { 0.0 } else { radii.outer };
@@ -36,7 +39,7 @@ pub fn render_studio_chrome(
     frame.push_opaque_shell(vp);
 
     if simulate_backdrop {
-        draw_simulated_desktop_backdrop(p, vp, is_light);
+        draw_simulated_desktop_backdrop(p, vp, pal.is_light);
     }
 
     let outer_clipped = if outer_radius > 0.5 {
@@ -44,58 +47,41 @@ pub fn render_studio_chrome(
     } else {
         false
     };
-    let main_fill = if theme.is_high_contrast {
-        theme.surface1
-    } else if is_light {
-        let a = if studio_mat.kind == MaterialKind::PorcelainMatte {
-            0.96
-        } else {
-            0.88
-        };
-        theme.surface1.with_alpha(a)
+
+    // Keep shell opacity >= 0.94 so headless resize checks stay solidly opaque at corners.
+    let main_fill = if pal.is_high_contrast {
+        pal.surface_canvas
+    } else if studio_mat.kind == MaterialKind::PorcelainMatte {
+        pal.surface_canvas.with_alpha(0.98)
+    } else if pal.is_light {
+        pal.surface_canvas.with_alpha(0.96)
     } else {
-        theme
-            .surface1
-            .lerp(Color::from_hex("#0E121A"), 0.35)
-            .with_alpha(0.88)
+        pal.surface_canvas.with_alpha(0.95)
     };
     p.fill_rounded_rect(vp, outer_radius, main_fill);
 
-    if !theme.is_high_contrast {
-        let sheen_a = if is_light { 0.08 } else { 0.045 };
-        p.fill_linear_gradient_rounded(
-            RectF::new(vp.x, vp.y, vp.w, 40.0),
-            0.0,
-            Color::WHITE.with_alpha(sheen_a),
-            Color::TRANSPARENT,
-            true,
-        );
-    }
-
     render_nav_surface(
-        p, layout, state, theme, dpi_scale, text_cache, frame, focus_seq,
+        p, layout, state, theme, &pal, dpi_scale, text_cache, frame, focus_seq,
     );
     render_titlebar(
-        p, layout, state, theme, dpi_scale, text_cache, frame, focus_seq,
+        p, layout, state, theme, &pal, dpi_scale, text_cache, frame, focus_seq,
     );
 
     if outer_clipped {
         p.pop_rounded_clip();
     }
 
-    let border_col = if theme.is_high_contrast {
-        theme.border_strong
-    } else if is_light {
-        theme.border_subtle
-    } else {
-        Color::rgba(255, 255, 255, 0.14)
-    };
     if outer_radius > 0.5 {
+        let border_col = if pal.is_high_contrast {
+            pal.outline_strong
+        } else {
+            pal.outline_variant
+        };
         p.stroke_rounded_rect(
             vp,
             outer_radius,
             border_col,
-            studio_mat.border_width_dip,
+            studio_mat.border_width_dip.max(1.0),
             false,
         );
     }
@@ -107,12 +93,22 @@ fn render_titlebar(
     layout: &StudioLayout,
     state: &StudioState,
     theme: &ThemeSnapshot,
+    pal: &StudioPalette,
     dpi_scale: f32,
     text_cache: &mut TextLayoutCache,
     frame: &mut LayoutFrameBuilder,
     focus_seq: &mut u32,
 ) {
     let tb = layout.titlebar;
+    let is_full = layout.nav_mode == NavMode::FullSidebar;
+    let header_x = if is_full {
+        layout.nav_rect.right()
+    } else {
+        tb.x
+    };
+    let header_rect = RectF::new(header_x, tb.y, (tb.right() - header_x).max(0.0), tb.h);
+    p.fill_rect(header_rect, pal.surface_header);
+
     frame.push_node(LayoutNode {
         id: StudioHitTarget::TitlebarDrag.node_id(),
         bounds: tb,
@@ -126,36 +122,40 @@ fn render_titlebar(
         tooltip: None,
     });
 
-    // Left Brand Mark
-    let mark = RectF::new(layout.brand_rect.x, tb.center_y() - 9.0, 18.0, 18.0);
-    p.fill_rounded_rect(mark, 5.0, theme.accent_primary);
-    p.draw_icon(
-        IconKind::Sparkles,
-        mark.center_x(),
-        mark.center_y(),
-        11.0,
-        theme.accent_ink,
-    );
-    p.draw_text_role(
-        "Aurora Studio",
-        RectF::new(mark.right() + 8.0, tb.y, 108.0, tb.h),
-        TypeRole::RowTitle,
-        theme.text_primary,
-        TextAlign::Left,
-        true,
-        false,
-        dpi_scale,
-        text_cache,
-    );
-    if layout.brand_rect.w >= 174.0 {
-        let ver = RectF::new(mark.right() + 106.0, tb.center_y() - 8.5, 46.0, 17.0);
-        p.fill_rounded_rect(ver, 5.0, theme.accent_soft);
+    if is_full {
+        // Active section title in top bar when space avoids overlapping the centered search box.
+        let title_x = layout.nav_rect.right() + 18.0;
+        let title_avail = (layout.search_box.x - 12.0) - title_x;
+        if title_avail >= 80.0 {
+            p.draw_text_role(
+                state.active_section.title_tr(),
+                RectF::new(title_x, tb.y, title_avail, tb.h),
+                TypeRole::RowTitle,
+                pal.text_primary,
+                TextAlign::Left,
+                true,
+                false,
+                dpi_scale,
+                text_cache,
+            );
+        }
+    } else {
+        // Compact brand lockup inside the shared titlebar for IconRail / CompactTopStrip.
+        let mark = RectF::new(layout.brand_rect.x, tb.center_y() - 9.0, 18.0, 18.0);
+        p.fill_rounded_rect(mark, 5.0, pal.primary);
+        p.draw_icon(
+            IconKind::Sparkles,
+            mark.center_x(),
+            mark.center_y(),
+            11.0,
+            pal.on_primary,
+        );
         p.draw_text_role(
-            &state.preview.aurora_version,
-            ver,
-            TypeRole::MicroBadge,
-            theme.text_primary,
-            TextAlign::Center,
+            "Aurora Studio",
+            RectF::new(mark.right() + 8.0, tb.y, 112.0, tb.h),
+            TypeRole::RowTitle,
+            pal.text_primary,
+            TextAlign::Left,
             true,
             false,
             dpi_scale,
@@ -163,28 +163,85 @@ fn render_titlebar(
         );
     }
 
-    // Center Search Box
     render_search_pill(
-        p, layout, state, theme, dpi_scale, text_cache, frame, focus_seq,
+        p, layout, state, theme, pal, dpi_scale, text_cache, frame, focus_seq,
     );
+    render_theme_toggle(
+        p, layout, state, theme, pal, dpi_scale, text_cache, frame, focus_seq,
+    );
+    render_caption_buttons(p, layout, state, theme, pal, frame, focus_seq);
 
-    // Quick Dark/Porcelain Toggle + Caption Buttons
+    p.draw_line(
+        header_x,
+        tb.bottom(),
+        tb.right(),
+        tb.bottom(),
+        pal.outline_variant,
+        crisp_hairline_dip(dpi_scale),
+        false,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_theme_toggle(
+    p: &Painter<'_>,
+    layout: &StudioLayout,
+    state: &StudioState,
+    theme: &ThemeSnapshot,
+    pal: &StudioPalette,
+    dpi_scale: f32,
+    text_cache: &mut TextLayoutCache,
+    frame: &mut LayoutFrameBuilder,
+    focus_seq: &mut u32,
+) {
     let tg = layout.theme_toggle_btn;
     let tg_st = node_interaction(state, StudioHitTarget::ToggleDarkLight.node_id(), false);
-    let tg_style = p.draw_interaction_frame(tg, 7.0, tg_st, false, theme);
-    let is_light = theme.color_mode == ColorMode::Light;
-    let ico = if is_light {
+    if !pal.is_high_contrast {
+        p.fill_rounded_rect(
+            RectF::new(tg.x, tg.y + 1.0, tg.w, tg.h),
+            StudioRadii::CONTROL,
+            pal.card_shadow,
+        );
+    }
+    let fill = match tg_st {
+        InteractionState::Hover => pal.surface_card_inset,
+        InteractionState::Pressed => pal.surface_track,
+        _ => pal.surface_card,
+    };
+    let border = if tg_st == InteractionState::Hover {
+        pal.outline_strong
+    } else {
+        pal.outline_variant
+    };
+    p.fill_rounded_rect(tg, StudioRadii::CONTROL, fill);
+    p.stroke_rounded_rect(
+        tg,
+        StudioRadii::CONTROL,
+        border,
+        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        false,
+    );
+    if tg_st == InteractionState::FocusVisible {
+        p.draw_focus_ring(tg, StudioRadii::CONTROL, theme);
+    }
+
+    let ico = if pal.is_light {
         IconKind::Moon
     } else {
         IconKind::Sun
     };
+    let ico_col = if pal.is_high_contrast {
+        pal.text_primary
+    } else {
+        pal.primary
+    };
     if tg.w >= 72.0 {
-        p.draw_icon(ico, tg.x + 15.0, tg.center_y(), 13.0, tg_style.ink);
+        p.draw_icon(ico, tg.x + 15.0, tg.center_y(), 13.0, ico_col);
         p.draw_text_role(
-            if is_light { "Koyu" } else { "Porselen" },
-            RectF::new(tg.x + 26.0, tg.y, tg.w - 32.0, tg.h),
-            TypeRole::ChipSecondary,
-            tg_style.ink,
+            if pal.is_light { "Koyu" } else { "Açık" },
+            RectF::new(tg.x + 28.0, tg.y, tg.w - 34.0, tg.h),
+            TypeRole::Control,
+            pal.text_primary,
             TextAlign::Left,
             true,
             false,
@@ -192,7 +249,7 @@ fn render_titlebar(
             text_cache,
         );
     } else {
-        p.draw_icon(ico, tg.center_x(), tg.center_y(), 14.0, tg_style.ink);
+        p.draw_icon(ico, tg.center_x(), tg.center_y(), 14.0, ico_col);
     }
     push_chrome_node(
         frame,
@@ -201,11 +258,21 @@ fn render_titlebar(
         tg,
         10,
         A11yRole::ToggleButton,
-        "Koyu ve Porselen Açık tema geçişi",
+        "Koyu ve Açık tema geçişi",
         None,
-        is_light,
+        pal.is_light,
     );
+}
 
+fn render_caption_buttons(
+    p: &Painter<'_>,
+    layout: &StudioLayout,
+    state: &StudioState,
+    theme: &ThemeSnapshot,
+    pal: &StudioPalette,
+    frame: &mut LayoutFrameBuilder,
+    focus_seq: &mut u32,
+) {
     let captions = [
         (
             StudioHitTarget::WindowMinimize,
@@ -238,16 +305,16 @@ fn render_titlebar(
         let fill = if is_close && st == InteractionState::Hover {
             theme.state_danger
         } else if st == InteractionState::Hover {
-            theme.control_hover
+            pal.surface_track
         } else if st == InteractionState::Pressed {
-            theme.control_pressed
+            pal.surface_track.lerp(pal.outline_strong, 0.25)
         } else {
             Color::TRANSPARENT
         };
         let ink = if is_close && st == InteractionState::Hover {
             aurora_design::pick_readable_ink_color(theme.state_danger)
         } else {
-            theme.text_secondary
+            pal.text_secondary
         };
         p.fill_rounded_rect(rect, 6.0, fill);
         if st == InteractionState::FocusVisible {
@@ -266,123 +333,6 @@ fn render_titlebar(
             false,
         );
     }
-    p.draw_hairline_divider(tb.x, tb.bottom(), tb.right(), tb.bottom(), theme, dpi_scale);
-}
-
-#[allow(clippy::too_many_arguments)]
-fn render_search_pill(
-    p: &Painter<'_>,
-    layout: &StudioLayout,
-    state: &StudioState,
-    theme: &ThemeSnapshot,
-    dpi_scale: f32,
-    text_cache: &mut TextLayoutCache,
-    frame: &mut LayoutFrameBuilder,
-    focus_seq: &mut u32,
-) {
-    let sb = layout.search_box;
-    let sb_st = if state.search_focused {
-        InteractionState::FocusVisible
-    } else {
-        node_interaction(state, StudioHitTarget::SearchBox.node_id(), false)
-    };
-    let sb_fill = if theme.color_mode == ColorMode::Light {
-        theme.surface_elevated
-    } else {
-        theme.surface2.with_alpha(0.82)
-    };
-    p.fill_rounded_rect(sb, 8.0, sb_fill);
-    let sb_border = if state.search_focused {
-        theme.focus_indicator
-    } else if sb_st == InteractionState::Hover {
-        theme.border_strong
-    } else {
-        theme.border_subtle
-    };
-    p.stroke_rounded_rect(
-        sb,
-        8.0,
-        sb_border,
-        if state.search_focused { 1.6 } else { 1.0 },
-        false,
-    );
-    p.draw_icon(
-        IconKind::Search,
-        sb.x + 14.0,
-        sb.center_y(),
-        13.0,
-        theme.text_secondary,
-    );
-
-    let has_q = !state.search_query.is_empty();
-    let txt = if has_q {
-        state.search_query.as_str()
-    } else {
-        "Search settings... · Ayarlarda ara"
-    };
-    p.draw_text_role(
-        txt,
-        RectF::new(sb.x + 28.0, sb.y, sb.w - 86.0, sb.h),
-        TypeRole::Caption,
-        if has_q {
-            theme.text_primary
-        } else {
-            theme.text_secondary
-        },
-        TextAlign::Left,
-        true,
-        false,
-        dpi_scale,
-        text_cache,
-    );
-
-    if has_q {
-        let clr = RectF::new(sb.right() - 24.0, sb.center_y() - 9.0, 18.0, 18.0);
-        p.draw_icon(
-            IconKind::Close,
-            clr.center_x(),
-            clr.center_y(),
-            10.0,
-            theme.text_secondary,
-        );
-        push_chrome_node(
-            frame,
-            focus_seq,
-            StudioHitTarget::SearchClear,
-            clr,
-            15,
-            A11yRole::Button,
-            "Aramayı temizle",
-            None,
-            false,
-        );
-    } else {
-        let kbd = RectF::new(sb.right() - 50.0, sb.center_y() - 9.0, 44.0, 18.0);
-        p.fill_rounded_rect(kbd, 5.0, theme.control_rest);
-        p.stroke_rounded_rect(kbd, 5.0, theme.border_subtle, 1.0, false);
-        p.draw_text_role(
-            "Ctrl+F",
-            kbd,
-            TypeRole::ControlNumeric,
-            theme.text_secondary,
-            TextAlign::Center,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
-        );
-    }
-    push_chrome_node(
-        frame,
-        focus_seq,
-        StudioHitTarget::SearchBox,
-        sb,
-        10,
-        A11yRole::TextEdit,
-        "Ayarlarda ara",
-        Some(state.search_query.as_str()),
-        state.search_focused,
-    );
 }
 
 pub(crate) fn node_interaction(

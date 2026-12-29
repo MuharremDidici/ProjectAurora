@@ -5,10 +5,7 @@
 //!   2. `Yerleşim ve Davranış` (`shell_behavior_tab.rs`)
 //!   3. `Fare ve Hareketler` (`shell_behavior_tab.rs`)
 
-use aurora_core::ColorMode;
-use aurora_design::{
-    pick_readable_ink_color, DockSilhouetteKind, DockStyleSpec, InteractionState, TypeRole,
-};
+use aurora_design::{DockSilhouetteKind, DockStyleSpec, InteractionState, TypeRole};
 use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::StudioHitTarget;
@@ -22,6 +19,7 @@ use crate::pages::shell_behavior_tab::{render_dock_layout_tab, render_dock_mouse
 use crate::pages::turkish_copy::{
     dock_arch_desc_tr, dock_arch_name_tr, dock_bar_layout_name_tr, dock_edge_name_tr,
 };
+use crate::studio_palette::{draw_elevated_card, draw_inset_tile, draw_pill_chip, StudioRadii};
 
 const ARCH_FILTERS: [(&str, u8); 5] = [
     ("Öne Çıkanlar", 0),
@@ -30,6 +28,8 @@ const ARCH_FILTERS: [(&str, u8); 5] = [
     ("Özel Tasarım", 4),
     ("Tümü (21)", 1),
 ];
+
+const BAR_LAYOUT_DESC: &str = "Tek gövde içinde bölümlerle (Widget | Uygulamalar | Saat), 3 ayrı yüzen adayla veya tam genişlikte kullanın.";
 
 const BAR_LAYOUT_OPTIONS: [(&str, StudioHitTarget, &str); 3] = [
     (
@@ -94,6 +94,7 @@ fn render_dock_style_tab(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
     let mut y = render_live_preview_stage(ctx, y, 148.0);
     y = render_dock_bar_layout_bar(ctx, y);
 
+    let pal = ctx.palette();
     let x = ctx.content_x();
     let w = ctx.content_w();
     let all = DockStyleSpec::all();
@@ -102,39 +103,22 @@ fn render_dock_style_tab(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
     let mut fy = y;
     let max_x = x + w;
     for &(label, fid) in &ARCH_FILTERS {
-        let fw = (label.chars().count() as f32 * 7.2 + 24.0).clamp(78.0, 140.0);
+        let fw = (label.chars().count() as f32 * 7.2 + 28.0).clamp(86.0, 148.0);
         if fx + fw > max_x && fx > x {
             fx = x;
-            fy += 30.0;
+            fy += 35.0;
         }
-        let fr = RectF::new(fx, fy, fw, 26.0);
+        let fr = RectF::new(fx, fy, fw, 28.0);
         let active = ctx.state.arch_filter == fid;
         let target = StudioHitTarget::SetArchFilter(fid);
         let st = ctx.interaction(target, active);
-        if active {
-            ctx.painter
-                .fill_rounded_rect(fr, 7.5, ctx.theme.accent_primary);
-        } else {
-            let _ = ctx
-                .painter
-                .draw_interaction_frame(fr, 7.5, st, false, ctx.theme);
-        }
-        ctx.painter.draw_text_role(
-            label,
+        draw_pill_chip(
+            ctx.painter,
             fr,
-            if active {
-                TypeRole::RowTitle
-            } else {
-                TypeRole::Control
-            },
-            if active {
-                ctx.theme.accent_ink
-            } else {
-                ctx.theme.text_primary
-            },
-            TextAlign::Center,
-            true,
-            false,
+            label,
+            active,
+            st,
+            &pal,
             ctx.dpi_scale,
             ctx.text_cache,
         );
@@ -146,8 +130,8 @@ fn render_dock_style_tab(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
     let cols = ctx.layout.gallery_columns.max(1);
     let gap = 12.0_f32;
     let card_w = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-    let card_h = 108.0_f32;
-    y = fy + 36.0;
+    let card_h = 112.0_f32;
+    y = fy + 40.0;
 
     for (pos, &arch_idx) in indices.iter().enumerate() {
         let Some(spec) = all.get(arch_idx) else {
@@ -171,61 +155,42 @@ fn render_dock_style_tab(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
 /// Renders the prominent **"Dock Bölme Düzeni"** segmented bar right above the 21 architectures:
 /// `3 Ayrı Ada (Widget | Uyg | Saat)` | `Tek Gövde Bölmeli` | `Tam Genişlik`.
 fn render_dock_bar_layout_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
+    let pal = ctx.palette();
     let x = ctx.content_x();
     let w = ctx.content_w();
-    let is_light = ctx.theme.color_mode == ColorMode::Light;
-    let card_h = 84.0_f32;
+    let pad_x = 16.0_f32;
+    let inner_w = (w - pad_x * 2.0).max(160.0);
+    let hdr_h = PageCtx::card_header_height(inner_w, BAR_LAYOUT_DESC);
+    let card_h = 12.0 + hdr_h + 32.0 + 14.0;
     let card = RectF::new(x, y, w, card_h);
 
     if ctx.state.highlighted_setting_id.as_deref() == Some("dock-bar-layout") {
+        let hl = card.outset(3.0, 2.0);
         ctx.painter
-            .fill_rounded_rect(card.outset(3.0, 2.0), 12.0, ctx.theme.accent_soft);
+            .fill_rounded_rect(hl, StudioRadii::CARD_OUTER + 2.0, pal.primary_soft);
+        ctx.painter
+            .stroke_rounded_rect(hl, StudioRadii::CARD_OUTER + 2.0, pal.primary, 1.2, false);
     }
 
-    let bg = if is_light {
-        ctx.theme.surface_elevated
-    } else {
-        ctx.theme.surface2.with_alpha(0.76)
-    };
-    ctx.painter.fill_rounded_rect(card, 11.0, bg);
-    ctx.painter
-        .stroke_rounded_rect(card, 11.0, ctx.theme.border_subtle, 1.0, false);
-
-    ctx.painter.draw_text_role(
+    draw_elevated_card(ctx.painter, card, StudioRadii::CARD_OUTER, &pal, false);
+    let bar_y = ctx.draw_card_header(
+        x + pad_x,
+        y + 12.0,
+        inner_w,
         "Dock Bölme Düzeni",
-        RectF::new(x + 12.0, y + 8.0, w - 24.0, 18.0),
-        TypeRole::RowTitle,
-        ctx.theme.text_primary,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-    ctx.painter.draw_text_role(
-        "Tek gövde içinde bölümlerle (Widget | Uygulamalar | Saat), 3 ayrı yüzen adayla veya tam genişlikte kullanın.",
-        RectF::new(x + 12.0, y + 25.0, w - 24.0, 16.0),
-        TypeRole::Caption,
-        ctx.theme.text_secondary,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
+        BAR_LAYOUT_DESC,
     );
 
-    let bar = RectF::new(x + 12.0, y + 45.0, w - 24.0, 30.0);
-    ctx.painter.fill_rounded_rect(
-        bar,
-        8.0,
-        if is_light {
-            ctx.theme.surface2
-        } else {
-            ctx.theme.surface_recessed
-        },
-    );
+    let bar = RectF::new(x + pad_x, bar_y, inner_w, 32.0);
     ctx.painter
-        .stroke_rounded_rect(bar, 8.0, ctx.theme.border_subtle, 1.0, false);
+        .fill_rounded_rect(bar, StudioRadii::CONTROL, pal.surface_track);
+    ctx.painter.stroke_rounded_rect(
+        bar,
+        StudioRadii::CONTROL,
+        pal.outline_variant,
+        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        false,
+    );
 
     let inner = bar.inset(2.5, 2.5);
     let gap = 4.0_f32;
@@ -242,18 +207,24 @@ fn render_dock_bar_layout_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
         let st = ctx.interaction(target, selected);
         if selected {
             ctx.painter
-                .fill_rounded_rect(sr, 6.0, ctx.theme.accent_primary);
+                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.primary);
         } else if st == InteractionState::Hover {
             ctx.painter
-                .fill_rounded_rect(sr, 6.0, ctx.theme.control_hover);
+                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.surface_card_inset);
+        } else if st == InteractionState::Pressed {
+            ctx.painter
+                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.surface_card);
         }
         if st == InteractionState::FocusVisible {
-            ctx.painter.draw_focus_ring(sr, 6.0, ctx.theme);
+            ctx.painter
+                .draw_focus_ring(sr, StudioRadii::SEGMENT_INNER, ctx.theme);
         }
         let ink = if selected {
-            ctx.theme.accent_ink
+            pal.on_primary
+        } else if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+            pal.text_primary
         } else {
-            ctx.theme.text_primary
+            pal.text_secondary
         };
         ctx.painter.draw_text_role(
             label,
@@ -274,7 +245,7 @@ fn render_dock_bar_layout_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
         sx += seg_w + gap;
     }
 
-    card.bottom() + 12.0
+    card.bottom() + 14.0
 }
 
 fn filtered_arch_indices(all: &[DockStyleSpec], filter: u8) -> Vec<usize> {
@@ -346,54 +317,81 @@ fn draw_dock_arch_card(
     arch_idx: u16,
     spec: &DockStyleSpec,
 ) {
+    let pal = ctx.palette();
     let selected = DockStyleSpec::canonical_id(&ctx.state.prefs.shell_architecture) == spec.id;
     let target = StudioHitTarget::SelectDockArch(arch_idx);
     let st = ctx.interaction(target, selected);
-    let is_light = ctx.theme.color_mode == ColorMode::Light;
+    let hovered = st == InteractionState::Hover;
 
-    let bg = if is_light {
-        ctx.theme.surface_elevated
+    if selected {
+        draw_inset_tile(
+            ctx.painter,
+            card,
+            StudioRadii::NESTED_CARD,
+            true,
+            false,
+            &pal,
+        );
     } else {
-        ctx.theme.surface2.with_alpha(0.76)
-    };
-    ctx.painter.fill_rounded_rect(card, 11.0, bg);
+        draw_elevated_card(ctx.painter, card, StudioRadii::NESTED_CARD, &pal, false);
+        if hovered {
+            ctx.painter.stroke_rounded_rect(
+                card,
+                StudioRadii::NESTED_CARD,
+                pal.outline_strong,
+                1.2,
+                false,
+            );
+        }
+    }
 
-    let sketch = RectF::new(card.x + 8.0, card.y + 8.0, card.w - 16.0, 40.0);
-    ctx.painter.fill_rounded_rect(
+    let sketch = RectF::new(card.x + 8.0, card.y + 8.0, card.w - 16.0, 42.0);
+    let sketch_fill = if selected {
+        pal.surface_card
+    } else {
+        pal.surface_card_inset
+    };
+    let sketch_border = if selected && !pal.is_high_contrast {
+        pal.primary.with_alpha(0.32)
+    } else {
+        pal.outline_variant
+    };
+    ctx.painter
+        .fill_rounded_rect(sketch, StudioRadii::CONTROL, sketch_fill);
+    ctx.painter.stroke_rounded_rect(
         sketch,
-        7.5,
-        if is_light {
-            ctx.theme.surface2
-        } else {
-            ctx.theme.surface_recessed
-        },
+        StudioRadii::CONTROL,
+        sketch_border,
+        if pal.is_high_contrast { 1.25 } else { 0.85 },
+        false,
     );
     draw_mini_dock_architecture_card(ctx, sketch, spec);
 
     if selected {
         let chk = RectF::new(sketch.right() - 20.0, sketch.y + 4.0, 16.0, 16.0);
-        ctx.painter.fill_circle(
-            chk.center_x(),
-            chk.center_y(),
-            8.0,
-            ctx.theme.accent_primary,
-        );
+        ctx.painter
+            .fill_circle(chk.center_x(), chk.center_y(), 8.0, pal.primary);
         ctx.painter.draw_icon(
             IconKind::Check,
             chk.center_x(),
             chk.center_y(),
             9.5,
-            pick_readable_ink_color(ctx.theme.accent_primary),
+            pal.on_primary,
         );
     }
 
     let name = dock_arch_name_tr(spec.id);
     let desc = dock_arch_desc_tr(spec.id);
+    let title_ink = if selected {
+        pal.primary
+    } else {
+        pal.text_primary
+    };
     ctx.painter.draw_text_role(
         name,
-        RectF::new(card.x + 11.0, sketch.bottom() + 5.0, card.w - 22.0, 18.0),
+        RectF::new(card.x + 11.0, sketch.bottom() + 6.0, card.w - 22.0, 18.0),
         TypeRole::RowTitle,
-        ctx.theme.text_primary,
+        title_ink,
         TextAlign::Left,
         true,
         false,
@@ -402,9 +400,9 @@ fn draw_dock_arch_card(
     );
     ctx.painter.draw_text_role(
         desc,
-        RectF::new(card.x + 11.0, sketch.bottom() + 24.0, card.w - 22.0, 32.0),
+        RectF::new(card.x + 11.0, sketch.bottom() + 25.0, card.w - 22.0, 32.0),
         TypeRole::Caption,
-        ctx.theme.text_secondary,
+        pal.text_secondary,
         TextAlign::Left,
         false,
         true,
@@ -412,17 +410,9 @@ fn draw_dock_arch_card(
         ctx.text_cache,
     );
 
-    let (b_col, b_w) = if selected {
-        (ctx.theme.accent_primary, 2.0)
-    } else if st == InteractionState::Hover {
-        (ctx.theme.border_strong, 1.2)
-    } else {
-        (ctx.theme.border_subtle, 1.0)
-    };
-    ctx.painter
-        .stroke_rounded_rect(card, 11.0, b_col, b_w, false);
     if st == InteractionState::FocusVisible {
-        ctx.painter.draw_focus_ring(card, 11.0, ctx.theme);
+        ctx.painter
+            .draw_focus_ring(card, StudioRadii::NESTED_CARD, ctx.theme);
     }
     ctx.push_node(
         target,

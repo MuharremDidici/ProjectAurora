@@ -53,7 +53,7 @@ checksum = "d92bec98840b8f03a5ff5413de5293bfcd8bf96467cf5452609f939ec6f5de16"
 
 [[package]]
 name = "aurora-app"
-version = "9.1.1"
+version = "9.1.2"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-core"
-version = "9.1.1"
+version = "9.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-design"
-version = "9.1.1"
+version = "9.1.2"
 dependencies = [
  "aurora-core",
  "serde",
@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-render"
-version = "9.1.1"
+version = "9.1.2"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -107,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-settings"
-version = "9.1.1"
+version = "9.1.2"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-setup"
-version = "9.1.1"
+version = "9.1.2"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -140,7 +140,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-storage"
-version = "9.1.1"
+version = "9.1.2"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -156,7 +156,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-ui"
-version = "9.1.1"
+version = "9.1.2"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -174,7 +174,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-widgets"
-version = "9.1.1"
+version = "9.1.2"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -187,7 +187,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-win32"
-version = "9.1.1"
+version = "9.1.2"
 dependencies = [
  "anyhow",
  "aurora-core",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "aurora-xtask"
-version = "9.1.1"
+version = "9.1.2"
 dependencies = [
  "anyhow",
  "chrono",
