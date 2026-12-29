@@ -8,7 +8,7 @@ use aurora_ui::{
     crown_node_action, dispatch_dock_left_click_with_subhit, dispatch_dock_pressed_node_fallback,
     dispatch_dock_right_click, dock_quick_menu_action_anchored, tray_footer_action, A11yCommand,
     FlyoutKind, FlyoutTarget, QuickControlKind, UiAction, WindowHubStyle, NODE_DOCK_CLOCK,
-    NODE_DOCK_TRAY_CHEVRON,
+    NODE_DOCK_CONTROL_CENTER, NODE_DOCK_TRAY_CHEVRON,
 };
 use aurora_widgets::dock_media_controls_sub_hit;
 use aurora_win32::{
@@ -147,6 +147,18 @@ pub fn push_slider_action(
             monitor_id: primary_mon_brightness_id(state),
             percent: pct,
         }),
+        id @ 9_300..=9_307 => {
+            if let Some(m) = state
+                .media_audio
+                .monitors_brightness
+                .get((id - 9_300) as usize)
+            {
+                actions.push(UiAction::SetMonitorBrightness {
+                    monitor_id: m.id.clone(),
+                    percent: pct,
+                });
+            }
+        }
         pid if pid > 0 && pid < u64::from(u32::MAX) => actions.push(UiAction::SetAppAudioVolume {
             pid: pid as u32,
             volume_percent: pct,
@@ -291,6 +303,10 @@ pub fn map_dock_node(nid: NodeId, state: &AppState) -> Option<UiAction> {
             target: FlyoutTarget::SystemTray,
             anchor: None,
         }),
+        id if id == NODE_DOCK_CONTROL_CENTER.0 => Some(UiAction::OpenFlyout {
+            target: FlyoutTarget::ControlCenter,
+            anchor: None,
+        }),
         id if id == NODE_DOCK_CLOCK.0 => Some(UiAction::OpenFlyout {
             target: FlyoutTarget::CalendarAgenda,
             anchor: None,
@@ -429,6 +445,7 @@ pub fn map_node_click(nid: NodeId, surfaces: &ShellSurfaces, state: &AppState) -
 pub fn map_flyout_target(target: FlyoutTarget, state: &AppState) -> FlyoutKind {
     match target {
         FlyoutTarget::SystemTray => FlyoutKind::SystemTray,
+        FlyoutTarget::ControlCenter => FlyoutKind::ControlCenter,
         FlyoutTarget::Notifications => FlyoutKind::Notifications,
         FlyoutTarget::ClipboardVault => FlyoutKind::ClipboardVault,
         FlyoutTarget::DockWidgetPicker => FlyoutKind::DockWidgetPicker,

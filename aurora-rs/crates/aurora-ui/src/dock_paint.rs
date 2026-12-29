@@ -17,7 +17,9 @@ use crate::dock::{DockAppSlot, DockComputedLayout, DockEdge, DockState};
 pub use crate::dock_events::{
     resolve_empty_dock_double_click, resolve_empty_dock_middle_click, resolve_empty_dock_wheel,
 };
-use crate::dock_layout::{DockFolderSlot, NODE_DOCK_CLOCK, NODE_DOCK_TRAY_CHEVRON};
+use crate::dock_layout::{
+    DockFolderSlot, NODE_DOCK_CLOCK, NODE_DOCK_CONTROL_CENTER, NODE_DOCK_TRAY_CHEVRON,
+};
 use crate::focus::FocusManager;
 use crate::icon_draw::{draw_atlas_icon_with_fallback, draw_icon_monogram_fallback};
 use crate::snapshot::{DockAppView, DockWidgetSlotView, ShellViewModel};
@@ -451,6 +453,61 @@ pub(crate) fn draw_dock_status_cluster(
             "Sistem Tepsisi".into(),
         );
     }
+    if !lay.control_center_rect.is_empty() {
+        let r = lay.control_center_rect;
+        let st = focus.resolve_state(NODE_DOCK_CONTROL_CENTER, h, pr, false, false, false);
+        let ink = if st == InteractionState::Default {
+            t.text_primary
+        } else {
+            p.draw_interaction_frame(r, 9.0, st, false, t).ink
+        };
+        let qc = &vm.quick_controls;
+        let wifi_col = if qc.wifi_connected || qc.wifi_enabled {
+            ink
+        } else {
+            t.text_disabled
+        };
+        let vol_ico = if vm.audio.is_master_muted {
+            IconKind::Mute
+        } else {
+            IconKind::Volume
+        };
+        let vol_col = if vm.audio.is_master_muted {
+            t.state_warning
+        } else {
+            ink
+        };
+        let unread = vm.notifications.len();
+        let cy = r.center_y();
+        if r.w >= 54.0 {
+            let step = (r.w - 8.0) / 3.0;
+            let cx0 = r.x + 4.0 + step * 0.5;
+            let cx1 = r.x + 4.0 + step * 1.5;
+            let cx2 = r.x + 4.0 + step * 2.5;
+            p.draw_icon(IconKind::Wifi, cx0, cy, 12.5, wifi_col);
+            p.draw_icon(vol_ico, cx1, cy, 12.5, vol_col);
+            let bell_col = if unread > 0 { t.accent_primary } else { ink };
+            p.draw_icon(IconKind::Bell, cx2, cy, 12.5, bell_col);
+            if unread > 0 {
+                p.fill_circle(cx2 + 5.2, cy - 5.0, 2.8, t.state_danger);
+            }
+        } else {
+            let cx0 = r.center_x() - 8.0;
+            let cx1 = r.center_x() + 8.0;
+            p.draw_icon(IconKind::Wifi, cx0, cy, 11.5, wifi_col);
+            p.draw_icon(vol_ico, cx1, cy, 11.5, vol_col);
+            if unread > 0 {
+                p.fill_circle(r.right() - 5.0, r.y + 5.0, 2.8, t.state_danger);
+            }
+        }
+        let tip = if unread > 0 {
+            format!("Kontrol Merkezi · {unread} bildirim")
+        } else {
+            "Kontrol Merkezi ve Bildirimler".into()
+        };
+        let a11y = A11yNode::new(A11yRole::Button, "Kontrol Merkezi ve Bildirimler", 0);
+        push_dock_node(b, NODE_DOCK_CONTROL_CENTER, r, 2, 901, a11y, tip);
+    }
     if !lay.status_tray_only && !lay.clock_rect.is_empty() {
         let r = lay.clock_rect;
         let st = focus.resolve_state(NODE_DOCK_CLOCK, h, pr, false, false, false);
@@ -467,7 +524,7 @@ pub(crate) fn draw_dock_status_cluster(
             NODE_DOCK_CLOCK,
             r,
             2,
-            901,
+            902,
             a11y,
             "Takvim ve Ajanda".into(),
         );

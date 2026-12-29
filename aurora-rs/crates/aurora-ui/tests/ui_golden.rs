@@ -1258,3 +1258,302 @@ fn golden_ui_omnisearch_in_row_power_confirmation_150dpi() -> Result<()> {
     verify_non_blank_png(&out_path)?;
     Ok(())
 }
+
+fn build_control_center_showcase_vm(style: aurora_ui::ControlCenterStyle) -> ShellViewModel {
+    let mut vm = build_rich_vm();
+    vm.preferences.control_center_style = style.as_str().into();
+    vm.local_ip = "192.168.1.42".into();
+    vm.power_mode = "balanced".into();
+    vm.quick_controls.wifi_connected = true;
+    vm.quick_controls.wifi_enabled = true;
+    vm.quick_controls.wifi_ssid = "Aurora-5G".into();
+    vm.quick_controls.wifi_signal_percent = 92;
+    vm.quick_controls.bluetooth_enabled = true;
+    vm.quick_controls.focus_mode_enabled = true;
+    vm.quick_controls.night_light_enabled = false;
+    vm.quick_controls.keep_awake_enabled = true;
+    vm.metrics.battery_present = true;
+    vm.metrics.battery_percent = 84;
+    vm.metrics.is_charging = true;
+    vm.audio.master_volume_percent = 68;
+    vm.audio.mic_volume_percent = 74;
+    vm.audio.default_output_id = "out-1".into();
+    vm.audio.default_output_name = "Studio Kulaklık".into();
+    vm.audio.outputs = vec![
+        aurora_core::AudioDeviceInfo {
+            id: "out-1".into(),
+            name: "Studio Kulaklık".into(),
+            is_default: true,
+        },
+        aurora_core::AudioDeviceInfo {
+            id: "out-2".into(),
+            name: "Hoparlör".into(),
+            is_default: false,
+        },
+    ];
+    vm.audio.inputs = vec![aurora_core::AudioDeviceInfo {
+        id: "in-1".into(),
+        name: "Yaka Mikrofon".into(),
+        is_default: true,
+    }];
+    vm.audio.app_sessions = vec![
+        aurora_core::PerAppAudioSession {
+            process_id: 4201,
+            process_name: "spotify.exe".into(),
+            display_name: "Spotify".into(),
+            volume_percent: 72,
+            is_muted: false,
+            routed_device_id: None,
+        },
+        aurora_core::PerAppAudioSession {
+            process_id: 4202,
+            process_name: "chrome.exe".into(),
+            display_name: "Google Chrome".into(),
+            volume_percent: 48,
+            is_muted: false,
+            routed_device_id: None,
+        },
+        aurora_core::PerAppAudioSession {
+            process_id: 4203,
+            process_name: "teams.exe".into(),
+            display_name: "Microsoft Teams".into(),
+            volume_percent: 90,
+            is_muted: true,
+            routed_device_id: None,
+        },
+    ];
+    vm.monitors_brightness = vec![aurora_core::ExternalMonitorBrightness {
+        id: "mon-1".into(),
+        name: "Dahili Ekran".into(),
+        brightness_percent: 78,
+        is_internal: true,
+    }];
+    vm.bluetooth_devices = vec![
+        aurora_core::BluetoothBatteryDevice {
+            id: "bt-1".into(),
+            name: "WH-1000XM5".into(),
+            battery_percent: 76,
+            category: "headset".into(),
+            is_low: false,
+            has_battery: true,
+            is_connected: true,
+        },
+        aurora_core::BluetoothBatteryDevice {
+            id: "bt-2".into(),
+            name: "MX Master 3S".into(),
+            battery_percent: 62,
+            category: "mouse".into(),
+            is_low: false,
+            has_battery: true,
+            is_connected: true,
+        },
+    ];
+    vm.notifications = vec![
+        aurora_core::SystemToastNotification {
+            notification_id: 1,
+            app_name: "WhatsApp".into(),
+            title: "Ahmet Yılmaz".into(),
+            body: "Toplantı 15:00'te başlıyor, sunum hazır mı?".into(),
+            arrived_at_utc: String::new(),
+            primary_id: String::new(),
+            handler_type: String::new(),
+            launch_arguments: String::new(),
+            activation_type: String::new(),
+        },
+        aurora_core::SystemToastNotification {
+            notification_id: 2,
+            app_name: "Outlook".into(),
+            title: "Haftalık Değerlendirme".into(),
+            body: "Tasarım stüdyosu v9.1.2 onayı paylaşıldı.".into(),
+            arrived_at_utc: String::new(),
+            primary_id: String::new(),
+            handler_type: String::new(),
+            launch_arguments: String::new(),
+            activation_type: String::new(),
+        },
+        aurora_core::SystemToastNotification {
+            notification_id: 3,
+            app_name: "GitHub".into(),
+            title: "ProjectAurora".into(),
+            body: "CI iş akışı 0 uyarıyla başarıyla tamamlandı.".into(),
+            arrived_at_utc: String::new(),
+            primary_id: String::new(),
+            handler_type: String::new(),
+            launch_arguments: String::new(),
+            activation_type: String::new(),
+        },
+    ];
+    vm
+}
+
+#[test]
+fn golden_control_center_five_styles_dark_and_light_150dpi() -> Result<()> {
+    let gpu = GpuContext::new_warp()?;
+    let dpi = 144.0_f32;
+    let scale = dpi / 96.0;
+    let mut atlas = IconAtlas::new();
+    let mut tc = TextLayoutCache::new();
+    let focus = FocusManager::new();
+    let out_dir = golden_out_dir();
+    std::fs::create_dir_all(&out_dir)?;
+
+    // 1. All 5 styles side-by-side in Dark theme (`obsidian-silk`) at 150% DPI
+    let dark_theme = resolve_theme_by_id("obsidian-silk", &WindowsSystemPalette::default(), None);
+    let styles = aurora_ui::ControlCenterStyle::ALL;
+    let canvas_w = 2130.0_f32;
+    let canvas_h = 720.0_f32;
+    let dark_out = out_dir.join("ui-control-center-styles-dark-150dpi.png");
+    render_offscreen_to_png(
+        &gpu,
+        (canvas_w * scale) as u32,
+        (canvas_h * scale) as u32,
+        dpi,
+        &dark_out,
+        |p, w, _h| {
+            draw_studio_backdrop(p, w, canvas_h);
+            p.draw_text_role(
+                "Aurora v9 Pure Native · Kontrol Merkezi ve Bildirim Merkezi — 5 Görsel Stil (Koyu · 150% DPI)",
+                RectF::new(24.0, 14.0, w - 48.0, 22.0),
+                TypeRole::SectionKicker,
+                dark_theme.text_secondary,
+                TextAlign::Left,
+                true,
+                false,
+                scale,
+                &mut tc,
+            );
+            let mut x = 20.0_f32;
+            for (idx, style) in styles.iter().enumerate() {
+                let (pw, ph) = style.size_dip();
+                let vm = build_control_center_showcase_vm(*style);
+                p.draw_text_role(
+                    &format!("{} · {}", idx + 1, style.label_tr()),
+                    RectF::new(x + 4.0, 40.0, pw - 8.0, 18.0),
+                    TypeRole::Control,
+                    dark_theme.text_primary,
+                    TextAlign::Left,
+                    true,
+                    false,
+                    scale,
+                    &mut tc,
+                );
+                let mut f = aurora_ui::FlyoutSurface::new();
+                f.kind = aurora_ui::FlyoutKind::ControlCenter;
+                f.active_bounds_dip = RectF::new(x, 62.0, pw, ph);
+                let _ = f.render(
+                    p,
+                    RectF::new(0.0, 0.0, w, canvas_h),
+                    scale,
+                    1,
+                    1,
+                    &vm,
+                    &dark_theme,
+                    &focus,
+                    &mut atlas,
+                    1,
+                    &mut tc,
+                );
+                x += pw + 18.0;
+            }
+        },
+    )?;
+    verify_non_blank_png(&dark_out)?;
+
+    // 2. Porcelain Light (`solar-ceramic`): Braun Overview + Notifications Tab + Mixer Tab + Dock pill
+    let light_theme = resolve_theme_by_id("solar-ceramic", &WindowsSystemPalette::default(), None);
+    let lw = 1304.0_f32;
+    let lh = 792.0_f32;
+    let light_out = out_dir.join("ui-control-center-light-notifs-mixer-150dpi.png");
+    let vm_light = build_control_center_showcase_vm(aurora_ui::ControlCenterStyle::AtelierMatte);
+    render_offscreen_to_png(
+        &gpu,
+        (lw * scale) as u32,
+        (lh * scale) as u32,
+        dpi,
+        &light_out,
+        |p, w, h| {
+            let full = RectF::new(0.0, 0.0, w, h);
+            p.fill_linear_gradient_rounded(
+                full,
+                0.0,
+                Color::from_hex("#F8EFEA"),
+                Color::from_hex("#EAE0DA"),
+                true,
+            );
+            p.draw_text_role(
+                "Porselen Gün (Açık Tema) · Braun Atölye · Bildirimler Sekmesi · Sıvı Kapsül Mikser · Dock Durum Hapı",
+                RectF::new(24.0, 14.0, w - 48.0, 22.0),
+                TypeRole::SectionKicker,
+                light_theme.text_secondary,
+                TextAlign::Left,
+                true,
+                false,
+                scale,
+                &mut tc,
+            );
+            let tabs = [
+                (
+                    aurora_ui::ControlCenterTab::Overview,
+                    "Genel Görünüm (Braun Atölye)",
+                ),
+                (
+                    aurora_ui::ControlCenterTab::Notifications,
+                    "Bildirimler Sekmesi (Monogram + Filtre)",
+                ),
+                (
+                    aurora_ui::ControlCenterTab::Mixer,
+                    "Sıvı Kapsül Ses ve Ekran Mikseri",
+                ),
+            ];
+            for (i, (tab, lbl)) in tabs.iter().enumerate() {
+                let x = 22.0 + i as f32 * 424.0;
+                p.draw_text_role(
+                    lbl,
+                    RectF::new(x + 4.0, 40.0, 400.0, 18.0),
+                    TypeRole::Control,
+                    light_theme.text_primary,
+                    TextAlign::Left,
+                    true,
+                    false,
+                    scale,
+                    &mut tc,
+                );
+                let mut f = aurora_ui::FlyoutSurface::new();
+                f.kind = aurora_ui::FlyoutKind::ControlCenter;
+                f.active_bounds_dip = RectF::new(x, 62.0, 408.0, 630.0);
+                f.control_center.active_tab = *tab;
+                let _ = f.render(
+                    p,
+                    full,
+                    scale,
+                    1,
+                    1,
+                    &vm_light,
+                    &light_theme,
+                    &focus,
+                    &mut atlas,
+                    1,
+                    &mut tc,
+                );
+            }
+            let dock_state = DockState::new();
+            let dock_vp = RectF::new(22.0, h - 76.0, w - 44.0, 66.0);
+            let _ = render_dock(
+                p,
+                dock_vp,
+                scale,
+                1,
+                1,
+                &vm_light,
+                &dock_state,
+                &light_theme,
+                &focus,
+                &mut atlas,
+                1,
+                &mut tc,
+            );
+        },
+    )?;
+    verify_non_blank_png(&light_out)?;
+    Ok(())
+}

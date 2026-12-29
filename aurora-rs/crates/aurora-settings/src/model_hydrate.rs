@@ -43,6 +43,16 @@ pub(crate) fn canonical_dock_hub_style(raw: &str) -> &'static str {
         _ => "dendritic",
     }
 }
+/// Canonicalizes Control Center visual style into one of 5 canonical IDs.
+pub(crate) fn canonical_control_center_style(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "windows-fluent" | "fluent" | "win11" | "windows11" => "windows-fluent",
+        "macos-bento" | "bento" | "macos" | "modular" => "macos-bento",
+        "atelier-matte" | "atelier" | "matte" | "ceramic" => "atelier-matte",
+        "compact-command" | "compact" | "command" | "tactical" => "compact-command",
+        _ => "aurora-glass",
+    }
+}
 /// Canonicalizes running-app indicator style into `"glow"` | `"dot"` | `"pill"` | `"line"`.
 pub(crate) fn canonical_dock_indicator_style(raw: &str) -> &'static str {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -124,6 +134,8 @@ impl StudioState {
     ) -> Self {
         let dock_bar_layout = canonical_dock_bar_layout(&source_prefs.dock_bar_layout).to_string();
         let dock_hub_style = canonical_dock_hub_style(&source_prefs.dock_hub_style).to_string();
+        let control_center_style =
+            canonical_control_center_style(&source_prefs.control_center_style).to_string();
         let dock_indicator_style =
             canonical_dock_indicator_style(&source_prefs.dock_indicator_style).to_string();
         let dock_hover_style =
@@ -139,6 +151,7 @@ impl StudioState {
         // Preserve canonical v9.0 values that `ShellRuntimePreferences::normalize` may fold.
         prefs.dock_bar_layout = dock_bar_layout.clone();
         prefs.dock_hub_style = dock_hub_style.clone();
+        prefs.control_center_style = control_center_style.clone();
         prefs.dock_indicator_style = dock_indicator_style.clone();
         prefs.dock_hover_style = dock_hover_style.clone();
         prefs.dock_folder_paths = (!dock_folders.is_empty()).then(|| dock_folders.clone());
@@ -219,6 +232,7 @@ impl StudioState {
             icon_look,
             dock_bar_layout,
             dock_hub_style,
+            control_center_style,
             dock_indicator_style,
             dock_hover_style,
             dock_folders,

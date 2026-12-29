@@ -22,6 +22,7 @@ use crate::snapshot::{DockWidgetSlotView, ShellViewModel};
 
 pub const NODE_DOCK_TRAY_CHEVRON: NodeId = NodeId(200);
 pub const NODE_DOCK_CLOCK: NodeId = NodeId(201);
+pub const NODE_DOCK_CONTROL_CENTER: NodeId = NodeId(202);
 pub const NODE_DOCK_WIDGET_BASE: u64 = 2_000;
 pub const NODE_FOLDER_STACK_BASE: u64 = 2_500;
 const DIV: f32 = 12.0;
@@ -80,6 +81,7 @@ pub struct DockComputedLayout {
     pub search_rect: RectF,
     pub status_rect: RectF,
     pub tray_chevron_rect: RectF,
+    pub control_center_rect: RectF,
     pub clock_rect: RectF,
     pub status_tray_only: bool,
     pub app_slots: Vec<DockAppSlot>,
@@ -151,7 +153,7 @@ impl LayCtx<'_> {
     ) -> DockComputedLayout {
         let [thick, ico, gap, pad, margin] = self.g;
         let z = ZONES.map(|zn| collect_zone(&self.vm.dock_widget_slots, zn));
-        let st_w = sel(self.show_st, sel(self.tray_only, 36.0, 136.0), 0.0);
+        let st_w = sel(self.show_st, sel(self.tray_only, 98.0, 196.0), 0.0);
         let ss_w = ico * 2.0 + gap;
         let nf = self.vm.dock_folders.len();
         let f_sep = sel((!vis.is_empty() || !tidy.is_empty()) && nf > 0, DIV, 0.0);
@@ -285,7 +287,7 @@ impl LayCtx<'_> {
         tidy: &[(TidyCategory, usize)],
     ) -> DockComputedLayout {
         let [thick, ico, gap, pad, margin] = self.g;
-        let st_h = sel(self.show_st, sel(self.tray_only, 32.0, 62.0), 0.0);
+        let st_h = sel(self.show_st, sel(self.tray_only, 54.0, 92.0), 0.0);
         let wh = ico.min(34.0);
         let n_items = (vis.len() + self.vm.dock_folders.len()) as f32;
         let n_w = self.vm.dock_widget_slots.len() as f32;
@@ -430,7 +432,7 @@ impl LayCtx<'_> {
         (tidy_headers, app_slots, folder_slots): Ctr,
         widget_slots: Vec<DockWidgetHitSlot>,
     ) -> DockComputedLayout {
-        let (tray_chevron_rect, clock_rect) =
+        let (tray_chevron_rect, control_center_rect, clock_rect) =
             split_status_cluster_rects(status_rect, self.tray_only, self.edge.is_vertical());
         DockComputedLayout {
             edge: self.edge,
@@ -443,6 +445,7 @@ impl LayCtx<'_> {
             search_rect,
             status_rect,
             tray_chevron_rect,
+            control_center_rect,
             clock_rect,
             status_tray_only: self.tray_only,
             app_slots,

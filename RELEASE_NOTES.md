@@ -1,5 +1,24 @@
 # Project Aurora — Sürüm Notları
 
+## v9.1.3
+> Summary: %100 saf native Direct3D 11 + Direct2D 1.3 Kontrol Merkezi ve Bildirim Merkezi (`FlyoutKind::ControlCenter`) eklendi; Dock durum hapı, `> kontrol` OmniSearch komutu, 5 özgün görsel stil (Tahoe Sıvı Cam, Mica Vitrini, Bento Vitrin, Braun Atölye, Kokpit HUD), dikey ve sıvı kapsül sürgüler, renkli uygulama monogramlı bildirim merkezi, uygulama bazlı ses mikseri ve Ayarlar Stüdyosu entegrasyonu sunuldu.
+
+### Dock Tetikleyicisi & Canlı OS Bağlantısı
+- **Dock Durum Hapı (`NODE_DOCK_CONTROL_CENTER`) & Toggle ([dock_layout.rs](aurora-rs/crates/aurora-ui/src/dock_layout.rs), [anchor.rs](aurora-rs/crates/aurora-ui/src/anchor.rs), [dock_paint.rs](aurora-rs/crates/aurora-ui/src/dock_paint.rs), [dock_events.rs](aurora-rs/crates/aurora-ui/src/dock_events.rs), [sync_timers.rs](aurora-rs/crates/aurora-app/src/shell/sync_timers.rs)):** Sistem Tepsisi ile Saat arasında canlı Wi-Fi, ses/sessiz ve okunmamış bildirim göstergeli tetikleyici hap eklendi; saat Dock widget'ı aktifken dahi görünür kalır ve OmniSearch `> kontrol` komutuyla da açılır.
+- **Gerçek Zamanlı Projeksiyon & Güvenlik ([media_audio.rs](aurora-rs/crates/aurora-app/src/state/media_audio.rs), [state/mod.rs](aurora-rs/crates/aurora-app/src/state/mod.rs), [hit_dispatch.rs](aurora-rs/crates/aurora-app/src/shell/hit_dispatch.rs), [commands/mod.rs](aurora-rs/crates/aurora-app/src/commands/mod.rs)):** Canlı Wi-Fi SSID/sinyal yüzdesi, Bluetooth cihaz sayısı, dikey/yatay sürgü sürükleme, fare tekerleği kaydırma ve `ms-settings:` izin listeli güvenli hızlı ayar bağlantıları bağlandı.
+
+### 5 Özgün Görsel Stil & Özel GPU Bileşenleri
+- **Özel Direct2D GPU Kütüphanesi ([control_center_widgets.rs](aurora-rs/crates/aurora-ui/src/control_center_widgets.rs), [control_center_paint.rs](aurora-rs/crates/aurora-ui/src/control_center_paint.rs), [control_center_styles.rs](aurora-rs/crates/aurora-ui/src/control_center_styles.rs), [control_center_styles_b.rs](aurora-rs/crates/aurora-ui/src/control_center_styles_b.rs)):**
+  - **Tahoe Sıvı Cam (`aurora-glass`):** Snell prizmatik kenar ışıklı `26px` cam gövde, 4 kademeli Wi-Fi sinyal çubuğu, Bluetooth pil halkası, 2×2 parlayan küresel hızlı kontroller ve sıvı kapsül sürgüler.
+  - **Mica Vitrini (`windows-fluent`):** Üstte gömülü Mica bildirim destesi, altta üst kenarı ışıklı Fluent 2 bölünmüş kontrol kutuları ve kapsül sürgüler.
+  - **Bento Vitrin (`macos-bento`):** 3 sütunlu asimetrik Bento düzeni, dikey sürüklenebilir ikili sıvı cam sürgüler (`Parlaklık` / `Ana Ses`) ve 4 çubuklu ekolayzır dalgalı Medya Stüdyo kapsülü.
+  - **Braun Atölye (`atelier-matte`):** Nokta matrisli mat gövde, üstte tek tıkla 5 stil seçici, köşesinde LED göstergeli tuşlar ve 14 kademeli donanım sürgüleri.
+  - **Kokpit HUD (`compact-command`):** `cyber_blueprint` köşe nişangâhlı gövde, üçlü dairesel gösterge halkası (`Ana Ses`, `Parlaklık`, `Şarj`), ışıklı 6 tuşlu komut şeridi ve taktik bildirim akışı.
+
+### Bildirim Merkezi, Ses Mikseri & Ayarlar Stüdyosu
+- **Entegre Sekmeler ([control_center_tabs.rs](aurora-rs/crates/aurora-ui/src/control_center_tabs.rs), [flyouts.rs](aurora-rs/crates/aurora-ui/src/flyouts.rs)):** Türkçe karakter duyarlı canlı bildirim arama, uygulama filtre hapları, renkli uygulama monogram madalyonları, susturma/kapatma/tümünü temizleme, ses çıkış/giriş cihaz seçici, mikrofon gizlilik/BT HFP rozeti, çoklu monitör DDC/CI parlaklık, güç modu ve uygulama bazlı ses mikseri eklendi.
+- **Stüdyo Entegrasyonu & Golden Testler ([models.rs](aurora-rs/crates/aurora-core/src/models.rs), [shell_behavior_tab.rs](aurora-rs/crates/aurora-settings/src/pages/shell_behavior_tab.rs), [search.rs](aurora-rs/crates/aurora-settings/src/search.rs), [studio_apply.rs](aurora-rs/crates/aurora-app/src/commands/studio_apply.rs), [ui_golden.rs](aurora-rs/crates/aurora-ui/tests/ui_golden.rs)):** `control_center_style` tercihi, **Dock ve Kabuk -> Kontrol Merkezi Stili** seçicisi, `Ctrl+F` arama kaydı, canlı hot-reload ve `150% DPI` koyu/açık tema golden görsel testleri eklendi.
+
 ## v9.1.2
 > Summary: Ayarlar ve Tasarım Stüdyosu saf native Direct2D 1.3 + DirectWrite üzerinde Material 3 Atelier tasarım diliyle baştan sona yenilendi; 5 katmanlı tonal StudioPalette, tam boy sol navigasyon rayı, çerçeveli canlı önizleme sahnesi, geniş ekranda 7:5 asimetrik 2 sütunlu Tasarım Stüdyosu ve 8 bölümün tamamında yükseltilmiş kartlar ile tam hap kontroller eklendi.
 

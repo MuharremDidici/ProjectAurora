@@ -20,7 +20,8 @@ pub use crate::dock_events::{
 pub use crate::dock_layout::{
     compute_dock_layout, has_clock_dock_widget, DockAppSlot, DockBarLayout, DockComputedLayout,
     DockEdge, DockFolderSlot, DockWidgetHitSlot, DockWidgetZone, TidyHeaderSlot, NODE_DOCK_CLOCK,
-    NODE_DOCK_TRAY_CHEVRON, NODE_DOCK_WIDGET_BASE, NODE_FOLDER_STACK_BASE,
+    NODE_DOCK_CONTROL_CENTER, NODE_DOCK_TRAY_CHEVRON, NODE_DOCK_WIDGET_BASE,
+    NODE_FOLDER_STACK_BASE,
 };
 use crate::dock_paint::{
     arch_has_bespoke_item_frame, draw_architecture_item_chrome, draw_architecture_shell,
@@ -694,8 +695,11 @@ mod tests {
         });
         let lay_with = compute_dock_layout(vp, &vm, &DockState::new());
         assert!(lay_with.status_tray_only);
-        assert!(lay_with.status_rect.w <= 40.0);
-        assert!(lay_with.status_rect.w >= 30.0);
+        assert!(lay_with.clock_rect.is_empty());
+        assert!(!lay_with.tray_chevron_rect.is_empty());
+        assert!(!lay_with.control_center_rect.is_empty());
+        assert!(lay_with.status_rect.w <= 106.0);
+        assert!(lay_with.status_rect.w >= 90.0);
     }
 
     #[test]

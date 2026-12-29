@@ -101,6 +101,7 @@ pub const SETTINGS_SEARCH_INDEX: &[SettingSearchEntry] = &[
     entry("per-monitor-filter", S::DockAndShell, "Çoklu Monitör Pencere Filtresi", "Per-Monitor Window Filter", "Her ekranda yalnızca o monitördeki açık pencereleri listeler.", "monitor coklu ekran multi monitor filter"),
     entry("hide-native-taskbar", S::DockAndShell, "Yerel Windows Görev Çubuğunu Gizle", "Suppress Native Taskbar", "3 katmanlı Watchdog korumasıyla yerel görev çubuğunu güvenle gizler.", "taskbar gorev cubugu explorer watchdog gizle"),
     entry("dock-hub-style", S::DockAndShell, "Pencere Önizleme Stili", "Window Hover Preview Style", "Win11 Kartlar, 3D Yelpaze, Dendritik Küre veya Prizma Yay canlı DWM önizleme.", "hub dwm preview onizleme win11 kartlar yelpaze dendritic kure prizma yay fan3d cards radial"),
+    entry("control-center-style", S::DockAndShell, "Kontrol Merkezi Stili", "Control Center Style", "Tahoe Sıvı Cam, Mica Vitrini, Bento Vitrin, Braun Atölye veya Kokpit HUD hızlı ayar ve bildirim paneli.", "kontrol merkezi bildirim merkezi hizli ayarlar wifi bluetooth ses parlaklik control center quick settings tahoe mica bento braun kokpit hud"),
     entry("dock-indicator-style", S::DockAndShell, "Açık Uygulama Göstergesi", "Running App Indicator Style", "Parıltı, Nokta, Hap veya Çizgi çalışan uygulama durum göstergesi.", "indicator gosterge parilti nokta hap cizgi glow dot pill line active"),
     entry("dock-hover-style", S::DockAndShell, "Üzerine Gelme Efekti", "Dock Icon Hover Effect", "Yükselme, Dalga, Parlama veya Büyüme fare üzerine gelme tepkisi.", "hover uzerine gelme efekt yukselme dalga parlama buyume lift wave glow scale"),
     entry("teams-presence", S::DockAndShell, "Microsoft Teams Durum Rozetleri", "Teams Presence Jewels", "10 durumlu canlı Teams durum mücevheri ve 4 katmanlı okunmamış sayaç.", "teams presence durum rozet badge bildirim"),
@@ -277,6 +278,12 @@ mod tests {
         assert!(r3
             .iter()
             .any(|m| m.entry.setting_id == "sys-restore-taskbar"));
+
+        let r4 = search_settings("kontrol merkezi");
+        assert_eq!(
+            r4.first().map(|m| m.entry.setting_id),
+            Some("control-center-style")
+        );
     }
 
     #[test]

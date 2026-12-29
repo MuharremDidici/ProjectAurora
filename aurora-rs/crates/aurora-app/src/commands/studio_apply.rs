@@ -276,6 +276,11 @@ pub fn apply_studio_command(ctx: &mut StudioPersistCtx, cmd: &StudioCommand) -> 
             ctx.prefs.dock_hub_style = hub.clone();
             ctx.save_prefs();
         }
+        StudioCommand::SetControlCenterStyle(style) => {
+            ctx.prefs.control_center_style = style.clone();
+            ctx.prefs.normalize();
+            ctx.save_prefs();
+        }
         StudioCommand::SetDockIndicatorStyle(ind) => {
             ctx.prefs.dock_indicator_style = match ind.trim().to_ascii_lowercase().as_str() {
                 "glow" => "glow",

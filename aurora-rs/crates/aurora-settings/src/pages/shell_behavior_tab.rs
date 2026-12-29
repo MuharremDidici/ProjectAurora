@@ -159,6 +159,17 @@ pub(crate) fn render_dock_layout_tab(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
         &["cards", "fan3d", "dendritic", "radial"],
         2,
     );
+    let cc_idx = idx_of(
+        &ctx.state.control_center_style,
+        &[
+            "aurora-glass",
+            "windows-fluent",
+            "macos-bento",
+            "atelier-matte",
+            "compact-command",
+        ],
+        0,
+    );
     let ind_idx = idx_of(
         &ctx.state.dock_indicator_style,
         &["glow", "dot", "pill", "line"],
@@ -243,6 +254,20 @@ pub(crate) fn render_dock_layout_tab(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
             ],
             T::SetHubStyle,
             hub_idx,
+        ),
+        RowItem::Pills(
+            "control-center-style",
+            "Kontrol Merkezi Stili",
+            "Dock sağ durum alanından açılan Wi-Fi, Bluetooth, ses, parlaklık ve bildirim paneli düzeni.",
+            &[
+                "Tahoe Sıvı Cam",
+                "Mica Vitrini",
+                "Bento Vitrin",
+                "Braun Atölye",
+                "Kokpit HUD",
+            ],
+            T::SetControlCenterStyle,
+            cc_idx,
         ),
         RowItem::Pills(
             "dock-indicator-style",

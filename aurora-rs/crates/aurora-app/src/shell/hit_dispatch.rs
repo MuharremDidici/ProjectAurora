@@ -180,6 +180,10 @@ pub fn handle_window_event(
                 if surfaces.omni.scroll.on_wheel(delta as i16) {
                     state.bump_flyout();
                 }
+            } else if win_id == FLYOUT_WIN_ID && surfaces.flyout.is_open() {
+                if surfaces.flyout.handle_wheel(delta) {
+                    state.bump_flyout();
+                }
             } else if let Some(d) = surfaces.docks.iter().find(|d| d.win_id == win_id) {
                 if let Some(ref lay) = d.last_layout {
                     let frame = d.window.current_frame();
@@ -307,6 +311,15 @@ pub fn handle_window_event(
     out
 }
 
+#[inline]
+fn slider_frac_for_node(bounds: aurora_render::RectF, x_dip: f32, y_dip: f32) -> f32 {
+    if bounds.h > bounds.w * 1.4 {
+        (1.0 - (y_dip - bounds.y) / bounds.h.max(1.0)).clamp(0.0, 1.0)
+    } else {
+        ((x_dip - bounds.x) / bounds.w.max(1.0)).clamp(0.0, 1.0)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_mouse_move(
     surfaces: &mut ShellSurfaces,
@@ -351,7 +364,7 @@ fn handle_mouse_move(
         if button_down {
             if let Some(ref node) = hit {
                 if let HitAction::Slider(slider_id) = node.action {
-                    let frac = ((x_dip - node.bounds.x) / node.bounds.w.max(1.0)).clamp(0.0, 1.0);
+                    let frac = slider_frac_for_node(node.bounds, x_dip, y_dip);
                     push_slider_action(slider_id, frac, state, actions);
                 }
             }
@@ -430,7 +443,7 @@ fn handle_left_down(
             surfaces.flyout.pressed_node = Some(nid);
             surfaces.flyout.menu_nav.pressed_node = Some(nid);
             if let HitAction::Slider(slider_id) = node.action {
-                let frac = ((x_dip - node.bounds.x) / node.bounds.w.max(1.0)).clamp(0.0, 1.0);
+                let frac = slider_frac_for_node(node.bounds, x_dip, y_dip);
                 push_slider_action(slider_id, frac, state, &mut out.actions);
             } else if nid == NODE_TRAY_MENU_BACK {
                 out.return_flyout_to_parent = true;

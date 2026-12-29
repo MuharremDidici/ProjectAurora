@@ -158,29 +158,70 @@ pub fn dispatch_actions_and_apply_effects(
     let dock_edge = DockEdge::from_pref(ctx.state.shell.prefs.effective_dock_edge());
     if let Some(m0) = ctx.monitors.first().cloned() {
         if let Some((target, anchor_opt)) = eff.open_flyout.take() {
-            if !matches!(target, FlyoutTarget::WindowHub { .. }) {
-                hide_dwm_preview(ctx.dwm_preview);
+            let kind = map_flyout_target(target.clone(), ctx.state);
+            let same_toggle = ctx.surfaces.flyout.is_open()
+                && matches!(
+                    (&ctx.surfaces.flyout.kind, &kind),
+                    (FlyoutKind::ControlCenter, FlyoutKind::ControlCenter)
+                        | (FlyoutKind::SystemTray, FlyoutKind::SystemTray)
+                        | (
+                            FlyoutKind::CalendarAgenda { .. },
+                            FlyoutKind::CalendarAgenda { .. }
+                        )
+                        | (FlyoutKind::Notifications, FlyoutKind::Notifications)
+                );
+            if same_toggle {
+                ctx.surfaces.close_flyout(ctx.state);
+            } else {
+                if !matches!(target, FlyoutTarget::WindowHub { .. }) {
+                    hide_dwm_preview(ctx.dwm_preview);
+                }
+                match &target {
+                    FlyoutTarget::ControlCenter => {
+                        let _ = ctx.workers.bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
+                            include_sessions: true,
+                            allow_bt_hfp_mic: ctx.state.media_audio.privacy.mic_active,
+                        });
+                        let _ = ctx.workers.bg_tx.try_send(BgCommand::RefreshSlowHardware);
+                        eff.needs_demand_sync = true;
+                    }
+                    FlyoutTarget::FolderStack { folder_path } => {
+                        let _ = ctx.workers.bg_tx.try_send(BgCommand::ReadFolderStack {
+                            path: folder_path.clone(),
+                        });
+                    }
+                    FlyoutTarget::SystemTray => {
+                        request_missing_tray_icons(ctx.state, &ctx.workers.bg_tx)
+                    }
+                    FlyoutTarget::ClipboardVault => {
+                        ctx.state.widgets.clipboard_entries =
+                            ctx.stores.clip_db.list("all", "", 24);
+                        let _ = ctx.workers.bg_tx.try_send(BgCommand::CheckClipboard);
+                    }
+                    _ => {}
+                }
+                let anchor =
+                    anchor_opt.unwrap_or_else(|| ctx.surfaces.default_dock_anchor_px(ctx.monitors));
+                ctx.surfaces
+                    .open_flyout_anchored(kind, anchor, dock_edge, ctx.monitors, ctx.state);
             }
-            match &target {
-                FlyoutTarget::FolderStack { folder_path } => {
-                    let _ = ctx.workers.bg_tx.try_send(BgCommand::ReadFolderStack {
-                        path: folder_path.clone(),
-                    });
-                }
-                FlyoutTarget::SystemTray => {
-                    request_missing_tray_icons(ctx.state, &ctx.workers.bg_tx)
-                }
-                FlyoutTarget::ClipboardVault => {
-                    ctx.state.widgets.clipboard_entries = ctx.stores.clip_db.list("all", "", 24);
-                    let _ = ctx.workers.bg_tx.try_send(BgCommand::CheckClipboard);
-                }
-                _ => {}
-            }
-            let kind = map_flyout_target(target, ctx.state);
-            let anchor =
-                anchor_opt.unwrap_or_else(|| ctx.surfaces.default_dock_anchor_px(ctx.monitors));
-            ctx.surfaces
-                .open_flyout_anchored(kind, anchor, dock_edge, ctx.monitors, ctx.state);
+        }
+        if eff.resize_active_flyout && matches!(ctx.surfaces.flyout.kind, FlyoutKind::ControlCenter)
+        {
+            let prev_tab = ctx.surfaces.flyout.control_center.active_tab;
+            let (anchor, edge) = ctx
+                .surfaces
+                .last_flyout_anchor
+                .unwrap_or_else(|| (ctx.surfaces.default_dock_anchor_px(ctx.monitors), dock_edge));
+            ctx.surfaces.open_flyout_anchored(
+                FlyoutKind::ControlCenter,
+                anchor,
+                edge,
+                ctx.monitors,
+                ctx.state,
+            );
+            ctx.surfaces.flyout.control_center.active_tab = prev_tab;
+            ctx.state.bump_flyout();
         }
         if let Some(anchor) = eff.open_dock_quick_menu.take() {
             ctx.surfaces.open_flyout_anchored(

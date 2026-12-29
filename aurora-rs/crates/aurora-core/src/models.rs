@@ -525,6 +525,9 @@ fn default_crown_mode() -> String {
 fn default_dock_hub_style() -> String {
     "dendritic".into()
 }
+fn default_control_center_style() -> String {
+    "aurora-glass".into()
+}
 fn default_dock_hover_style() -> String {
     "lift".into()
 }
@@ -1314,6 +1317,8 @@ pub struct ShellRuntimePreferences {
     pub show_dock_status_cluster: Option<bool>,
     #[serde(default = "default_dock_hub_style")]
     pub dock_hub_style: String,
+    #[serde(default = "default_control_center_style")]
+    pub control_center_style: String,
     #[serde(default = "default_dock_hover_style")]
     pub dock_hover_style: String,
     #[serde(default = "default_corner_radius_preset")]
@@ -1439,6 +1444,7 @@ impl Default for ShellRuntimePreferences {
             crown_visibility_mode: "Dynamic".into(),
             show_dock_status_cluster: Some(true),
             dock_hub_style: "dendritic".into(),
+            control_center_style: default_control_center_style(),
             dock_hover_style: "lift".into(),
             corner_radius_preset: "modern".into(),
             auto_day_night_theme: false,
@@ -1493,6 +1499,7 @@ impl ShellRuntimePreferences {
         self.dock_scale_percent = self.dock_scale_percent.clamp(75, 135);
         self.dock_offset_percent = self.dock_offset_percent.clamp(-100, 100);
         self.dock_indicator_style = self.effective_dock_indicator_style().into();
+        self.control_center_style = self.effective_control_center_style().into();
         self.widgets_monitor_id = self.widgets_monitor_id.trim().to_string();
         self.shell_architecture = match self.shell_architecture.trim().to_ascii_lowercase().as_str()
         {
@@ -1715,6 +1722,21 @@ impl ShellRuntimePreferences {
             "cards" => "cards",
             "radial" => "radial",
             _ => "dendritic",
+        }
+    }
+
+    pub fn effective_control_center_style(&self) -> &'static str {
+        match self
+            .control_center_style
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "windows-fluent" | "fluent" | "win11" | "windows11" => "windows-fluent",
+            "macos-bento" | "bento" | "macos" | "modular" => "macos-bento",
+            "atelier-matte" | "atelier" | "matte" | "ceramic" => "atelier-matte",
+            "compact-command" | "compact" | "command" | "tactical" => "compact-command",
+            _ => "aurora-glass",
         }
     }
 
@@ -3283,6 +3305,36 @@ mod tests {
                 expected,
                 "effective_dock_bar_layout failed for `{raw}`"
             );
+        }
+    }
+
+    #[test]
+    fn control_center_style_defaults_serde_fallback_and_aliases_normalize() {
+        assert_eq!(
+            ShellRuntimePreferences::default().effective_control_center_style(),
+            "aurora-glass"
+        );
+        let from_empty: ShellRuntimePreferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(from_empty.control_center_style, "aurora-glass");
+        for (raw, expected) in [
+            ("aurora-glass", "aurora-glass"),
+            ("windows-fluent", "windows-fluent"),
+            ("WIN11", "windows-fluent"),
+            ("fluent", "windows-fluent"),
+            ("macos-bento", "macos-bento"),
+            ("bento", "macos-bento"),
+            ("atelier-matte", "atelier-matte"),
+            ("ceramic", "atelier-matte"),
+            ("compact-command", "compact-command"),
+            ("tactical", "compact-command"),
+            ("unknown-style", "aurora-glass"),
+        ] {
+            let mut prefs = ShellRuntimePreferences {
+                control_center_style: raw.into(),
+                ..Default::default()
+            };
+            prefs.normalize();
+            assert_eq!(prefs.control_center_style, expected, "alias `{raw}`");
         }
     }
 }

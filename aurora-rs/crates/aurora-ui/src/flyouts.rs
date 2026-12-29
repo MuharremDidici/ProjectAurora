@@ -16,6 +16,8 @@ use crate::{
     },
     calendar_panel::{render_calendar_agenda_ctx, CalendarFlyoutState},
     clipboard_panel::{render_clipboard_vault_ctx, ClipboardFlyoutState},
+    control_center::ControlCenterState,
+    control_center_paint::render_control_center_ctx,
     controls::ControlCtx,
     dock_hubs::{
         render_window_hub_with_icons, window_hub_action, window_hub_hovered_hwnd, WindowHubLayout,
@@ -65,6 +67,7 @@ pub enum FlyoutKind {
         today: u32,
         selected: u32,
     },
+    ControlCenter,
     ClipboardVault,
     Notifications,
     FolderStack {
@@ -93,6 +96,7 @@ pub struct FlyoutSurface {
     pub menu_nav: MenuNavigationState,
     pub notif_search: ImeTextInput,
     pub notif_search_focused: bool,
+    pub control_center: ControlCenterState,
     pub calendar: CalendarFlyoutState,
     pub clipboard: ClipboardFlyoutState,
     pub widget_picker: DockWidgetPickerState,
@@ -106,6 +110,7 @@ impl FlyoutSurface {
     pub fn new() -> Self {
         Self {
             notif_search: ImeTextInput::new("Bildirimlerde ara..."),
+            control_center: ControlCenterState::new(),
             ..Self::default()
         }
     }
@@ -134,6 +139,7 @@ impl FlyoutSurface {
             } => {
                 self.calendar.sync_from_open(*y, *m, *d, *s);
             }
+            FlyoutKind::ControlCenter => self.control_center.reset_for_open(),
             FlyoutKind::ClipboardVault => self.clipboard.reset_for_open(),
             FlyoutKind::DockWidgetPicker => self.widget_picker = DockWidgetPickerState::default(),
             _ => {}
@@ -219,6 +225,7 @@ impl FlyoutSurface {
     pub fn has_text_focus(&self) -> bool {
         match self.kind {
             FlyoutKind::CalendarAgenda { .. } => self.calendar.has_text_focus(),
+            FlyoutKind::ControlCenter => self.control_center.has_text_focus(),
             FlyoutKind::ClipboardVault => self.clipboard.has_text_focus(),
             FlyoutKind::Notifications => self.notif_search_focused,
             _ => false,
@@ -226,12 +233,16 @@ impl FlyoutSurface {
     }
     pub fn clear_text_focus(&mut self) {
         self.calendar.clear_text_focus();
+        self.control_center.clear_text_focus();
         self.clipboard.clear_text_focus();
         self.notif_search_focused = false;
     }
     fn focused_input_mut(&mut self) -> Option<&mut ImeTextInput> {
         match self.kind {
             FlyoutKind::CalendarAgenda { .. } => self.calendar.active_input_mut(),
+            FlyoutKind::ControlCenter if self.control_center.has_text_focus() => {
+                Some(&mut self.control_center.notif_search)
+            }
             FlyoutKind::ClipboardVault if self.clipboard.has_text_focus() => {
                 Some(&mut self.clipboard.search)
             }
@@ -239,12 +250,16 @@ impl FlyoutSurface {
             _ => None,
         }
     }
+    pub fn handle_wheel(&mut self, delta: i32) -> bool {
+        matches!(self.kind, FlyoutKind::ControlCenter) && self.control_center.handle_wheel(delta)
+    }
     pub fn handle_char(&mut self, ch: char) -> bool {
         self.focused_input_mut().is_some_and(|i| i.on_char(ch))
     }
     pub fn handle_key_down(&mut self, vk: u32, ctrl: bool) -> Option<UiAction> {
         match self.kind {
             FlyoutKind::CalendarAgenda { .. } => self.calendar.handle_key_down(vk, ctrl),
+            FlyoutKind::ControlCenter => self.control_center.handle_key_down(vk, ctrl),
             FlyoutKind::ClipboardVault => self.clipboard.handle_key_down(vk, ctrl),
             FlyoutKind::Notifications if self.notif_search_focused => {
                 if vk == 0x1B {
@@ -336,10 +351,37 @@ impl FlyoutSurface {
                 };
                 act
             }
+            FlyoutKind::ControlCenter => self.control_center.handle_node_click(nid, vm),
             FlyoutKind::ClipboardVault => self.clipboard.handle_node_click(nid, vm),
             FlyoutKind::Notifications => {
                 self.notif_search_focused = nid == NODE_NOTIF_SEARCH;
-                (nid == NODE_NOTIF_CLEAR_ALL).then_some(UiAction::ClearAllNotifications)
+                if nid == NODE_NOTIF_CLEAR_ALL {
+                    return Some(UiAction::ClearAllNotifications);
+                }
+                if let Some(rel) = nid.0.checked_sub(7_120).filter(|&i| i < 16) {
+                    let q = aurora_core::normalize_tr(&self.notif_search.text);
+                    let idx = (rel / 2) as usize;
+                    let n = vm
+                        .notifications
+                        .iter()
+                        .filter(|n| {
+                            q.is_empty()
+                                || [&n.app_name, &n.title, &n.body]
+                                    .iter()
+                                    .any(|s| aurora_core::normalize_tr(s).contains(&q))
+                        })
+                        .nth(idx)?;
+                    return Some(if rel % 2 == 0 {
+                        UiAction::ActivateNotification {
+                            notification_id: n.notification_id,
+                        }
+                    } else {
+                        UiAction::ToggleNotificationAppMute {
+                            app_name: n.app_name.clone(),
+                        }
+                    });
+                }
+                None
             }
             FlyoutKind::WidgetDetail { kind } => widget_detail_action(nid, kind, vm),
             _ => None,
@@ -453,6 +495,7 @@ impl FlyoutSurface {
                 render_dock_widget_menu_with_prefs(p, r, (k, v, z), pr, hp, tf, dpi, tc, b);
             }
             FlyoutKind::CalendarAgenda { .. }
+            | FlyoutKind::ControlCenter
             | FlyoutKind::ClipboardVault
             | FlyoutKind::Notifications
             | FlyoutKind::WidgetDetail { .. } => {
@@ -471,6 +514,9 @@ impl FlyoutSurface {
                 match &self.kind {
                     FlyoutKind::CalendarAgenda { .. } => {
                         render_calendar_agenda_ctx(&mut ctx, r, &self.calendar, vm)
+                    }
+                    FlyoutKind::ControlCenter => {
+                        render_control_center_ctx(&mut ctx, r, &self.control_center, vm)
                     }
                     FlyoutKind::ClipboardVault => {
                         render_clipboard_vault_ctx(&mut ctx, r, &self.clipboard, vm)

@@ -70,6 +70,7 @@ impl ReloadDiff {
                 != next_prefs.effective_shell_architecture()
             || prev_prefs.dock_bar_layout != next_prefs.dock_bar_layout
             || prev_prefs.dock_hub_style != next_prefs.dock_hub_style
+            || prev_prefs.control_center_style != next_prefs.control_center_style
             || prev_prefs.dock_indicator_style != next_prefs.dock_indicator_style
             || prev_prefs.dock_hover_style != next_prefs.dock_hover_style
             || prev_prefs.dock_folder_paths != next_prefs.dock_folder_paths
@@ -235,6 +236,25 @@ pub fn apply_live_settings_reload(
         *needs_taskbar_sync = true;
         *force_appbar_reapply = true;
         *needs_bounds_sync = true;
+        if matches!(
+            ctx.surfaces.flyout.kind,
+            aurora_ui::FlyoutKind::ControlCenter
+        ) {
+            let prev_tab = ctx.surfaces.flyout.control_center.active_tab;
+            let edge = aurora_ui::DockEdge::from_pref(ctx.state.shell.prefs.effective_dock_edge());
+            let (anc, ed) = ctx
+                .surfaces
+                .last_flyout_anchor
+                .unwrap_or_else(|| (ctx.surfaces.default_dock_anchor_px(ctx.monitors), edge));
+            ctx.surfaces.open_flyout_anchored(
+                aurora_ui::FlyoutKind::ControlCenter,
+                anc,
+                ed,
+                ctx.monitors,
+                ctx.state,
+            );
+            ctx.surfaces.flyout.control_center.active_tab = prev_tab;
+        }
     }
     if diff.widgets_changed {
         *needs_widgets_sync = true;

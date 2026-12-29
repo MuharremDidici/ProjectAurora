@@ -85,6 +85,7 @@ pub struct CommandEffects {
     pub open_drop_chooser_paths: Option<Vec<String>>,
     pub toggle_show_desktop: bool,
     pub dismiss_osd: bool,
+    pub resize_active_flyout: bool,
     pub pending_power_action: Option<omni_cmds::PendingPowerAction>,
     pub should_exit: bool,
 }
@@ -390,6 +391,20 @@ pub fn dispatch_ui_action(ctx: &mut CommandContext<'_>, action: UiAction) {
             percent,
         } => media_cmds::set_monitor_brightness(ctx, &monitor_id, percent),
         UiAction::ToggleQuickControl { kind } => media_cmds::toggle_quick_control(ctx, kind),
+        UiAction::SetControlCenterStyle(style) => {
+            ctx.state.shell.prefs.control_center_style = style;
+            ctx.state.shell.prefs.normalize();
+            ctx.save_prefs();
+            ctx.effects.resize_active_flyout = true;
+            ctx.state.bump_flyout();
+        }
+        UiAction::OpenWindowsSettingsUri(uri) => {
+            let trimmed = uri.trim();
+            if trimmed.starts_with("ms-settings:") && !trimmed.contains(char::is_whitespace) {
+                let _ = aurora_win32::launch_target(trimmed);
+                ctx.effects.close_overlay = true;
+            }
+        }
         UiAction::DismissIslandAlert => {
             ctx.state.notifications.active_island_toast = None;
             ctx.state.media_audio.active_bt_popin = None;

@@ -111,6 +111,7 @@ pub enum OmniCommandKind {
     StartSnip(SnipMode),
     OpenClipboard,
     OpenCalendar,
+    OpenControlCenter,
     OpenNotifications,
     QrSharePickFile,
     SelfHeal,
@@ -141,6 +142,7 @@ pub fn parse_omni_command(raw: &str) -> OmniCommandKind {
         "aurora:gif" => OmniCommandKind::StartSnip(SnipMode::GifRegion),
         "aurora:clipboard" => OmniCommandKind::OpenClipboard,
         "aurora:calendar" => OmniCommandKind::OpenCalendar,
+        "aurora:control-center" => OmniCommandKind::OpenControlCenter,
         "aurora:notifications" => OmniCommandKind::OpenNotifications,
         "aurora:qr-share" => OmniCommandKind::QrSharePickFile,
         "aurora:self-heal" => OmniCommandKind::SelfHeal,
@@ -268,6 +270,10 @@ pub fn run_omni_command(ctx: &mut CommandContext<'_>, command: &str) {
         OmniCommandKind::OpenCalendar => {
             ctx.effects.close_omni = true;
             ctx.effects.open_flyout = Some((FlyoutTarget::CalendarAgenda, None));
+        }
+        OmniCommandKind::OpenControlCenter => {
+            ctx.effects.close_omni = true;
+            ctx.effects.open_flyout = Some((FlyoutTarget::ControlCenter, None));
         }
         OmniCommandKind::OpenNotifications => {
             ctx.effects.close_omni = true;

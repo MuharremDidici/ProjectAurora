@@ -12,8 +12,8 @@ use crate::actions::{FlyoutTarget, UiAction};
 use crate::anchor::AnchorRectPx;
 pub(crate) use crate::dock_drag::resolve_visible_apps;
 use crate::dock_layout::{
-    DockComputedLayout, NODE_DOCK_CLOCK, NODE_DOCK_TRAY_CHEVRON, NODE_DOCK_WIDGET_BASE,
-    NODE_FOLDER_STACK_BASE,
+    DockComputedLayout, NODE_DOCK_CLOCK, NODE_DOCK_CONTROL_CENTER, NODE_DOCK_TRAY_CHEVRON,
+    NODE_DOCK_WIDGET_BASE, NODE_FOLDER_STACK_BASE,
 };
 pub use crate::dock_quick_menu::{
     resolve_empty_dock_double_click, resolve_empty_dock_middle_click, resolve_empty_dock_wheel,
@@ -86,6 +86,10 @@ fn map_dock_node_action(
             target: FlyoutTarget::SystemTray,
             anchor: pointer.map(|(_, a)| a),
         }),
+        id if id == NODE_DOCK_CONTROL_CENTER.0 => Some(UiAction::OpenFlyout {
+            target: FlyoutTarget::ControlCenter,
+            anchor: pointer.map(|(_, a)| a),
+        }),
         id if id == NODE_DOCK_CLOCK.0 => Some(UiAction::OpenFlyout {
             target: FlyoutTarget::CalendarAgenda,
             anchor: pointer.map(|(_, a)| a),
@@ -145,6 +149,7 @@ pub fn dispatch_dock_pressed_node_fallback(
         100 => layout.start_rect,
         101 => layout.search_rect,
         id if id == NODE_DOCK_TRAY_CHEVRON.0 => layout.tray_chevron_rect,
+        id if id == NODE_DOCK_CONTROL_CENTER.0 => layout.control_center_rect,
         id if id == NODE_DOCK_CLOCK.0 => layout.clock_rect,
         id if (1_000..NODE_DOCK_WIDGET_BASE).contains(&id) => {
             layout.app_by_node_id(node_id)?.base_rect

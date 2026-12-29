@@ -242,6 +242,10 @@ pub fn preferred_size_for_kind(kind: &FlyoutKind, vm: &ShellViewModel) -> (f32, 
         FlyoutKind::DockWidgetPicker => DOCK_WIDGET_PICKER_SIZE_DIP,
         FlyoutKind::DockQuickMenu => DOCK_QUICK_MENU_SIZE_DIP,
         FlyoutKind::CalendarAgenda { .. } => CALENDAR_AGENDA_SIZE_DIP,
+        FlyoutKind::ControlCenter => crate::control_center::ControlCenterStyle::from_pref(
+            vm.preferences.effective_control_center_style(),
+        )
+        .size_dip(),
         FlyoutKind::Notifications => (368.0, 392.0),
         FlyoutKind::ClipboardVault => CLIPBOARD_VAULT_SIZE_DIP,
         FlyoutKind::FolderStack { .. } => (300.0, 286.0),
@@ -284,24 +288,33 @@ pub(crate) fn fallback_folder(path: &str) -> FolderStackView {
     }
 }
 
-pub(crate) fn split_status_cluster_rects(s: RectF, tray_only: bool, vert: bool) -> (RectF, RectF) {
+pub(crate) fn split_status_cluster_rects(
+    s: RectF,
+    tray_only: bool,
+    vert: bool,
+) -> (RectF, RectF, RectF) {
     if s.is_empty() {
-        return (RectF::default(), RectF::default());
-    }
-    if tray_only {
-        return (s, RectF::default());
+        return (RectF::default(), RectF::default(), RectF::default());
     }
     if vert {
-        let c = RectF::new(s.x, s.y, s.w, 24.0);
-        return (
-            c,
-            RectF::new(s.x, c.bottom() + 2.0, s.w, (s.h - 26.0).max(24.0)),
-        );
+        let tray = RectF::new(s.x, s.y, s.w, 22.0);
+        if tray_only {
+            let cc = RectF::new(s.x, tray.bottom() + 2.0, s.w, (s.h - 24.0).max(24.0));
+            return (tray, cc, RectF::default());
+        }
+        let cc = RectF::new(s.x, tray.bottom() + 2.0, s.w, 26.0);
+        let clk = RectF::new(s.x, cc.bottom() + 2.0, s.w, (s.h - 52.0).max(28.0));
+        return (tray, cc, clk);
     }
-    let c = RectF::new(s.x, s.y, 30.0, s.h);
+    let tray = RectF::new(s.x, s.y, 28.0, s.h);
+    let cc = RectF::new(tray.right() + 4.0, s.y, 64.0, s.h);
+    if tray_only {
+        return (tray, cc, RectF::default());
+    }
     (
-        c,
-        RectF::new(c.right() + 4.0, s.y, (s.w - 34.0).max(60.0), s.h),
+        tray,
+        cc,
+        RectF::new(cc.right() + 4.0, s.y, (s.w - 100.0).max(60.0), s.h),
     )
 }
 

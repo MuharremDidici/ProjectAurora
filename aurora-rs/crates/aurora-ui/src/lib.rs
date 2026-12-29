@@ -18,6 +18,12 @@ pub mod actions;
 pub mod anchor;
 pub mod calendar_panel;
 pub mod clipboard_panel;
+pub mod control_center;
+mod control_center_paint;
+mod control_center_styles;
+mod control_center_styles_b;
+mod control_center_tabs;
+mod control_center_widgets;
 pub mod controls;
 pub mod crown;
 pub mod crown_control_center;
@@ -77,6 +83,10 @@ pub use calendar_panel::{
     CalendarFlyoutState, CalendarFocusField, CalendarViewMode, CALENDAR_AGENDA_SIZE_DIP,
 };
 pub use clipboard_panel::{ClipboardFlyoutState, ClipboardTab, CLIPBOARD_VAULT_SIZE_DIP};
+pub use control_center::{
+    ControlCenterState, ControlCenterStyle, ControlCenterTab, NODE_CC_NOTIF_CLEAR_ALL,
+    NODE_CC_NOTIF_SEARCH, NODE_CC_QC_BASE, NODE_CC_STYLE_CYCLE, NODE_CC_TAB_BASE,
+};
 pub use controls::{
     accessible_hit_rect, Button, ControlCtx, ScrollView, SegmentOption, SegmentedControl, Slider,
     ToggleSwitch,
@@ -107,7 +117,7 @@ pub use dock::{
     resolve_empty_dock_middle_click, resolve_empty_dock_wheel, resolve_widget_drop_target,
     teams_presence_visual, DockAppSlot, DockBarLayout, DockComputedLayout, DockDragState, DockEdge,
     DockState, DockWidgetHitSlot, DockWidgetZone, TidyHeaderSlot, APP_DRAG_THRESHOLD_DIP,
-    NODE_DOCK_CLOCK, NODE_DOCK_TRAY_CHEVRON, WIDGET_DRAG_THRESHOLD_DIP,
+    NODE_DOCK_CLOCK, NODE_DOCK_CONTROL_CENTER, NODE_DOCK_TRAY_CHEVRON, WIDGET_DRAG_THRESHOLD_DIP,
 };
 pub use dock_hubs::{
     compute_window_hub_layout, render_window_hub, DwmThumbnailSlot, WindowHubLayout, WindowHubStyle,

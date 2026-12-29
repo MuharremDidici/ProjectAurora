@@ -14,6 +14,7 @@ use super::CommandContext;
 pub fn media_cmd(ctx: &mut CommandContext<'_>, cmd: &str) {
     send_media_command(cmd);
     ctx.state.bump_crown();
+    ctx.state.bump_flyout();
 }
 
 pub fn media_seek_ratio(ctx: &mut CommandContext<'_>, ratio: f32) {
@@ -81,6 +82,7 @@ pub fn set_mic_volume(ctx: &mut CommandContext<'_>, pct: u8) {
         1400,
     );
     ctx.state.bump_crown();
+    ctx.state.bump_flyout();
 }
 
 pub fn toggle_mic_mute(ctx: &mut CommandContext<'_>) {
@@ -133,6 +135,7 @@ pub fn set_app_audio_volume(ctx: &mut CommandContext<'_>, pid: u32, pct: u8) {
     }
     ctx.state.rebuild_dock_groups();
     ctx.state.bump_crown();
+    ctx.state.bump_flyout();
 }
 
 pub fn toggle_app_audio_mute(ctx: &mut CommandContext<'_>, pid: u32) {
@@ -144,6 +147,7 @@ pub fn toggle_app_audio_mute(ctx: &mut CommandContext<'_>, pid: u32) {
     }
     ctx.state.rebuild_dock_groups();
     ctx.state.bump_crown();
+    ctx.state.bump_flyout();
 }
 
 pub fn set_monitor_brightness(ctx: &mut CommandContext<'_>, monitor_id: &str, pct: u8) {
@@ -218,6 +222,7 @@ pub fn toggle_quick_control(ctx: &mut CommandContext<'_>, kind: QuickControlKind
         }
     }
     ctx.state.bump_crown();
+    ctx.state.bump_flyout();
 }
 
 pub fn apply_awake_mode(ctx: &mut CommandContext<'_>, mode: &str) {

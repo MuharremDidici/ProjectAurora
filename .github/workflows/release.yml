@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 9.1.2)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 9.1.3)'
         required: true
-        default: '9.1.2'
+        default: '9.1.3'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v9.1.2: Ayarlar ve Tasarım Stüdyosu için tam Material 3 Atelier görsel yenilemesi — 5 katmanlı tonal StudioPalette sistemi, kesintisiz tam boy sol navigasyon rayı, üst araç çubuğu, çerçeveli canlı masaüstü önizleme sahnesi, geniş ekranda 7:5 asimetrik 2 sütunlu Tasarım Stüdyosu, yükseltilmiş kartlar ve tam hap çiplerle yenilenen 8 bölüm.'
+        default: 'Project Aurora v9.1.3: %100 saf native GPU Kontrol Merkezi ve Bildirim Merkezi — Dock durum hapı (Wi-Fi · Ses · Bildirim), 5 özgün görsel stil (Tahoe Sıvı Cam, Mica Vitrini, Bento Vitrin, Braun Atölye, Kokpit HUD), dikey ve sıvı kapsül sürgüler, renkli monogram bildirim arama/filtreleme, uygulama bazlı ses mikseri ve Ayarlar Stüdyosu entegrasyonu.'
 
 permissions:
   contents: write

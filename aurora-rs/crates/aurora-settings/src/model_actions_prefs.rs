@@ -233,6 +233,24 @@ impl StudioState {
             .push(StudioCommand::SetDockHubStyle(h.to_string()));
     }
 
+    pub(crate) fn set_control_center_style_idx(&mut self, v: u8) {
+        let s = [
+            "aurora-glass",
+            "windows-fluent",
+            "macos-bento",
+            "atelier-matte",
+            "compact-command",
+        ]
+        .get(usize::from(v))
+        .copied()
+        .unwrap_or("aurora-glass");
+        self.control_center_style = s.to_string();
+        self.prefs.control_center_style = s.to_string();
+        self.mark_live_applied();
+        self.pending_commands
+            .push(StudioCommand::SetControlCenterStyle(s.to_string()));
+    }
+
     pub(crate) fn set_dock_indicator_idx(&mut self, v: u8) {
         let ind = ["glow", "dot", "pill", "line"]
             .get(usize::from(v))
@@ -452,6 +470,8 @@ impl StudioState {
                 self.prefs.dock_bar_layout = d.dock_bar_layout;
                 self.dock_hub_style = d.dock_hub_style.clone();
                 self.prefs.dock_hub_style = d.dock_hub_style;
+                self.control_center_style = d.control_center_style.clone();
+                self.prefs.control_center_style = d.control_center_style;
                 self.dock_indicator_style = d.dock_indicator_style.clone();
                 self.prefs.dock_indicator_style = d.dock_indicator_style;
                 self.dock_hover_style = d.dock_hover_style.clone();

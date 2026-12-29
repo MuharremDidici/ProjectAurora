@@ -128,14 +128,18 @@ pub fn canonical_tray_icon_key(app: &BackgroundTrayApp) -> String {
     }
 }
 
-/// Quick Control Center toggle state shown inside the Expanded Dynamic Island.
+/// Quick Control Center toggle state shown inside the Control Center & Dynamic Island.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QuickControlsView {
     pub wifi_enabled: bool,
+    pub wifi_connected: bool,
     pub wifi_ssid: String,
+    pub wifi_signal_percent: u8,
+    pub wifi_band: String,
     pub bluetooth_enabled: bool,
     pub focus_mode_enabled: bool,
     pub keep_awake_enabled: bool,
+    pub awake_mode: String,
     pub night_light_enabled: bool,
     pub eco_mode_active: bool,
     pub notification_bridge_enabled: bool,

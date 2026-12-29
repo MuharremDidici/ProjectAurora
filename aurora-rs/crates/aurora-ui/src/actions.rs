@@ -195,6 +195,8 @@ pub enum UiAction {
     ToggleQuickControl {
         kind: QuickControlKind,
     },
+    SetControlCenterStyle(String),
+    OpenWindowsSettingsUri(String),
     DismissIslandAlert,
     /// Dynamic Island 3-Option Drop Chooser selection (`Shelf`, `QrShare`, or `Convert` + format).
     DropChooserSelect {
@@ -387,6 +389,7 @@ pub enum QuickControlKind {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum FlyoutTarget {
     SystemTray,
+    ControlCenter,
     CalendarAgenda,
     Notifications,
     ClipboardVault,

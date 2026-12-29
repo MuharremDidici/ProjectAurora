@@ -252,6 +252,7 @@ impl StudioState {
                     ));
             }
             StudioHitTarget::SetHubStyle(v) => self.set_hub_style_idx(v),
+            StudioHitTarget::SetControlCenterStyle(v) => self.set_control_center_style_idx(v),
             StudioHitTarget::SetDockIndicatorStyle(v) => self.set_dock_indicator_idx(v),
             StudioHitTarget::SetDockHoverStyle(v) => self.set_dock_hover_idx(v),
             StudioHitTarget::SetIslandVisibility(v) => self.set_island_visibility_idx(v),

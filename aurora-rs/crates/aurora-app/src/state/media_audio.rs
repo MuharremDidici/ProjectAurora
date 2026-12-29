@@ -108,15 +108,20 @@ impl MediaAudioSlice {
 
     pub fn quick_controls_view(
         &self,
+        wifi: &aurora_widgets::WifiState,
         eco_mode_active: bool,
         notif_bridge_enabled: bool,
     ) -> QuickControlsView {
         QuickControlsView {
-            wifi_enabled: self.wifi_enabled,
-            wifi_ssid: String::new(),
+            wifi_enabled: wifi.connected || self.wifi_enabled,
+            wifi_connected: wifi.connected,
+            wifi_ssid: wifi.ssid.clone(),
+            wifi_signal_percent: wifi.signal_percent,
+            wifi_band: wifi.band.clone(),
             bluetooth_enabled: self.bluetooth_enabled,
             focus_mode_enabled: self.focus_mode_enabled,
             keep_awake_enabled: self.keep_awake_active(),
+            awake_mode: self.awake_mode.clone(),
             night_light_enabled: self.night_light_enabled,
             eco_mode_active,
             notification_bridge_enabled: notif_bridge_enabled,

@@ -31,6 +31,7 @@ pub(super) fn reset_section_defaults(ctx: &mut StudioPersistCtx, sec: StudioSect
             ctx.prefs.shell_architecture = def.shell_architecture;
             ctx.prefs.dock_bar_layout = def.dock_bar_layout;
             ctx.prefs.dock_hub_style = def.dock_hub_style;
+            ctx.prefs.control_center_style = def.control_center_style;
             ctx.prefs.dock_indicator_style = def.dock_indicator_style;
             ctx.prefs.dock_hover_style = def.dock_hover_style;
             ctx.prefs.dock_edge = def.dock_edge;

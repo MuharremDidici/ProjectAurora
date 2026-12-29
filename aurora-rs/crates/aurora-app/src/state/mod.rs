@@ -258,7 +258,7 @@ impl AppState {
             d |= DataDemand::MEDIA;
         }
         if self.crown_expanded || self.flyout_open {
-            d |= DataDemand::AUDIO;
+            d |= DataDemand::AUDIO | DataDemand::PRIVACY | DataDemand::NETWORK_SPEED;
         }
         if self.telemetry.metrics_tab_active {
             d |= DataDemand::SYSTEM_METRICS | DataDemand::TOP_PROCESSES | DataDemand::NETWORK_SPEED;
@@ -381,6 +381,7 @@ impl AppState {
             metrics: self.telemetry.metrics.clone(),
             weather: self.telemetry.weather.clone(),
             quick_controls: self.media_audio.quick_controls_view(
+                &self.telemetry.wifi,
                 self.eco_mode_active(),
                 self.shell.prefs.system_notification_bridge_enabled,
             ),

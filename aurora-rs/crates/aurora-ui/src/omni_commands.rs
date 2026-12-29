@@ -125,6 +125,12 @@ pub fn default_omni_commands() -> Vec<OmniCommandEntry> {
             "> takvim",
         ),
         mk(
+            "aurora:control-center",
+            "Kontrol Merkezi",
+            "Wi-Fi, Bluetooth, ses, parlaklık ve bildirim panelini aç",
+            "> kontrol",
+        ),
+        mk(
             "aurora:notifications",
             "Bildirim Merkezi",
             "Windows bildirim geçmişini görüntüle ve yönet",

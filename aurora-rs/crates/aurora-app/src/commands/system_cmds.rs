@@ -492,6 +492,10 @@ mod tests {
         ));
         assert!(apply_studio_command(
             &mut pctx,
+            &StudioCommand::SetControlCenterStyle("macos-bento".into())
+        ));
+        assert!(apply_studio_command(
+            &mut pctx,
             &StudioCommand::SetDockIndicatorStyle("line".into())
         ));
         assert!(apply_studio_command(
@@ -521,6 +525,7 @@ mod tests {
         assert!(diff_w7.widgets_changed);
         assert_eq!(live.shell.prefs.dock_bar_layout, "Unified");
         assert_eq!(live.shell.prefs.dock_hub_style, "cards");
+        assert_eq!(live.shell.prefs.control_center_style, "macos-bento");
         assert_eq!(live.shell.prefs.dock_indicator_style, "bar");
         assert_eq!(live.shell.prefs.dock_hover_style, "scale");
         assert!(live.shell.prefs.widgets_locked);
