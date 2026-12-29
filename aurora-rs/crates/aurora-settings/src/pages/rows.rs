@@ -173,7 +173,8 @@ impl PageCtx<'_, '_> {
         target: StudioHitTarget,
         draw_bottom_divider: bool,
     ) -> f32 {
-        let row = RectF::new(self.content_x(), y, self.content_w(), 54.0);
+        let row_h = self.row_height_for(description, 54.0);
+        let row = RectF::new(self.content_x(), y, self.content_w(), row_h);
         self.draw_row_highlight(row, setting_id);
         let (text_col, ctrl_col) = StudioLayout::split_setting_row(row);
         self.draw_row_copy(text_col, title, description);
@@ -225,7 +226,8 @@ impl PageCtx<'_, '_> {
         active_idx: usize,
         draw_bottom_divider: bool,
     ) -> f32 {
-        let row = RectF::new(self.content_x(), y, self.content_w(), 54.0);
+        let row_h = self.row_height_for(description, 54.0);
+        let row = RectF::new(self.content_x(), y, self.content_w(), row_h);
         self.draw_row_highlight(row, setting_id);
         let (text_col, ctrl_col) = StudioLayout::split_setting_row(row);
         self.draw_row_copy(text_col, title, description);
@@ -305,7 +307,8 @@ impl PageCtx<'_, '_> {
         target: StudioHitTarget,
         draw_bottom_divider: bool,
     ) -> f32 {
-        let row = RectF::new(self.content_x(), y, self.content_w(), 54.0);
+        let row_h = self.row_height_for(description, 54.0);
+        let row = RectF::new(self.content_x(), y, self.content_w(), row_h);
         self.draw_row_highlight(row, setting_id);
         let (text_col, ctrl_col) = StudioLayout::split_setting_row(row);
         self.draw_row_copy(text_col, title, description);
@@ -370,7 +373,8 @@ impl PageCtx<'_, '_> {
         target: StudioHitTarget,
         draw_bottom_divider: bool,
     ) -> f32 {
-        let row = RectF::new(self.content_x(), y, self.content_w(), 48.0);
+        let row_h = self.row_height_for(description, 50.0);
+        let row = RectF::new(self.content_x(), y, self.content_w(), row_h);
         self.draw_row_highlight(row, setting_id);
         let (text_col, ctrl_col) = StudioLayout::split_setting_row(row);
         self.draw_row_copy(text_col, title, description);
@@ -425,6 +429,12 @@ impl PageCtx<'_, '_> {
         }
     }
 
+    fn row_height_for(&self, description: &str, base_h: f32) -> f32 {
+        let probe = RectF::new(self.content_x(), 0.0, self.content_w(), base_h);
+        let (text_col, _) = StudioLayout::split_setting_row(probe);
+        row_height_for_copy(text_col.w, description, base_h)
+    }
+
     fn draw_row_copy(&mut self, col: RectF, title: &str, description: &str) {
         self.painter.draw_text_role(
             title,
@@ -439,7 +449,7 @@ impl PageCtx<'_, '_> {
         );
         self.painter.draw_text_role(
             description,
-            RectF::new(col.x, col.y + 25.0, col.w, 26.0),
+            RectF::new(col.x, col.y + 25.0, col.w, (col.h - 28.0).max(20.0)),
             TypeRole::Caption,
             self.theme.text_secondary,
             TextAlign::Left,
@@ -451,6 +461,17 @@ impl PageCtx<'_, '_> {
     }
 }
 
+/// Computes row height so wrapped 2-line Turkish descriptions never clip at 100%-200% DPI.
+pub(crate) fn row_height_for_copy(text_col_w: f32, description: &str, base_h: f32) -> f32 {
+    let wraps = description.contains('\n')
+        || (description.chars().count() as f32 * 6.2 > text_col_w * 0.92);
+    if wraps {
+        base_h.max(62.0)
+    } else {
+        base_h.max(50.0)
+    }
+}
+
 trait A11yRoleExt {
     #[allow(non_snake_case)]
     fn RadioButtonFallback() -> A11yRole;
@@ -459,5 +480,24 @@ trait A11yRoleExt {
 impl A11yRoleExt for A11yRole {
     fn RadioButtonFallback() -> A11yRole {
         A11yRole::TabItem
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::row_height_for_copy;
+
+    #[test]
+    fn row_height_expands_for_wrapped_two_line_turkish_captions() {
+        let short = "Sıfır telemetri ile en son sürümü doğrular.";
+        let long_tr = "API anahtarları ve DPAPI gizleri hariç tüm tema, kabuk ve widget ayarlarını dışa aktarır.";
+        let long_tb =
+            "Shell_TrayWnd görünürlüğünü ve ABM_SETSTATE bayraklarını anında eski haline döndürür.";
+
+        assert_eq!(row_height_for_copy(420.0, short, 50.0), 50.0);
+        assert_eq!(row_height_for_copy(420.0, short, 54.0), 54.0);
+        assert!(row_height_for_copy(420.0, long_tr, 50.0) >= 62.0);
+        assert!(row_height_for_copy(420.0, long_tb, 50.0) >= 62.0);
+        assert!(row_height_for_copy(420.0, "Satır 1\nSatır 2", 50.0) >= 62.0);
     }
 }

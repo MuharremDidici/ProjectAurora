@@ -86,6 +86,8 @@ pub enum BgCommand {
         rect: PhysicalRect,
         stop_flag: Arc<AtomicBool>,
     },
+    /// Optional custom GitHub manifest URL (`""` uses the official default manifest;
+    /// NEVER pass `AURORA_VERSION` here — `check_for_updates` compares against it internally).
     CheckUpdates(String),
     LoadAppJumpList {
         group_key: String,

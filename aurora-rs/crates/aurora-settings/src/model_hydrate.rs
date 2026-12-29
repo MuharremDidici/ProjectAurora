@@ -17,8 +17,8 @@ use crate::action_ids::PrefToggleId;
 use crate::hsv::HsvColor;
 use crate::layout::{STUDIO_DEFAULT_HEIGHT_DIP, STUDIO_DEFAULT_WIDTH_DIP};
 use crate::model::{
-    ColorSlot, DockSubTab, PreviewFixture, StudioSection, StudioState, ThemeGalleryFilter,
-    ThemesSubTab, WidgetGalleryFilter,
+    ColorSlot, DockSubTab, PreviewFixture, StudioSection, StudioState, StudioUpdatePhase,
+    ThemeGalleryFilter, ThemesSubTab, WidgetGalleryFilter,
 };
 use crate::widgets_catalog::{
     canonical_desktop_widget_skin, canonical_desktop_widget_variant, canonical_dock_widget_variant,
@@ -262,6 +262,7 @@ impl StudioState {
             live_toast: Some("✓ Canlı Uygulandı".into()),
             status_banner: None,
             wallpaper_status_msg: None,
+            update_phase: StudioUpdatePhase::Idle,
             preview: PreviewFixture::default(),
             revision: 1,
             pending_commands: Vec::new(),

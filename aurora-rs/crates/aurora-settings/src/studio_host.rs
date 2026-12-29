@@ -21,8 +21,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::action_ids::StudioHitTarget;
-use crate::model::{StudioCommand, StudioState};
+use crate::model::{StudioCommand, StudioState, StudioUpdatePhase};
 use crate::render_studio_frame;
+use crate::studio_updater::{
+    apply_update_event, launch_verified_installer, open_official_release_page, StudioUpdateEvent,
+    StudioUpdaterWorker,
+};
 use crate::studio_window::{CommandCallback, ExternalSyncCallback, StorageGlassPolicy};
 
 /// OS-wide registered Win32 message broadcast by `aurora.exe` whenever Desktop/Dock widgets
@@ -150,6 +154,7 @@ pub(crate) struct StudioHost<'a> {
     pub on_command: Option<CommandCallback>,
     pub on_external_sync: Option<ExternalSyncCallback>,
     pub widgets_changed_msg: u32,
+    pub updater: StudioUpdaterWorker,
     pub in_command_callback: bool,
     pub pending_external_sync: bool,
     pub last_frame: Option<LayoutFrame>,
@@ -367,8 +372,71 @@ impl StudioHost<'_> {
                     self.closed = true;
                     deferred.push(DeferredWinAction::Close);
                 }
+                StudioCommand::CheckForUpdates => {
+                    let manifest_url = self.state.prefs.update_manifest_url.clone();
+                    self.updater.start_check(self.hwnd, manifest_url);
+                    self.emitted_commands.push(cmd);
+                }
+                StudioCommand::DownloadAndInstallUpdate(ref manifest) => {
+                    self.updater
+                        .start_download_and_verify(self.hwnd, manifest.clone());
+                    self.emitted_commands.push(cmd);
+                }
+                StudioCommand::OpenReleasePage => {
+                    let manifest = match &self.state.update_phase {
+                        StudioUpdatePhase::UpdateAvailable { manifest, .. }
+                        | StudioUpdatePhase::Downloading { manifest, .. } => Some(manifest),
+                        StudioUpdatePhase::Error { last_manifest, .. } => last_manifest.as_ref(),
+                        _ => None,
+                    };
+                    let _ = open_official_release_page(manifest);
+                    self.emitted_commands.push(cmd);
+                }
                 other => self.emitted_commands.push(other),
             }
+        }
+    }
+
+    pub(crate) fn drain_update_events(&mut self, deferred: &mut Vec<DeferredWinAction>) {
+        if self.closed {
+            return;
+        }
+        let mut any = false;
+        while let Some(ev) = self.updater.try_recv() {
+            any = true;
+            if matches!(
+                ev,
+                StudioUpdateEvent::CheckFinished(_) | StudioUpdateEvent::DownloadFinished { .. }
+            ) {
+                self.updater.clear_busy();
+            }
+            let hhmm = chrono::Local::now().format("%H:%M").to_string();
+            if let Some(installer_path) = apply_update_event(self.state, ev, &hhmm) {
+                match launch_verified_installer(&installer_path) {
+                    Ok(true) => {
+                        self.closed = true;
+                        deferred.push(DeferredWinAction::Close);
+                        break;
+                    }
+                    Ok(false) => {
+                        self.state.preview.update_status_label =
+                            "Doğrulanan kurulum sihirbazı başlatıldı.".into();
+                        self.state.bump_revision();
+                    }
+                    Err(err) => {
+                        self.state.update_phase = StudioUpdatePhase::Error {
+                            message: err.clone(),
+                            last_manifest: None,
+                        };
+                        self.state.preview.update_status_label = err;
+                        self.state.bump_revision();
+                    }
+                }
+            }
+        }
+        if any && !self.closed {
+            self.surface.invalidate_full();
+            self.repaint();
         }
     }
 }

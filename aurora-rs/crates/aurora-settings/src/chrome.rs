@@ -147,11 +147,11 @@ fn render_titlebar(
         dpi_scale,
         text_cache,
     );
-    if layout.brand_rect.w >= 164.0 {
-        let ver = RectF::new(mark.right() + 106.0, tb.center_y() - 8.5, 36.0, 17.0);
+    if layout.brand_rect.w >= 174.0 {
+        let ver = RectF::new(mark.right() + 106.0, tb.center_y() - 8.5, 46.0, 17.0);
         p.fill_rounded_rect(ver, 5.0, theme.accent_soft);
         p.draw_text_role(
-            "v9.0",
+            &state.preview.aurora_version,
             ver,
             TypeRole::MicroBadge,
             theme.text_primary,

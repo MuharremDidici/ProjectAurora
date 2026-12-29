@@ -13,6 +13,7 @@ use aurora_storage::{GlassFallbackReason, GlassGuardStatus};
 
 use crate::hsv::HsvColor;
 pub use crate::model_tabs::{ColorSlot, DockSubTab, ThemeGalleryFilter, ThemesSubTab};
+pub use crate::studio_updater::StudioUpdatePhase;
 pub use crate::widgets_catalog::{
     DesktopWidgetSkinSpec, WidgetCatalogEntry, WidgetGalleryFilter, DESKTOP_PRESETS,
     DESKTOP_WIDGET_SKINS,
@@ -135,7 +136,7 @@ impl Default for PreviewFixture {
             clipboard_count: 148,
             notification_count: 12,
             aurora_version: format!("v{}", aurora_core::AURORA_VERSION),
-            update_status_label: "Güncel · SHA-256 & WinVerifyTrust Doğrulandı".into(),
+            update_status_label: "Henüz denetlenmedi · SHA-256 & WinVerifyTrust korumalı".into(),
         }
     }
 }
@@ -200,6 +201,8 @@ pub enum StudioCommand {
     LaunchSafeMode,
     ResetGlassGuard,
     CheckForUpdates,
+    DownloadAndInstallUpdate(aurora_core::ReleaseManifest),
+    OpenReleasePage,
     CompleteOnboarding,
     ResetSectionDefaults(StudioSection),
     WindowMinimize,
@@ -263,6 +266,7 @@ pub struct StudioState {
     pub live_toast: Option<String>,
     pub status_banner: Option<String>,
     pub wallpaper_status_msg: Option<String>,
+    pub update_phase: StudioUpdatePhase,
     pub preview: PreviewFixture,
     pub revision: u64,
     pub(crate) pending_commands: Vec<StudioCommand>,

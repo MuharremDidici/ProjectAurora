@@ -24,6 +24,7 @@ pub mod model_tabs;
 pub mod pages;
 pub mod search;
 mod studio_host;
+pub mod studio_updater;
 pub mod studio_window;
 mod studio_wndproc;
 pub mod widgets_catalog;
@@ -52,6 +53,9 @@ pub use search::{normalize_tr_search, search_settings, SearchMatch, SettingSearc
 pub use studio_host::{
     apply_external_sync, should_trigger_external_sync, widgets_changed_message_id,
     WIDGETS_CHANGED_MESSAGE_NAME,
+};
+pub use studio_updater::{
+    apply_update_event, official_release_page_url, StudioUpdateEvent, StudioUpdatePhase,
 };
 pub use studio_window::{
     handle_studio_char_input, handle_studio_key_event, run_settings_studio, CommandCallback,

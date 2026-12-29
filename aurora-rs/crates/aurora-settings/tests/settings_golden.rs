@@ -977,3 +977,114 @@ fn signature_gallery_modular_ux_contrast_sync_and_search_work() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn system_update_check_transitions_and_renders_clean_150dpi_banner() -> Result<()> {
+    use aurora_core::ReleaseManifest;
+    use aurora_settings::StudioUpdatePhase;
+
+    let mut state = StudioState::default();
+    state.set_section(StudioSection::SystemAndRecovery);
+    state.select_theme("solar-ceramic");
+    let _ = state.drain_commands();
+    assert_eq!(state.update_phase, StudioUpdatePhase::Idle);
+
+    // 1. Clicking CheckUpdates immediately moves to Checking and prevents duplicate clicks
+    assert!(state.apply_hit_action(
+        StudioHitTarget::CheckUpdates.to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert_eq!(state.update_phase, StudioUpdatePhase::Checking);
+    assert!(state.preview.update_status_label.contains("denetleniyor"));
+    assert_eq!(state.drain_commands(), vec![StudioCommand::CheckForUpdates]);
+
+    assert!(!state.apply_hit_action(
+        StudioHitTarget::CheckUpdates.to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert!(state.drain_commands().is_empty());
+
+    // 2. Render UpdateAvailable state at 150% DPI & verify banner + inline action targets
+    let man = ReleaseManifest {
+        version: "9.2.0".into(),
+        published_at_utc: "2026-12-29T16:30:00Z".into(),
+        download_url: "https://github.com/MuharremDidici/ProjectAurora/releases/download/v9.2.0/Aurora-Kurulum-v9.2.0-x64.exe".into(),
+        sha256: "F".repeat(64),
+        release_notes: "Doğrulamalı güncelleme paketi".into(),
+    };
+    state.update_phase = StudioUpdatePhase::UpdateAvailable {
+        manifest: man.clone(),
+        checked_at_hhmm: "19:45".into(),
+    };
+    state.preview.update_status_label =
+        "Yeni sürüm hazır: v9.2.0 · SHA-256 doğrulandı (19:45)".into();
+
+    let gpu = GpuContext::new()?;
+    let dev_gen = gpu.device_generation();
+    let mut text_cache = TextLayoutCache::new();
+    let mut atlas = IconAtlas::new();
+    let out_dir = repo_golden_dir();
+    std::fs::create_dir_all(&out_dir)?;
+    let out_png = out_dir.join("settings-system-update-150dpi.png");
+
+    let mut install_rects = Vec::new();
+    let mut notes_rects = Vec::new();
+    let mut check_rects = Vec::new();
+
+    render_offscreen_to_png(&gpu, 1560, 1290, 144.0, &out_png, |p, dw, dh| {
+        let frame = render_studio_frame(
+            p,
+            dw,
+            dh,
+            1.5,
+            dev_gen,
+            true,
+            &mut state,
+            &mut text_cache,
+            &mut atlas,
+        );
+        for n in frame.nodes() {
+            match StudioHitTarget::from_hit_action(n.action) {
+                Some(StudioHitTarget::InstallUpdate) => install_rects.push(n.bounds),
+                Some(StudioHitTarget::OpenReleasePage) => notes_rects.push(n.bounds),
+                Some(StudioHitTarget::CheckUpdates) => check_rects.push(n.bounds),
+                _ => {}
+            }
+        }
+    })?;
+
+    assert_eq!(read_png_dimensions(&out_png)?, (1560, 1290));
+    assert!(
+        install_rects.len() >= 2,
+        "expected banner + inline InstallUpdate buttons"
+    );
+    assert_eq!(notes_rects.len(), 1);
+    assert_eq!(check_rects.len(), 1);
+    // Banner buttons must not overlap
+    assert!(install_rects[0].right() <= notes_rects[0].x);
+
+    // 3. Clicking InstallUpdate transitions to Downloading and emits DownloadAndInstallUpdate
+    assert!(state.apply_hit_action(
+        StudioHitTarget::InstallUpdate.to_hit_action(),
+        0.0,
+        0.0,
+        RectF::default(),
+    ));
+    assert!(matches!(
+        state.update_phase,
+        StudioUpdatePhase::Downloading {
+            progress_pct: 0,
+            ..
+        }
+    ));
+    assert_eq!(
+        state.drain_commands(),
+        vec![StudioCommand::DownloadAndInstallUpdate(man)]
+    );
+
+    Ok(())
+}

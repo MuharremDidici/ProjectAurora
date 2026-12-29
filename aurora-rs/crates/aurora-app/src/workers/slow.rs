@@ -110,10 +110,10 @@ fn dispatch_slow_cmd(
                 post_wake_ui(wake_hwnd);
             });
         }
-        BgCommand::CheckUpdates(cur) => {
+        BgCommand::CheckUpdates(manifest_url) => {
             let tx = reply_tx.clone();
             spawn_com_task("aurora-update-check", move || {
-                let _ = tx.send(BgReply::UpdateChecked(check_for_updates(&cur)));
+                let _ = tx.send(BgReply::UpdateChecked(check_for_updates(&manifest_url)));
                 post_wake_ui(wake_hwnd);
             });
         }

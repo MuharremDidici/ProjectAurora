@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 9.1.0)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 9.1.1)'
         required: true
-        default: '9.1.0'
+        default: '9.1.1'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v9.1.0: 8 özgün İmza Teması ve 4K prosedürel Direct2D duvar kağıdı senkronu, tek ekranda birleşik Tasarım Stüdyosu ve bağımsız renk özelleştirici, gerçek WinRT D2D1GaussianBlur GPU bulanıklığı, 21/21 Dock mimarisinde canlı zemin rengi, sıfıra sıfır FullWidth hizalaması, 1-tık odak kararlılığı, 1 sn medya sayacı, OmniSearch satır içi güç onayı/Esc düzeltmesi ve Teams + Edge/WhatsApp rozet kararlılığı.'
+        default: 'Project Aurora v9.1.1: Bloklamayan doğrulanmış güncelleme denetimi ve tek tıkla SHA-256 + WinVerifyTrust kurulum akışı, tüm güncelleme çağrı noktalarında manifest URL düzeltmesi, OmniSearch güncelleme tamamlanma bildirimleri, Sistem sayfasında 2 satırlı Türkçe açıklama kırpılma düzeltmesi, Türkçe Cam Koruması etiketi ve dinamik başlık çubuğu sürüm rozeti.'
 
 permissions:
   contents: write

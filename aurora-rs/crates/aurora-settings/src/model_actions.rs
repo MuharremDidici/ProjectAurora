@@ -9,7 +9,8 @@ use aurora_storage::GlassGuardStatus;
 use crate::action_ids::StudioHitTarget;
 use crate::hsv::{bar_x_from_hue, hue_from_bar_point, sv_from_pad_point, HsvColor};
 use crate::model::{
-    DockSubTab, StudioCommand, StudioSection, StudioState, ThemesSubTab, DESKTOP_PRESETS,
+    DockSubTab, StudioCommand, StudioSection, StudioState, StudioUpdatePhase, ThemesSubTab,
+    DESKTOP_PRESETS,
 };
 
 impl StudioState {
@@ -350,7 +351,36 @@ impl StudioState {
                 self.pending_commands.push(StudioCommand::ResetGlassGuard);
             }
             StudioHitTarget::CheckUpdates => {
+                if matches!(
+                    self.update_phase,
+                    StudioUpdatePhase::Checking | StudioUpdatePhase::Downloading { .. }
+                ) {
+                    return false;
+                }
+                self.update_phase = StudioUpdatePhase::Checking;
+                self.preview.update_status_label = "GitHub sürüm manifesti denetleniyor…".into();
                 self.pending_commands.push(StudioCommand::CheckForUpdates);
+            }
+            StudioHitTarget::InstallUpdate => {
+                if let StudioUpdatePhase::UpdateAvailable { manifest, .. } =
+                    self.update_phase.clone()
+                {
+                    self.preview.update_status_label = format!(
+                        "Aurora v{} indiriliyor… %0 (SHA-256 & WinVerifyTrust)",
+                        manifest.version
+                    );
+                    self.update_phase = StudioUpdatePhase::Downloading {
+                        manifest: manifest.clone(),
+                        progress_pct: 0,
+                    };
+                    self.pending_commands
+                        .push(StudioCommand::DownloadAndInstallUpdate(manifest));
+                } else {
+                    return false;
+                }
+            }
+            StudioHitTarget::OpenReleasePage => {
+                self.pending_commands.push(StudioCommand::OpenReleasePage);
             }
             StudioHitTarget::OnboardingPrev => {
                 self.onboarding_step = self.onboarding_step.saturating_sub(1);

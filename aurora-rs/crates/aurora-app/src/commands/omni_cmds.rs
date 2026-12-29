@@ -6,7 +6,7 @@ use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use aurora_core::{SnipMode, AURORA_VERSION};
+use aurora_core::SnipMode;
 use aurora_design::built_in_theme_packs;
 use aurora_storage::PrivacySafeLogger;
 use aurora_ui::{FlyoutTarget, QuickControlKind};
@@ -306,9 +306,10 @@ pub fn run_omni_command(ctx: &mut CommandContext<'_>, command: &str) {
         }
         OmniCommandKind::CheckUpdates => {
             ctx.effects.close_omni = true;
-            let _ = ctx
-                .bg_tx
-                .try_send(BgCommand::CheckUpdates(AURORA_VERSION.into()));
+            ctx.state.shell.manual_update_check_pending = true;
+            let _ = ctx.bg_tx.try_send(BgCommand::CheckUpdates(
+                ctx.state.shell.prefs.update_manifest_url.clone(),
+            ));
             ctx.toast("Güncellemeler", "Yeni sürüm kontrol ediliyor...");
         }
         OmniCommandKind::Unknown => {
@@ -382,5 +383,107 @@ mod tests {
             .to_string_lossy()
             .to_ascii_lowercase()
             .ends_with(r"system32\shutdown.exe"));
+    }
+
+    #[test]
+    fn check_updates_omni_command_forwards_manifest_url_never_version() {
+        use crate::commands::CommandStores;
+        use crate::state::AppState;
+        use crate::workers::BgSender;
+        use aurora_core::{ShellRuntimePreferences, AURORA_VERSION};
+        use aurora_storage::{
+            AuroraDb, AuxiliaryStateStore, ClipboardVaultDb, ShellPreferencesStore,
+            WidgetsLayoutStore,
+        };
+        use aurora_win32::{CoreAudioController, LanQrShareServer};
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::Arc;
+
+        let dir = std::env::temp_dir().join(format!("aurora_omni_upd_reg_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let prefs_store = ShellPreferencesStore::new(Some(dir.join("shell_settings.json")));
+        let widgets_store = WidgetsLayoutStore::new(Some(dir.clone()));
+        let aurora_db = AuroraDb::open(Some(dir.join("aurora.db")));
+        let clip_db = ClipboardVaultDb::open(Some(dir.join("clip.db")));
+        let aux_store = AuxiliaryStateStore::new(Some(dir.clone()));
+        let logger = PrivacySafeLogger::new(Some(dir.join("logs")));
+        let mut state = AppState::in_memory_default(ShellRuntimePreferences::default());
+        let mut audio = CoreAudioController::new();
+        let mut qr_server = LanQrShareServer::new();
+        let mut dwm_preview = None;
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let bg_tx = BgSender {
+            fast: tx.clone(),
+            slow: tx.clone(),
+            search: tx,
+        };
+        let pending = Arc::new(AtomicUsize::new(0));
+
+        // 1. Default empty manifest URL must be sent as "" (NEVER AURORA_VERSION)
+        {
+            let mut ctx = CommandContext {
+                state: &mut state,
+                stores: CommandStores {
+                    prefs: &prefs_store,
+                    widgets: &widgets_store,
+                    aurora_db: &aurora_db,
+                    clip_db: &clip_db,
+                    aux: &aux_store,
+                    logger: &logger,
+                },
+                audio: &mut audio,
+                qr_server: &mut qr_server,
+                dwm_preview: &mut dwm_preview,
+                bg_tx: &bg_tx,
+                pending_tray_probes: &pending,
+                now_ms: 1_000,
+                effects: Default::default(),
+            };
+            run_omni_command(&mut ctx, "aurora:check-updates");
+            assert!(ctx.effects.close_omni);
+        }
+        assert!(state.shell.manual_update_check_pending);
+        match rx.try_recv().unwrap() {
+            BgCommand::CheckUpdates(url) => {
+                assert_eq!(url, "");
+                assert_ne!(url, AURORA_VERSION);
+            }
+            _ => panic!("expected BgCommand::CheckUpdates"),
+        }
+
+        // 2. Explicit custom manifest URL is forwarded verbatim
+        let custom = "https://github.com/MuharremDidici/ProjectAurora/releases/latest/download/release-manifest.json";
+        state.shell.prefs.update_manifest_url = custom.into();
+        state.shell.manual_update_check_pending = false;
+        {
+            let mut ctx = CommandContext {
+                state: &mut state,
+                stores: CommandStores {
+                    prefs: &prefs_store,
+                    widgets: &widgets_store,
+                    aurora_db: &aurora_db,
+                    clip_db: &clip_db,
+                    aux: &aux_store,
+                    logger: &logger,
+                },
+                audio: &mut audio,
+                qr_server: &mut qr_server,
+                dwm_preview: &mut dwm_preview,
+                bg_tx: &bg_tx,
+                pending_tray_probes: &pending,
+                now_ms: 2_000,
+                effects: Default::default(),
+            };
+            run_omni_command(&mut ctx, "aurora:check-updates");
+        }
+        assert!(state.shell.manual_update_check_pending);
+        match rx.try_recv().unwrap() {
+            BgCommand::CheckUpdates(url) => assert_eq!(url, custom),
+            _ => panic!("expected BgCommand::CheckUpdates"),
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

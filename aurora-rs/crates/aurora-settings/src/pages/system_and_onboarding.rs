@@ -2,12 +2,12 @@
 
 use aurora_core::ColorMode;
 use aurora_design::{DockStyleSpec, IslandStyleSpec, TypeRole};
-use aurora_render::{RectF, TextAlign};
+use aurora_render::{A11yRole, RectF, TextAlign};
 use aurora_storage::GlassGuardStatus;
 
 use crate::action_ids::{PrefToggleId, StudioHitTarget};
 use crate::hsv::WcagBadgeSummary;
-use crate::model::StudioSection;
+use crate::model::{StudioSection, StudioUpdatePhase};
 pub use crate::pages::onboarding_page::render_onboarding_page;
 use crate::pages::preview_stage::render_live_preview_stage;
 use crate::pages::rows::PageCtx;
@@ -167,54 +167,14 @@ pub fn render_system_and_recovery_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) 
         false,
     );
 
-    let banner = RectF::new(ctx.content_x(), y, ctx.content_w(), 58.0);
-    let is_light = ctx.theme.color_mode == ColorMode::Light;
-    ctx.painter.fill_rounded_rect(
-        banner,
-        10.0,
-        if is_light {
-            ctx.theme.surface_elevated
-        } else {
-            ctx.theme.surface2.with_alpha(0.76)
-        },
-    );
-    let guard_ok = ctx.state.glass_guard_status != GlassGuardStatus::OpaqueFallback;
-    let led_col = if guard_ok {
-        ctx.theme.state_success
-    } else {
-        ctx.theme.state_warning
+    let glass_txt = match ctx.state.glass_guard_status {
+        GlassGuardStatus::Verified => "Doğrulandı (20 sn)",
+        GlassGuardStatus::TrialActive => "Deneme Aktif",
+        GlassGuardStatus::OpaqueFallback => "Opak Güvenli Mod",
+        GlassGuardStatus::Untested => "Test Bekliyor",
     };
-    ctx.painter
-        .stroke_rounded_rect(banner, 10.0, ctx.theme.border_subtle, 1.0, false);
-    ctx.painter
-        .fill_circle(banner.x + 18.0, banner.y + 20.0, 4.5, led_col);
-    let guard_title = format!(
-        "GlassCrashGuard: {:?} · Aurora {}",
-        ctx.state.glass_guard_status, ctx.state.preview.aurora_version
-    );
-    ctx.painter.draw_text_role(
-        &guard_title,
-        RectF::new(banner.x + 32.0, banner.y + 10.0, banner.w - 48.0, 18.0),
-        TypeRole::RowTitle,
-        ctx.theme.text_primary,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-    ctx.painter.draw_text_role(
-        &ctx.state.preview.update_status_label,
-        RectF::new(banner.x + 32.0, banner.y + 30.0, banner.w - 48.0, 16.0),
-        TypeRole::Caption,
-        ctx.theme.text_secondary,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-    y = banner.bottom() + 14.0;
+
+    y = render_update_banner(ctx, y, glass_txt);
 
     y = ctx.draw_kicker(y, "Sağlık, Yedekleme ve Kurtarma Protokolü (ADR-011)");
 
@@ -296,16 +256,262 @@ pub fn render_system_and_recovery_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) 
         StudioHitTarget::TogglePref(PrefToggleId::AutoCheckUpdates),
         true,
     );
+    let phase = ctx.state.update_phase.clone();
+    let updater_desc = match &phase {
+        StudioUpdatePhase::Idle => {
+            "Sıfır telemetri ile en son release-manifest.json sürümünü doğrular."
+        }
+        _ => ctx.state.preview.update_status_label.as_str(),
+    };
+    let updater_btn = match &phase {
+        StudioUpdatePhase::Checking => "Denetleniyor…".to_string(),
+        StudioUpdatePhase::Downloading { progress_pct, .. } => {
+            format!("İndiriliyor %{progress_pct}")
+        }
+        StudioUpdatePhase::UpToDate { .. } | StudioUpdatePhase::Error { .. } => {
+            "Tekrar Denetle".to_string()
+        }
+        StudioUpdatePhase::Idle
+        | StudioUpdatePhase::UpdateAvailable { .. }
+        | StudioUpdatePhase::ReadyToInstall { .. } => "Güncelleme Denetle".to_string(),
+    };
+    let has_inline_install = matches!(&phase, StudioUpdatePhase::UpdateAvailable { .. });
     y = ctx.draw_action_row(
         y,
         "sys-updater",
         "Güncellemeleri Şimdi Denetle",
-        "Sıfır telemetri ile en son release-manifest.json sürümünü doğrular.",
-        "Güncelleme Denetle",
+        updater_desc,
+        &updater_btn,
         false,
         StudioHitTarget::CheckUpdates,
-        false,
+        has_inline_install,
     );
+    if let StudioUpdatePhase::UpdateAvailable { manifest, .. } = phase {
+        let title = format!("Yeni Sürüm Hazır: v{}", manifest.version);
+        y = ctx.draw_action_row(
+            y,
+            "sys-updater-install",
+            &title,
+            "SHA-256 ve WinVerifyTrust doğrulamalı paketi indirip kurulumu başlatır.",
+            "İndir ve Kur",
+            true,
+            StudioHitTarget::InstallUpdate,
+            false,
+        );
+    }
 
     y + 18.0
+}
+
+fn draw_banner_button(
+    ctx: &mut PageCtx<'_, '_>,
+    rect: RectF,
+    label: &str,
+    is_primary: bool,
+    target: StudioHitTarget,
+) {
+    let st = ctx.interaction(target, false);
+    let style = ctx
+        .painter
+        .draw_interaction_frame(rect, 7.0, st, is_primary, ctx.theme);
+    ctx.painter.draw_text_role(
+        label,
+        rect,
+        TypeRole::Control,
+        style.ink,
+        TextAlign::Center,
+        true,
+        false,
+        ctx.dpi_scale,
+        ctx.text_cache,
+    );
+    ctx.push_node(target, rect, A11yRole::Button, label, None, false);
+}
+
+fn render_update_banner(ctx: &mut PageCtx<'_, '_>, y: f32, glass_txt: &str) -> f32 {
+    let is_light = ctx.theme.color_mode == ColorMode::Light;
+    let base_fill = if is_light {
+        ctx.theme.surface_elevated
+    } else {
+        ctx.theme.surface2.with_alpha(0.76)
+    };
+    let guard_ok = ctx.state.glass_guard_status != GlassGuardStatus::OpaqueFallback;
+    let phase = ctx.state.update_phase.clone();
+    let ver = ctx.state.preview.aurora_version.clone();
+    let status_copy = ctx.state.preview.update_status_label.clone();
+
+    let (banner_h, fill, border, led_col, title) = match &phase {
+        StudioUpdatePhase::Idle => (
+            60.0,
+            base_fill,
+            ctx.theme.border_subtle,
+            if guard_ok {
+                ctx.theme.state_success
+            } else {
+                ctx.theme.state_warning
+            },
+            format!("Aurora {ver} · Cam Koruması: {glass_txt}"),
+        ),
+        StudioUpdatePhase::Checking => (
+            60.0,
+            base_fill,
+            ctx.theme.accent_primary.with_alpha(0.50),
+            ctx.theme.accent_primary,
+            format!("Aurora {ver} · Cam Koruması: {glass_txt}"),
+        ),
+        StudioUpdatePhase::UpToDate { .. } | StudioUpdatePhase::ReadyToInstall { .. } => (
+            60.0,
+            base_fill,
+            ctx.theme.state_success.with_alpha(0.55),
+            ctx.theme.state_success,
+            format!("Aurora {ver} · Cam Koruması: {glass_txt}"),
+        ),
+        StudioUpdatePhase::Downloading { manifest, .. } => (
+            76.0,
+            base_fill,
+            ctx.theme.accent_primary.with_alpha(0.60),
+            ctx.theme.accent_primary,
+            format!(
+                "Aurora v{} indiriliyor… · Cam Koruması: {glass_txt}",
+                manifest.version
+            ),
+        ),
+        StudioUpdatePhase::UpdateAvailable { manifest, .. } => (
+            98.0,
+            ctx.theme.accent_soft,
+            ctx.theme.accent_primary,
+            ctx.theme.accent_primary,
+            format!("Yeni sürüm mevcut: v{} (Kurulu: {ver})", manifest.version),
+        ),
+        StudioUpdatePhase::Error { .. } => (
+            88.0,
+            base_fill,
+            ctx.theme.state_warning,
+            ctx.theme.state_warning,
+            format!("Aurora {ver} · Güncelleme Denetimi Başarısız"),
+        ),
+    };
+
+    let banner = RectF::new(ctx.content_x(), y, ctx.content_w(), banner_h);
+    ctx.painter.fill_rounded_rect(banner, 10.0, fill);
+    ctx.painter
+        .stroke_rounded_rect(banner, 10.0, border, 1.0, false);
+    ctx.painter
+        .fill_circle(banner.x + 18.0, banner.y + 20.0, 4.5, led_col);
+    ctx.painter.draw_text_role(
+        &title,
+        RectF::new(banner.x + 32.0, banner.y + 10.0, banner.w - 48.0, 18.0),
+        TypeRole::RowTitle,
+        ctx.theme.text_primary,
+        TextAlign::Left,
+        true,
+        false,
+        ctx.dpi_scale,
+        ctx.text_cache,
+    );
+
+    match &phase {
+        StudioUpdatePhase::UpdateAvailable {
+            checked_at_hhmm, ..
+        } => {
+            let sub = format!(
+                "SHA-256 & WinVerifyTrust doğrulamalı kurulum hazır · Denetim {checked_at_hhmm}"
+            );
+            ctx.painter.draw_text_role(
+                &sub,
+                RectF::new(banner.x + 32.0, banner.y + 30.0, banner.w - 48.0, 18.0),
+                TypeRole::Caption,
+                ctx.theme.text_secondary,
+                TextAlign::Left,
+                true,
+                false,
+                ctx.dpi_scale,
+                ctx.text_cache,
+            );
+            let install_btn = RectF::new(banner.x + 32.0, banner.y + 56.0, 136.0, 28.0);
+            let notes_btn = RectF::new(install_btn.right() + 10.0, banner.y + 56.0, 128.0, 28.0);
+            draw_banner_button(
+                ctx,
+                install_btn,
+                "İndir ve Kur",
+                true,
+                StudioHitTarget::InstallUpdate,
+            );
+            draw_banner_button(
+                ctx,
+                notes_btn,
+                "Sürüm Notları",
+                false,
+                StudioHitTarget::OpenReleasePage,
+            );
+        }
+        StudioUpdatePhase::Downloading { progress_pct, .. } => {
+            ctx.painter.draw_text_role(
+                &status_copy,
+                RectF::new(banner.x + 32.0, banner.y + 30.0, banner.w - 48.0, 18.0),
+                TypeRole::Caption,
+                ctx.theme.text_secondary,
+                TextAlign::Left,
+                true,
+                false,
+                ctx.dpi_scale,
+                ctx.text_cache,
+            );
+            let track = RectF::new(
+                banner.x + 32.0,
+                banner.y + 54.0,
+                (banner.w - 52.0).max(80.0),
+                6.0,
+            );
+            ctx.painter
+                .fill_rounded_rect(track, 3.0, ctx.theme.control_rest);
+            let frac = f32::from((*progress_pct).min(100)) / 100.0;
+            let fill_w = (track.w * frac).max(if *progress_pct > 0 { 6.0 } else { 0.0 });
+            if fill_w > 0.0 {
+                ctx.painter.fill_rounded_rect(
+                    RectF::new(track.x, track.y, fill_w, track.h),
+                    3.0,
+                    ctx.theme.accent_primary,
+                );
+            }
+        }
+        StudioUpdatePhase::Error { message, .. } => {
+            let btn_w = 122.0;
+            let open_btn = RectF::new(banner.right() - btn_w - 14.0, banner.y + 30.0, btn_w, 28.0);
+            let msg_w = (open_btn.x - (banner.x + 32.0) - 12.0).max(160.0);
+            ctx.painter.draw_text_role(
+                message,
+                RectF::new(banner.x + 32.0, banner.y + 32.0, msg_w, 42.0),
+                TypeRole::Caption,
+                ctx.theme.text_secondary,
+                TextAlign::Left,
+                false,
+                true,
+                ctx.dpi_scale,
+                ctx.text_cache,
+            );
+            draw_banner_button(
+                ctx,
+                open_btn,
+                "GitHub'da Aç",
+                false,
+                StudioHitTarget::OpenReleasePage,
+            );
+        }
+        _ => {
+            ctx.painter.draw_text_role(
+                &status_copy,
+                RectF::new(banner.x + 32.0, banner.y + 31.0, banner.w - 48.0, 18.0),
+                TypeRole::Caption,
+                ctx.theme.text_secondary,
+                TextAlign::Left,
+                true,
+                false,
+                ctx.dpi_scale,
+                ctx.text_cache,
+            );
+        }
+    }
+
+    banner.bottom() + 14.0
 }

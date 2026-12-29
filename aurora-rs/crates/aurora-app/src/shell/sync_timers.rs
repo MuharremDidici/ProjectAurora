@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use aurora_core::{MonitorDescriptor, AURORA_VERSION};
+use aurora_core::MonitorDescriptor;
 use aurora_ui::{DockEdge, FlyoutKind, FlyoutTarget, UiAction};
 use aurora_win32::{
     analyze_fullscreen_and_dodge_with_grace, enumerate_monitors, enumerate_open_windows,
@@ -466,10 +466,9 @@ pub fn tick_one_hz_maintenance(
         }
         if !*update_checked_once && ctx.state.shell.prefs.auto_check_updates_enabled {
             *update_checked_once = true;
-            let _ = ctx
-                .workers
-                .bg_tx
-                .try_send(BgCommand::CheckUpdates(AURORA_VERSION.into()));
+            let _ = ctx.workers.bg_tx.try_send(BgCommand::CheckUpdates(
+                ctx.state.shell.prefs.update_manifest_url.clone(),
+            ));
         }
         if ctx.state.shell.prefs.auto_day_night_theme {
             let target = ctx

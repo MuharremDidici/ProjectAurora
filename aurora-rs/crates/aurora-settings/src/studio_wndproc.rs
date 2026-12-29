@@ -30,6 +30,7 @@ use crate::model::StudioCommand;
 use crate::studio_host::{
     execute_deferred_win_action, should_trigger_external_sync, DeferredWinAction, StudioHost,
 };
+use crate::studio_updater::WM_STUDIO_UPDATE_EVENT;
 use crate::studio_window::{handle_studio_char_input, handle_studio_key_event};
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -126,6 +127,10 @@ fn dispatch_studio_message(
 ) -> Option<LRESULT> {
     if host.widgets_changed_msg != 0 && msg == host.widgets_changed_msg {
         let _ = host.run_external_sync();
+        return Some(LRESULT(0));
+    }
+    if msg == WM_STUDIO_UPDATE_EVENT {
+        host.drain_update_events(deferred);
         return Some(LRESULT(0));
     }
 

@@ -3,13 +3,13 @@
 
 use std::process::{Command, Stdio};
 
-use aurora_core::{ShellRuntimePreferences, AURORA_VERSION};
+use aurora_core::ShellRuntimePreferences;
 use aurora_design::{canonical_theme_id, resolve_theme_by_id, WindowsSystemPalette};
 use aurora_settings::{canonical_desktop_widget_skin, ColorSlot, StudioCommand};
 use aurora_storage::{
-    aurora_data_dir, check_for_updates, heal_turkish_mojibake, AuroraDb, AuxiliaryStateStore,
-    GlassCrashGuard, PrivacySafeLogger, ShellPreferencesStore, UserPreferencesRecord,
-    WidgetsLayoutStore, WidgetsPersistenceDoc,
+    aurora_data_dir, heal_turkish_mojibake, AuroraDb, AuxiliaryStateStore, GlassCrashGuard,
+    PrivacySafeLogger, ShellPreferencesStore, UserPreferencesRecord, WidgetsLayoutStore,
+    WidgetsPersistenceDoc,
 };
 use aurora_widgets::build_desktop_preset;
 use aurora_win32::{
@@ -108,6 +108,8 @@ fn reload_fresh_state_for_command(ctx: &mut StudioPersistCtx, cmd: &StudioComman
             | StudioCommand::LaunchSafeMode
             | StudioCommand::ResetGlassGuard
             | StudioCommand::CheckForUpdates
+            | StudioCommand::DownloadAndInstallUpdate(_)
+            | StudioCommand::OpenReleasePage
             | StudioCommand::RunSelfHeal
             | StudioCommand::SetCyclingGroupsEnabled(_)
             | StudioCommand::SetConditionalVisibilityEnabled(_)
@@ -429,7 +431,30 @@ pub fn apply_studio_command(ctx: &mut StudioPersistCtx, cmd: &StudioCommand) -> 
             }
         }
         StudioCommand::CheckForUpdates => {
-            let _ = check_for_updates(AURORA_VERSION);
+            ctx.logger.info(
+                "STUDIO",
+                "UPDATE_CHECK_REQUESTED",
+                "Async update check started inside Settings Studio",
+            );
+            return false;
+        }
+        StudioCommand::DownloadAndInstallUpdate(manifest) => {
+            ctx.logger.info(
+                "STUDIO",
+                "UPDATE_DOWNLOAD_REQUESTED",
+                &format!(
+                    "Async verified download started for v{}",
+                    manifest.version.trim()
+                ),
+            );
+            return false;
+        }
+        StudioCommand::OpenReleasePage => {
+            ctx.logger.info(
+                "STUDIO",
+                "UPDATE_RELEASE_PAGE_OPENED",
+                "Opened allowlisted official GitHub release page",
+            );
             return false;
         }
         StudioCommand::CompleteOnboarding => {

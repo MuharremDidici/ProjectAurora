@@ -237,11 +237,30 @@ pub fn handle_bg_reply(
             state.bump_crown();
         }
         BgReply::UpdateChecked(outcome) => {
+            let manual = std::mem::take(&mut state.shell.manual_update_check_pending);
             if let Some(man) = outcome.manifest {
                 state.shell.update_status = format!("Yeni sürüm hazır: v{}", man.version);
+                state.notifications.push_island_toast(
+                    0,
+                    "Güncelleme",
+                    format!("Aurora v{} Hazır", man.version),
+                    "Stüdyo → Sistem ve Kurtarma üzerinden tek tıkla güncelleyin.",
+                    now_ms,
+                );
                 state.shell.latest_update = Some(man);
             } else {
+                let msg = outcome.message.clone();
                 state.shell.update_status = outcome.message;
+                if manual {
+                    let title = if outcome.success {
+                        "Aurora Güncel"
+                    } else {
+                        "Güncelleme Denetimi"
+                    };
+                    state
+                        .notifications
+                        .push_island_toast(0, "Güncelleme", title, msg, now_ms);
+                }
             }
             state.bump_crown();
         }

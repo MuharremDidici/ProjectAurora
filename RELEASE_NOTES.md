@@ -1,5 +1,16 @@
 # Project Aurora — Sürüm Notları
 
+## v9.1.1
+> Summary: Bloklamayan doğrulanmış güncelleme denetimi ve tek tıkla SHA-256 + WinVerifyTrust kurulum akışı eklendi; tüm kabuk güncelleme çağrı noktalarındaki hatalı manifest URL parametresi düzeltildi; OmniSearch güncelleme bildirimleri, Sistem sayfası 2 satırlı Türkçe açıklama yüksekliği, Türkçe Cam Koruması etiketi ve dinamik başlık çubuğu sürüm rozeti iyileştirildi.
+
+### Doğrulanmış Asenkron Güncelleyici & Çağrı Noktası Düzeltmeleri
+- **3 Çağrı Noktasında URL Düzeltmesi ([studio_apply.rs](aurora-rs/crates/aurora-app/src/commands/studio_apply.rs), [omni_cmds.rs](aurora-rs/crates/aurora-app/src/commands/omni_cmds.rs), [sync_timers.rs](aurora-rs/crates/aurora-app/src/shell/sync_timers.rs), [slow.rs](aurora-rs/crates/aurora-app/src/workers/slow.rs), [mod.rs](aurora-rs/crates/aurora-app/src/workers/mod.rs)):** `check_for_updates` artık `AURORA_VERSION` yerine `prefs.update_manifest_url` (varsayılan `""` — resmi GitHub manifesti) ile çağrılıyor; OmniSearch manuel denetimleri tamamlandığında Dynamic Island üzerinden sonuç bildirimi gösteriliyor ([shell.rs](aurora-rs/crates/aurora-app/src/state/shell.rs), [replies.rs](aurora-rs/crates/aurora-app/src/shell/replies.rs)).
+- **Bloklamayan Stüdyo Güncelleyicisi ([studio_updater.rs](aurora-rs/crates/aurora-settings/src/studio_updater.rs), [studio_host.rs](aurora-rs/crates/aurora-settings/src/studio_host.rs), [studio_wndproc.rs](aurora-rs/crates/aurora-settings/src/studio_wndproc.rs)):** `StudioUpdatePhase` durum makinesi, arka plan `std::thread` + `PostMessageW(WM_STUDIO_UPDATE_EVENT)` uyandırması, izin listeli GitHub sürüm notları açıcı ve SHA-256 + `WinVerifyTrust` doğrulamalı tek tıkla kurulum (`--update --wait-pid=<PID>`) eklendi.
+
+### Sistem Sayfası & Arayüz İyileştirmeleri
+- **Canlı Güncelleme Kartı & Satır İçi Aksiyon ([system_and_onboarding.rs](aurora-rs/crates/aurora-settings/src/pages/system_and_onboarding.rs)):** Yeni sürüm bulunduğunda hem üst kartta (**`İndir ve Kur`**, **`Sürüm Notları`**) hem de alt satırda canlı durum ve doğrudan **`İndir ve Kur`** düğmesi gösteriliyor; indirme ilerleme çubuğu, dürüst başlangıç metni, hatada **`GitHub'da Aç`** düğmesi ve Türkçe **`Cam Koruması`** etiketi eklendi.
+- **2 Satırlı Türkçe Açıklamalar & Dinamik Sürüm Rozeti ([rows.rs](aurora-rs/crates/aurora-settings/src/pages/rows.rs), [chrome.rs](aurora-rs/crates/aurora-settings/src/chrome.rs)):** `row_height_for_copy` ile uzun Türkçe açıklamaların alttan kesilmesi giderildi (`>= 62 DIP`); başlık çubuğundaki sabit `v9.0` rozeti dinamik `aurora_version` (`v9.1.1`) olarak güncellendi.
+
 ## v9.1.0
 > Summary: 8 özgün Project Aurora İmza Teması ve 4K prosedürel Direct2D duvar kağıdı senkronu, tek ekranda birleşik Tasarım Stüdyosu ve bağımsız renk özelleştirici, gerçek WinRT D2D1GaussianBlur GPU bulanıklığı, 21/21 Dock mimarisinde canlı zemin rengi, sıfıra sıfır FullWidth hizalaması, 1-tık odak kararlılığı, 1 sn medya sayacı, OmniSearch satır içi güç onayı/Esc düzeltmesi ve Teams + Edge/WhatsApp rozet kararlılığı eklendi.
 

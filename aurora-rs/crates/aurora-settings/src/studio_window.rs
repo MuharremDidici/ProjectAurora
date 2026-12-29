@@ -34,6 +34,7 @@ use crate::model::{StudioCommand, StudioSection, StudioState};
 use crate::studio_host::{
     query_primary_work_area, widgets_changed_message_id, StudioHost, StudioHwndGuard,
 };
+use crate::studio_updater::StudioUpdaterWorker;
 use crate::studio_wndproc::studio_wnd_proc;
 
 /// Typed callback invoked synchronously whenever the Settings Studio emits a [`StudioCommand`].
@@ -334,6 +335,7 @@ pub fn run_settings_studio(
         on_command: opts.on_command.take(),
         on_external_sync: opts.on_external_sync.take(),
         widgets_changed_msg: widgets_changed_message_id(),
+        updater: StudioUpdaterWorker::new(),
         in_command_callback: false,
         pending_external_sync: false,
         last_frame: None,
