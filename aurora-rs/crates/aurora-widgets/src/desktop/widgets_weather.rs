@@ -105,9 +105,32 @@ impl DesktopWidget for WeatherDesktopWidget {
         let art_cy = inner.y + 30.0;
         paint_weather_emblem(p, art_cx, art_cy, is_night, is_cloudy, is_rain, is_light);
 
-        // 3. City header + bold hero `19°` + condition subtitle
+        let temp_txt = if d.weather.valid {
+            format!("{:.0}°", d.weather.temp_c)
+        } else {
+            "—°".into()
+        };
+        let cond_txt = if d.weather.condition_tr.trim().is_empty() {
+            if ctx.locale_tr {
+                "Yükleniyor..."
+            } else {
+                "Loading..."
+            }
+        } else {
+            d.weather.condition_tr.as_str()
+        };
+        let city_txt = if d.weather.city.trim().is_empty() {
+            if ctx.locale_tr {
+                "Konum"
+            } else {
+                "Location"
+            }
+        } else {
+            d.weather.city.as_str()
+        };
+        // 3. City header + bold hero temperature + condition subtitle
         p.draw_text_role(
-            &d.weather.city,
+            city_txt,
             RectF::new(inner.x, inner.y, inner.w - 86.0, 16.0),
             TypeRole::SectionKicker,
             ctx.theme.text_secondary,
@@ -118,7 +141,7 @@ impl DesktopWidget for WeatherDesktopWidget {
             tc,
         );
         p.draw_text_role(
-            &format!("{:.0}°", d.weather.temp_c),
+            &temp_txt,
             RectF::new(inner.x, inner.y + 15.0, 84.0, 44.0),
             TypeRole::WidgetHero,
             ctx.theme.text_primary,
@@ -129,7 +152,7 @@ impl DesktopWidget for WeatherDesktopWidget {
             tc,
         );
         p.draw_text_role(
-            &d.weather.condition_tr,
+            cond_txt,
             RectF::new(
                 inner.x + 80.0,
                 inner.y + 24.0,
@@ -147,9 +170,18 @@ impl DesktopWidget for WeatherDesktopWidget {
 
         // 4. Tactile micro-pills: Humidity, Wind, Feels-Like
         let pills = [
-            format!("Nem %{}", d.weather.humidity_pct.unwrap_or(58)),
-            format!("{} km/s", d.weather.wind_kmh.unwrap_or(14)),
-            format!("His {}°", d.weather.feels_like_c.unwrap_or(18)),
+            d.weather
+                .humidity_pct
+                .map(|h| format!("Nem %{h}"))
+                .unwrap_or_else(|| "Nem —".into()),
+            d.weather
+                .wind_kmh
+                .map(|w| format!("{w} km/s"))
+                .unwrap_or_else(|| "— km/s".into()),
+            d.weather
+                .feels_like_c
+                .map(|f| format!("His {f}°"))
+                .unwrap_or_else(|| "His —".into()),
         ];
         let pill_y = inner.y + 62.0;
         let gap = 6.0;

@@ -138,7 +138,7 @@ impl DockWidget for AiProviderDockWidget {
         let (rem, plan) = data
             .ai_provider(self.0.provider_key)
             .map(|a| (a.remaining_percent, a.plan_name.as_str()))
-            .unwrap_or((100, "API"));
+            .unwrap_or((0, "Bekleniyor"));
         let badge_col = if ctx.theme.is_high_contrast {
             ctx.theme.accent_primary
         } else {
@@ -169,7 +169,7 @@ impl DockWidget for AiProviderDockWidget {
                     a.tokens_today,
                 )
             })
-            .unwrap_or((100, 0, 100, "API", "Sayaç", 0));
+            .unwrap_or((0, 0, 0, "Yapılandırılmadı", "—", 0));
         FlyoutSpec {
             widget_id: self.0.widget_id.into(),
             title: format!("{} · {plan}", self.0.title_en),

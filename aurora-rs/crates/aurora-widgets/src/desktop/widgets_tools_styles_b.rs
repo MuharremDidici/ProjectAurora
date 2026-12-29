@@ -54,6 +54,24 @@ pub(crate) fn paint_audio_mixer_variant(
 ) -> bool {
     match variant {
         "studio-faders" => {
+            if d.audio.app_sessions.is_empty() {
+                p.draw_text_role(
+                    if ctx.locale_tr {
+                        "Aktif ses uygulaması yok"
+                    } else {
+                        "No active audio apps"
+                    },
+                    body,
+                    TypeRole::Caption,
+                    ctx.theme.text_muted,
+                    TextAlign::Center,
+                    true,
+                    false,
+                    ctx.dpi_scale,
+                    tc,
+                );
+                return true;
+            }
             let count = d.audio.app_sessions.len().clamp(1, 3);
             let gap = 10.0;
             let cw = (body.w - gap * (count as f32 - 1.0)) / count as f32;
@@ -140,6 +158,24 @@ pub(crate) fn paint_audio_mixer_variant(
             true
         }
         "compact" => {
+            if d.audio.app_sessions.is_empty() {
+                p.draw_text_role(
+                    if ctx.locale_tr {
+                        "Aktif ses uygulaması yok"
+                    } else {
+                        "No active audio apps"
+                    },
+                    body,
+                    TypeRole::Caption,
+                    ctx.theme.text_muted,
+                    TextAlign::Center,
+                    true,
+                    false,
+                    ctx.dpi_scale,
+                    tc,
+                );
+                return true;
+            }
             let row_h = (body.h / 3.0).clamp(24.0, 36.0);
             for (i, app) in d.audio.app_sessions.iter().take(3).enumerate() {
                 let y = body.y + i as f32 * row_h;
@@ -203,32 +239,55 @@ pub(crate) fn paint_market_variant(
     variant: &str,
 ) -> bool {
     let btc_up = d.market.btc_change_24h >= 0.0;
-    let btc_col = if btc_up {
+    let btc_col = if !d.market.valid {
+        ctx.theme.text_muted
+    } else if btc_up {
         ctx.theme.state_success
     } else {
         ctx.theme.state_danger
     };
-    let items: [(&str, String, &str, Color, &[f32]); 3] = [
+    let items: [(&str, String, String, Color); 3] = [
         (
             "USD",
-            format!("{:.2}₺", d.market.usd_try),
-            "+0.3%",
+            if d.market.usd_try > 0.0 {
+                format!("{:.2}₺", d.market.usd_try)
+            } else {
+                "—".into()
+            },
+            if d.market.usd_try > 0.0 {
+                "TRY".into()
+            } else {
+                "—".into()
+            },
             Color::from_hex("#22C55E"),
-            &[34.8, 34.9, 35.0, 35.1, 35.2],
         ),
         (
             "EUR",
-            format!("{:.2}₺", d.market.eur_try),
-            "+0.1%",
+            if d.market.eur_try > 0.0 {
+                format!("{:.2}₺", d.market.eur_try)
+            } else {
+                "—".into()
+            },
+            if d.market.eur_try > 0.0 {
+                "TRY".into()
+            } else {
+                "—".into()
+            },
             Color::from_hex("#38BDF8"),
-            &[37.9, 37.8, 38.0, 38.1, 38.1],
         ),
         (
             "BTC",
-            format!("${:.0}", d.market.btc_usd),
-            if btc_up { "+2.4%" } else { "-1.8%" },
+            if d.market.btc_usd > 0.0 {
+                format!("${:.0}", d.market.btc_usd)
+            } else {
+                "—".into()
+            },
+            if d.market.btc_usd > 0.0 {
+                format!("{:+.1}%", d.market.btc_change_24h)
+            } else {
+                "—".into()
+            },
             btc_col,
-            &[91.0, 93.2, 92.5, 95.8, 96.4],
         ),
     ];
 
@@ -236,7 +295,7 @@ pub(crate) fn paint_market_variant(
         "ticker-strip" => {
             let gap = 7.0;
             let cw = (body.w - gap * 2.0) / 3.0;
-            for (i, (sym, val, delta, col, _)) in items.iter().enumerate() {
+            for (i, (sym, val, delta, col)) in items.iter().enumerate() {
                 let card = RectF::new(
                     body.x + i as f32 * (cw + gap),
                     body.y + 4.0,
@@ -285,7 +344,7 @@ pub(crate) fn paint_market_variant(
         }
         "spark-cards" => {
             let row_h = (body.h / 3.0).clamp(30.0, 40.0);
-            for (i, (sym, val, delta, col, hist)) in items.iter().enumerate() {
+            for (i, (sym, val, delta, col)) in items.iter().enumerate() {
                 let y = body.y + i as f32 * row_h;
                 p.draw_text_role(
                     sym,
@@ -298,13 +357,21 @@ pub(crate) fn paint_market_variant(
                     ctx.dpi_scale,
                     tc,
                 );
-                let sp = RectF::new(
-                    body.x + 44.0,
-                    y + 4.0,
-                    (body.w - 154.0).max(36.0),
-                    row_h - 10.0,
+                p.draw_text_role(
+                    if d.market.valid {
+                        d.market.updated_at_hhmm.as_str()
+                    } else {
+                        "Çevrimdışı"
+                    },
+                    RectF::new(body.x + 44.0, y + 6.0, (body.w - 154.0).max(36.0), 18.0),
+                    TypeRole::MicroBadge,
+                    ctx.theme.text_muted,
+                    TextAlign::Left,
+                    true,
+                    false,
+                    ctx.dpi_scale,
+                    tc,
                 );
-                p.draw_sparkline(hist, sp, *col, 0.24);
                 p.draw_text_role(
                     val,
                     RectF::new(body.right() - 106.0, y + 6.0, 62.0, 18.0),

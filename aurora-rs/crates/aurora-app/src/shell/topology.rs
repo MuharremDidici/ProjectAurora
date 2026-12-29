@@ -175,14 +175,14 @@ pub fn compute_desktop_canvas_bounds(
     (PhysicalRect::new(px_x, px_y, px_w, px_h), min_x, min_y)
 }
 
-/// Centered bounds for the on-demand Pure Native OmniSearch modal (`640 x 512 DIP`).
+/// Centered bounds for the on-demand Pure Native OmniSearch modal (`640 x 560 DIP`).
 pub fn compute_omni_bounds(mon: &LiveMonitorHandle) -> PhysicalRect {
     let wa = mon.descriptor.work_area;
     let scale = mon.descriptor.scale_factor().max(1.0);
     let w = ((640.0 * scale).round() as i32).min(wa.width - 24).max(320);
-    let h = ((512.0 * scale).round() as i32)
+    let h = ((560.0 * scale).round() as i32)
         .min(wa.height - 24)
-        .max(280);
+        .max(300);
     let x = wa.x + (wa.width - w) / 2;
     let y = wa.y + ((wa.height - h) / 3).max(24);
     PhysicalRect::new(x, y, w, h)

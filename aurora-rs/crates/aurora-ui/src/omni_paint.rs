@@ -43,9 +43,16 @@ pub fn render_omnisearch(
     };
     let modal_w = 640.0_f32.min(viewport_dip.w - 32.0);
     let has_smart = state.last_eval.smart_card.is_some();
-    let visible_rows = state.last_eval.items.len().min(6);
-    let modal_h = (128.0 + if has_smart { 74.0 } else { 0.0 } + visible_rows as f32 * 48.0 + 34.0)
-        .min(viewport_dip.h - 48.0);
+    let total_rows = state.last_eval.items.len();
+    let max_modal_h = (viewport_dip.h - 24.0).min(560.0);
+    let list_rows_h = if total_rows == 0 {
+        56.0
+    } else {
+        (total_rows as f32 * 46.0).min(368.0)
+    };
+    let modal_h = (128.0 + if has_smart { 74.0 } else { 0.0 } + list_rows_h + 34.0)
+        .min(max_modal_h)
+        .max(220.0);
     let modal_r = RectF::new(
         viewport_dip.center_x() - modal_w * 0.5,
         viewport_dip.y + (viewport_dip.h - modal_h) * 0.34,
@@ -305,172 +312,211 @@ pub fn render_omnisearch(
         y = card_r.bottom() + 10.0;
     }
 
-    for (idx, item) in state.last_eval.items.iter().take(6).enumerate() {
-        let sel_idx = idx + usize::from(has_smart);
-        let selected = state.selected_index == sel_idx;
-        let row_r = RectF::new(modal_r.x + 16.0, y, modal_r.w - 32.0, 44.0);
-        if row_r.bottom() > modal_r.bottom() - 30.0 {
-            break;
-        }
-        let nid = NodeId(4_200 + idx as u64);
-        let pin_nid = NodeId(NODE_OMNI_PIN_BASE + idx as u64);
-        let row_hovered = state.hovered_node == Some(nid) || state.hovered_node == Some(pin_nid);
-        if selected {
-            painter.fill_rounded_rect(row_r, radii.card, theme.selection_fill);
-            painter.stroke_rounded_rect(row_r, radii.card, theme.accent_primary, 1.3, false);
-        } else if row_hovered {
-            painter.fill_rounded_rect(row_r, radii.card, theme.control_hover);
-        }
+    let fy = modal_r.bottom() - 28.0;
+    let list_r = RectF::new(
+        modal_r.x + 16.0,
+        y,
+        modal_r.w - 32.0,
+        (fy - 6.0 - y).max(46.0),
+    );
+    let row_step = 46.0_f32;
+    let content_h = state.last_eval.items.len() as f32 * row_step;
+    state.scroll.set_metrics(content_h, list_r.h);
+    let scroll_off = state.scroll.offset_dip;
+    let has_scrollbar = state.scroll.max_offset() > 1.0;
+    let row_w = if has_scrollbar {
+        list_r.w - 10.0
+    } else {
+        list_r.w
+    };
 
-        let ico_box = RectF::new(row_r.x + 10.0, row_r.center_y() - 14.0, 28.0, 28.0);
-        let drew_real = item.icon_key.as_deref().is_some_and(|key| {
-            draw_atlas_icon_with_fallback(
-                painter,
-                atlas,
-                device_generation,
-                &[key],
-                IconLook::Original,
-                theme,
-                ico_box,
-            )
-        });
-        if !drew_real {
-            painter.fill_rounded_rect(ico_box, 7.0, theme.surface_elevated);
-            painter.draw_icon(
-                item.icon,
-                ico_box.center_x(),
-                ico_box.center_y(),
-                14.0,
-                theme.accent_primary,
-            );
-        }
-
-        let has_pin = item.pin_action.is_some();
-        let text_w = row_r.w - if has_pin { 172.0 } else { 140.0 };
-        let title_r = RectF::new(ico_box.right() + 12.0, row_r.y + 5.0, text_w, 18.0);
-        let sub_r = RectF::new(ico_box.right() + 12.0, row_r.y + 23.0, text_w, 15.0);
+    if state.last_eval.items.is_empty() {
+        let msg = if state.active_tab == OmniTab::Files {
+            "Dosya bulunamadı — Masaüstü, Belgeler, İndirilenler taranıyor"
+        } else {
+            "Sonuç bulunamadı"
+        };
         txt(
             text_cache,
-            &item.title,
-            title_r,
-            TypeRole::RowTitle,
-            theme.text_primary,
-            TextAlign::Left,
-        );
-        txt(
-            text_cache,
-            &item.subtitle,
-            sub_r,
+            msg,
+            list_r,
             TypeRole::Caption,
-            theme.text_secondary,
-            TextAlign::Left,
-        );
-        let badge_r = RectF::new(
-            row_r.right() - if has_pin { 116.0 } else { 88.0 },
-            row_r.y,
-            74.0,
-            row_r.h,
-        );
-        txt(
-            text_cache,
-            item.badge,
-            badge_r,
-            TypeRole::ControlNumeric,
             theme.text_muted,
-            TextAlign::Right,
+            TextAlign::Center,
         );
-        builder.push_node(LayoutNode {
-            id: nid,
-            bounds: row_r,
-            clip: Some(modal_r),
-            z_index: 7,
-            interactive: true,
-            focusable: true,
-            focus_order: Some(30 + idx as u32),
-            action: HitAction::Invoke(nid.0),
-            a11y: A11yNode::new(A11yRole::ListItem, item.title.clone(), generation_token)
-                .with_state(A11yState {
-                    selected,
-                    ..Default::default()
-                }),
-            tooltip: None,
-        });
-        if let Some((is_pinned, _)) = item.pin_action.as_ref() {
-            let pin_r = RectF::new(row_r.right() - 36.0, row_r.center_y() - 14.0, 28.0, 28.0);
-            let p_state = focus.resolve_state(
-                pin_nid,
-                state.hovered_node,
-                state.pressed_node,
-                *is_pinned,
-                false,
-                false,
-            );
-            let show_chrome = *is_pinned
-                || selected
-                || row_hovered
-                || matches!(
-                    p_state,
-                    InteractionState::Hover
-                        | InteractionState::Pressed
-                        | InteractionState::FocusVisible
-                );
-            if show_chrome {
-                let (p_fill, p_border) = match (*is_pinned, p_state) {
-                    (true, _) => (theme.accent_soft, theme.accent_primary.with_alpha(0.65)),
-                    (_, InteractionState::Pressed) => (theme.control_pressed, theme.border_subtle),
-                    (_, InteractionState::Hover) => (theme.control_hover, theme.border_subtle),
-                    _ => (theme.surface_recessed, theme.border_subtle),
-                };
-                painter.fill_rounded_rect(pin_r, radii.micro, p_fill);
-                painter.stroke_rounded_rect(pin_r, radii.micro, p_border, 1.0, false);
+    } else {
+        let clipped = painter.push_rounded_clip(list_r, 4.0);
+        for (idx, item) in state.last_eval.items.iter().enumerate() {
+            let ry = list_r.y + idx as f32 * row_step - scroll_off;
+            let row_r = RectF::new(list_r.x, ry, row_w, 44.0);
+            if row_r.bottom() < list_r.y || row_r.y > list_r.bottom() {
+                continue;
             }
-            if p_state.shows_focus_ring() {
-                painter.draw_focus_ring(pin_r, radii.micro, theme);
+            let sel_idx = idx + usize::from(has_smart);
+            let selected = state.selected_index == sel_idx;
+            let nid = NodeId(4_200 + idx as u64);
+            let pin_nid = NodeId(NODE_OMNI_PIN_BASE + idx as u64);
+            let row_hovered =
+                state.hovered_node == Some(nid) || state.hovered_node == Some(pin_nid);
+            if selected {
+                painter.fill_rounded_rect(row_r, radii.card, theme.selection_fill);
+                painter.stroke_rounded_rect(row_r, radii.card, theme.accent_primary, 1.3, false);
+            } else if row_hovered {
+                painter.fill_rounded_rect(row_r, radii.card, theme.control_hover);
             }
-            let p_ink = if *is_pinned {
-                theme.accent_primary
-            } else if matches!(p_state, InteractionState::Hover | InteractionState::Pressed) {
-                theme.text_primary
-            } else {
-                theme.text_secondary
-            };
-            painter.draw_icon(
-                IconKind::Pin,
-                pin_r.center_x(),
-                pin_r.center_y(),
-                13.0,
-                p_ink,
-            );
-            let p_label = if *is_pinned {
-                "Dock'tan Kaldır"
-            } else {
-                "Dock'a Sabitle"
-            };
-            let p_a11y = A11yNode::new(A11yRole::ToggleButton, p_label, generation_token)
-                .with_state(A11yState {
-                    checked: *is_pinned,
-                    selected: *is_pinned,
-                    focused: focus.focused() == Some(pin_nid),
-                    pressed: p_state == InteractionState::Pressed,
-                    ..Default::default()
-                });
-            builder.push_node(LayoutNode {
-                id: pin_nid,
-                bounds: pin_r,
-                clip: Some(modal_r),
-                z_index: 9,
-                interactive: true,
-                focusable: true,
-                focus_order: Some(60 + idx as u32),
-                action: HitAction::Toggle(pin_nid.0),
-                a11y: p_a11y,
-                tooltip: Some(p_label.into()),
+            let ico_box = RectF::new(row_r.x + 10.0, row_r.center_y() - 14.0, 28.0, 28.0);
+            let drew_real = item.icon_key.as_deref().is_some_and(|key| {
+                draw_atlas_icon_with_fallback(
+                    painter,
+                    atlas,
+                    device_generation,
+                    &[key],
+                    IconLook::Original,
+                    theme,
+                    ico_box,
+                )
             });
+            if !drew_real {
+                painter.fill_rounded_rect(ico_box, 7.0, theme.surface_elevated);
+                painter.draw_icon(
+                    item.icon,
+                    ico_box.center_x(),
+                    ico_box.center_y(),
+                    14.0,
+                    theme.accent_primary,
+                );
+            }
+            let has_pin = item.pin_action.is_some();
+            let text_w = (row_r.w - if has_pin { 172.0 } else { 140.0 }).max(40.0);
+            txt(
+                text_cache,
+                &item.title,
+                RectF::new(ico_box.right() + 12.0, row_r.y + 5.0, text_w, 18.0),
+                TypeRole::RowTitle,
+                theme.text_primary,
+                TextAlign::Left,
+            );
+            txt(
+                text_cache,
+                &item.subtitle,
+                RectF::new(ico_box.right() + 12.0, row_r.y + 23.0, text_w, 15.0),
+                TypeRole::Caption,
+                theme.text_secondary,
+                TextAlign::Left,
+            );
+            txt(
+                text_cache,
+                item.badge,
+                RectF::new(
+                    row_r.right() - if has_pin { 116.0 } else { 88.0 },
+                    row_r.y,
+                    74.0,
+                    row_r.h,
+                ),
+                TypeRole::ControlNumeric,
+                theme.text_muted,
+                TextAlign::Right,
+            );
+            if let Some(vis_bounds) = row_r.intersect(list_r) {
+                builder.push_node(LayoutNode {
+                    id: nid,
+                    bounds: vis_bounds,
+                    clip: Some(list_r),
+                    z_index: 7,
+                    interactive: true,
+                    focusable: true,
+                    focus_order: Some(30 + idx as u32),
+                    action: HitAction::Invoke(nid.0),
+                    a11y: A11yNode::new(A11yRole::ListItem, item.title.clone(), generation_token)
+                        .with_state(A11yState {
+                            selected,
+                            ..Default::default()
+                        }),
+                    tooltip: None,
+                });
+            }
+            if let Some((is_pinned, _)) = item.pin_action.as_ref() {
+                let pin_r = RectF::new(row_r.right() - 36.0, row_r.center_y() - 14.0, 28.0, 28.0);
+                let p_state = focus.resolve_state(
+                    pin_nid,
+                    state.hovered_node,
+                    state.pressed_node,
+                    *is_pinned,
+                    false,
+                    false,
+                );
+                let show_chrome = *is_pinned
+                    || selected
+                    || row_hovered
+                    || matches!(
+                        p_state,
+                        InteractionState::Hover
+                            | InteractionState::Pressed
+                            | InteractionState::FocusVisible
+                    );
+                if show_chrome {
+                    let (p_fill, p_border) = match (*is_pinned, p_state) {
+                        (true, _) => (theme.accent_soft, theme.accent_primary.with_alpha(0.65)),
+                        (_, InteractionState::Pressed) => {
+                            (theme.control_pressed, theme.border_subtle)
+                        }
+                        (_, InteractionState::Hover) => (theme.control_hover, theme.border_subtle),
+                        _ => (theme.surface_recessed, theme.border_subtle),
+                    };
+                    painter.fill_rounded_rect(pin_r, radii.micro, p_fill);
+                    painter.stroke_rounded_rect(pin_r, radii.micro, p_border, 1.0, false);
+                }
+                if p_state.shows_focus_ring() {
+                    painter.draw_focus_ring(pin_r, radii.micro, theme);
+                }
+                let p_ink = if *is_pinned {
+                    theme.accent_primary
+                } else if matches!(p_state, InteractionState::Hover | InteractionState::Pressed) {
+                    theme.text_primary
+                } else {
+                    theme.text_secondary
+                };
+                painter.draw_icon(
+                    IconKind::Pin,
+                    pin_r.center_x(),
+                    pin_r.center_y(),
+                    13.0,
+                    p_ink,
+                );
+                if let Some(vis_pin) = pin_r.intersect(list_r) {
+                    let p_label = if *is_pinned {
+                        "Dock'tan Kaldır"
+                    } else {
+                        "Dock'a Sabitle"
+                    };
+                    builder.push_node(LayoutNode {
+                        id: pin_nid,
+                        bounds: vis_pin,
+                        clip: Some(list_r),
+                        z_index: 9,
+                        interactive: true,
+                        focusable: true,
+                        focus_order: Some(60 + idx as u32),
+                        action: HitAction::Toggle(pin_nid.0),
+                        a11y: A11yNode::new(A11yRole::ToggleButton, p_label, generation_token)
+                            .with_state(A11yState {
+                                checked: *is_pinned,
+                                selected: *is_pinned,
+                                focused: focus.focused() == Some(pin_nid),
+                                pressed: p_state == InteractionState::Pressed,
+                                ..Default::default()
+                            }),
+                        tooltip: Some(p_label.into()),
+                    });
+                }
+            }
         }
-        y += 46.0;
+        if clipped {
+            painter.pop_rounded_clip();
+        }
+        state.scroll.draw_scrollbar(painter, list_r, theme);
     }
 
-    let fy = modal_r.bottom() - 28.0;
     painter.draw_hairline_divider(
         modal_r.x + 16.0,
         fy,
@@ -480,12 +526,14 @@ pub fn render_omnisearch(
         dpi_scale,
     );
     let fr = RectF::new(modal_r.x + 16.0, fy + 4.0, modal_r.w - 32.0, 20.0);
-    let fh = "↑↓ Gezin  ·  Tab Sekme  ·  Enter Aç  ·  Ctrl+P Sabitle  ·  > Komut  ·  Esc Kapat";
+    let fh = format!(
+        "{total_rows} sonuç  ·  ↑↓ Gezin  ·  Tab Sekme  ·  Enter Aç  ·  Ctrl+P Sabitle  ·  Esc"
+    );
     txt(
         text_cache,
-        fh,
+        &fh,
         fr,
-        TypeRole::Caption,
+        TypeRole::ControlNumeric,
         theme.text_muted,
         TextAlign::Left,
     );

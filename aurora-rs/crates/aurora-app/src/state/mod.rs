@@ -4,6 +4,7 @@
 pub mod badges;
 pub mod dock_projection;
 pub mod grouping;
+pub mod live_widget_data;
 pub mod media_audio;
 pub mod notifications;
 pub mod shell;

@@ -4,11 +4,10 @@
 use std::path::Path;
 
 use aurora_core::{DockAppGroup, PinnedShortcut};
-use aurora_design::{built_in_theme_packs, IconLook};
+use aurora_design::IconLook;
 use aurora_storage::{is_rejected_launch_path, is_safe_web_url};
 use aurora_win32::{
     activate_or_toggle_window, is_windows_apps_sandbox_path, launch_target_with_args,
-    lock_workstation, sleep_system,
 };
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -221,113 +220,7 @@ pub fn open_safe_web_url_cmd(ctx: &mut CommandContext<'_>, raw_url: &str) {
     }
 }
 
-/// Strictly isolated OmniSearch command executor (`UiAction::RunOmniCommand`).
-pub fn run_omni_command(ctx: &mut CommandContext<'_>, command: &str) {
-    let cmd = command.trim();
-    match parse_omni_command(cmd) {
-        OmniCommandKind::Lock => {
-            ctx.effects.close_omni = true;
-            lock_workstation();
-        }
-        OmniCommandKind::Sleep => {
-            ctx.effects.close_omni = true;
-            sleep_system();
-        }
-        OmniCommandKind::ToggleFocus => {
-            ctx.state.media_audio.focus_mode_enabled = !ctx.state.media_audio.focus_mode_enabled;
-            ctx.save_user_prefs();
-            ctx.state.bump_crown();
-            ctx.effects.close_omni = true;
-        }
-        OmniCommandKind::CycleTheme(explicit) => {
-            let packs = built_in_theme_packs();
-            let next_id = if let Some(id) = explicit {
-                id
-            } else {
-                let idx = packs
-                    .iter()
-                    .position(|p| p.id == ctx.state.shell.theme_id)
-                    .map(|i| (i + 1) % packs.len().max(1))
-                    .unwrap_or(0);
-                packs
-                    .get(idx)
-                    .map(|p| p.id.clone())
-                    .unwrap_or_else(|| "aurora-glass-dark".into())
-            };
-            ctx.state.shell.theme_id = next_id;
-            ctx.save_user_prefs();
-            ctx.effects.needs_theme_sync = true;
-            ctx.state.bump_all();
-            ctx.effects.close_omni = true;
-        }
-        OmniCommandKind::StartTimerMins(mins) => {
-            let secs = mins.clamp(1, 180) * 60;
-            ctx.state.widgets.pomodoro.total_secs = secs;
-            ctx.state.widgets.pomodoro.remaining_secs = secs;
-            ctx.state.widgets.pomodoro.running = true;
-            ctx.state.widgets.pomodoro.is_break = false;
-            ctx.state.bump_all();
-            ctx.toast(
-                "Pomodoro Başlatıldı",
-                &format!("{mins} dk odak zamanlayıcısı aktif."),
-            );
-            ctx.effects.close_omni = true;
-        }
-        OmniCommandKind::OpenStudio => {
-            ctx.effects.close_omni = true;
-            let _ = crate::watchdog::spawn_settings_studio_process(None);
-        }
-        OmniCommandKind::Unknown => {
-            ctx.stores.logger.warn(
-                "OMNI",
-                "UNKNOWN_COMMAND",
-                "Ignored unrecognized OmniSearch command",
-            );
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OmniCommandKind {
-    Lock,
-    Sleep,
-    ToggleFocus,
-    CycleTheme(Option<String>),
-    StartTimerMins(u32),
-    OpenStudio,
-    Unknown,
-}
-
-pub fn parse_omni_command(raw: &str) -> OmniCommandKind {
-    let low = raw.trim().to_ascii_lowercase();
-    if low == "aurora:lock" {
-        return OmniCommandKind::Lock;
-    }
-    if low == "aurora:sleep" {
-        return OmniCommandKind::Sleep;
-    }
-    if low == "aurora:focus" {
-        return OmniCommandKind::ToggleFocus;
-    }
-    if low == "aurora:studio" {
-        return OmniCommandKind::OpenStudio;
-    }
-    if low == "aurora:theme" {
-        return OmniCommandKind::CycleTheme(None);
-    }
-    if let Some(rest) = low.strip_prefix("aurora:theme:") {
-        let trimmed = rest.trim();
-        if !trimmed.is_empty() {
-            return OmniCommandKind::CycleTheme(Some(trimmed.to_string()));
-        }
-    }
-    if let Some(rest) = low.strip_prefix("aurora:timer:") {
-        if let Ok(mins) = rest.trim().parse::<u32>() {
-            return OmniCommandKind::StartTimerMins(mins.clamp(1, 180));
-        }
-    }
-    OmniCommandKind::Unknown
-}
+pub use super::omni_cmds::run_omni_command;
 
 pub fn toggle_pin_app(ctx: &mut CommandContext<'_>, group_key: &str, pin: bool) {
     if pin {
@@ -498,6 +391,7 @@ pub fn set_app_icon_look(ctx: &mut CommandContext<'_>, app_key: &str, look: Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::omni_cmds::{parse_omni_command, OmniCommandKind};
 
     #[test]
     fn omni_command_parser_is_strict_and_isolated_from_launch_app() {
@@ -509,7 +403,7 @@ mod tests {
         );
         assert_eq!(
             parse_omni_command("aurora:studio"),
-            OmniCommandKind::OpenStudio
+            OmniCommandKind::OpenStudio(None)
         );
         assert_eq!(
             parse_omni_command("aurora:timer:25"),

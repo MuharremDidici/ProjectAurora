@@ -21,6 +21,7 @@ pub use super::widgets_actions::{execute_desktop_widget_action, persist_widgets_
 #[derive(Debug, Default)]
 pub struct OverlayDrainFlags {
     pub display_change: bool,
+    pub dpi_changed: bool,
     pub taskbar_recreated: bool,
     pub power_resume: bool,
     pub return_flyout_to_parent: bool,
@@ -86,6 +87,7 @@ pub fn drain_overlay_and_a11y_events(
                     flags.return_flyout_to_parent |= res.return_flyout_to_parent;
                     flags.needs_demand_sync |= res.needs_demand_sync;
                     flags.handled_escape |= res.handled_escape;
+                    flags.dpi_changed |= res.dpi_changed;
                 }
             }
         }

@@ -591,6 +591,7 @@ impl NativeAppBarManager {
         if force_reapply || self.last_signature.as_deref() != Some(sig.as_str()) {
             self.spi_fallback_devices.clear();
         }
+        let sig_changed = self.last_signature.as_deref() != Some(sig.as_str());
 
         let healthy = if !reserve {
             self.slots.is_empty()
@@ -738,6 +739,13 @@ impl NativeAppBarManager {
                 converged: all_ok,
                 log_event: (!notes.is_empty()).then(|| notes.join(",")),
             };
+        }
+
+        // Release stale Explorer AppBar slot registrations whenever monitor topology/DPI/signature
+        // changes with a forced reapply so newly attached office displays negotiate cleanly.
+        if force_reapply && reserve && sig_changed && !self.slots.is_empty() {
+            self.release_all_slots();
+            notes.push("slots_reset_for_topology".into());
         }
 
         // Remove unplugged real monitors
@@ -1330,9 +1338,10 @@ pub fn should_refit_maximized_window(
     !(covers_mon && !has_caption)
 }
 
-/// Class-aware extension of [`should_refit_maximized_window`] ensuring maximized UWP and WinUI 3
-/// desktop apps (such as WhatsApp hosted in `ApplicationFrameWindow` or `WinUIDesktopWin32WindowClass`)
-/// are ALWAYS refit above the Dock even when custom titlebars omit `WS_CAPTION`.
+/// Class-aware extension of [`should_refit_maximized_window`] ensuring maximized UWP, WinUI 3,
+/// and custom-titlebar Chromium/Electron desktop apps (`ApplicationFrameWindow`,
+/// `WinUIDesktopWin32WindowClass`, `Chrome_WidgetWin_1`) are refit above the Dock even when
+/// custom titlebars omit `WS_CAPTION`.
 pub fn should_refit_maximized_window_with_class(
     vis_rc: PhysicalRect,
     mon_bounds: PhysicalRect,
@@ -1355,6 +1364,12 @@ pub fn should_refit_maximized_window_with_class(
         || class_name.eq_ignore_ascii_case("WinUIDesktopWin32WindowClass");
     if is_uwp_or_winui {
         return (style & (WS_CAPTION.0 | WS_THICKFRAME.0 | WS_MAXIMIZEBOX.0)) != 0;
+    }
+    if class_name.eq_ignore_ascii_case("Chrome_WidgetWin_1")
+        && (style & WS_THICKFRAME.0) != 0
+        && (style & WS_MAXIMIZEBOX.0) != 0
+    {
+        return true;
     }
     should_refit_maximized_window(vis_rc, mon_bounds, work_area, style, is_zoomed)
 }
@@ -2279,6 +2294,24 @@ mod tests {
             custom_winui_style,
             true,
             "ApplicationFrameWindow",
+        ));
+        // Custom-titlebar Chromium/Electron desktop window (e.g. Antigravity, VS Code) without WS_CAPTION
+        assert!(should_refit_maximized_window_with_class(
+            mon,
+            mon,
+            wa,
+            custom_winui_style,
+            true,
+            "Chrome_WidgetWin_1",
+        ));
+        // Borderless Chromium F11 / popup window without WS_THICKFRAME stays skipped
+        assert!(!should_refit_maximized_window_with_class(
+            mon,
+            mon,
+            wa,
+            WS_POPUP.0,
+            true,
+            "Chrome_WidgetWin_1",
         ));
         // Borderless non-UWP fullscreen game stays skipped
         assert!(!should_refit_maximized_window_with_class(

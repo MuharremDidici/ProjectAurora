@@ -105,7 +105,11 @@ impl DesktopWidget for DailyBriefDesktopWidget {
             ctx.theme.state_warning,
         );
         p.draw_text_role(
-            &format!("{:.0}°C", d.weather.temp_c),
+            &if d.weather.valid {
+                format!("{:.0}°C", d.weather.temp_c)
+            } else {
+                "—°C".into()
+            },
             RectF::new(w_pill.x + 22.0, w_pill.y, w_pill.w - 28.0, w_pill.h),
             TypeRole::ControlNumeric,
             ctx.theme.text_primary,
@@ -116,10 +120,17 @@ impl DesktopWidget for DailyBriefDesktopWidget {
             tc,
         );
 
-        let sub = format!(
-            "{} · {} · {} açık görev",
-            d.weather.city, d.weather.condition_tr, open_tasks
-        );
+        let city_s = if d.weather.city.is_empty() {
+            "Konum"
+        } else {
+            d.weather.city.as_str()
+        };
+        let cond_s = if d.weather.condition_tr.is_empty() {
+            "Bekleniyor"
+        } else {
+            d.weather.condition_tr.as_str()
+        };
+        let sub = format!("{city_s} · {cond_s} · {open_tasks} açık görev");
         p.draw_text_role(
             &sub,
             RectF::new(body.x, body.y + 28.0, body.w, 16.0),
@@ -192,15 +203,20 @@ impl DesktopWidget for DailyBriefDesktopWidget {
         }
 
         // Bottom 3 structured micro-pills: Focus, Battery, AI Average
-        let ai_avg = if d.ai_providers.is_empty() {
-            100
+        let ai_lbl = if d.ai_providers.is_empty() {
+            "AI —".into()
         } else {
             let sum: u32 = d
                 .ai_providers
                 .iter()
                 .map(|a| u32::from(a.remaining_percent))
                 .sum();
-            (sum / d.ai_providers.len() as u32) as u8
+            format!("AI %{}", sum / d.ai_providers.len() as u32)
+        };
+        let batt_lbl = if d.metrics.battery_present {
+            format!("Pil %{}", d.metrics.battery_percent)
+        } else {
+            "AC Güç".into()
         };
         let pills = [
             (
@@ -208,16 +224,8 @@ impl DesktopWidget for DailyBriefDesktopWidget {
                 format!("Odak {}d", d.screen_time.focus_minutes_today),
                 accent,
             ),
-            (
-                IconKind::Battery,
-                format!("Pil %{}", d.metrics.battery_percent),
-                ctx.theme.state_success,
-            ),
-            (
-                IconKind::Sparkles,
-                format!("AI %{ai_avg}"),
-                ctx.theme.state_info,
-            ),
+            (IconKind::Battery, batt_lbl, ctx.theme.state_success),
+            (IconKind::Sparkles, ai_lbl, ctx.theme.state_info),
         ];
         let gap = 6.0;
         let pw = (body.w - gap * 2.0) / 3.0;
@@ -274,8 +282,13 @@ fn paint_daily_brief_editorial(
         tc,
     );
     let open_tasks = d.todos.iter().filter(|t| !t.done).count();
+    let temp_ed = if d.weather.valid {
+        format!("{:.0}°C · {open_tasks} açık görev", d.weather.temp_c)
+    } else {
+        format!("{open_tasks} açık görev")
+    };
     p.draw_text_role(
-        &format!("{:.0}°C · {} açık görev", d.weather.temp_c, open_tasks),
+        &temp_ed,
         RectF::new(x, inner.y + 18.0, w, 28.0),
         TypeRole::PageTitle,
         ctx.theme.text_primary,
@@ -310,13 +323,15 @@ fn paint_daily_brief_editorial(
         ctx.dpi_scale,
         tc,
     );
+    let batt_ed = if d.metrics.battery_present {
+        format!("Pil %{}", d.metrics.battery_percent)
+    } else {
+        "AC".into()
+    };
     p.draw_text_role(
         &format!(
-            "{} {} · Odak {} dk · Pil %{}",
-            d.weather.city,
-            d.weather.condition_tr,
-            d.screen_time.focus_minutes_today,
-            d.metrics.battery_percent
+            "{} {} · Odak {} dk · {batt_ed}",
+            d.weather.city, d.weather.condition_tr, d.screen_time.focus_minutes_today,
         ),
         RectF::new(x, inner.bottom() - 20.0, w, 16.0),
         TypeRole::Caption,
@@ -370,8 +385,16 @@ fn paint_daily_brief_magazine(
     let open_tasks = d.todos.iter().filter(|t| !t.done).count();
     let boxes = [
         (
-            format!("{:.0}°", d.weather.temp_c),
-            d.weather.city.as_str(),
+            if d.weather.valid {
+                format!("{:.0}°", d.weather.temp_c)
+            } else {
+                "—°".into()
+            },
+            if d.weather.city.is_empty() {
+                "KONUM"
+            } else {
+                d.weather.city.as_str()
+            },
             ctx.theme.state_warning,
         ),
         (

@@ -1,5 +1,20 @@
 # Project Aurora — Sürüm Notları
 
+## v9.0.2
+> Summary: Harici/ofis monitörlerinde Dock AppBar ve büyütülmüş pencere hizalaması düzeltildi; masaüstü ve Dock widget'larındaki statik veriler kaldırılıp canlı Win32 sensörlere bağlandı; OmniSearch 27 yerleşik komut, genişletilmiş son dosya indeksi ve tam kaydırma desteğiyle yenilendi.
+
+### Ofis / Harici Monitör Dock Hizalaması & Pencere Yeniden Sığdırma
+- **Stale AppBar & Monitör/DPI Değişimi ([appbar.rs](aurora-rs/crates/aurora-win32/src/appbar.rs), [appbar_sync.rs](aurora-rs/crates/aurora-app/src/shell/appbar_sync.rs), [sync_timers.rs](aurora-rs/crates/aurora-app/src/shell/sync_timers.rs), [event_loop.rs](aurora-rs/crates/aurora-app/src/shell/event_loop.rs), [hit_dispatch.rs](aurora-rs/crates/aurora-app/src/shell/hit_dispatch.rs), [widgets_input.rs](aurora-rs/crates/aurora-app/src/shell/widgets_input.rs)):** Monitör takıp çıkarma, uyku dönüşü, `WM_DPICHANGED`, `TaskbarCreated` ve `ABN_POSCHANGED` sonrası eski AppBar yuvaları bırakılıp yeni çalışma alanı (`rcWork`) yeniden ayrılıyor ve settle gecikmesinden sonra tam ekran olmayan büyütülmüş pencereler yeniden sığdırılıyor.
+- **`Chrome_WidgetWin_1` Büyütülmüş Pencere Desteği:** Özel başlık çubuklu Chromium/Electron pencereleri (`WS_THICKFRAME | WS_MAXIMIZEBOX`) Dock üst sınırına göre yeniden hizalanıyor; `WS_POPUP` F11/çerçevesiz tam ekran pencerelere dokunulmuyor.
+
+### %100 Canlı Win32 Widget Sensörleri & Statik Veri Temizliği
+- **Sıfır Vitrin/Sahte Veri Tabanı ([data.rs](aurora-rs/crates/aurora-widgets/src/data.rs), [dock_projection.rs](aurora-rs/crates/aurora-app/src/state/dock_projection.rs)):** Canlı yansıtma `sample_showcase()` yerine `WidgetDataSnapshot::empty_live()` üzerine taşındı; hava durumu, piyasa, AI kota, yerel AI, ses mikseri, sıcaklık/fan ve ağ/disk widget'larındaki sabit yedek değerler (`aurora-widgets/src/desktop/*`, `aurora-widgets/src/dock_catalog/*`) dürüst boş durumlara çevrildi.
+- **Saf Win32 Canlı Sensörler ([live_sensors.rs](aurora-rs/crates/aurora-win32/src/live_sensors.rs), [live_widget_data.rs](aurora-rs/crates/aurora-app/src/state/live_widget_data.rs), [telemetry.rs](aurora-rs/crates/aurora-app/src/state/telemetry.rs)):** RAII korumalı `DXGI` GPU VRAM, `PDH` (`PdhAddEnglishCounterW`) disk/GPU kullanımı, `Wlanapi` Wi-Fi SSID/sinyal/bant, `GetAdaptersAddresses` VPN/DNS/IPv4/Ethernet hızı, TCP ping, `GetExtendedTcpTable` yerel portlar, `GetKeyState` kilit LED'leri, aktif duvar kağıdı adı, DST uyumlu dünya saatleri, NOAA güneş saatleri ve gerçek oturum ekran süresi bağlandı.
+
+### OmniSearch Tam Komut Kataloğu, Geniş Dosya İndeksi & Kaydırma
+- **27 Yerleşik Komut & Sıkı İzolasyon ([omni_commands.rs](aurora-rs/crates/aurora-ui/src/omni_commands.rs), [omni_cmds.rs](aurora-rs/crates/aurora-app/src/commands/omni_cmds.rs)):** Stüdyo bölümleri, widget düzenleme, OCR, renk seçici, GIF, pano, QR paylaşım, takvim, bildirimler, odak modu, uyanık tutma, tema değiştirme, ses/mikrofon susturma, zamanlayıcı (`25`/`50` dk), kendini onarma, otomatik gizleme, güncelleme kontrolü, kilitleme ve uyku komutları eklendi (`cmdrun:` reddi korundu).
+- **Genişletilmiş Son Dosya İndeksi & Tam Kaydırma ([productivity.rs](aurora-rs/crates/aurora-win32/src/productivity.rs), [search.rs](aurora-rs/crates/aurora-app/src/workers/search.rs), [omni.rs](aurora-rs/crates/aurora-ui/src/omni.rs), [omni_paint.rs](aurora-rs/crates/aurora-ui/src/omni_paint.rs), [topology.rs](aurora-rs/crates/aurora-app/src/shell/topology.rs)):** `Videos` ve `OneDrive` kökleri dahil derinlik `<= 3` / `10.000` dosyalık son değiştirilme sıralı indeks (`48` sonuç), açılışta anında güncel dosya yüklemesi, `.take(6)` yerine tam `ScrollView` (fare tekerleği, `↑/↓`, `PageUp`/`PageDown`, kaydırma çubuğu) ve canlı sonuç sayacı alt çubuğu eklendi.
+
 ## v9.0.1
 > Summary: Pure Native OmniSearch satırlarına tek tıkla Dock'a sabitleme/kaldırma (`IconKind::Pin` düğmesi + `Ctrl+P` kısayolu) eklendi; kurulu uygulamalar (`.exe`, UWP `appsfolder:`, `ms-settings:`) ve açık pencere satırları OmniSearch kapanmadan anında sabitlenip kaldırılabilir.
 

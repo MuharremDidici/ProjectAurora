@@ -387,15 +387,23 @@ pub fn resync_hotkeys(ctx: &mut LoopContext<'_>) {
     );
 }
 
-/// Queues a coalesced background file search whenever the OmniSearch input text changes.
-pub fn poll_omni_file_search_if_changed(ctx: &mut LoopContext<'_>, last_omni_query: &mut String) {
-    if !ctx.surfaces.omni.open {
+/// Queues a coalesced background file search on OmniSearch open (loading recent files immediately)
+/// and whenever the input query changes (supporting 1+ char Turkish queries and `""` recent mode).
+pub fn poll_omni_file_search_if_changed(
+    ctx: &mut LoopContext<'_>,
+    last_omni_open: &mut bool,
+    last_omni_query: &mut String,
+) {
+    let open = ctx.surfaces.omni.open;
+    let just_opened = open && !*last_omni_open;
+    *last_omni_open = open;
+    if !open {
         return;
     }
     let q = ctx.surfaces.omni.input.text.trim().to_string();
-    if q != *last_omni_query {
+    if just_opened || q != *last_omni_query {
         *last_omni_query = q.clone();
-        if q.chars().count() >= 2 && !q.starts_with('>') {
+        if !q.starts_with('>') {
             ctx.state.shell.omni_search_seq = ctx.state.shell.omni_search_seq.wrapping_add(1);
             let _ = ctx.workers.bg_tx.try_send(BgCommand::SearchFiles {
                 query: q,

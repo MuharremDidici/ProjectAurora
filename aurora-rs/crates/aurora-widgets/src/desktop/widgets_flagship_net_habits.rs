@@ -48,17 +48,17 @@ impl DesktopWidget for NetworkDeskWidget {
         let inner = paint_desktop_skin_frame(p, ctx);
         let iface = if d.wifi.connected {
             format!("{} · {}", d.wifi.ssid, d.wifi.band)
+        } else if !d.wifi.band.is_empty() {
+            d.wifi.band.clone()
         } else {
-            "Ethernet · 1 Gbps".into()
+            "Ethernet".into()
         };
-        let body = draw_card_header(
-            p,
-            tc,
-            ctx,
-            inner,
-            &iface,
-            Some(&format!("{} ms", d.ping.latency_ms)),
-        );
+        let ping_lbl = if d.ping.reachable {
+            format!("{} ms", d.ping.latency_ms)
+        } else {
+            "— ms".into()
+        };
+        let body = draw_card_header(p, tc, ctx, inner, &iface, Some(&ping_lbl));
         let net_variant = normalize_desktop_widget_variant("network-desk", &ctx.instance.variant);
         if paint_network_variant(p, tc, ctx, d, inner, body, net_variant) {
             return;
@@ -149,8 +149,13 @@ impl DesktopWidget for NetworkDeskWidget {
             10.5,
             ctx.theme.accent_primary,
         );
+        let ip_label = if d.local_ip.is_empty() {
+            "Çevrimdışı"
+        } else {
+            d.local_ip.as_str()
+        };
         p.draw_text_role(
-            &d.local_ip,
+            ip_label,
             RectF::new(ip_pill.x + 22.0, ip_pill.y, ip_pill.w - 28.0, ip_pill.h),
             TypeRole::ControlNumeric,
             ctx.theme.text_primary,

@@ -219,11 +219,24 @@ pub fn run_shell_host(force_safe_mode: bool, smoke_exit_secs: Option<u64>) -> Re
     surfaces.render_all(&monitors, &mut state, Instant::now(), 0, false);
     surfaces.trim_gpu_driver_memory();
 
-    // Hydrate keyboard layout, fixed storage drives, local LAN IP & quick metrics baseline off Frame 1.
+    // Hydrate keyboard layout, fixed disks, GPU, live network/Wi-Fi/VPN, wallpaper & metrics baseline.
     state.telemetry.keyboard_layout = get_active_keyboard_layout(0);
     state.telemetry.keyboard_layouts = list_keyboard_layouts();
     state.telemetry.disks = aurora_win32::query_disk_usages();
-    state.telemetry.local_ip = crate::commands::widget_detail_cmds::detect_local_ipv4();
+    state.telemetry.wallpaper_name = aurora_win32::query_wallpaper_name();
+    let gpu0 = aurora_win32::query_primary_gpu_dxgi();
+    state.telemetry.record_live_hardware(
+        aurora_widgets::GpuTelemetry {
+            name: gpu0.name,
+            util_percent: gpu0.util_percent,
+            vram_used_gb: gpu0.vram_used_gb,
+            vram_total_gb: gpu0.vram_total_gb,
+            temp_c: gpu0.temp_c,
+        },
+        aurora_widgets::DiskIoTelemetry::default(),
+    );
+    let net0 = aurora_win32::query_live_network_info();
+    state.telemetry.record_live_network(net0, None, None);
     let initial_demand = state.compute_active_demand(true);
     if let Some(m) = MetricsSampler::new_lazy().sample_with_demand(initial_demand) {
         state.telemetry.record_metrics(m);
@@ -270,11 +283,25 @@ pub fn run_shell_host(force_safe_mode: bool, smoke_exit_secs: Option<u64>) -> Re
     let mut workers = WorkerRuntime::start(wake_hwnd, demand_tracker, weather_loc, false);
     // Queue any remaining Dock icons BEFORE audio probing so CoreAudio init never delays icons.
     request_missing_dock_icons(&mut state, &workers.bg_tx);
+    let include_sessions = initial_demand.contains(aurora_win32::DataDemand::AUDIO);
     let _ = workers.bg_tx.try_send(BgCommand::RefreshAudioSnapshot {
-        include_sessions: false,
+        include_sessions,
         allow_bt_hfp_mic: state.media_audio.privacy.mic_active,
     });
     let _ = workers.bg_tx.try_send(BgCommand::RefreshSlowHardware);
+    if initial_demand.contains(aurora_win32::DataDemand::AI_QUOTA) {
+        let _ = workers
+            .bg_tx
+            .try_send(BgCommand::RefreshAiQuota(state.widgets.ai_configs.clone()));
+    }
+    if initial_demand.contains(aurora_win32::DataDemand::MARKET) {
+        let _ = workers.bg_tx.try_send(BgCommand::RefreshMarket);
+    }
+    if initial_demand.contains(aurora_win32::DataDemand::SYSTEM_METRICS)
+        || initial_demand.contains(aurora_win32::DataDemand::AI_QUOTA)
+    {
+        let _ = workers.bg_tx.try_send(BgCommand::RefreshLocalAiAndDisks);
+    }
     for w in &state.widgets.canvas.widgets {
         if let Some(photo_path) = w.photo_path.as_ref().filter(|p| !p.trim().is_empty()) {
             let _ = workers.bg_tx.try_send(BgCommand::LoadWidgetPhoto {

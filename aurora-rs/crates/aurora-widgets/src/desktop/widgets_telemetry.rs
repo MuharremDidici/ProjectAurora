@@ -267,6 +267,14 @@ impl DesktopWidget for SystemDesktopWidget {
         _fb: &mut LayoutFrameBuilder,
     ) {
         let inner = paint_desktop_skin_frame(p, ctx);
+        let header_right = if d.thermals.cpu_temp_c > 0 && d.thermals.fan_rpm > 0 {
+            format!("{}°C · {} RPM", d.thermals.cpu_temp_c, d.thermals.fan_rpm)
+        } else {
+            format!(
+                "RAM {:.1}/{:.0} GB",
+                d.metrics.ram_used_gb, d.metrics.ram_total_gb
+            )
+        };
         let body = draw_card_header(
             p,
             tc,
@@ -277,10 +285,7 @@ impl DesktopWidget for SystemDesktopWidget {
             } else {
                 "System Cockpit"
             },
-            Some(&format!(
-                "{}°C · {} RPM",
-                d.thermals.cpu_temp_c, d.thermals.fan_rpm
-            )),
+            Some(&header_right),
         );
         let accent = widget_accent_color(ctx);
         let variant = normalize_desktop_widget_variant("system", &ctx.instance.variant);
@@ -310,7 +315,11 @@ impl DesktopWidget for SystemDesktopWidget {
                 (d.metrics.cpu_percent / 100.0).clamp(0.0, 1.0),
                 format!("{:.0}%", d.metrics.cpu_percent),
                 accent,
-                format!("{}°C", d.thermals.cpu_temp_c),
+                if d.thermals.cpu_temp_c > 0 {
+                    format!("{}°C", d.thermals.cpu_temp_c)
+                } else {
+                    "CPU".into()
+                },
             ),
             (
                 "RAM",
@@ -398,9 +407,13 @@ impl DesktopWidget for SystemDesktopWidget {
 
         // 3. Structured Temp / VRAM / Net Mbps hardware telemetry footer
         let foot_y = body.bottom() - 17.0;
+        let gpu_label = if d.gpu.name.is_empty() {
+            "GPU"
+        } else {
+            d.gpu.name.as_str()
+        };
         let footer = format!(
-            "{} {:.1}G · RAM {:.1}/{:.0}G · ↓{:.0} Mbps",
-            d.gpu.name,
+            "{gpu_label} {:.1}G · RAM {:.1}/{:.0}G · ↓{:.1} Mbps",
             d.gpu.vram_used_gb,
             d.metrics.ram_used_gb,
             d.metrics.ram_total_gb,

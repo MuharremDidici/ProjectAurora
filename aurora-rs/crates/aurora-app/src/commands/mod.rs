@@ -5,6 +5,7 @@ pub mod dock_widget_cmds;
 pub mod drop_shelf_cmds;
 pub mod gestures;
 pub mod media_cmds;
+pub mod omni_cmds;
 pub mod productivity_cmds;
 pub mod shell_cmds;
 pub mod studio_apply;

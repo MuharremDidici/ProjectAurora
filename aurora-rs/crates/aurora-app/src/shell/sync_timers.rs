@@ -16,7 +16,9 @@ use chrono::Timelike;
 use crate::commands::{dispatch_ui_action, CommandContext, CommandEffects, CommandStores};
 use crate::workers::BgCommand;
 
-use super::appbar_sync::{effective_tb_hidden, sync_taskbar_and_appbar};
+use super::appbar_sync::{
+    effective_tb_hidden, refit_maximized_windows_if_safe, sync_taskbar_and_appbar,
+};
 use super::event_loop::LoopContext;
 use super::fullscreen_sync::apply_fullscreen_sync_outcome;
 pub use super::icon_loader::{request_missing_dock_icons, request_missing_tray_icons};
@@ -309,8 +311,22 @@ pub fn apply_deferred_taskbar_and_bounds_sync(
         now,
         DOCK_RECREATE_DEBOUNCE,
     ) {
+        let peek_active = peek_tray_until_ms > now_ms;
         ctx.surfaces
             .recreate_docks(ctx.monitors, ctx.state, tb_hidden, false);
+        if sync_taskbar_and_appbar(
+            ctx.appbar,
+            ctx.state,
+            peek_active,
+            true,
+            true,
+            ctx.stores.logger,
+        ) {
+            *work_area_grace_until = Some(now + WORK_AREA_GRACE);
+        }
+        *ctx.monitors = enumerate_monitors();
+        ctx.state.shell.monitors = ctx.monitors.iter().map(|m| m.descriptor.clone()).collect();
+        refit_maximized_windows_if_safe(ctx.appbar, ctx.state);
     } else if ctx.surfaces.docks.len() == ctx.monitors.len() {
         for (d, mon) in ctx.surfaces.docks.iter_mut().zip(ctx.monitors.iter()) {
             d.monitor_id = mon.descriptor.device_id.clone();
@@ -358,6 +374,22 @@ pub fn tick_one_hz_maintenance(
     if display_awake && cur_sec % 2 == 0 {
         let _ = ctx.workers.bg_tx.try_send(BgCommand::CheckClipboard);
     }
+    if display_awake {
+        let active_app = ctx
+            .state
+            .shell
+            .open_windows
+            .iter()
+            .find(|w| w.is_active)
+            .map(|w| {
+                w.process_name
+                    .strip_suffix(".exe")
+                    .or_else(|| w.process_name.strip_suffix(".EXE"))
+                    .unwrap_or(&w.process_name)
+                    .to_string()
+            });
+        ctx.state.telemetry.tick_screen_time(active_app.as_deref());
+    }
     if display_awake && last_slow_poll.elapsed() >= Duration::from_secs(120) {
         *last_slow_poll = now;
         let eff_d = ctx.workers.demand.effective();
@@ -365,6 +397,8 @@ pub fn tick_one_hz_maintenance(
             let _ = ctx.workers.bg_tx.try_send(BgCommand::RefreshAiQuota(
                 ctx.state.widgets.ai_configs.clone(),
             ));
+        }
+        if eff_d.contains(DataDemand::AI_QUOTA) || eff_d.contains(DataDemand::SYSTEM_METRICS) {
             let _ = ctx
                 .workers
                 .bg_tx

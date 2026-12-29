@@ -326,9 +326,27 @@ impl DesktopWidget for StorageDeskWidget {
             } else {
                 "Storage & Disks"
             },
-            Some(&format!("{} NVMe", d.disks.len().max(1))),
+            Some(&format!("{} disk", d.disks.len())),
         );
         let accent = widget_accent_color(ctx);
+        if d.disks.is_empty() {
+            p.draw_text_role(
+                if ctx.locale_tr {
+                    "Disk bilgileri okunuyor..."
+                } else {
+                    "Reading drives..."
+                },
+                body,
+                TypeRole::Caption,
+                ctx.theme.text_muted,
+                TextAlign::Center,
+                true,
+                false,
+                ctx.dpi_scale,
+                tc,
+            );
+            return;
+        }
         let st_variant = normalize_desktop_widget_variant("storage-desk", &ctx.instance.variant);
         if paint_storage_variant(p, tc, ctx, d, body, st_variant, accent) {
             return;

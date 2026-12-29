@@ -46,11 +46,12 @@ impl DockWidget for WorldClockWidget {
         ctx: &ChipRenderContext<'_>,
         d: &WidgetDataSnapshot,
     ) {
+        let now_str = format!("{:02}:{:02}", d.hour, d.minute);
         let (city, time) = d
             .world_clocks
             .first()
             .map(|w| (w.city.as_str(), w.time_hhmm.as_str()))
-            .unwrap_or(("UTC", "11:28"));
+            .unwrap_or(("Yerel", now_str.as_str()));
         let sec = d
             .world_clocks
             .get(1)

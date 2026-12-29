@@ -93,6 +93,24 @@ pub fn handle_bg_reply(
             state.telemetry.disks = disks;
             state.bump_widgets();
         }
+        BgReply::LiveHardware { gpu, disk_io } => {
+            state.telemetry.record_live_hardware(gpu, disk_io);
+            state.bump_widgets();
+            state.bump_dock();
+        }
+        BgReply::LiveNetwork {
+            net,
+            ping_ms,
+            dns_ms,
+        } => {
+            state.telemetry.record_live_network(net, ping_ms, dns_ms);
+            state.bump_widgets();
+            state.bump_dock();
+        }
+        BgReply::ListeningPorts(ports) => {
+            state.telemetry.ports = ports;
+            state.bump_dock();
+        }
         BgReply::Bluetooth(devs) => {
             let popin = state.shell.prefs.island_bt_popin;
             state.media_audio.update_bluetooth(devs, now_ms, popin);

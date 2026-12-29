@@ -47,6 +47,11 @@ impl DockWidget for GpuStatsWidget {
         ctx: &ChipRenderContext<'_>,
         d: &WidgetDataSnapshot,
     ) {
+        let gpu_sub = if d.gpu.temp_c > 0 {
+            format!("{:.1}G · {}°C", d.gpu.vram_used_gb, d.gpu.temp_c)
+        } else {
+            format!("{:.1}/{:.0} GB", d.gpu.vram_used_gb, d.gpu.vram_total_gb)
+        };
         paint_ring_chip(
             p,
             tc,
@@ -54,7 +59,7 @@ impl DockWidget for GpuStatsWidget {
             f32::from(d.gpu.util_percent) / 100.0,
             ctx.theme.accent_secondary,
             &format!("GPU {}%", d.gpu.util_percent),
-            Some(&format!("{:.1}G · {}°C", d.gpu.vram_used_gb, d.gpu.temp_c)),
+            Some(&gpu_sub),
         );
     }
     fn flyout_spec(&self, d: &WidgetDataSnapshot, _tr: bool) -> FlyoutSpec {
@@ -153,11 +158,17 @@ impl DockWidget for StorageSpaceWidget {
         ctx: &ChipRenderContext<'_>,
         d: &WidgetDataSnapshot,
     ) {
-        let (drive, used_pct, free_gb) = d
+        let (drive, used_pct, free_lbl) = d
             .disks
             .first()
-            .map(|x| (x.drive.as_str(), x.used_percent, x.free_gb))
-            .unwrap_or(("C:", 50, 250.0));
+            .map(|x| {
+                (
+                    x.drive.as_str(),
+                    x.used_percent,
+                    format!("{:.0}G", x.free_gb),
+                )
+            })
+            .unwrap_or(("Disk", 0, "—".into()));
         paint_bar_chip(
             p,
             tc,
@@ -166,7 +177,7 @@ impl DockWidget for StorageSpaceWidget {
             f32::from(used_pct) / 100.0,
             ctx.theme.state_info,
             drive,
-            &format!("{free_gb:.0}G"),
+            &free_lbl,
         );
     }
     fn flyout_spec(&self, d: &WidgetDataSnapshot, _tr: bool) -> FlyoutSpec {
@@ -223,14 +234,24 @@ impl DockWidget for ThermalSensorWidget {
         } else {
             ctx.theme.state_success
         };
+        let t_main = if d.thermals.cpu_temp_c > 0 {
+            format!("{}°C", d.thermals.cpu_temp_c)
+        } else {
+            "—°C".into()
+        };
+        let t_sub = if d.thermals.fan_rpm > 0 {
+            format!("{} RPM", d.thermals.fan_rpm)
+        } else {
+            "Sensör yok".into()
+        };
         paint_two_line_chip(
             p,
             tc,
             ctx,
             Some(IconKind::Bolt),
             col,
-            &format!("{}°C", d.thermals.cpu_temp_c),
-            Some(&format!("{} RPM", d.thermals.fan_rpm)),
+            &t_main,
+            Some(&t_sub),
             true,
         );
     }

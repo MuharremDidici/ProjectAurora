@@ -128,6 +128,7 @@ pub(crate) fn build_showcase_snapshot() -> WidgetDataSnapshot {
         hour: 14,
         minute: 28,
         second: 9,
+        month: 12,
         minute_of_day: 14 * 60 + 28,
         date_short_tr: "28 Ara Pzt".into(),
         date_short_en: "Mon Dec 28".into(),

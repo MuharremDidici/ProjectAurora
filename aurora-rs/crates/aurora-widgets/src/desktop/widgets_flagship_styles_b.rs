@@ -74,7 +74,11 @@ pub(crate) fn paint_network_variant(
                 ),
                 (
                     "PİNG",
-                    format!("{}ms", d.ping.latency_ms),
+                    if d.ping.reachable {
+                        format!("{}ms", d.ping.latency_ms)
+                    } else {
+                        "— ms".into()
+                    },
                     ctx.theme.state_info,
                 ),
             ];
@@ -161,8 +165,13 @@ fn paint_network_footer_ip(
         10.5,
         ctx.theme.accent_primary,
     );
+    let ip_label = if d.local_ip.is_empty() {
+        "Çevrimdışı"
+    } else {
+        d.local_ip.as_str()
+    };
     p.draw_text_role(
-        &d.local_ip,
+        ip_label,
         RectF::new(ip_pill.x + 22.0, ip_pill.y, ip_pill.w - 28.0, ip_pill.h),
         TypeRole::ControlNumeric,
         ctx.theme.text_primary,

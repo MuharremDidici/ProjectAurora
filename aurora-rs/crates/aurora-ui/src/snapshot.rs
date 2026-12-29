@@ -325,50 +325,7 @@ pub struct ShellViewModel {
 impl ShellViewModel {
     /// Returns the default built-in Turkish/English OmniSearch shell commands.
     pub fn default_omni_commands() -> Vec<OmniCommandEntry> {
-        let mk = |c: &str, t: &str, s: &str, h: &str| OmniCommandEntry {
-            command: c.into(),
-            title: t.into(),
-            subtitle: s.into(),
-            shortcut_hint: h.into(),
-        };
-        vec![
-            mk(
-                "aurora:lock",
-                "Ekranı Kilitle",
-                "Windows oturumunu hemen kilitle",
-                "Win+L",
-            ),
-            mk(
-                "aurora:sleep",
-                "Uyku Modu",
-                "Bilgisayarı düşük güç uyku moduna al",
-                "> sleep",
-            ),
-            mk(
-                "aurora:focus",
-                "Odak Modunu Aç / Kapat",
-                "Bildirimleri sustur ve kesintisiz çalış",
-                "> odak",
-            ),
-            mk(
-                "aurora:theme",
-                "Tema Değiştir",
-                "Sonraki Aurora Crystal v9 temasına geç",
-                "> tema",
-            ),
-            mk(
-                "aurora:timer:25",
-                "25 Dk Pomodoro Başlat",
-                "Odak zamanlayıcısını başlat",
-                "> timer 25",
-            ),
-            mk(
-                "aurora:studio",
-                "Aurora Ayarlar Stüdyosu",
-                "Tema, Dock, Dinamik Ada ve Widget ayarlarını aç",
-                "Studio",
-            ),
-        ]
+        crate::omni_commands::default_omni_commands()
     }
 
     pub fn app_by_key(&self, key: &str) -> Option<&DockAppView> {

@@ -11,7 +11,7 @@ workspace = true
 [dependencies]
 aurora-core.workspace = true
 aurora-storage.workspace = true
-windows = { workspace = true, features = ["Win32_NetworkManagement_Ndis"] }
+windows = { workspace = true, features = ["Win32_NetworkManagement_Ndis", "Win32_NetworkManagement_WiFi"] }
 windows-core.workspace = true
 crossbeam-channel.workspace = true
 parking_lot.workspace = true

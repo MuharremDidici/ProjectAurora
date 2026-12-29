@@ -71,6 +71,24 @@ impl DesktopWidget for AudioMixerDesktopWidget {
         if paint_audio_mixer_variant(p, tc, ctx, d, body, variant, accent) {
             return;
         }
+        if d.audio.app_sessions.is_empty() {
+            p.draw_text_role(
+                if ctx.locale_tr {
+                    "Aktif ses uygulaması yok"
+                } else {
+                    "No active audio apps"
+                },
+                body,
+                TypeRole::Caption,
+                ctx.theme.text_muted,
+                TextAlign::Center,
+                true,
+                false,
+                ctx.dpi_scale,
+                tc,
+            );
+            return;
+        }
         for (i, app) in d.audio.app_sessions.iter().take(3).enumerate() {
             let y = body.y + i as f32 * 40.0;
             let badge = RectF::new(body.x, y, 18.0, 17.0);
@@ -178,7 +196,9 @@ impl DesktopWidget for MarketDesktopWidget {
             return;
         }
         let btc_up = d.market.btc_change_24h >= 0.0;
-        let btc_col = if btc_up {
+        let btc_col = if !d.market.valid {
+            ctx.theme.text_muted
+        } else if btc_up {
             ctx.theme.state_success
         } else {
             ctx.theme.state_danger
@@ -187,22 +207,46 @@ impl DesktopWidget for MarketDesktopWidget {
             (
                 "$",
                 "USD / TRY",
-                format!("{:.2} ₺", d.market.usd_try),
-                "+0.3%",
+                if d.market.usd_try > 0.0 {
+                    format!("{:.2} ₺", d.market.usd_try)
+                } else {
+                    "—".into()
+                },
+                if d.market.usd_try > 0.0 {
+                    "TRY".into()
+                } else {
+                    "—".into()
+                },
                 Color::from_hex("#22C55E"),
             ),
             (
                 "€",
                 "EUR / TRY",
-                format!("{:.2} ₺", d.market.eur_try),
-                "+0.1%",
+                if d.market.eur_try > 0.0 {
+                    format!("{:.2} ₺", d.market.eur_try)
+                } else {
+                    "—".into()
+                },
+                if d.market.eur_try > 0.0 {
+                    "TRY".into()
+                } else {
+                    "—".into()
+                },
                 Color::from_hex("#38BDF8"),
             ),
             (
                 "₿",
                 "BTC / USD",
-                format!("${:.0}", d.market.btc_usd),
-                if btc_up { "+2.4%" } else { "-1.8%" },
+                if d.market.btc_usd > 0.0 {
+                    format!("${:.0}", d.market.btc_usd)
+                } else {
+                    "—".into()
+                },
+                if d.market.btc_usd > 0.0 {
+                    format!("{:+.1}%", d.market.btc_change_24h)
+                } else {
+                    "—".into()
+                },
                 btc_col,
             ),
         ];
@@ -299,14 +343,14 @@ impl DesktopWidget for LocalAiDesktopWidget {
         _fb: &mut LayoutFrameBuilder,
     ) {
         let inner = paint_desktop_skin_frame(p, ctx);
-        let body = draw_card_header(
-            p,
-            tc,
-            ctx,
-            inner,
-            "Ollama & LM Studio",
-            Some(&format!("{:.1} t/s", d.local_ai_tps)),
-        );
+        let tag_str = if d.local_ai_tps > 0.0 {
+            format!("{:.1} t/s", d.local_ai_tps)
+        } else if d.local_ai.ollama_running || d.local_ai.lmstudio_running {
+            "Canlı".into()
+        } else {
+            "Kapalı".into()
+        };
+        let body = draw_card_header(p, tc, ctx, inner, "Ollama & LM Studio", Some(&tag_str));
         let accent = widget_accent_color(ctx);
         let variant = normalize_desktop_widget_variant("local-ai", &ctx.instance.variant);
         let _ = paint_local_ai_variant(p, tc, ctx, d, body, variant, accent);
@@ -350,6 +394,24 @@ impl DesktopWidget for AiQuotaDesktopWidget {
             Some(&format!("{} sağlayıcı", d.ai_providers.len())),
         );
         let variant = normalize_desktop_widget_variant("ai-quota", &ctx.instance.variant);
+        if d.ai_providers.is_empty() {
+            p.draw_text_role(
+                if ctx.locale_tr {
+                    "Sağlayıcı yapılandırılmadı · Stüdyo > AI Kota"
+                } else {
+                    "No providers configured · Studio > AI Quota"
+                },
+                body,
+                TypeRole::Caption,
+                ctx.theme.text_muted,
+                TextAlign::Center,
+                true,
+                false,
+                ctx.dpi_scale,
+                tc,
+            );
+            return;
+        }
         if paint_ai_quota_variant(p, tc, ctx, d, body, variant) {
             return;
         }

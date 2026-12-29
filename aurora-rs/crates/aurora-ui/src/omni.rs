@@ -285,8 +285,24 @@ impl OmniSearchState {
             }
         }
 
-        items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.title.cmp(&b.title)));
-        items.truncate(24);
+        if self.active_tab == OmniTab::All && query.is_empty() {
+            let take_cat = |badge: &str, lim: usize, src: &[OmniResultItem]| {
+                src.iter()
+                    .filter(|i| i.badge == badge)
+                    .take(lim)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            };
+            items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.title.cmp(&b.title)));
+            let mut mixed = take_cat("UYGULAMA", 10, &items);
+            mixed.extend(take_cat("PENCERE", 6, &items));
+            mixed.extend(take_cat("DOSYA", 8, &items));
+            mixed.extend(take_cat("KOMUT", 10, &items));
+            items = mixed;
+        } else {
+            items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.title.cmp(&b.title)));
+        }
+        items.truncate(48);
 
         let total = items.len() + usize::from(smart_card.is_some());
         if total == 0 {
@@ -346,6 +362,8 @@ impl OmniSearchState {
         const VK_TAB: u16 = 0x09;
         const VK_RETURN: u16 = 0x0D;
         const VK_ESCAPE: u16 = 0x1B;
+        const VK_PRIOR: u16 = 0x21;
+        const VK_NEXT: u16 = 0x22;
         const VK_UP: u16 = 0x26;
         const VK_DOWN: u16 = 0x28;
 
@@ -361,12 +379,14 @@ impl OmniSearchState {
                     self.active_tab.next()
                 };
                 self.selected_index = 0;
+                self.scroll.offset_dip = 0.0;
                 return None;
             }
             VK_DOWN => {
                 let total = self.total_selectable();
                 if total > 0 {
                     self.selected_index = (self.selected_index + 1) % total;
+                    self.ensure_selected_visible();
                 }
                 return None;
             }
@@ -378,6 +398,23 @@ impl OmniSearchState {
                     } else {
                         self.selected_index - 1
                     };
+                    self.ensure_selected_visible();
+                }
+                return None;
+            }
+            VK_NEXT => {
+                let total = self.total_selectable();
+                if total > 0 {
+                    self.selected_index = (self.selected_index + 6).min(total - 1);
+                    self.ensure_selected_visible();
+                }
+                return None;
+            }
+            VK_PRIOR => {
+                let total = self.total_selectable();
+                if total > 0 {
+                    self.selected_index = self.selected_index.saturating_sub(6);
+                    self.ensure_selected_visible();
                 }
                 return None;
             }
@@ -387,6 +424,23 @@ impl OmniSearchState {
         }
         let _ = self.input.on_key_down(vk, ctrl, shift);
         None
+    }
+
+    /// Scrolls the OmniSearch list container so the currently selected row stays inside view.
+    pub fn ensure_selected_visible(&mut self) {
+        let has_smart = self.last_eval.smart_card.is_some();
+        if has_smart && self.selected_index == 0 {
+            self.scroll.offset_dip = 0.0;
+            return;
+        }
+        let row_idx = if has_smart {
+            self.selected_index.saturating_sub(1)
+        } else {
+            self.selected_index
+        };
+        let row_step = 46.0;
+        self.scroll
+            .ensure_visible(row_idx as f32 * row_step, row_step);
     }
 
     pub fn total_selectable(&self) -> usize {
@@ -730,5 +784,77 @@ mod tests {
                 .map(|n| n.id),
             Some(row_node.id)
         );
+    }
+
+    #[test]
+    fn omnisearch_commands_and_files_scroll_beyond_six_rows_without_clipping_leaks() {
+        let mut vm = demo_vm();
+        for i in 0..18 {
+            vm.omni_files.push(crate::snapshot::OmniFileEntry {
+                name: format!("Proje_Dosya_{i:02}.pdf"),
+                path: format!(r"C:\Users\Demo\Documents\Proje_Dosya_{i:02}.pdf"),
+                parent_label: "Documents".into(),
+                ext_badge: "PDF".into(),
+            });
+        }
+        assert!(vm.omni_commands.len() >= 25);
+
+        let mut omni = OmniSearchState::new();
+        omni.open_fresh();
+        omni.set_tab(OmniTab::Commands);
+        let cmd_eval = omni.evaluate(&vm, 0);
+        assert!(cmd_eval.items.len() >= 25);
+
+        omni.set_tab(OmniTab::Files);
+        let file_eval = omni.evaluate(&vm, 0);
+        assert_eq!(file_eval.items.len(), 18);
+
+        let gpu = aurora_render::GpuContext::new()
+            .or_else(|_| aurora_render::GpuContext::new_warp())
+            .unwrap();
+        let mut atlas = aurora_render::IconAtlas::new();
+        let mut tc = aurora_render::TextLayoutCache::new();
+        let theme = aurora_design::resolve_theme_by_id(
+            "aurora-glass-dark",
+            &aurora_design::WindowsSystemPalette::default(),
+            None,
+        );
+        let focus = crate::focus::FocusManager::new();
+        let tmp =
+            std::env::temp_dir().join(format!("aurora_omni_scroll_{}.png", std::process::id()));
+        let mut frame1 = None;
+        aurora_render::render_offscreen_to_png(&gpu, 680, 580, 96.0, &tmp, |p, w, h| {
+            frame1 = Some(render_omnisearch(
+                p,
+                aurora_render::RectF::new(0.0, 0.0, w, h),
+                1.0,
+                1,
+                1,
+                &mut omni,
+                &theme,
+                &focus,
+                &mut atlas,
+                gpu.device_generation(),
+                &mut tc,
+            ));
+        })
+        .unwrap();
+        let _ = std::fs::remove_file(&tmp);
+        assert!(omni.scroll.max_offset() > 0.0);
+        assert!(
+            frame1
+                .unwrap()
+                .nodes()
+                .iter()
+                .filter(|n| n.id.0 >= 4_200 && n.id.0 < 4_300)
+                .count()
+                > 6
+        );
+
+        assert!(omni.scroll.on_wheel(-240));
+        assert!(omni.scroll.offset_dip > 0.0);
+        omni.selected_index = 17;
+        omni.ensure_selected_visible();
+        assert!(omni.scroll.offset_dip >= omni.scroll.max_offset() - 1.0);
     }
 }

@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 9.0.1)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 9.0.2)'
         required: true
-        default: '9.0.1'
+        default: '9.0.2'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v9.0.1: Pure Native OmniSearch satırlarına tek tıkla Dock''a sabitleme/kaldırma (IconKind::Pin düğmesi + Ctrl+P kısayolu) eklendi; kurulu uygulamalar (.exe, UWP appsfolder:, ms-settings:) ve açık pencere satırları OmniSearch kapanmadan anında sabitlenip kaldırılabilir.'
+        default: 'Project Aurora v9.0.2: Harici/ofis monitörlerinde Dock AppBar ve büyütülmüş pencere hizalaması düzeltildi; masaüstü ve Dock widget''larındaki statik veriler kaldırılıp canlı Win32 sensörlere bağlandı; OmniSearch 27 yerleşik komut, genişletilmiş son dosya indeksi ve tam kaydırma desteğiyle yenilendi.'
 
 permissions:
   contents: write

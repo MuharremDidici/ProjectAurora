@@ -214,8 +214,22 @@ pub(crate) fn paint_local_ai_variant(
                 models.push((m.as_str(), "LM Studio", d.local_ai.lmstudio_running));
             }
             if models.is_empty() {
-                models.push(("llama3.2:latest", "Ollama", d.local_ai.ollama_running));
-                models.push(("qwen2.5-coder:7b", "LM Studio", d.local_ai.lmstudio_running));
+                p.draw_text_role(
+                    if ctx.locale_tr {
+                        "Aktif yerel model yok · Ollama / LM Studio kapalı"
+                    } else {
+                        "No active local models · Ollama / LM Studio stopped"
+                    },
+                    body,
+                    TypeRole::Caption,
+                    ctx.theme.text_muted,
+                    TextAlign::Center,
+                    true,
+                    false,
+                    ctx.dpi_scale,
+                    tc,
+                );
+                return true;
             }
             let row_h = (body.h / models.len().clamp(1, 3) as f32).clamp(28.0, 36.0);
             for (i, &(model, host, up)) in models.iter().take(3).enumerate() {
@@ -275,19 +289,35 @@ pub(crate) fn paint_local_ai_variant(
             );
             let tx = cx + r + 18.0;
             let tw = (body.right() - tx).max(72.0);
+            let tps_lbl = if d.local_ai_tps > 0.0 {
+                format!("{:.1} t/s", d.local_ai_tps)
+            } else if d.local_ai.ollama_running || d.local_ai.lmstudio_running {
+                "Canlı".into()
+            } else {
+                "Kapalı".into()
+            };
             p.draw_text_role(
-                &format!("{:.1} t/s", d.local_ai_tps),
+                &tps_lbl,
                 RectF::new(tx, body.y + 8.0, tw, 28.0),
                 TypeRole::WidgetMetric,
-                ctx.theme.state_success,
+                if d.local_ai.ollama_running || d.local_ai.lmstudio_running {
+                    ctx.theme.state_success
+                } else {
+                    ctx.theme.text_muted
+                },
                 TextAlign::Left,
                 true,
                 false,
                 ctx.dpi_scale,
                 tc,
             );
+            let gpu_lbl = if d.gpu.name.is_empty() {
+                format!("VRAM {:.0} GB", d.gpu.vram_total_gb)
+            } else {
+                format!("{} · {:.0} GB", d.gpu.name, d.gpu.vram_total_gb)
+            };
             p.draw_text_role(
-                &format!("{} · {:.0} GB", d.gpu.name, d.gpu.vram_total_gb),
+                &gpu_lbl,
                 RectF::new(tx, body.y + 38.0, tw, 15.0),
                 TypeRole::Caption,
                 ctx.theme.text_secondary,

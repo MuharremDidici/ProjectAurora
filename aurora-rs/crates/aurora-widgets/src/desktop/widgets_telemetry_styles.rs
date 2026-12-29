@@ -23,10 +23,14 @@ pub(crate) fn paint_system_sparkline_pro(
     let lanes: [(&str, String, &[f32], Color); 3] = [
         (
             "CPU",
-            format!(
-                "{:.0}% · {}°C",
-                d.metrics.cpu_percent, d.thermals.cpu_temp_c
-            ),
+            if d.thermals.cpu_temp_c > 0 {
+                format!(
+                    "{:.0}% · {}°C",
+                    d.metrics.cpu_percent, d.thermals.cpu_temp_c
+                )
+            } else {
+                format!("{:.0}%", d.metrics.cpu_percent)
+            },
             &d.cpu_history,
             accent,
         ),
@@ -126,7 +130,11 @@ pub(crate) fn paint_system_braun_meter(
             "CPU",
             (d.metrics.cpu_percent / 100.0).clamp(0.0, 1.0),
             format!("{:.0}%", d.metrics.cpu_percent),
-            format!("{}°C", d.thermals.cpu_temp_c),
+            if d.thermals.cpu_temp_c > 0 {
+                format!("{}°C", d.thermals.cpu_temp_c)
+            } else {
+                "—".into()
+            },
         ),
         (
             "RAM",
@@ -138,7 +146,11 @@ pub(crate) fn paint_system_braun_meter(
             "GPU",
             (f32::from(d.gpu.util_percent) / 100.0).clamp(0.0, 1.0),
             format!("{}%", d.gpu.util_percent),
-            format!("{}°C", d.gpu.temp_c),
+            if d.gpu.temp_c > 0 {
+                format!("{}°C", d.gpu.temp_c)
+            } else {
+                format!("{:.1}G", d.gpu.vram_used_gb)
+            },
         ),
     ];
 
@@ -216,11 +228,24 @@ pub(crate) fn paint_system_braun_meter(
         ctx.theme,
         ctx.dpi_scale,
     );
-    p.draw_text_role(
-        &format!(
+    let gpu_name = if d.gpu.name.is_empty() {
+        "GPU"
+    } else {
+        d.gpu.name.as_str()
+    };
+    let footer_s = if d.thermals.fan_rpm > 0 {
+        format!(
             "FAN {} RPM · {} · {:.1}G VRAM",
-            d.thermals.fan_rpm, d.gpu.name, d.gpu.vram_used_gb
-        ),
+            d.thermals.fan_rpm, gpu_name, d.gpu.vram_used_gb
+        )
+    } else {
+        format!(
+            "{} · {:.1}/{:.0}G VRAM",
+            gpu_name, d.gpu.vram_used_gb, d.gpu.vram_total_gb
+        )
+    };
+    p.draw_text_role(
+        &footer_s,
         RectF::new(body.x, body.bottom() - 15.0, body.w, 14.0),
         TypeRole::MicroBadge,
         ctx.theme.text_secondary,

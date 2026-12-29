@@ -1,11 +1,15 @@
 //! Telemetry state slice: system metrics, CPU/RAM/Net rolling histories, weather, market,
 //! local AI, disk usage, keyboard layout, and virtual desktops.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use aurora_core::{
     DiskUsageEntry, KeyboardLayoutInfo, LocalAiStatusSnapshot, MarketSnapshot,
     SystemMetricsSnapshot, WeatherSnapshot,
+};
+use aurora_widgets::{
+    DiskIoTelemetry, GpuTelemetry, PingState, PortListenerEntry, VpnState, WifiState,
 };
 
 const HISTORY_CAPACITY: usize = 24;
@@ -32,6 +36,17 @@ pub struct TelemetrySlice {
     pub ping_ms: Option<u32>,
     pub gpu_percent: f32,
     pub gpu_temp_c: Option<u8>,
+    pub gpu: GpuTelemetry,
+    pub disk_io: DiskIoTelemetry,
+    pub wifi: WifiState,
+    pub vpn: VpnState,
+    pub ping: PingState,
+    pub dns_server: String,
+    pub dns_latency_ms: u32,
+    pub ports: Vec<PortListenerEntry>,
+    pub wallpaper_name: String,
+    pub screen_time_active_secs: u64,
+    pub app_active_secs: HashMap<String, u64>,
     pub metrics_tab_active: bool,
     pub weather_net_enabled: bool,
 }
@@ -46,11 +61,11 @@ impl TelemetrySlice {
     pub fn new() -> Self {
         Self {
             metrics: SystemMetricsSnapshot::default(),
-            cpu_history: vec![8.0; 16],
-            ram_history: vec![40.0; 16],
-            net_history: vec![0.0; 16],
-            net_down_history: vec![0.0; 16],
-            net_up_history: vec![0.0; 16],
+            cpu_history: Vec::new(),
+            ram_history: Vec::new(),
+            net_history: Vec::new(),
+            net_down_history: Vec::new(),
+            net_up_history: Vec::new(),
             weather: WeatherSnapshot::default(),
             market: MarketSnapshot::default(),
             local_ai: LocalAiStatusSnapshot::default(),
@@ -64,16 +79,99 @@ impl TelemetrySlice {
             },
             keyboard_layouts: Vec::new(),
             virtual_desktop_index: 1,
-            virtual_desktop_count: 2,
+            virtual_desktop_count: 1,
             power_mode: "balanced".into(),
             local_ip: String::new(),
             vpn_connected: false,
             ping_ms: None,
             gpu_percent: 0.0,
             gpu_temp_c: None,
+            gpu: GpuTelemetry::default(),
+            disk_io: DiskIoTelemetry::default(),
+            wifi: WifiState::default(),
+            vpn: VpnState::default(),
+            ping: PingState::default(),
+            dns_server: String::new(),
+            dns_latency_ms: 0,
+            ports: Vec::new(),
+            wallpaper_name: String::new(),
+            screen_time_active_secs: 0,
+            app_active_secs: HashMap::new(),
             metrics_tab_active: false,
             weather_net_enabled: true,
         }
+    }
+
+    /// Applies live OS GPU & Disk I/O telemetry into `self`.
+    pub fn record_live_hardware(&mut self, gpu: GpuTelemetry, disk_io: DiskIoTelemetry) {
+        self.gpu_percent = f32::from(gpu.util_percent);
+        self.gpu_temp_c = (gpu.temp_c > 0).then_some(gpu.temp_c);
+        self.gpu = gpu;
+        self.disk_io = disk_io;
+    }
+
+    /// Applies live OS network, Wi-Fi, VPN, DNS, and TCP ping telemetry into `self`.
+    pub fn record_live_network(
+        &mut self,
+        net: aurora_win32::LiveNetworkInfo,
+        ping_ms: Option<u32>,
+        dns_ms: Option<u32>,
+    ) {
+        self.local_ip = net.local_ip;
+        self.vpn_connected = net.vpn_connected;
+        self.ping_ms = ping_ms;
+        self.wifi = WifiState {
+            connected: net.wifi_connected,
+            ssid: if net.wifi_connected {
+                net.wifi_ssid
+            } else {
+                net.interface_label.clone()
+            },
+            signal_percent: net.wifi_signal_percent,
+            band: if net.wifi_connected {
+                net.wifi_band
+            } else {
+                net.interface_label
+            },
+        };
+        self.vpn = VpnState {
+            connected: net.vpn_connected,
+            provider: net.vpn_provider,
+            exit_node: if net.vpn_connected {
+                "Aktif"
+            } else {
+                "Kapalı"
+            }
+            .into(),
+        };
+        self.ping = PingState {
+            host: "1.1.1.1".into(),
+            latency_ms: ping_ms.unwrap_or(0),
+            jitter_ms: 0,
+            reachable: ping_ms.is_some(),
+        };
+        self.dns_server = net.dns_server;
+        self.dns_latency_ms = dns_ms.unwrap_or(0);
+    }
+
+    /// Increments real active screen-time counters once per second while the display is awake.
+    pub fn tick_screen_time(&mut self, active_app: Option<&str>) {
+        self.screen_time_active_secs = self.screen_time_active_secs.saturating_add(1);
+        if let Some(name) = active_app.map(str::trim).filter(|s| !s.is_empty()) {
+            if self.app_active_secs.len() < 48 || self.app_active_secs.contains_key(name) {
+                let entry = self.app_active_secs.entry(name.to_string()).or_insert(0);
+                *entry = entry.saturating_add(1);
+            }
+        }
+    }
+
+    /// Returns the most-used foreground app tracked during this live session.
+    pub fn top_active_app(&self) -> String {
+        self.app_active_secs
+            .iter()
+            .max_by_key(|(_, secs)| **secs)
+            .map(|(name, _)| name.clone())
+            .unwrap_or_default()
     }
 
     /// Updates live system metrics and appends bounded rolling CPU/RAM/Net sparkline points.

@@ -47,7 +47,14 @@ impl DockWidget for GitBranchWidget {
         ctx: &ChipRenderContext<'_>,
         d: &WidgetDataSnapshot,
     ) {
-        let dirty = if d.git.dirty_files > 0 {
+        let branch = if d.git.branch.is_empty() {
+            "Repo yok"
+        } else {
+            d.git.branch.as_str()
+        };
+        let dirty = if d.git.branch.is_empty() {
+            "—".into()
+        } else if d.git.dirty_files > 0 {
             format!("*{} ↑{}", d.git.dirty_files, d.git.ahead)
         } else {
             "Temiz".into()
@@ -58,10 +65,12 @@ impl DockWidget for GitBranchWidget {
             ctx,
             if d.git.dirty_files > 0 {
                 ctx.theme.state_warning
+            } else if d.git.branch.is_empty() {
+                ctx.theme.text_muted
             } else {
                 ctx.theme.state_success
             },
-            &d.git.branch,
+            branch,
             Some(&dirty),
             false,
         );
@@ -107,6 +116,11 @@ impl DockWidget for WslDockerWidget {
         ctx: &ChipRenderContext<'_>,
         d: &WidgetDataSnapshot,
     ) {
+        let distro = if d.wsl_docker.wsl_distro.is_empty() {
+            "WSL Kapalı"
+        } else {
+            d.wsl_docker.wsl_distro.as_str()
+        };
         paint_status_dot_chip(
             p,
             tc,
@@ -117,7 +131,7 @@ impl DockWidget for WslDockerWidget {
                 ctx.theme.text_muted
             },
             &format!("{} Kont.", d.wsl_docker.docker_containers_running),
-            Some(&d.wsl_docker.wsl_distro),
+            Some(distro),
             true,
         );
     }
@@ -220,20 +234,24 @@ impl DockWidget for CiStatusWidget {
         ctx: &ChipRenderContext<'_>,
         d: &WidgetDataSnapshot,
     ) {
-        let col = if d.ci.passing {
+        let st = if d.ci.status.is_empty() {
+            "—"
+        } else {
+            d.ci.status.as_str()
+        };
+        let dur = if d.ci.duration_label.is_empty() {
+            "CI"
+        } else {
+            d.ci.duration_label.as_str()
+        };
+        let col = if d.ci.status.is_empty() {
+            ctx.theme.text_muted
+        } else if d.ci.passing {
             ctx.theme.state_success
         } else {
             ctx.theme.state_danger
         };
-        paint_status_dot_chip(
-            p,
-            tc,
-            ctx,
-            col,
-            &d.ci.status,
-            Some(&d.ci.duration_label),
-            false,
-        );
+        paint_status_dot_chip(p, tc, ctx, col, st, Some(dur), false);
     }
     fn flyout_spec(&self, d: &WidgetDataSnapshot, _tr: bool) -> FlyoutSpec {
         FlyoutSpec {

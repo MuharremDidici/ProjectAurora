@@ -10,10 +10,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aurora_core::{BackgroundTrayApp, BluetoothBatteryDevice, SystemMetricsSnapshot};
+use aurora_widgets::{DiskIoTelemetry, GpuTelemetry, PortListenerEntry};
 use aurora_win32::{
     build_fast_installed_app_catalog, enumerate_open_windows, fetch_live_weather, post_wake_ui,
-    query_background_tray_apps, query_bluetooth_batteries, DataDemand, DemandTracker,
-    MetricsSampler, WpnNotificationBridge,
+    probe_tcp_latency_ms, query_background_tray_apps, query_bluetooth_batteries, query_disk_usages,
+    query_listening_local_ports, query_live_network_info, query_local_ai_status,
+    query_primary_gpu_dxgi, DataDemand, DemandTracker, LivePerfSampler, MetricsSampler,
+    WpnNotificationBridge,
 };
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::RwLock;
@@ -38,6 +41,11 @@ pub fn spawn_telemetry_worker(
             let _com = ComApartmentGuard::enter();
 
             let mut metrics = MetricsSampler::new_lazy();
+            let mut perf = if bench_lightweight {
+                None
+            } else {
+                Some(LivePerfSampler::new())
+            };
             let mut wpn = if bench_lightweight {
                 None
             } else {
@@ -76,6 +84,8 @@ pub fn spawn_telemetry_worker(
             let mut last_tray_tick = Instant::now();
             let mut last_bt_tick = Instant::now() - Duration::from_secs(110);
             let mut last_weather_tick = Instant::now() - Duration::from_secs(890);
+            let mut last_net_tick = Instant::now() - Duration::from_secs(30);
+            let mut last_disks_tick = Instant::now() - Duration::from_secs(30);
 
             while !stop_flag.load(Ordering::Acquire) {
                 let eff = demand.effective();
@@ -118,7 +128,65 @@ pub fn spawn_telemetry_worker(
                                 should_wake = true;
                             }
                         }
+                        if let Some(ref mut pf) = perf {
+                            if eff.contains(DataDemand::SYSTEM_METRICS) {
+                                let (dio, gpu_util) = pf.sample();
+                                let g = query_primary_gpu_dxgi();
+                                let _ = reply_tx.send(BgReply::LiveHardware {
+                                    gpu: GpuTelemetry {
+                                        name: g.name,
+                                        util_percent: gpu_util,
+                                        vram_used_gb: g.vram_used_gb,
+                                        vram_total_gb: g.vram_total_gb,
+                                        temp_c: g.temp_c,
+                                    },
+                                    disk_io: DiskIoTelemetry {
+                                        read_mb_s: dio.read_mb_s,
+                                        write_mb_s: dio.write_mb_s,
+                                        active_percent: dio.active_percent,
+                                    },
+                                });
+                                should_wake = true;
+                            }
+                        }
                     }
+                }
+
+                if !bench_lightweight
+                    && eff.contains(DataDemand::NETWORK_SPEED)
+                    && last_net_tick.elapsed() >= Duration::from_secs(30)
+                {
+                    last_net_tick = Instant::now();
+                    let net = query_live_network_info();
+                    let ping_ms = probe_tcp_latency_ms("1.1.1.1", 443);
+                    let dns_ms = if !net.dns_server.is_empty() {
+                        probe_tcp_latency_ms(&net.dns_server, 53).or(ping_ms)
+                    } else {
+                        ping_ms
+                    };
+                    let _ = reply_tx.send(BgReply::LiveNetwork {
+                        net,
+                        ping_ms,
+                        dns_ms,
+                    });
+                    should_wake = true;
+                }
+
+                if !bench_lightweight
+                    && (eff.contains(DataDemand::SYSTEM_METRICS)
+                        || eff.contains(DataDemand::AI_QUOTA))
+                    && last_disks_tick.elapsed() >= Duration::from_secs(30)
+                {
+                    last_disks_tick = Instant::now();
+                    let disks = query_disk_usages();
+                    let local_ai = query_local_ai_status();
+                    let _ = reply_tx.send(BgReply::LocalAiAndDisks { local_ai, disks });
+                    let ports = query_listening_local_ports(8)
+                        .into_iter()
+                        .map(|(port, process)| PortListenerEntry { port, process })
+                        .collect();
+                    let _ = reply_tx.send(BgReply::ListeningPorts(ports));
+                    should_wake = true;
                 }
 
                 if !bench_lightweight && last_tray_tick.elapsed() >= Duration::from_secs(20) {

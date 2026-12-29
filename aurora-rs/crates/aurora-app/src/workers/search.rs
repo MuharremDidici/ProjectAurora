@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use aurora_ui::OmniFileEntry;
-use aurora_win32::{post_wake_ui, search_local_files};
+use aurora_win32::{post_wake_ui, query_omni_local_files};
 use crossbeam_channel::{Receiver, Sender};
 
 use super::{BgCommand, BgReply, ComApartmentGuard};
@@ -24,7 +24,7 @@ pub fn spawn_search_worker(
                     cmd = newer;
                 }
                 if let BgCommand::SearchFiles { query, seq } = cmd {
-                    let hits = search_local_files(&query, 12);
+                    let hits = query_omni_local_files(&query, 48);
                     if !search_rx.is_empty() {
                         continue;
                     }

@@ -233,15 +233,12 @@ impl DockWidget for PingWatchWidget {
         } else {
             ctx.theme.state_success
         };
-        paint_status_dot_chip(
-            p,
-            tc,
-            ctx,
-            col,
-            &format!("{} ms", d.ping.latency_ms),
-            Some(&d.ping.host),
-            true,
-        );
+        let ping_s = if d.ping.reachable {
+            format!("{} ms", d.ping.latency_ms)
+        } else {
+            "— ms".into()
+        };
+        paint_status_dot_chip(p, tc, ctx, col, &ping_s, Some(&d.ping.host), true);
     }
     fn flyout_spec(&self, d: &WidgetDataSnapshot, _tr: bool) -> FlyoutSpec {
         FlyoutSpec {
@@ -284,18 +281,24 @@ impl DockWidget for BtBatteryChipWidget {
         ctx: &ChipRenderContext<'_>,
         d: &WidgetDataSnapshot,
     ) {
-        let (name, pct) = d
+        let (name, pct, lbl) = d
             .bluetooth_devices
             .first()
-            .map(|b| (b.name.as_str(), b.battery_percent))
-            .unwrap_or(("Bluetooth", 100));
+            .map(|b| {
+                (
+                    b.name.as_str(),
+                    b.battery_percent,
+                    format!("{}%", b.battery_percent),
+                )
+            })
+            .unwrap_or(("BT Yok", 0, "—".into()));
         paint_ring_chip(
             p,
             tc,
             ctx,
             f32::from(pct) / 100.0,
             ctx.theme.state_info,
-            &format!("{pct}%"),
+            &lbl,
             Some(name),
         );
     }
@@ -446,14 +449,24 @@ impl DockWidget for DnsLinkWidget {
         ctx: &ChipRenderContext<'_>,
         d: &WidgetDataSnapshot,
     ) {
+        let dns_lbl = if d.dns_latency_ms > 0 {
+            format!("{} ms", d.dns_latency_ms)
+        } else {
+            "— ms".into()
+        };
+        let dns_sub = if d.dns_server.is_empty() {
+            "DNS"
+        } else {
+            d.dns_server.as_str()
+        };
         paint_two_line_chip(
             p,
             tc,
             ctx,
             Some(IconKind::Globe),
             ctx.theme.state_success,
-            &format!("{} ms", d.dns_latency_ms),
-            Some(&d.dns_server),
+            &dns_lbl,
+            Some(dns_sub),
             true,
         );
     }

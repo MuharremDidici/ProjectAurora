@@ -136,6 +136,16 @@ pub enum BgReply {
         local_ai: LocalAiStatusSnapshot,
         disks: Vec<DiskUsageEntry>,
     },
+    LiveHardware {
+        gpu: aurora_widgets::GpuTelemetry,
+        disk_io: aurora_widgets::DiskIoTelemetry,
+    },
+    LiveNetwork {
+        net: aurora_win32::LiveNetworkInfo,
+        ping_ms: Option<u32>,
+        dns_ms: Option<u32>,
+    },
+    ListeningPorts(Vec<aurora_widgets::PortListenerEntry>),
     Bluetooth(Vec<BluetoothBatteryDevice>),
     Brightness(Vec<ExternalMonitorBrightness>),
     Metrics(SystemMetricsSnapshot),

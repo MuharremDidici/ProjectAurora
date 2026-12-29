@@ -166,9 +166,34 @@ pub fn run_periodic_taskbar_guard(
         if sync_taskbar_and_appbar(appbar, state, false, false, false, logger) {
             *work_area_grace_until = Some(now + WORK_AREA_GRACE);
         }
+        if should_reserve_work_area(state) {
+            refit_maximized_windows_if_safe(appbar, state);
+        }
     } else {
         *deferred_appbar_resync_after_fs = true;
     }
+}
+
+/// Runs a forced post-topology AppBar settle & maximized-window refit once Windows/Explorer
+/// finishes settling after a monitor hot-plug, wake, DPI shift, or `ABN_POSCHANGED`.
+pub fn run_post_topology_appbar_settle(
+    appbar: &mut NativeAppBarManager,
+    state: &mut AppState,
+    monitors: &mut Vec<LiveMonitorHandle>,
+    now: Instant,
+    work_area_grace_until: &mut Option<Instant>,
+    logger: &PrivacySafeLogger,
+) {
+    if is_tray_probe_active() || !state.shell.effective_native_taskbar_hidden() {
+        return;
+    }
+    appbar.reset_reconciler();
+    if sync_taskbar_and_appbar(appbar, state, false, true, true, logger) {
+        *work_area_grace_until = Some(now + WORK_AREA_GRACE);
+    }
+    *monitors = enumerate_monitors();
+    state.shell.monitors = monitors.iter().map(|m| m.descriptor.clone()).collect();
+    refit_maximized_windows_if_safe(appbar, state);
 }
 
 /// Re-enumerates live monitors on `WM_DISPLAYCHANGE`, triggering AppBar & bounds resync only

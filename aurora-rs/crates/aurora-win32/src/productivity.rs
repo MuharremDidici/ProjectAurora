@@ -231,8 +231,8 @@ struct IndexedLocalFile {
     name: String,
     norm_name: String,
     path: String,
-    #[allow(dead_code)]
     is_dir: bool,
+    modified_secs: u64,
 }
 
 struct LocalFileIndexCache {
@@ -241,8 +241,8 @@ struct LocalFileIndexCache {
 }
 
 static LOCAL_FILE_INDEX: OnceLock<Mutex<Option<LocalFileIndexCache>>> = OnceLock::new();
-const LOCAL_FILE_INDEX_TTL: Duration = Duration::from_secs(30);
-const LOCAL_FILE_INDEX_MAX: usize = 6000;
+const LOCAL_FILE_INDEX_TTL: Duration = Duration::from_secs(45);
+const LOCAL_FILE_INDEX_MAX: usize = 10_000;
 
 fn is_ignored_search_dir(name: &str) -> bool {
     matches!(
@@ -268,7 +268,7 @@ fn is_ignored_search_dir(name: &str) -> bool {
 }
 
 fn index_dir_entries(dir: &Path, depth: usize, out: &mut Vec<IndexedLocalFile>) {
-    if depth > 2 || out.len() >= LOCAL_FILE_INDEX_MAX {
+    if depth > 3 || out.len() >= LOCAL_FILE_INDEX_MAX {
         return;
     }
     let Ok(rd) = std::fs::read_dir(dir) else {
@@ -285,17 +285,24 @@ fn index_dir_entries(dir: &Path, depth: usize, out: &mut Vec<IndexedLocalFile>) 
         if name.starts_with('.') {
             continue;
         }
-        let is_dir = e.file_type().map(|ft| ft.is_dir()).unwrap_or(false);
+        let meta = e.metadata().ok();
+        let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
         if is_dir && is_ignored_search_dir(name) {
             continue;
         }
+        let modified_secs = meta
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         out.push(IndexedLocalFile {
             name: name.to_string(),
             norm_name: aurora_core::normalize_tr(name),
             path: p.to_string_lossy().to_string(),
             is_dir,
+            modified_secs,
         });
-        if is_dir && depth < 2 {
+        if is_dir && depth < 3 {
             index_dir_entries(&p, depth + 1, out);
         }
     }
@@ -307,54 +314,100 @@ fn query_local_file_entries(
     max_results: usize,
 ) -> Vec<(String, String)> {
     let q = aurora_core::normalize_tr(query);
-    if q.len() < 2 || max_results == 0 {
+    if max_results == 0 {
         return vec![];
     }
-    let mut prefix_hits = Vec::new();
-    let mut contains_hits = Vec::new();
+    if q.is_empty() {
+        let mut recent: Vec<&IndexedLocalFile> = entries.iter().collect();
+        recent.sort_by(|a, b| {
+            a.is_dir
+                .cmp(&b.is_dir)
+                .then_with(|| b.modified_secs.cmp(&a.modified_secs))
+                .then_with(|| a.norm_name.cmp(&b.norm_name))
+        });
+        return recent
+            .into_iter()
+            .take(max_results)
+            .map(|e| (e.name.clone(), e.path.clone()))
+            .collect();
+    }
+    let mut prefix_hits: Vec<&IndexedLocalFile> = Vec::new();
+    let mut contains_hits: Vec<&IndexedLocalFile> = Vec::new();
     for entry in entries {
         if entry.norm_name.starts_with(&q) {
-            prefix_hits.push((entry.name.clone(), entry.path.clone()));
-            if prefix_hits.len() >= max_results {
-                break;
-            }
-        } else if contains_hits.len() < max_results && entry.norm_name.contains(&q) {
-            contains_hits.push((entry.name.clone(), entry.path.clone()));
+            prefix_hits.push(entry);
+        } else if entry.norm_name.contains(&q) {
+            contains_hits.push(entry);
         }
     }
-    if prefix_hits.len() < max_results {
-        let need = max_results - prefix_hits.len();
-        prefix_hits.extend(contains_hits.into_iter().take(need));
-    }
+    prefix_hits.sort_by(|a, b| {
+        b.modified_secs
+            .cmp(&a.modified_secs)
+            .then_with(|| a.norm_name.cmp(&b.norm_name))
+    });
+    contains_hits.sort_by(|a, b| {
+        b.modified_secs
+            .cmp(&a.modified_secs)
+            .then_with(|| a.norm_name.cmp(&b.norm_name))
+    });
     prefix_hits
+        .into_iter()
+        .chain(contains_hits)
+        .take(max_results)
+        .map(|e| (e.name.clone(), e.path.clone()))
+        .collect()
 }
 
-/// Fast local user file index (Desktop, Documents, Downloads, Pictures) with 30s TTL cache.
-pub fn search_local_files(query: &str, max_results: usize) -> Vec<(String, String)> {
-    let q = aurora_core::normalize_tr(query);
-    if q.len() < 2 || max_results == 0 {
-        return vec![];
-    }
-    let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) else {
-        return vec![];
+fn user_search_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push_unique = |p: PathBuf| {
+        let key = p.to_string_lossy().to_ascii_lowercase();
+        if p.is_dir() && seen.insert(key) {
+            roots.push(p);
+        }
     };
+    if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        for folder in [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Pictures",
+            "Videos",
+            r"OneDrive\Desktop",
+            r"OneDrive\Documents",
+            r"OneDrive\Masaüstü",
+            r"OneDrive\Belgeler",
+        ] {
+            push_unique(profile.join(folder));
+        }
+    }
+    if let Some(od) = std::env::var_os("OneDrive").map(PathBuf::from) {
+        for folder in ["Desktop", "Documents", "Masaüstü", "Belgeler"] {
+            push_unique(od.join(folder));
+        }
+    }
+    roots
+}
+
+fn ensure_local_file_index_and_query(query: &str, max_results: usize) -> Vec<(String, String)> {
     let lock = LOCAL_FILE_INDEX.get_or_init(|| Mutex::new(None));
     if let Ok(guard) = lock.lock() {
         if let Some(ref cached) = *guard {
             if cached.built_at.elapsed() < LOCAL_FILE_INDEX_TTL {
-                return query_local_file_entries(&cached.entries, &q, max_results);
+                return query_local_file_entries(&cached.entries, query, max_results);
             }
         }
     }
 
-    let mut entries = Vec::with_capacity(512);
-    for folder in ["Desktop", "Documents", "Downloads", "Pictures"] {
-        index_dir_entries(&profile.join(folder), 0, &mut entries);
+    let mut entries = Vec::with_capacity(1024);
+    for root in user_search_roots() {
+        index_dir_entries(&root, 0, &mut entries);
         if entries.len() >= LOCAL_FILE_INDEX_MAX {
             break;
         }
     }
-    let hits = query_local_file_entries(&entries, &q, max_results);
+    let hits = query_local_file_entries(&entries, query, max_results);
     if let Ok(mut guard) = lock.lock() {
         *guard = Some(LocalFileIndexCache {
             built_at: Instant::now(),
@@ -362,6 +415,24 @@ pub fn search_local_files(query: &str, max_results: usize) -> Vec<(String, Strin
         });
     }
     hits
+}
+
+/// Returns up to `max_results` recently modified local user files when `query` is empty, or
+/// recency-ranked Turkish-normalized prefix/substring matches for any 1+ char query.
+pub fn query_omni_local_files(query: &str, max_results: usize) -> Vec<(String, String)> {
+    if max_results == 0 {
+        return vec![];
+    }
+    ensure_local_file_index_and_query(query.trim(), max_results)
+}
+
+/// Fast local user file index (Desktop, Documents, Downloads, Pictures, Videos, OneDrive) with 45s TTL cache.
+pub fn search_local_files(query: &str, max_results: usize) -> Vec<(String, String)> {
+    let q = aurora_core::normalize_tr(query);
+    if q.len() < 2 || max_results == 0 {
+        return vec![];
+    }
+    ensure_local_file_index_and_query(&q, max_results)
 }
 
 /// Captures a screen rectangle directly as BGRA8 pixels via GDI `BitBlt`.
@@ -1426,6 +1497,11 @@ mod tests {
         let tr_hits = query_local_file_entries(&entries, "subat", 10);
         assert_eq!(tr_hits.len(), 1);
         assert_eq!(tr_hits[0].0, "Rapor_2026_Şubat.pdf");
+
+        // Empty query returns recent files ahead of directories; 1-char query also matches
+        let recent = query_local_file_entries(&entries, "", 10);
+        assert!(recent.iter().any(|h| h.0 == "Rapor_2026_Şubat.pdf"));
+        assert!(!query_local_file_entries(&entries, "r", 10).is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

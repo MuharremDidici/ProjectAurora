@@ -25,8 +25,8 @@ use crate::state::AppState;
 use crate::workers::{BgCommand, WorkerRuntime};
 
 use super::appbar_sync::{
-    handle_display_topology_change, handle_taskbar_recreated, run_periodic_taskbar_guard,
-    run_startup_appbar_settle,
+    handle_display_topology_change, handle_taskbar_recreated, refit_maximized_windows_if_safe,
+    run_periodic_taskbar_guard, run_post_topology_appbar_settle, run_startup_appbar_settle,
 };
 use super::dwm_hub::HoverHubController;
 use super::hook_handlers::{
@@ -89,10 +89,13 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
     let mut last_window_scan = Instant::now() - Duration::from_secs(10);
     let mut last_tb_guard = Instant::now();
     let mut last_appbar_fs_seq = NativeAppBarManager::fullscreen_event_seq();
+    let mut last_appbar_pos_seq = NativeAppBarManager::poschanged_event_seq();
     let mut deferred_appbar_resync_after_fs = false;
     let mut display_wake_settle_until: Option<Instant> = None;
     let mut work_area_grace_until: Option<Instant> = None;
     let mut startup_refit_due: Option<Instant> = Some(Instant::now() + Duration::from_millis(450));
+    let mut post_topology_resync_at: Option<Instant> = None;
+    let mut post_topology_refit_at: Option<Instant> = None;
     let mut pending_reapply_autohide = false;
     let mut pending_dock_recreate_at: Option<Instant> = None;
     let mut pending_audio_device_sync_at: Option<Instant> = None;
@@ -107,6 +110,7 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
     let mut sentinel_marked_healthy = false;
     let mut gif_stop_flag: Option<Arc<AtomicBool>> = None;
     let mut transient_overlay: Option<TransientToolOverlay> = None;
+    let mut last_omni_open = false;
     let mut last_omni_query = String::new();
     let mut last_slow_poll = Instant::now() - Duration::from_secs(300);
     let mut update_checked_once = false;
@@ -220,7 +224,7 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
             now_ms,
             &mut ui_actions,
         );
-        let coalesced_display_change = ov_flags.display_change;
+        let coalesced_display_change = ov_flags.display_change || ov_flags.dpi_changed;
         let coalesced_taskbar_recreated = ov_flags.taskbar_recreated;
         let coalesced_power_resume = ov_flags.power_resume;
         return_flyout_to_parent |= ov_flags.return_flyout_to_parent;
@@ -268,7 +272,7 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
         needs_demand_sync |= eff.needs_demand_sync;
         should_exit |= eff.should_exit;
 
-        poll_omni_file_search_if_changed(ctx, &mut last_omni_query);
+        poll_omni_file_search_if_changed(ctx, &mut last_omni_open, &mut last_omni_query);
 
         // 7-8. Drain `BgReply` and drive on-demand transient tool overlay
         while let Ok(reply) = ctx.workers.reply_rx.try_recv() {
@@ -304,6 +308,8 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
             pending_reapply_autohide = true;
             force_appbar_reapply = true;
             display_wake_settle_until = Some(now + DISPLAY_WAKE_SETTLE);
+            post_topology_resync_at = Some(now + DISPLAY_WAKE_SETTLE + Duration::from_millis(150));
+            post_topology_refit_at = Some(now + DISPLAY_WAKE_SETTLE + Duration::from_millis(1500));
             needs_taskbar_sync = true;
             needs_bounds_sync = true;
         }
@@ -318,6 +324,8 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
             ) {
                 work_area_grace_until = Some(now + WORK_AREA_GRACE);
             }
+            post_topology_resync_at = Some(now + DISPLAY_WAKE_SETTLE + Duration::from_millis(150));
+            post_topology_refit_at = Some(now + DISPLAY_WAKE_SETTLE + Duration::from_millis(1500));
             needs_bounds_sync = true;
         }
         if coalesced_display_change {
@@ -332,7 +340,33 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
                 &mut needs_taskbar_sync,
                 &mut needs_bounds_sync,
             );
+            post_topology_resync_at = Some(now + DISPLAY_WAKE_SETTLE + Duration::from_millis(150));
+            post_topology_refit_at = Some(now + DISPLAY_WAKE_SETTLE + Duration::from_millis(1500));
             let _ = ctx.workers.bg_tx.try_send(BgCommand::RefreshSlowHardware);
+        }
+        let appbar_pos_seq = NativeAppBarManager::poschanged_event_seq();
+        if appbar_pos_seq != last_appbar_pos_seq {
+            last_appbar_pos_seq = appbar_pos_seq;
+            if !is_tray_probe_active() && ctx.state.shell.fullscreen_monitors.is_empty() {
+                post_topology_resync_at = Some(now + Duration::from_millis(350));
+            }
+        }
+        if post_topology_resync_at.is_some_and(|due| now >= due) {
+            post_topology_resync_at = None;
+            run_post_topology_appbar_settle(
+                ctx.appbar,
+                ctx.state,
+                ctx.monitors,
+                now,
+                &mut work_area_grace_until,
+                ctx.stores.logger,
+            );
+            needs_bounds_sync = true;
+            needs_widgets_sync = true;
+        }
+        if post_topology_refit_at.is_some_and(|due| now >= due) {
+            post_topology_refit_at = None;
+            refit_maximized_windows_if_safe(ctx.appbar, ctx.state);
         }
 
         // 10-11. Window catalog + Fullscreen/Dodge + 2.5s Native Taskbar Lockdown Guard
@@ -423,9 +457,27 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
             resync_hotkeys(ctx);
         }
         if needs_demand_sync {
+            let prev_d = ctx.workers.demand.effective();
             let next_demand = ctx.state.compute_active_demand(display_awake);
             ctx.workers.demand.set_all(next_demand);
             ctx.workers.wake_telemetry();
+            let added = next_demand.effective().difference(prev_d);
+            if added.contains(aurora_win32::DataDemand::AI_QUOTA) {
+                let _ = ctx.workers.bg_tx.try_send(BgCommand::RefreshAiQuota(
+                    ctx.state.widgets.ai_configs.clone(),
+                ));
+            }
+            if added.contains(aurora_win32::DataDemand::MARKET) {
+                let _ = ctx.workers.bg_tx.try_send(BgCommand::RefreshMarket);
+            }
+            if added.contains(aurora_win32::DataDemand::SYSTEM_METRICS)
+                || added.contains(aurora_win32::DataDemand::AI_QUOTA)
+            {
+                let _ = ctx
+                    .workers
+                    .bg_tx
+                    .try_send(BgCommand::RefreshLocalAiAndDisks);
+            }
         }
 
         let want_watch_clicks = ctx.surfaces.crown.state.user_expanded
@@ -467,6 +519,8 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
             hover_hub.next_wait_ms(ctx.surfaces, now_ms),
             &[
                 startup_refit_due,
+                post_topology_resync_at,
+                post_topology_refit_at,
                 pending_dock_recreate_at,
                 pending_audio_device_sync_at,
                 pending_glass_flush_at,

@@ -30,6 +30,7 @@ pub struct DispatchResult {
     pub return_flyout_to_parent: bool,
     pub needs_demand_sync: bool,
     pub handled_escape: bool,
+    pub dpi_changed: bool,
 }
 
 /// Translates a `WindowEvent` (`OverlayEvent`) into typed [`UiAction`]s and updates hover/input state.
@@ -186,7 +187,11 @@ pub fn handle_window_event(
             y_dip,
             ..
         } => {
-            if let Some(d) = surfaces.docks.iter().find(|d| d.win_id == win_id) {
+            if win_id == OMNI_WIN_ID && surfaces.omni.open {
+                if surfaces.omni.scroll.on_wheel(delta as i16) {
+                    state.bump_flyout();
+                }
+            } else if let Some(d) = surfaces.docks.iter().find(|d| d.win_id == win_id) {
                 if let Some(ref lay) = d.last_layout {
                     let frame = d.window.current_frame();
                     if let Some(act) = dispatch_dock_wheel(&frame, lay, x_dip, y_dip, delta) {
@@ -304,6 +309,7 @@ pub fn handle_window_event(
             }
             let fs_out = surfaces.sync_fullscreen_visibility(state, false);
             apply_fullscreen_sync_outcome(state, fs_out);
+            out.dpi_changed = true;
             state.bump_all();
         }
         _ => {}

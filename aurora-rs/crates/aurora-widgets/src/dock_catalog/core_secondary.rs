@@ -49,15 +49,15 @@ impl DockWidget for AiQuotaSummaryDockWidget {
     ) {
         paint_chip_backing(p, ctx);
         let r = ctx.bounds;
-        let avg = if data.ai_providers.is_empty() {
-            100
+        let avg_lbl = if data.ai_providers.is_empty() {
+            "AI —".into()
         } else {
             let sum: u32 = data
                 .ai_providers
                 .iter()
                 .map(|a| u32::from(a.remaining_percent))
                 .sum();
-            (sum / data.ai_providers.len() as u32) as u8
+            format!("AI {}%", sum / data.ai_providers.len() as u32)
         };
         p.draw_icon(
             IconKind::Sparkles,
@@ -69,7 +69,7 @@ impl DockWidget for AiQuotaSummaryDockWidget {
         let tx = r.x + 28.0;
         let tw = (r.right() - 8.0 - tx).max(20.0);
         p.draw_text_role(
-            &format!("AI {avg}%"),
+            &avg_lbl,
             RectF::new(tx, r.y + 5.0, tw, 16.0),
             TypeRole::ChipNumeric,
             ctx.theme.text_primary,
@@ -91,7 +91,7 @@ impl DockWidget for AiQuotaSummaryDockWidget {
             let pct = data
                 .ai_provider(k)
                 .map(|a| f32::from(a.remaining_percent) / 100.0)
-                .unwrap_or(0.8);
+                .unwrap_or(0.0);
             let bx = tx + i as f32 * (seg_w + 3.0);
             p.fill_rounded_rect(RectF::new(bx, bar_y, seg_w, 4.0), 2.0, ctx.theme.surface3);
             p.fill_rounded_rect(RectF::new(bx, bar_y, (seg_w * pct).max(2.0), 4.0), 2.0, c);

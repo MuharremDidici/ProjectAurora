@@ -48,6 +48,7 @@ mod imm32;
 pub mod jump_list_menu;
 pub mod menus;
 pub mod omni;
+pub mod omni_commands;
 pub mod omni_paint;
 pub mod osd;
 pub mod snapshot;

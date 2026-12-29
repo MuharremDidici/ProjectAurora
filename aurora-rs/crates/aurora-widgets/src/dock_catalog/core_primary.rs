@@ -56,7 +56,12 @@ impl DockWidget for ClockDockWidget {
     ) {
         let primary = match ctx.variant {
             "compact-time" => format!("{:02}:{:02}", data.hour, data.minute),
-            "iso-dev" => format!("{}-{:02}-{:02}", data.agenda_year, 12, data.agenda_day),
+            "iso-dev" => format!(
+                "{}-{:02}-{:02}",
+                data.agenda_year,
+                data.month.clamp(1, 12),
+                data.agenda_day
+            ),
             _ => format!("{:02}:{:02}:{:02}", data.hour, data.minute, data.second),
         };
         let sec = if ctx.locale_tr {
