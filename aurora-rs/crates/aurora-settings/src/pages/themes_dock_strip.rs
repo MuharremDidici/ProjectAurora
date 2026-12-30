@@ -47,7 +47,7 @@ const ICON_SIZE_PRESETS: [(&str, i32, u8); 5] = [
 /// Renders the elevated **Dock Şekli & Düzeni** card within `(x, y, w)` and returns next Y.
 pub(crate) fn render_dock_shape_strip_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f32, w: f32) -> f32 {
     let pal = ctx.palette();
-    let pad = 16.0_f32;
+    let pad = 14.0_f32;
     let inner_x = x + pad;
     let inner_w = (w - pad * 2.0).max(200.0);
     let label_w = if inner_w >= 540.0 { 72.0 } else { 0.0 };
@@ -58,9 +58,9 @@ pub(crate) fn render_dock_shape_strip_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f
     let mut shape_items: Vec<(&str, u16, bool, RectF)> =
         Vec::with_capacity(QUICK_DOCK_SHAPES.len());
     let active_arch = DockStyleSpec::canonical_id(&ctx.state.prefs.shell_architecture);
-    let row1_y = y + 58.0;
-    let row2_y = row1_y + 38.0;
-    let pill_h = 28.0_f32;
+    let row1_y = y + 54.0;
+    let row2_y = row1_y + 36.0;
+    let pill_h = 26.0_f32;
     let gap_x = 6.0_f32;
     let gap_y = 6.0_f32;
     let max_x = ctrl_x + ctrl_w;
@@ -149,7 +149,9 @@ pub(crate) fn render_dock_shape_strip_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f
     let all_fill = match all_st {
         InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.06),
         InteractionState::Pressed => pal.surface_card_inset.lerp(pal.text_primary, 0.11),
-        _ => pal.surface_card_inset,
+        _ => pal
+            .surface_card_inset
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.58 }),
     };
     let all_border = match all_st {
         InteractionState::Hover | InteractionState::Pressed => pal.outline_strong,
@@ -201,17 +203,19 @@ pub(crate) fn render_dock_shape_strip_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f
         );
     }
     let seg_track = RectF::new(ctrl_x, row1_y, ctrl_w, 30.0);
+    let track_rad = seg_track.h * 0.5;
     ctx.painter
-        .fill_rounded_rect(seg_track, StudioRadii::CONTROL, pal.surface_track);
+        .fill_rounded_rect(seg_track, track_rad, pal.surface_track);
     ctx.painter.stroke_rounded_rect(
         seg_track,
-        StudioRadii::CONTROL,
+        track_rad,
         pal.outline_variant,
         if pal.is_high_contrast { 1.5 } else { 1.0 },
         false,
     );
 
     let seg_inner = seg_track.inset(3.0, 3.0);
+    let cap_rad = seg_inner.h * 0.5;
     let seg_gap = 3.0_f32;
     let seg_w = (seg_inner.w - seg_gap * 2.0) / 3.0;
     for (idx, &(label, target, mode_id)) in BAR_LAYOUT_PILLS.iter().enumerate() {
@@ -225,14 +229,20 @@ pub(crate) fn render_dock_shape_strip_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f
         let st = ctx.interaction(target, selected);
         if selected {
             ctx.painter
-                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.primary);
+                .fill_rounded_rect(sr, cap_rad, pal.chip_selected_fill);
+            ctx.painter.stroke_rounded_rect(
+                sr,
+                cap_rad,
+                pal.chip_selected_border,
+                if pal.is_high_contrast { 1.5 } else { 1.0 },
+                false,
+            );
         } else if st == InteractionState::Hover {
             ctx.painter
-                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.surface_card_inset);
+                .fill_rounded_rect(sr, cap_rad, pal.surface_card_inset.with_alpha(0.75));
         }
         if st == InteractionState::FocusVisible {
-            ctx.painter
-                .draw_focus_ring(sr, StudioRadii::SEGMENT_INNER, ctx.theme);
+            ctx.painter.draw_focus_ring(sr, cap_rad, ctx.theme);
         }
         ctx.painter.draw_text_role(
             label,
@@ -243,9 +253,9 @@ pub(crate) fn render_dock_shape_strip_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f
                 TypeRole::Control
             },
             if selected {
-                pal.on_primary
+                pal.chip_selected_ink
             } else {
-                pal.text_primary
+                pal.text_secondary
             },
             TextAlign::Center,
             true,

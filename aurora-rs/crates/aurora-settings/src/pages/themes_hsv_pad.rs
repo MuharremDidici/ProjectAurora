@@ -2,9 +2,10 @@
 //! readability meter strip for **Bağımsız Renk Özelleştirici** (`themes_hsv_tab.rs`).
 
 use aurora_core::Color;
-use aurora_design::{ContrastTier, TypeRole};
-use aurora_render::{IconKind, RectF, TextAlign};
+use aurora_design::{ContrastTier, InteractionState, TypeRole};
+use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
+use crate::action_ids::StudioHitTarget;
 use crate::hsv::{bar_x_from_hue, hsv_to_color, pad_point_from_sv, HsvColor, WcagBadgeSummary};
 use crate::pages::rows::PageCtx;
 use crate::studio_palette::StudioRadii;
@@ -45,23 +46,23 @@ pub(crate) fn render_readability_meter_strip(ctx: &mut PageCtx<'_, '_>, rect: Re
         wcag.report.primary_on_surface1
     );
 
-    ctx.painter
-        .fill_rounded_rect(rect, StudioRadii::CONTROL, bg);
+    let rad = rect.h * 0.5;
+    ctx.painter.fill_rounded_rect(rect, rad, bg);
     ctx.painter.stroke_rounded_rect(
         rect,
-        StudioRadii::CONTROL,
+        rad,
         border,
         if pal.is_high_contrast { 1.5 } else { 1.0 },
         false,
     );
     ctx.painter
-        .draw_icon(IconKind::Check, rect.x + 15.0, rect.center_y(), 13.0, fg);
+        .draw_icon(IconKind::Check, rect.x + 14.0, rect.center_y(), 12.0, fg);
 
-    let proof_w = if rect.w >= 360.0 { 96.0 } else { 0.0 };
+    let proof_w = if rect.w >= 360.0 { 92.0 } else { 0.0 };
     let text_w = (rect.w - 40.0 - proof_w).max(120.0);
     ctx.painter.draw_text_role(
         &label,
-        RectF::new(rect.x + 28.0, rect.y, text_w, rect.h),
+        RectF::new(rect.x + 27.0, rect.y, text_w, rect.h),
         TypeRole::Control,
         fg,
         TextAlign::Left,
@@ -73,18 +74,20 @@ pub(crate) fn render_readability_meter_strip(ctx: &mut PageCtx<'_, '_>, rect: Re
 
     if proof_w > 0.0 {
         let proof = RectF::new(
-            rect.right() - proof_w - 6.0,
-            rect.y + 5.0,
+            rect.right() - proof_w - 5.0,
+            rect.y + 4.0,
             proof_w,
-            rect.h - 10.0,
+            rect.h - 8.0,
         );
         ctx.painter
-            .fill_rounded_rect(proof, proof.h * 0.5, pal.primary);
+            .fill_rounded_rect(proof, proof.h * 0.5, pal.chip_selected_fill);
+        ctx.painter
+            .stroke_rounded_rect(proof, proof.h * 0.5, pal.chip_selected_border, 1.0, false);
         ctx.painter.draw_text_role(
             "Örnek Buton",
             proof,
             TypeRole::MicroBadge,
-            pal.on_primary,
+            pal.chip_selected_ink,
             TextAlign::Center,
             true,
             false,
@@ -112,7 +115,7 @@ pub(crate) fn draw_hsv_sv_pad(ctx: &PageCtx<'_, '_>, pad: RectF, hsv: HsvColor) 
         ctx.painter.pop_rounded_clip();
     }
     ctx.painter
-        .stroke_rounded_rect(pad, rad, pal.outline_strong, 1.0, false);
+        .stroke_rounded_rect(pad, rad, pal.outline_variant, 1.0, false);
 
     let (cx, cy) = pad_point_from_sv(pad, hsv.s, hsv.v);
     ctx.painter
@@ -155,4 +158,93 @@ pub(crate) fn draw_hsv_hue_bar(ctx: &PageCtx<'_, '_>, bar: RectF, h_deg: f32) {
         1.4,
         false,
     );
+}
+
+/// Draws a calm secondary tonal pill (with accent icon) or quiet ghost pill for HSV actions.
+pub(crate) fn draw_hsv_action_chip(
+    ctx: &mut PageCtx<'_, '_>,
+    rect: RectF,
+    target: StudioHitTarget,
+    label: &str,
+    accented: bool,
+) {
+    let pal = ctx.palette();
+    let st = ctx.interaction(target, false);
+    let rad = rect.h * 0.5;
+    let (fill, border, ink) = if accented {
+        (
+            if st == InteractionState::Hover {
+                pal.chip_selected_fill.lerp(pal.primary, 0.12)
+            } else {
+                pal.chip_selected_fill
+            },
+            pal.chip_selected_border,
+            pal.chip_selected_ink,
+        )
+    } else {
+        (
+            if st == InteractionState::Hover {
+                pal.surface_card_inset.lerp(pal.text_primary, 0.06)
+            } else {
+                pal.surface_card_inset
+                    .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.58 })
+            },
+            if st == InteractionState::Hover {
+                pal.outline_strong
+            } else {
+                pal.outline_variant
+            },
+            pal.text_primary,
+        )
+    };
+    ctx.painter.fill_rounded_rect(rect, rad, fill);
+    ctx.painter.stroke_rounded_rect(
+        rect,
+        rad,
+        border,
+        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        false,
+    );
+    if st == InteractionState::FocusVisible {
+        ctx.painter.draw_focus_ring(rect, rad, ctx.theme);
+    }
+    if accented {
+        let icon_col = if pal.is_high_contrast {
+            pal.on_primary
+        } else {
+            pal.primary
+        };
+        ctx.painter.draw_icon(
+            IconKind::Sparkles,
+            rect.x + 15.0,
+            rect.center_y(),
+            11.5,
+            icon_col,
+        );
+        let tr = RectF::new(rect.x + 24.0, rect.y, (rect.w - 32.0).max(16.0), rect.h);
+        ctx.painter.draw_text_role(
+            label,
+            tr,
+            TypeRole::Control,
+            ink,
+            TextAlign::Center,
+            true,
+            false,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+    } else {
+        ctx.painter.draw_text_role(
+            label,
+            rect,
+            TypeRole::Control,
+            ink,
+            TextAlign::Center,
+            true,
+            false,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+    }
+    ctx.push_node(target, rect, A11yRole::Button, label, None, false);
 }

@@ -208,18 +208,20 @@ impl PageCtx<'_, '_> {
         self.draw_row_copy(text_col, title, description, &pal);
 
         let seg_box = RectF::new(ctrl_col.x, ctrl_col.center_y() - 14.0, ctrl_col.w, 28.0);
+        let seg_rad = seg_box.h * 0.5;
         self.painter
-            .fill_rounded_rect(seg_box, StudioRadii::CONTROL, pal.surface_track);
+            .fill_rounded_rect(seg_box, seg_rad, pal.surface_track);
         self.painter.stroke_rounded_rect(
             seg_box,
-            StudioRadii::CONTROL,
+            seg_rad,
             pal.outline_variant,
             if pal.is_high_contrast { 1.5 } else { 1.0 },
             false,
         );
 
         let count = options.len().max(1) as f32;
-        let inner = seg_box.inset(2.0, 2.0);
+        let inner = seg_box.inset(2.5, 2.5);
+        let cap_rad = inner.h * 0.5;
         let seg_w = inner.w / count;
         for (i, &(label, target)) in options.iter().enumerate() {
             let sr = RectF::new(inner.x + i as f32 * seg_w, inner.y, seg_w, inner.h);
@@ -227,20 +229,26 @@ impl PageCtx<'_, '_> {
             let st = self.interaction(target, selected);
             if selected {
                 self.painter
-                    .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.primary);
+                    .fill_rounded_rect(sr, cap_rad, pal.chip_selected_fill);
+                self.painter.stroke_rounded_rect(
+                    sr,
+                    cap_rad,
+                    pal.chip_selected_border,
+                    if pal.is_high_contrast { 1.5 } else { 1.0 },
+                    false,
+                );
             } else if st == InteractionState::Hover {
                 self.painter.fill_rounded_rect(
                     sr,
-                    StudioRadii::SEGMENT_INNER,
-                    pal.surface_card_inset,
+                    cap_rad,
+                    pal.surface_card_inset.with_alpha(0.75),
                 );
             }
             if st == InteractionState::FocusVisible {
-                self.painter
-                    .draw_focus_ring(sr, StudioRadii::SEGMENT_INNER, self.theme);
+                self.painter.draw_focus_ring(sr, cap_rad, self.theme);
             }
             let ink = if selected {
-                pal.on_primary
+                pal.chip_selected_ink
             } else {
                 pal.text_secondary
             };

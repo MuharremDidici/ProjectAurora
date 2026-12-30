@@ -16,6 +16,7 @@ pub mod system_and_onboarding;
 mod themes_contrast_section;
 mod themes_dock_strip;
 mod themes_gallery;
+mod themes_gallery_card;
 mod themes_hsv_pad;
 mod themes_hsv_tab;
 mod themes_material_tab;

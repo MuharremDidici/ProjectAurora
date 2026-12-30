@@ -111,36 +111,38 @@ impl PageCtx<'_, '_> {
         );
 
         if show_reset {
-            let btn = RectF::new(x + w - 152.0, y + 5.0, 152.0, 30.0);
+            let btn = RectF::new(x + w - 156.0, y + 5.0, 156.0, 30.0);
+            let btn_rad = btn.h * 0.5;
             let st = self.interaction(StudioHitTarget::ResetSectionDefaults, false);
             let fill = match st {
-                InteractionState::Hover => pal.surface_card_inset,
-                InteractionState::Pressed => pal.surface_track,
-                _ => pal.surface_card,
+                InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.06),
+                InteractionState::Pressed => pal.surface_card_inset.lerp(pal.text_primary, 0.11),
+                _ => {
+                    pal.surface_card_inset
+                        .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.58 })
+                }
             };
             let border = if st == InteractionState::Hover {
                 pal.outline_strong
             } else {
                 pal.outline_variant
             };
-            self.painter
-                .fill_rounded_rect(btn, StudioRadii::CONTROL, fill);
+            self.painter.fill_rounded_rect(btn, btn_rad, fill);
             self.painter.stroke_rounded_rect(
                 btn,
-                StudioRadii::CONTROL,
+                btn_rad,
                 border,
                 if pal.is_high_contrast { 1.5 } else { 1.0 },
                 false,
             );
             if st == InteractionState::FocusVisible {
-                self.painter
-                    .draw_focus_ring(btn, StudioRadii::CONTROL, self.theme);
+                self.painter.draw_focus_ring(btn, btn_rad, self.theme);
             }
             self.painter.draw_icon(
                 IconKind::Refresh,
-                btn.x + 15.0,
+                btn.x + 17.0,
                 btn.center_y(),
-                13.0,
+                12.5,
                 if pal.is_high_contrast {
                     pal.text_primary
                 } else {
@@ -149,7 +151,7 @@ impl PageCtx<'_, '_> {
             );
             self.painter.draw_text_role(
                 "Varsayılana Sıfırla",
-                RectF::new(btn.x + 26.0, btn.y, btn.w - 34.0, btn.h),
+                RectF::new(btn.x + 28.0, btn.y, btn.w - 38.0, btn.h),
                 TypeRole::Control,
                 pal.text_primary,
                 TextAlign::Left,
@@ -231,11 +233,13 @@ impl PageCtx<'_, '_> {
         let x = self.content_x();
         let w = self.content_w();
         let bar = RectF::new(x, y, w, 36.0);
+        let bar_rad = bar.h * 0.5;
 
-        self.painter.fill_rounded_rect(bar, 10.0, pal.surface_track);
+        self.painter
+            .fill_rounded_rect(bar, bar_rad, pal.surface_track);
         self.painter.stroke_rounded_rect(
             bar,
-            10.0,
+            bar_rad,
             pal.outline_variant,
             if pal.is_high_contrast { 1.5 } else { 1.0 },
             false,
@@ -243,6 +247,7 @@ impl PageCtx<'_, '_> {
 
         let count = tabs.len().max(1) as f32;
         let inner = bar.inset(3.0, 3.0);
+        let cap_rad = inner.h * 0.5;
         let gap = 4.0_f32;
         let tab_w = (inner.w - gap * (count - 1.0)) / count;
 
@@ -250,20 +255,29 @@ impl PageCtx<'_, '_> {
             let tr = RectF::new(inner.x + i as f32 * (tab_w + gap), inner.y, tab_w, inner.h);
             let st = self.interaction(target, active);
             if active {
-                self.painter.fill_rounded_rect(tr, 7.0, pal.primary);
+                self.painter
+                    .fill_rounded_rect(tr, cap_rad, pal.chip_selected_fill);
+                self.painter.stroke_rounded_rect(
+                    tr,
+                    cap_rad,
+                    pal.chip_selected_border,
+                    if pal.is_high_contrast { 1.5 } else { 1.0 },
+                    false,
+                );
             } else if st == InteractionState::Hover {
                 self.painter
-                    .fill_rounded_rect(tr, 7.0, pal.surface_card_inset);
+                    .fill_rounded_rect(tr, cap_rad, pal.surface_card_inset.with_alpha(0.7));
             } else if st == InteractionState::Pressed {
-                self.painter.fill_rounded_rect(tr, 7.0, pal.surface_card);
+                self.painter
+                    .fill_rounded_rect(tr, cap_rad, pal.surface_card);
             }
             if st == InteractionState::FocusVisible {
-                self.painter.draw_focus_ring(tr, 7.0, self.theme);
+                self.painter.draw_focus_ring(tr, cap_rad, self.theme);
             }
             let ink = if active {
-                pal.on_primary
+                pal.chip_selected_ink
             } else {
-                pal.text_primary
+                pal.text_secondary
             };
             self.painter.draw_text_role(
                 label,

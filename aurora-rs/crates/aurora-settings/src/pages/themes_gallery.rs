@@ -4,20 +4,14 @@
 //! and framed 16:9 procedural Direct2D artwork cards (`NESTED_CARD` outer frame, `8 DIP` pad,
 //! concentric `8.0` inner artwork, `4×2` grid when `left_w >= 540 DIP`).
 
-use aurora_core::{Color, ColorMode};
-use aurora_design::{
-    pick_readable_ink_color, scene_for_theme, InteractionState, ThemePack, ThemeSnapshot, TypeRole,
-    WindowsSystemPalette,
-};
-use aurora_render::{
-    draw_aurora_mini_dock, draw_aurora_scene, A11yRole, IconKind, RectF, TextAlign,
-};
+use aurora_core::Color;
+use aurora_design::{InteractionState, TypeRole, WindowsSystemPalette};
+use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::{PrefToggleId, StudioHitTarget};
-use crate::hsv::WcagBadgeSummary;
 use crate::model::ThemeGalleryFilter;
 use crate::pages::rows::PageCtx;
-use crate::pages::turkish_copy::theme_vibe_tr;
+use crate::pages::themes_gallery_card::draw_theme_preview_card;
 use crate::studio_palette::{draw_elevated_card, draw_pill_chip, StudioRadii};
 
 const DISPLAY_THEME_FILTERS: [ThemeGalleryFilter; 6] = [
@@ -66,11 +60,10 @@ pub(crate) fn render_themes_section_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f32
     } else {
         1
     };
-    let (gap_x, gap_y, card_pad) = (12.0_f32, 12.0_f32, 8.0_f32);
+    let (gap_x, gap_y) = (10.0_f32, 10.0_f32);
     let card_w = (inner_w - gap_x * (cols as f32 - 1.0)) / cols as f32;
-    let art_h = ((card_w - card_pad * 2.0).max(72.0) * 0.5625).clamp(76.0, 136.0);
-    let card_h = card_pad + art_h + 42.0 + card_pad;
-    let grid_y = wp.bar.bottom() + 14.0;
+    let card_h = (card_w * 0.62).clamp(90.0, 146.0);
+    let grid_y = wp.bar.bottom() + 12.0;
     let rows = packs.len().div_ceil(cols);
     let grid_h = if rows == 0 {
         0.0
@@ -81,8 +74,8 @@ pub(crate) fn render_themes_section_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f32
     let outer = RectF::new(x, y, w, (grid_y + grid_h + pad) - y);
     draw_elevated_card(ctx.painter, outer, StudioRadii::CARD_OUTER, &pal, false);
 
-    let hdr = RectF::new(inner_x, y + 14.0, inner_w, 20.0);
-    let sub = RectF::new(inner_x, y + 34.0, inner_w, 16.0);
+    let hdr = RectF::new(inner_x, y + 13.0, inner_w, 20.0);
+    let sub = RectF::new(inner_x, y + 32.0, inner_w, 16.0);
     draw_txt(
         ctx,
         "Tema Seçimi & Duvar Kağıdı",
@@ -122,9 +115,9 @@ pub(crate) fn render_themes_section_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f32
             card_w,
             card_h,
         );
-        draw_theme_preview_card(ctx, card, card_pad, art_h, idx as u16, pack, &win);
+        draw_theme_preview_card(ctx, card, idx as u16, pack, &win);
     }
-    outer.bottom() + 16.0
+    outer.bottom() + 14.0
 }
 
 fn draw_txt(ctx: &mut PageCtx<'_, '_>, text: &str, rect: RectF, role: TypeRole, color: Color) {
@@ -213,10 +206,14 @@ fn draw_wallpaper_sync_bar(
 ) {
     let pal = ctx.palette();
     let bw = if pal.is_high_contrast { 1.5 } else { 1.0 };
+    ctx.painter.fill_rounded_rect(
+        wl.bar,
+        12.0,
+        pal.surface_card_inset
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.52 }),
+    );
     ctx.painter
-        .fill_rounded_rect(wl.bar, 10.0, pal.surface_card_inset);
-    ctx.painter
-        .stroke_rounded_rect(wl.bar, 10.0, pal.outline_variant, bw, false);
+        .stroke_rounded_rect(wl.bar, 12.0, pal.outline_variant, bw, false);
 
     draw_bar_action_button(
         ctx,
@@ -280,8 +277,8 @@ fn paint_bar_chip_frame(
     bw: f32,
 ) {
     let pal = ctx.palette();
-    ctx.painter
-        .fill_rounded_rect(rect, StudioRadii::CONTROL, fill);
+    let rad = rect.h * 0.5;
+    ctx.painter.fill_rounded_rect(rect, rad, fill);
     if border.a > 0.002 || pal.is_high_contrast {
         let col = if pal.is_high_contrast {
             pal.outline_strong
@@ -290,11 +287,10 @@ fn paint_bar_chip_frame(
         };
         let width = if pal.is_high_contrast { 1.5 } else { bw };
         ctx.painter
-            .stroke_rounded_rect(rect, StudioRadii::CONTROL, col, width, false);
+            .stroke_rounded_rect(rect, rad, col, width, false);
     }
     if st == InteractionState::FocusVisible {
-        ctx.painter
-            .draw_focus_ring(rect, StudioRadii::CONTROL, ctx.theme);
+        ctx.painter.draw_focus_ring(rect, rad, ctx.theme);
     }
 }
 
@@ -318,16 +314,29 @@ fn draw_bar_action_button(
         (f, Color::TRANSPARENT, pal.on_primary)
     } else {
         let f = if hover {
-            pal.surface_card.lerp(pal.text_primary, 0.05)
+            pal.surface_card.lerp(pal.text_primary, 0.06)
         } else {
             pal.surface_card
+                .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.45 })
         };
         (f, pal.outline_variant, pal.text_primary)
     };
     paint_bar_chip_frame(ctx, rect, st, fill, border, 1.0);
+    if primary && !pal.is_high_contrast {
+        let rad = rect.h * 0.5;
+        ctx.painter.draw_line(
+            rect.x + rad * 0.72,
+            rect.y + 0.85,
+            rect.right() - rad * 0.72,
+            rect.y + 0.85,
+            Color::WHITE.with_alpha(0.24),
+            1.0,
+            false,
+        );
+    }
     ctx.painter
-        .draw_icon(icon, rect.x + 12.5, rect.center_y(), 11.5, ink);
-    let tr = RectF::new(rect.x + 22.0, rect.y, (rect.w - 27.0).max(8.0), rect.h);
+        .draw_icon(icon, rect.x + 13.5, rect.center_y(), 11.5, ink);
+    let tr = RectF::new(rect.x + 23.0, rect.y, (rect.w - 29.0).max(8.0), rect.h);
     draw_txt(ctx, label, tr, TypeRole::Control, ink);
     ctx.push_node(target, rect, A11yRole::Button, label, None, false);
 }
@@ -337,134 +346,39 @@ fn draw_sync_toggle_chip(ctx: &mut PageCtx<'_, '_>, rect: RectF, pref: PrefToggl
     let target = StudioHitTarget::TogglePref(pref);
     let on = ctx.state.pref_value(pref);
     let st = ctx.interaction(target, on);
-    let (p, cx, cy) = (ctx.painter, rect.x + 12.5, rect.center_y());
+    let (p, cx, cy) = (ctx.painter, rect.x + 13.0, rect.center_y());
     if on {
-        let rim = pal.primary.with_alpha(0.85);
-        paint_bar_chip_frame(ctx, rect, st, pal.primary_soft, rim, 1.2);
-        p.fill_circle(cx, cy, 6.0, pal.primary);
-        p.draw_icon(IconKind::Check, cx, cy, 8.5, pal.on_primary);
+        paint_bar_chip_frame(
+            ctx,
+            rect,
+            st,
+            pal.chip_selected_fill,
+            pal.chip_selected_border,
+            1.0,
+        );
+        p.fill_circle(cx, cy, 5.5, pal.primary);
+        p.draw_icon(IconKind::Check, cx, cy, 8.0, pal.on_primary);
     } else {
         let rim = if st == InteractionState::Hover {
             pal.outline_strong
         } else {
             pal.outline_variant
         };
-        paint_bar_chip_frame(ctx, rect, st, pal.surface_card, rim, 1.0);
-        p.stroke_circle(cx, cy, 5.2, pal.outline_strong, 1.3, false);
+        let bg = pal
+            .surface_card
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.65 });
+        paint_bar_chip_frame(ctx, rect, st, bg, rim, 0.9);
+        p.stroke_circle(cx, cy, 4.9, pal.outline_strong, 1.2, false);
     }
-    let ink = if on || st == InteractionState::Hover {
+    let ink = if on {
+        pal.chip_selected_ink
+    } else if st == InteractionState::Hover {
         pal.text_primary
     } else {
         pal.text_secondary
     };
-    let tr = RectF::new(rect.x + 23.0, rect.y, (rect.w - 28.0).max(8.0), rect.h);
+    let tr = RectF::new(rect.x + 23.5, rect.y, (rect.w - 29.5).max(8.0), rect.h);
     draw_txt(ctx, label, tr, TypeRole::Control, ink);
     let val = if on { "Açık" } else { "Kapalı" }.into();
     ctx.push_node(target, rect, A11yRole::ToggleButton, label, Some(val), on);
-}
-
-fn draw_theme_preview_card(
-    ctx: &mut PageCtx<'_, '_>,
-    card: RectF,
-    card_pad: f32,
-    art_h: f32,
-    idx: u16,
-    pack: &ThemePack,
-    win: &WindowsSystemPalette,
-) {
-    let pal = ctx.palette();
-    let selected = ctx.state.active_theme_id.eq_ignore_ascii_case(&pack.id);
-    let target = StudioHitTarget::SelectTheme(idx);
-    let st = ctx.interaction(target, selected);
-    let snap = ThemeSnapshot::resolve(pack, win, None);
-    let wcag = WcagBadgeSummary::from_theme(&snap);
-    let hovered = st == InteractionState::Hover;
-    let outer_bg = if selected {
-        pal.surface_card
-    } else if hovered {
-        pal.surface_card_inset.lerp(pal.text_primary, 0.04)
-    } else {
-        pal.surface_card_inset
-    };
-    let (rim_col, rim_w) = if selected {
-        (pal.primary, 2.0)
-    } else if hovered {
-        (pal.outline_strong, 1.2)
-    } else {
-        (
-            pal.outline_variant,
-            if pal.is_high_contrast { 1.5 } else { 1.0 },
-        )
-    };
-    let p = ctx.painter;
-    let rad = StudioRadii::NESTED_CARD;
-    p.fill_rounded_rect(card, rad, outer_bg);
-    p.stroke_rounded_rect(card, rad, rim_col, rim_w, false);
-    if st == InteractionState::FocusVisible {
-        p.draw_focus_ring(card.outset(2.0, 2.0), rad + 2.0, ctx.theme);
-    }
-
-    let cw = (card.w - card_pad * 2.0).max(40.0);
-    let art_r = RectF::new(card.x + card_pad, card.y + card_pad, cw, art_h);
-    let clipped = p.push_rounded_clip(art_r, StudioRadii::CONTROL);
-    let is_light = snap.color_mode == ColorMode::Light;
-    draw_aurora_scene(
-        p,
-        art_r,
-        scene_for_theme(&pack.id),
-        snap.accent_primary,
-        is_light,
-    );
-    draw_aurora_mini_dock(p, art_r, &snap, ctx.dpi_scale, ctx.text_cache);
-
-    if selected {
-        let pill = RectF::new(art_r.right() - 56.0, art_r.y + 6.0, 50.0, 18.0);
-        p.fill_rounded_rect(pill.outset(1.0, 1.0), 10.0, Color::BLACK.with_alpha(0.24));
-        p.fill_rounded_rect(pill, 9.0, pal.primary);
-        let ink = pick_readable_ink_color(pal.primary);
-        p.draw_icon(IconKind::Check, pill.x + 10.0, pill.center_y(), 9.5, ink);
-        let tr = RectF::new(pill.x + 18.0, pill.y, pill.w - 22.0, pill.h);
-        draw_txt(ctx, "Aktif", tr, TypeRole::MicroBadge, ink);
-    }
-    if clipped {
-        p.pop_rounded_clip();
-    }
-    p.stroke_rounded_rect(art_r, StudioRadii::CONTROL, pal.outline_variant, 1.0, false);
-
-    let (title_y, tx) = (art_r.bottom() + 7.0, card.x + card_pad);
-    let title_col = if selected {
-        pal.primary
-    } else {
-        pal.text_primary
-    };
-    let title_r = RectF::new(tx, title_y, (cw - 24.0).max(48.0), 17.0);
-    draw_txt(
-        ctx,
-        &pack.display_name,
-        title_r,
-        TypeRole::RowTitle,
-        title_col,
-    );
-    for (dx, col) in [(17.0, snap.accent_primary), (6.0, snap.accent_secondary)] {
-        let cx = card.right() - card_pad - dx + 4.0;
-        p.fill_circle(cx, title_y + 8.5, 3.8, col);
-        p.stroke_circle(cx, title_y + 8.5, 3.8, pal.outline_variant, 0.75, false);
-    }
-    let vibe_r = RectF::new(tx, title_y + 18.0, cw.max(48.0), 16.0);
-    draw_txt(
-        ctx,
-        theme_vibe_tr(&pack.id),
-        vibe_r,
-        TypeRole::Caption,
-        pal.text_secondary,
-    );
-    let badge = Some(wcag.compact_badge_text());
-    ctx.push_node(
-        target,
-        card,
-        A11yRole::ListItem,
-        &pack.display_name,
-        badge,
-        selected,
-    );
 }

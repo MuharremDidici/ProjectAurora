@@ -16,7 +16,7 @@ pub use crate::chrome_search::render_search_overlay;
 use crate::chrome_search::render_search_pill;
 use crate::layout::{NavMode, StudioLayout};
 use crate::model::StudioState;
-use crate::studio_palette::{StudioPalette, StudioRadii};
+use crate::studio_palette::StudioPalette;
 
 /// Paints the Settings Studio outer shell, continuous rail navigation, and crisp top utility bar.
 #[allow(clippy::too_many_arguments)]
@@ -195,34 +195,30 @@ fn render_theme_toggle(
     focus_seq: &mut u32,
 ) {
     let tg = layout.theme_toggle_btn;
+    let tg_rad = tg.h * 0.5;
     let tg_st = node_interaction(state, StudioHitTarget::ToggleDarkLight.node_id(), false);
-    if !pal.is_high_contrast {
-        p.fill_rounded_rect(
-            RectF::new(tg.x, tg.y + 1.0, tg.w, tg.h),
-            StudioRadii::CONTROL,
-            pal.card_shadow,
-        );
-    }
     let fill = match tg_st {
-        InteractionState::Hover => pal.surface_card_inset,
+        InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.06),
         InteractionState::Pressed => pal.surface_track,
-        _ => pal.surface_card,
+        _ => pal
+            .surface_card_inset
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.72 }),
     };
     let border = if tg_st == InteractionState::Hover {
         pal.outline_strong
     } else {
         pal.outline_variant
     };
-    p.fill_rounded_rect(tg, StudioRadii::CONTROL, fill);
+    p.fill_rounded_rect(tg, tg_rad, fill);
     p.stroke_rounded_rect(
         tg,
-        StudioRadii::CONTROL,
+        tg_rad,
         border,
         if pal.is_high_contrast { 1.5 } else { 1.0 },
         false,
     );
     if tg_st == InteractionState::FocusVisible {
-        p.draw_focus_ring(tg, StudioRadii::CONTROL, theme);
+        p.draw_focus_ring(tg, tg_rad, theme);
     }
 
     let ico = if pal.is_light {

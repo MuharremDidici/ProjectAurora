@@ -39,16 +39,16 @@ pub(crate) fn render_optics_and_icons_section_in(
     w: f32,
 ) -> (f32, f32) {
     let pal = ctx.palette();
-    let pad = 16.0_f32;
+    let pad = 14.0_f32;
     let inner_x = x + pad;
     let inner_w = (w - pad * 2.0).max(200.0);
-    let sec_gap = 12.0_f32;
+    let sec_gap = 10.0_f32;
 
-    let mat_h = tile_grid_height(STUDIO_MATERIALS.len(), mat_cols(inner_w), 30.0, 7.0) + 46.0;
+    let mat_h = tile_grid_height(STUDIO_MATERIALS.len(), mat_cols(inner_w), 28.0, 6.0) + 42.0;
     let con_h = contrast_boost_height(inner_w);
     let op_h = opacity_and_blur_height(inner_w);
-    let ico_h = tile_grid_height(IconLook::ALL.len(), icon_cols(inner_w), 32.0, 7.0) + 44.0;
-    let header_h = 46.0_f32;
+    let ico_h = tile_grid_height(IconLook::ALL.len(), icon_cols(inner_w), 30.0, 6.0) + 40.0;
+    let header_h = 42.0_f32;
     let total_h = pad + header_h + mat_h + sec_gap * 3.0 + 3.0 + con_h + op_h + ico_h + pad;
 
     let card = RectF::new(x, start_y, w, total_h);
@@ -56,7 +56,7 @@ pub(crate) fn render_optics_and_icons_section_in(
 
     ctx.painter.draw_text_role(
         "Cam, Kontrast & İkon Görünümü",
-        RectF::new(inner_x, start_y + 14.0, inner_w, 20.0),
+        RectF::new(inner_x, start_y + 12.0, inner_w, 20.0),
         TypeRole::SectionTitle,
         pal.text_primary,
         TextAlign::Left,
@@ -67,7 +67,7 @@ pub(crate) fn render_optics_and_icons_section_in(
     );
     ctx.painter.draw_text_role(
         "Cam materyali, okunabilirlik, şeffaflık, bulanıklık ve ikon stilini tek bakışta ayarla.",
-        RectF::new(inner_x, start_y + 34.0, inner_w, 16.0),
+        RectF::new(inner_x, start_y + 31.0, inner_w, 16.0),
         TypeRole::Caption,
         pal.text_secondary,
         TextAlign::Left,
@@ -152,10 +152,10 @@ fn render_material_tiles(ctx: &mut PageCtx<'_, '_>, x: f32, y: f32, w: f32, sect
     );
 
     let cols = mat_cols(w);
-    let gap = 7.0_f32;
-    let tile_h = 30.0_f32;
+    let gap = 6.0_f32;
+    let tile_h = 28.0_f32;
     let tile_w = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-    let grid_y = y + 23.0;
+    let grid_y = y + 21.0;
 
     for (i, &kind) in STUDIO_MATERIALS.iter().enumerate() {
         let col = i % cols;
@@ -171,7 +171,12 @@ fn render_material_tiles(ctx: &mut PageCtx<'_, '_>, x: f32, y: f32, w: f32, sect
         let st = ctx.interaction(target, selected);
         draw_selectable_tile(ctx, pr, selected, st);
 
-        let dot_col = material_dot_color(kind, pal.primary, pal.on_primary, selected);
+        let dot_col = material_dot_color(
+            kind,
+            pal.primary,
+            pal.on_primary,
+            selected && pal.is_high_contrast,
+        );
         ctx.painter
             .fill_circle(pr.x + 11.0, pr.center_y(), 3.2, dot_col);
         ctx.painter.draw_text_role(
@@ -183,7 +188,7 @@ fn render_material_tiles(ctx: &mut PageCtx<'_, '_>, x: f32, y: f32, w: f32, sect
                 TypeRole::ChipSecondary
             },
             if selected {
-                pal.on_primary
+                pal.chip_selected_ink
             } else {
                 pal.text_primary
             },
@@ -247,10 +252,10 @@ fn render_icon_look_tiles(
     );
 
     let cols = icon_cols(w);
-    let gap = 7.0_f32;
-    let tile_h = 32.0_f32;
+    let gap = 6.0_f32;
+    let tile_h = 30.0_f32;
     let tile_w = (w - gap * (cols as f32 - 1.0)) / cols as f32;
-    let grid_y = y + 23.0;
+    let grid_y = y + 21.0;
     let bake_ctx = IconBakeContext::from_theme(ctx.theme);
 
     for (i, &look) in IconLook::ALL.iter().enumerate() {
@@ -283,7 +288,7 @@ fn render_icon_look_tiles(
                 TypeRole::ChipSecondary
             },
             if selected {
-                pal.on_primary
+                pal.chip_selected_ink
             } else {
                 pal.text_primary
             },
@@ -325,41 +330,39 @@ fn draw_selectable_tile(
     state: InteractionState,
 ) {
     let pal = ctx.palette();
+    let rad = StudioRadii::CONTROL + 1.0;
     if selected {
         ctx.painter
-            .fill_rounded_rect(rect, StudioRadii::CONTROL, pal.primary);
-        if pal.is_high_contrast {
-            ctx.painter.stroke_rounded_rect(
-                rect,
-                StudioRadii::CONTROL,
-                pal.outline_strong,
-                1.5,
-                false,
-            );
-        }
+            .fill_rounded_rect(rect, rad, pal.chip_selected_fill);
+        ctx.painter.stroke_rounded_rect(
+            rect,
+            rad,
+            pal.chip_selected_border,
+            if pal.is_high_contrast { 1.5 } else { 1.0 },
+            false,
+        );
     } else {
         let fill = if state == InteractionState::Hover {
             pal.surface_card_inset.lerp(pal.text_primary, 0.05)
         } else {
             pal.surface_card_inset
+                .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.65 })
         };
-        ctx.painter
-            .fill_rounded_rect(rect, StudioRadii::CONTROL, fill);
+        ctx.painter.fill_rounded_rect(rect, rad, fill);
         ctx.painter.stroke_rounded_rect(
             rect,
-            StudioRadii::CONTROL,
+            rad,
             if state == InteractionState::Hover {
                 pal.outline_strong
             } else {
                 pal.outline_variant
             },
-            if pal.is_high_contrast { 1.5 } else { 1.0 },
+            if pal.is_high_contrast { 1.5 } else { 0.85 },
             false,
         );
     }
     if state == InteractionState::FocusVisible {
-        ctx.painter
-            .draw_focus_ring(rect, StudioRadii::CONTROL, ctx.theme);
+        ctx.painter.draw_focus_ring(rect, rad, ctx.theme);
     }
 }
 

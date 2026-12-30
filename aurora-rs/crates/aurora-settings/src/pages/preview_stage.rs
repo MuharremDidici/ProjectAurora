@@ -18,8 +18,8 @@ use crate::pages::preview_icons::{
 use crate::pages::rows::PageCtx;
 use crate::studio_palette::{draw_elevated_card, StudioRadii};
 
-const STAGE_BEZEL_DIP: f32 = 8.0;
-const STAGE_INNER_RADIUS_DIP: f32 = StudioRadii::STAGE_OUTER - STAGE_BEZEL_DIP;
+const STAGE_BEZEL_DIP: f32 = 0.0;
+const STAGE_INNER_RADIUS_DIP: f32 = StudioRadii::STAGE_OUTER;
 
 /// Paints an optical preview surface inside the Live Preview Stage.
 ///
@@ -117,6 +117,33 @@ pub fn render_live_preview_stage(ctx: &mut PageCtx<'_, '_>, y: f32, height: f32)
         ctx.theme.accent_primary,
         is_light,
     );
+    // Cinematic top/bottom vignette scrims so the floating Island, pills, and Dock sit with calm depth.
+    if !pal.is_high_contrast {
+        let (top_scrim, bot_scrim) = if is_light {
+            (
+                Color::rgba(255, 255, 255, 0.34),
+                Color::rgba(248, 250, 252, 0.62),
+            )
+        } else {
+            (Color::rgba(9, 12, 20, 0.36), Color::rgba(9, 12, 20, 0.72))
+        };
+        let top_r = RectF::new(stage.x, stage.y, stage.w, stage.h * 0.42);
+        let bot_r = RectF::new(stage.x, stage.y + stage.h * 0.38, stage.w, stage.h * 0.62);
+        ctx.painter.fill_linear_gradient_rounded(
+            top_r,
+            0.0,
+            top_scrim,
+            top_scrim.with_alpha(0.0),
+            true,
+        );
+        ctx.painter.fill_linear_gradient_rounded(
+            bot_r,
+            0.0,
+            bot_scrim.with_alpha(0.0),
+            bot_scrim,
+            true,
+        );
+    }
 
     draw_stage_overlay_badges(ctx, stage, island_spec);
     draw_mini_dynamic_island(ctx, stage, island_spec, &preview_mat);
@@ -126,14 +153,25 @@ pub fn render_live_preview_stage(ctx: &mut PageCtx<'_, '_>, y: f32, height: f32)
     if clipped {
         ctx.painter.pop_rounded_clip();
     }
+    if !pal.is_high_contrast {
+        ctx.painter.draw_line(
+            outer.x + STAGE_INNER_RADIUS_DIP * 0.65,
+            outer.y + 0.75,
+            outer.right() - STAGE_INNER_RADIUS_DIP * 0.65,
+            outer.y + 0.75,
+            pal.card_top_highlight,
+            1.0,
+            false,
+        );
+    }
     ctx.painter.stroke_rounded_rect(
-        stage,
-        STAGE_INNER_RADIUS_DIP,
+        outer,
+        StudioRadii::STAGE_OUTER,
         pal.outline_variant,
         if pal.is_high_contrast { 1.5 } else { 1.0 },
         false,
     );
-    outer.bottom() + 16.0
+    outer.bottom() + 12.0
 }
 
 fn draw_mini_dynamic_island(

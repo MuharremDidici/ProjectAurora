@@ -4,8 +4,11 @@
 //! Contrast remain legible and consistent without hardcoded theme-breaking overrides.
 
 use aurora_core::{Color, ColorMode};
-use aurora_design::{ensure_min_contrast, InteractionState, ThemeSnapshot, TypeRole};
-use aurora_render::{IconKind, Painter, RectF, TextAlign, TextLayoutCache};
+use aurora_design::{composite_over, ensure_min_contrast, ThemeSnapshot};
+
+pub use crate::studio_primitives::{
+    draw_elevated_card, draw_inset_tile, draw_pill_chip, draw_status_pill,
+};
 
 /// Canonical Material 3 Atelier Studio corner radii in logical DIPs.
 pub struct StudioRadii;
@@ -30,6 +33,11 @@ pub struct StudioPalette {
     pub surface_card_inset: Color,
     pub surface_track: Color,
     pub surface_active_nav: Color,
+    pub nav_active_fill: Color,
+    pub chip_selected_fill: Color,
+    pub chip_selected_border: Color,
+    pub chip_selected_ink: Color,
+    pub card_top_highlight: Color,
     pub outline_variant: Color,
     pub outline_strong: Color,
     pub primary: Color,
@@ -65,6 +73,11 @@ impl StudioPalette {
                 surface_card_inset: theme.surface1,
                 surface_track: theme.surface1,
                 surface_active_nav: theme.surface1,
+                nav_active_fill: theme.surface1,
+                chip_selected_fill: theme.accent_primary,
+                chip_selected_border: theme.border_strong,
+                chip_selected_ink: theme.accent_ink,
+                card_top_highlight: Color::TRANSPARENT,
                 outline_variant: theme.border_strong,
                 outline_strong: theme.border_strong,
                 primary: theme.accent_primary,
@@ -86,311 +99,136 @@ impl StudioPalette {
             };
         }
 
-        if is_light {
-            let surface_card = theme.surface_elevated;
-            let success_container = Color::from_hex("#DCFCE7");
-            let warning_container = theme.state_warning.lerp(Color::WHITE, 0.84);
-            let on_warning_container = ensure_min_contrast(
-                theme.state_warning.lerp(Color::BLACK, 0.55),
-                warning_container,
-                7.0,
-            );
-            Self {
-                surface_canvas: theme.surface1,
-                surface_rail: theme.surface1.lerp(theme.surface2, 0.35),
-                surface_header: theme.surface_elevated,
-                surface_card,
-                surface_card_inset: theme.surface1.lerp(theme.surface2, 0.45),
-                surface_track: theme.surface2,
-                surface_active_nav: theme.surface_elevated,
-                outline_variant: theme.border_subtle,
-                outline_strong: theme.border_strong,
-                primary: theme.accent_primary,
-                on_primary: theme.accent_ink,
-                primary_soft: theme.accent_soft,
-                secondary: theme.accent_secondary,
-                text_primary: theme.text_primary,
-                text_secondary: theme.text_secondary,
-                success: ensure_min_contrast(Color::from_hex("#15803D"), surface_card, 4.5),
-                success_container,
-                on_success_container: Color::from_hex("#14532D"),
-                warning: ensure_min_contrast(theme.state_warning, surface_card, 4.5),
-                warning_container,
-                on_warning_container,
-                card_shadow: Color::rgba(30, 27, 25, 0.055),
-                stage_shadow: Color::rgba(30, 27, 25, 0.09),
-                is_light: true,
-                is_high_contrast: false,
-            }
+        let (
+            surface_canvas,
+            surface_rail,
+            surface_header,
+            surface_card,
+            surface_card_inset,
+            surface_track,
+            outline_variant,
+            outline_strong,
+            card_top_highlight,
+            card_shadow,
+            stage_shadow,
+        ) = if is_light {
+            let sc = theme.surface_elevated;
+            let sr = theme.surface1.lerp(theme.surface2, 0.35);
+            let sci = theme.surface1.lerp(theme.surface2, 0.45);
+            (
+                theme.surface1,
+                sr,
+                sc,
+                sc,
+                sci,
+                theme.surface2,
+                Color::rgba(15, 23, 42, 0.085),
+                Color::rgba(15, 23, 42, 0.17),
+                Color::WHITE.with_alpha(0.55),
+                Color::rgba(15, 23, 42, 0.045),
+                Color::rgba(15, 23, 42, 0.085),
+            )
         } else {
-            let surface_rail = theme.surface1.lerp(theme.surface2, 0.25);
-            let success_container = theme.state_success.lerp(theme.surface1, 0.80);
-            let on_success_container = ensure_min_contrast(
-                theme.state_success.lerp(Color::WHITE, 0.35),
-                success_container,
-                7.0,
-            );
-            let warning_container = theme.state_warning.lerp(theme.surface1, 0.78);
-            let on_warning_container = ensure_min_contrast(
-                theme.state_warning.lerp(Color::WHITE, 0.35),
-                warning_container,
-                7.0,
-            );
-            Self {
-                surface_canvas: theme.canvas.lerp(theme.surface1, 0.45),
-                surface_rail,
-                surface_header: surface_rail,
-                surface_card: theme.surface1.lerp(theme.surface2, 0.58),
-                surface_card_inset: theme.surface2.lerp(theme.surface3, 0.42),
-                surface_track: theme.surface_recessed,
-                surface_active_nav: theme.surface2.lerp(theme.surface3, 0.50),
-                outline_variant: theme.border_subtle.lerp(theme.border_strong, 0.18),
-                outline_strong: theme.border_strong,
-                primary: theme.accent_primary,
-                on_primary: theme.accent_ink,
-                primary_soft: theme.accent_soft,
-                secondary: theme.accent_secondary,
-                text_primary: theme.text_primary,
-                text_secondary: theme.text_secondary,
-                success: theme.state_success,
-                success_container,
-                on_success_container,
-                warning: theme.state_warning,
-                warning_container,
-                on_warning_container,
-                card_shadow: Color::rgba(0, 0, 0, 0.24),
-                stage_shadow: Color::rgba(0, 0, 0, 0.34),
-                is_light: false,
-                is_high_contrast: false,
-            }
-        }
-    }
-}
-
-/// Draws an elevated Material 3 card with a subtle 2-layer ambient shadow (suppressed in HC).
-pub fn draw_elevated_card(
-    p: &Painter<'_>,
-    r: RectF,
-    radius: f32,
-    pal: &StudioPalette,
-    is_stage: bool,
-) {
-    if r.is_empty() {
-        return;
-    }
-    if !pal.is_high_contrast {
-        if is_stage {
-            let ambient = RectF::new(r.x - 1.5, r.y + 5.0, r.w + 3.0, r.h + 2.0);
-            let contact = RectF::new(r.x - 0.5, r.y + 2.0, r.w + 1.0, r.h + 0.5);
-            p.fill_rounded_rect(
-                ambient,
-                radius + 1.5,
-                pal.stage_shadow.with_alpha(pal.stage_shadow.a * 0.55),
-            );
-            p.fill_rounded_rect(contact, radius + 0.5, pal.stage_shadow);
-        } else {
-            let ambient = RectF::new(r.x - 1.0, r.y + 3.0, r.w + 2.0, r.h + 1.0);
-            let contact = RectF::new(r.x, r.y + 1.0, r.w, r.h);
-            p.fill_rounded_rect(
-                ambient,
-                radius + 1.0,
-                pal.card_shadow.with_alpha(pal.card_shadow.a * 0.58),
-            );
-            p.fill_rounded_rect(contact, radius, pal.card_shadow);
-        }
-    }
-    p.fill_rounded_rect(r, radius, pal.surface_card);
-    p.stroke_rounded_rect(
-        r,
-        radius,
-        pal.outline_variant,
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
-        false,
-    );
-}
-
-/// Draws a recessed selectable tile inside an elevated Studio card.
-pub fn draw_inset_tile(
-    p: &Painter<'_>,
-    r: RectF,
-    radius: f32,
-    selected: bool,
-    hovered: bool,
-    pal: &StudioPalette,
-) {
-    if r.is_empty() {
-        return;
-    }
-    p.fill_rounded_rect(r, radius, pal.surface_card_inset);
-    let (border, width) = if selected {
-        (pal.primary, 2.0)
-    } else if hovered {
-        (pal.outline_strong, 1.2)
-    } else {
-        (pal.outline_variant, 1.0)
-    };
-    p.stroke_rounded_rect(r, radius, border, width, false);
-}
-
-/// Draws a full-pill selectable filter/choice chip with explicit interaction states.
-#[allow(clippy::too_many_arguments)]
-pub fn draw_pill_chip(
-    p: &Painter<'_>,
-    r: RectF,
-    label: &str,
-    selected: bool,
-    state: InteractionState,
-    pal: &StudioPalette,
-    dpi_scale: f32,
-    text_cache: &mut TextLayoutCache,
-) {
-    if r.is_empty() {
-        return;
-    }
-    let rad = r.h * 0.5;
-    let alpha = if state == InteractionState::Disabled {
-        0.48
-    } else {
-        1.0
-    };
-    let draw_r = if state == InteractionState::Pressed {
-        r.inset(r.w * 0.01, r.h * 0.03)
-    } else {
-        r
-    };
-
-    let (fill, border, border_w, ink) = if selected {
-        (
-            pal.primary.with_alpha(alpha),
-            if pal.is_high_contrast {
-                pal.outline_strong
-            } else {
-                Color::TRANSPARENT
-            },
-            if pal.is_high_contrast { 1.5 } else { 0.0 },
-            pal.on_primary.with_alpha(alpha),
-        )
-    } else {
-        let base = match state {
-            InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.06),
-            InteractionState::Pressed => pal.surface_card_inset.lerp(pal.text_primary, 0.11),
-            _ => pal.surface_card_inset,
+            let sr = theme.surface1.lerp(theme.surface2, 0.22);
+            let sc = theme.surface1.lerp(theme.surface2, 0.56);
+            let sci = theme.surface2.lerp(theme.surface3, 0.36);
+            let ov = Color::WHITE
+                .lerp(theme.border_subtle, 0.35)
+                .with_alpha(0.075);
+            let os = Color::WHITE
+                .lerp(theme.border_strong, 0.30)
+                .with_alpha(0.17);
+            (
+                theme.canvas.lerp(theme.surface1, 0.45),
+                sr,
+                sr,
+                sc,
+                sci,
+                theme.surface_recessed,
+                ov,
+                os,
+                Color::WHITE.with_alpha(0.07),
+                Color::rgba(0, 0, 0, 0.22),
+                Color::rgba(0, 0, 0, 0.34),
+            )
         };
-        let (bcol, bw) = match state {
-            InteractionState::Hover | InteractionState::Pressed => (pal.outline_strong, 1.2),
-            _ => (
-                pal.outline_variant,
-                if pal.is_high_contrast { 1.5 } else { 1.0 },
-            ),
-        };
-        (
-            base.with_alpha(alpha),
-            bcol.with_alpha(alpha),
-            bw,
-            pal.text_primary.with_alpha(alpha),
-        )
-    };
-
-    p.fill_rounded_rect(draw_r, rad, fill);
-    if border.a > 0.002 && border_w > 0.0 {
-        p.stroke_rounded_rect(draw_r, rad, border, border_w, false);
-    }
-    if state == InteractionState::FocusVisible {
-        let ring_col = if pal.is_high_contrast {
-            pal.text_primary
+        let (chip_alpha, nav_alpha, ink_mix) = if is_light {
+            (0.14, 0.11, theme.text_primary)
         } else {
-            pal.primary
+            (0.18, 0.13, Color::WHITE)
         };
-        p.stroke_rounded_rect(draw_r.outset(3.0, 3.0), rad + 3.0, ring_col, 2.0, false);
-    }
-    p.draw_text_role(
-        label,
-        draw_r,
-        if selected {
-            TypeRole::RowTitle
-        } else {
-            TypeRole::Control
-        },
-        ink,
-        TextAlign::Center,
-        true,
-        false,
-        dpi_scale,
-        text_cache,
-    );
-}
-
-/// Draws a full-pill Material 3 status badge using `success_container` or `warning_container`.
-#[allow(clippy::too_many_arguments)]
-pub fn draw_status_pill(
-    p: &Painter<'_>,
-    r: RectF,
-    label: &str,
-    icon: Option<IconKind>,
-    is_success: bool,
-    pal: &StudioPalette,
-    dpi_scale: f32,
-    text_cache: &mut TextLayoutCache,
-) {
-    if r.is_empty() {
-        return;
-    }
-    let rad = r.h * 0.5;
-    let (bg, fg, border) = if is_success {
-        (
-            pal.success_container,
-            pal.on_success_container,
-            if pal.is_high_contrast {
-                pal.outline_strong
-            } else {
-                pal.success.with_alpha(0.28)
-            },
-        )
-    } else {
-        (
-            pal.warning_container,
-            pal.on_warning_container,
-            if pal.is_high_contrast {
-                pal.outline_strong
-            } else {
-                pal.warning.with_alpha(0.32)
-            },
-        )
-    };
-    p.fill_rounded_rect(r, rad, bg);
-    p.stroke_rounded_rect(
-        r,
-        rad,
-        border,
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
-        false,
-    );
-
-    if let Some(kind) = icon {
-        p.draw_icon(kind, r.x + 12.0, r.center_y(), 11.0, fg);
-        p.draw_text_role(
-            label,
-            RectF::new(r.x + 22.0, r.y, (r.w - 30.0).max(8.0), r.h),
-            TypeRole::MicroBadge,
-            fg,
-            TextAlign::Left,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
+        let chip_selected_fill = composite_over(
+            theme.accent_primary.with_alpha(chip_alpha),
+            surface_card_inset,
         );
-    } else {
-        p.draw_text_role(
-            label,
-            r,
-            TypeRole::MicroBadge,
-            fg,
-            TextAlign::Center,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
+        let chip_selected_border = theme.accent_primary.with_alpha(0.42);
+        let chip_selected_ink = ensure_min_contrast(
+            theme
+                .accent_primary
+                .lerp(ink_mix, if is_light { 0.25 } else { 0.28 }),
+            chip_selected_fill,
+            4.5,
         );
+        let nav_active_fill =
+            composite_over(theme.accent_primary.with_alpha(nav_alpha), surface_rail);
+        let (
+            success,
+            success_container,
+            on_success_container,
+            warning,
+            warning_container,
+            on_warning_container,
+        ) = if is_light {
+            let sc = Color::from_hex("#DCFCE7");
+            let wc = theme.state_warning.lerp(Color::WHITE, 0.84);
+            let owc = ensure_min_contrast(theme.state_warning.lerp(Color::BLACK, 0.55), wc, 7.0);
+            (
+                ensure_min_contrast(Color::from_hex("#15803D"), surface_card, 4.5),
+                sc,
+                Color::from_hex("#14532D"),
+                ensure_min_contrast(theme.state_warning, surface_card, 4.5),
+                wc,
+                owc,
+            )
+        } else {
+            let sc = theme.state_success.lerp(theme.surface1, 0.80);
+            let osc = ensure_min_contrast(theme.state_success.lerp(Color::WHITE, 0.35), sc, 7.0);
+            let wc = theme.state_warning.lerp(theme.surface1, 0.78);
+            let owc = ensure_min_contrast(theme.state_warning.lerp(Color::WHITE, 0.35), wc, 7.0);
+            (theme.state_success, sc, osc, theme.state_warning, wc, owc)
+        };
+        Self {
+            surface_canvas,
+            surface_rail,
+            surface_header,
+            surface_card,
+            surface_card_inset,
+            surface_track,
+            surface_active_nav: nav_active_fill,
+            nav_active_fill,
+            chip_selected_fill,
+            chip_selected_border,
+            chip_selected_ink,
+            card_top_highlight,
+            outline_variant,
+            outline_strong,
+            primary: theme.accent_primary,
+            on_primary: theme.accent_ink,
+            primary_soft: theme.accent_soft,
+            secondary: theme.accent_secondary,
+            text_primary: theme.text_primary,
+            text_secondary: theme.text_secondary,
+            success,
+            success_container,
+            on_success_container,
+            warning,
+            warning_container,
+            on_warning_container,
+            card_shadow,
+            stage_shadow,
+            is_light,
+            is_high_contrast: false,
+        }
     }
 }
 
@@ -437,6 +275,13 @@ mod tests {
             assert!(
                 s_card >= WCAG_AA_NORMAL - 0.1,
                 "theme '{}' text_secondary on surface_card {s_card:.2} < 4.5",
+                pack.id
+            );
+
+            let chip_r = contrast_ratio_colors(pal.chip_selected_ink, pal.chip_selected_fill);
+            assert!(
+                chip_r >= WCAG_AA_NORMAL - 0.05,
+                "theme '{}' chip {chip_r:.2}",
                 pack.id
             );
         }

@@ -3,8 +3,7 @@
 
 use aurora_core::Color;
 use aurora_design::{
-    pick_readable_ink_color, BgraSurface, IconBakeContext, IconLook, IslandSilhouetteShape,
-    IslandStyleSpec, TypeRole,
+    BgraSurface, IconBakeContext, IconLook, IslandSilhouetteShape, IslandStyleSpec, TypeRole,
 };
 use aurora_render::{IconAtlas, IconAtlasKey, IconKind, RectF, TextAlign};
 
@@ -171,11 +170,7 @@ pub(crate) fn draw_preview_mini_widget_card(ctx: &mut PageCtx<'_, '_>, stage: Re
         pal.surface_card_inset
             .with_alpha(if pal.is_light { 0.88 } else { 0.80 })
     };
-    let card_border = if synced && !pal.is_high_contrast {
-        pal.outline_strong.with_alpha(0.60)
-    } else {
-        pal.outline_variant
-    };
+    let card_border = pal.outline_variant;
     ctx.painter
         .fill_rounded_rect(card, StudioRadii::CONTROL, card_bg);
     ctx.painter.stroke_rounded_rect(
@@ -232,13 +227,13 @@ pub(crate) fn draw_preview_mini_widget_card(ctx: &mut PageCtx<'_, '_>, stage: Re
         badge,
         badge.h * 0.5,
         if synced {
-            accent_sec
+            accent_sec.with_alpha(0.20)
         } else {
             pal.surface_track
         },
     );
     let badge_ink = if synced {
-        pick_readable_ink_color(accent_sec)
+        aurora_design::ensure_min_contrast(accent_sec, card_bg, 4.5)
     } else {
         text_sec
     };

@@ -25,6 +25,7 @@ pub mod pages;
 pub mod search;
 mod studio_host;
 pub mod studio_palette;
+mod studio_primitives;
 pub mod studio_updater;
 pub mod studio_window;
 mod studio_wndproc;

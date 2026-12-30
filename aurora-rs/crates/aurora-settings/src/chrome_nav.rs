@@ -12,7 +12,7 @@ use crate::action_ids::StudioHitTarget;
 use crate::chrome::{node_interaction, push_chrome_node};
 use crate::layout::{NavMode, StudioLayout};
 use crate::model::{StudioSection, StudioState};
-use crate::studio_palette::{draw_elevated_card, StudioPalette, StudioRadii};
+use crate::studio_palette::{StudioPalette, StudioRadii};
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_nav_surface(
@@ -44,15 +44,20 @@ pub(crate) fn render_nav_surface(
                 false,
             );
 
-            // Brand lockup at top of rail (y = 4..48) without boxy version pill.
+            // Calm brand lockup at top of rail without harsh solid block.
             let mark = RectF::new(nav.x + 14.0, 10.0, 32.0, 32.0);
-            p.fill_rounded_rect(mark, StudioRadii::CONTROL, pal.primary);
+            p.fill_rounded_rect(mark, 9.0, pal.chip_selected_fill);
+            p.stroke_rounded_rect(mark, 9.0, pal.chip_selected_border, 1.0, false);
             p.draw_icon(
                 IconKind::Sparkles,
                 mark.center_x(),
                 mark.center_y(),
-                17.0,
-                pal.on_primary,
+                16.0,
+                if pal.is_high_contrast {
+                    pal.on_primary
+                } else {
+                    pal.primary
+                },
             );
             p.draw_text_role(
                 "Aurora Studio",
@@ -118,9 +123,21 @@ pub(crate) fn render_nav_surface(
                 fy += 36.0;
             }
 
-            // Elevated rounded-12 RAM status footer card.
-            draw_elevated_card(p, card, StudioRadii::NESTED_CARD, pal, false);
-            p.fill_circle(card.x + 14.0, card.y + 16.0, 3.5, pal.success);
+            // Calm minimal RAM status footer surface (zero drop-shadow box clutter).
+            p.fill_rounded_rect(
+                card,
+                StudioRadii::NESTED_CARD,
+                pal.surface_card_inset
+                    .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.62 }),
+            );
+            p.stroke_rounded_rect(
+                card,
+                StudioRadii::NESTED_CARD,
+                pal.outline_variant,
+                if pal.is_high_contrast { 1.5 } else { 1.0 },
+                false,
+            );
+            p.fill_circle(card.x + 14.0, card.y + 16.0, 3.2, pal.success);
             p.draw_text_role(
                 "İsteğe Bağlı Stüdyo",
                 RectF::new(card.x + 24.0, card.y + 8.0, card.w - 32.0, 16.0),
@@ -192,10 +209,17 @@ pub(crate) fn render_nav_surface(
                 let target = StudioHitTarget::SelectSection(*sec);
                 let st = node_interaction(state, target.node_id(), active);
                 if active {
-                    p.fill_rounded_rect(r, 7.0, pal.surface_active_nav);
-                    p.stroke_rounded_rect(r, 7.0, pal.outline_variant, 1.0, false);
+                    p.fill_rounded_rect(r, 8.0, pal.nav_active_fill);
+                    if pal.is_high_contrast {
+                        p.stroke_rounded_rect(r, 8.0, pal.outline_strong, 1.5, false);
+                    }
+                    p.fill_rounded_rect(
+                        RectF::new(r.center_x() - 9.0, r.bottom() - 3.0, 18.0, 2.5),
+                        1.25,
+                        pal.primary,
+                    );
                 } else if st == InteractionState::Hover {
-                    p.fill_rounded_rect(r, 7.0, pal.surface_track);
+                    p.fill_rounded_rect(r, 8.0, pal.surface_track.with_alpha(0.65));
                 }
                 if st == InteractionState::FocusVisible {
                     p.draw_focus_ring(r, 7.0, theme);
@@ -244,47 +268,45 @@ fn draw_sidebar_item(
     let target = StudioHitTarget::SelectSection(sec);
     let st = node_interaction(state, target.node_id(), active);
 
+    let nav_rad = StudioRadii::CONTROL + 1.0;
     if active {
-        if !pal.is_high_contrast {
-            p.fill_rounded_rect(
-                RectF::new(r.x, r.y + 1.0, r.w, r.h),
-                StudioRadii::CONTROL,
-                pal.card_shadow,
-            );
+        p.fill_rounded_rect(r, nav_rad, pal.nav_active_fill);
+        if pal.is_high_contrast {
+            p.stroke_rounded_rect(r, nav_rad, pal.outline_strong, 1.5, false);
         }
-        p.fill_rounded_rect(r, StudioRadii::CONTROL, pal.surface_active_nav);
-        p.stroke_rounded_rect(
-            r,
-            StudioRadii::CONTROL,
-            pal.outline_variant,
-            if pal.is_high_contrast { 1.5 } else { 1.0 },
-            false,
+        p.fill_rounded_rect(
+            RectF::new(r.x + 2.0, r.center_y() - 9.0, 3.0, 18.0),
+            1.5,
+            if pal.is_high_contrast {
+                pal.on_primary
+            } else {
+                pal.primary
+            },
         );
     } else if st == InteractionState::Hover {
-        p.fill_rounded_rect(r, StudioRadii::CONTROL, pal.surface_track);
+        p.fill_rounded_rect(r, nav_rad, pal.text_primary.with_alpha(0.05));
     } else if st == InteractionState::Pressed {
-        p.fill_rounded_rect(
-            r,
-            StudioRadii::CONTROL,
-            pal.surface_track.lerp(pal.outline_strong, 0.25),
-        );
+        p.fill_rounded_rect(r, nav_rad, pal.text_primary.with_alpha(0.09));
     }
     if st == InteractionState::FocusVisible {
-        p.draw_focus_ring(r, StudioRadii::CONTROL, theme);
+        p.draw_focus_ring(r, nav_rad, theme);
     }
 
-    let active_accent = if pal.is_high_contrast {
-        pal.text_primary
-    } else {
-        pal.primary
-    };
     let ico_col = if active {
-        active_accent
+        if pal.is_high_contrast {
+            pal.on_primary
+        } else {
+            pal.primary
+        }
     } else {
         pal.text_secondary
     };
     let text_col = if active {
-        active_accent
+        if pal.is_high_contrast {
+            pal.on_primary
+        } else {
+            pal.text_primary
+        }
     } else {
         pal.text_secondary
     };
@@ -365,16 +387,27 @@ fn draw_rail_icon_item(
     let target = StudioHitTarget::SelectSection(sec);
     let st = node_interaction(state, target.node_id(), active);
     if active {
-        p.fill_rounded_rect(r, StudioRadii::CONTROL, pal.surface_active_nav);
-        p.stroke_rounded_rect(
-            r,
-            StudioRadii::CONTROL,
-            pal.outline_variant,
-            if pal.is_high_contrast { 1.5 } else { 1.0 },
-            false,
+        p.fill_rounded_rect(r, StudioRadii::CONTROL + 1.0, pal.nav_active_fill);
+        if pal.is_high_contrast {
+            p.stroke_rounded_rect(
+                r,
+                StudioRadii::CONTROL + 1.0,
+                pal.outline_strong,
+                1.5,
+                false,
+            );
+        }
+        p.fill_rounded_rect(
+            RectF::new(r.x + 1.5, r.center_y() - 9.0, 3.0, 18.0),
+            1.5,
+            pal.primary,
         );
     } else if st == InteractionState::Hover {
-        p.fill_rounded_rect(r, StudioRadii::CONTROL, pal.surface_track);
+        p.fill_rounded_rect(
+            r,
+            StudioRadii::CONTROL + 1.0,
+            pal.text_primary.with_alpha(0.05),
+        );
     }
     if st == InteractionState::FocusVisible {
         p.draw_focus_ring(r, StudioRadii::CONTROL, theme);

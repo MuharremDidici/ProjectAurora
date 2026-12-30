@@ -123,20 +123,22 @@ pub(crate) fn draw_contrast_boost_section_in(
         );
     }
 
-    // 3-way segmented bar in pal.surface_track + smooth slider
+    // 3-way calm full-pill segmented bar in pal.surface_track + smooth slider
     let ctrl_y = y + 43.0;
     let pills_box = RectF::new(x, ctrl_y, if stacked { w } else { 260.0 }, 29.0);
+    let box_rad = pills_box.h * 0.5;
     ctx.painter
-        .fill_rounded_rect(pills_box, StudioRadii::CONTROL, pal.surface_track);
+        .fill_rounded_rect(pills_box, box_rad, pal.surface_track);
     ctx.painter.stroke_rounded_rect(
         pills_box,
-        StudioRadii::CONTROL,
+        box_rad,
         pal.outline_variant,
         if pal.is_high_contrast { 1.5 } else { 1.0 },
         false,
     );
 
     let p_inner = pills_box.inset(3.0, 3.0);
+    let cap_rad = p_inner.h * 0.5;
     let seg_w = (p_inner.w - 6.0) / 3.0;
     for (i, &(label, preset_idx, _val)) in CONTRAST_PRESETS.iter().enumerate() {
         let sr = RectF::new(
@@ -150,14 +152,20 @@ pub(crate) fn draw_contrast_boost_section_in(
         let st = ctx.interaction(target, selected);
         if selected {
             ctx.painter
-                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.primary);
+                .fill_rounded_rect(sr, cap_rad, pal.chip_selected_fill);
+            ctx.painter.stroke_rounded_rect(
+                sr,
+                cap_rad,
+                pal.chip_selected_border,
+                if pal.is_high_contrast { 1.5 } else { 1.0 },
+                false,
+            );
         } else if st == InteractionState::Hover {
             ctx.painter
-                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.surface_card_inset);
+                .fill_rounded_rect(sr, cap_rad, pal.surface_card_inset.with_alpha(0.75));
         }
         if st == InteractionState::FocusVisible {
-            ctx.painter
-                .draw_focus_ring(sr, StudioRadii::SEGMENT_INNER, ctx.theme);
+            ctx.painter.draw_focus_ring(sr, cap_rad, ctx.theme);
         }
         ctx.painter.draw_text_role(
             label,
@@ -168,9 +176,9 @@ pub(crate) fn draw_contrast_boost_section_in(
                 TypeRole::Control
             },
             if selected {
-                pal.on_primary
+                pal.chip_selected_ink
             } else {
-                pal.text_primary
+                pal.text_secondary
             },
             TextAlign::Center,
             true,
