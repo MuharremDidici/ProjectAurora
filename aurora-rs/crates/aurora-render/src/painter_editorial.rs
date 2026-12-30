@@ -5,10 +5,11 @@ use std::f32::consts::PI;
 use aurora_core::{Color, ColorMode};
 use aurora_design::{InteractionState, ThemeSnapshot, TypeRole};
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D_POINT_2F, D2D_SIZE_F,
+    D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_CLOSED,
+    D2D1_FIGURE_END_OPEN, D2D_POINT_2F, D2D_SIZE_F,
 };
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1Bitmap1, ID2D1GeometrySink, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_SMALL,
+    ID2D1Bitmap1, ID2D1GeometrySink, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE, D2D1_ARC_SIZE_SMALL,
     D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
 };
 
@@ -51,8 +52,9 @@ impl SemanticTileTone {
 }
 
 impl Painter<'_> {
-    /// Renders a sculptural Now Playing stage (`0` Vinyl, `1` Halo 48-bar ring, `2` Horizon).
+    /// Renders a sculptural Now Playing stage (`0` Vinyl, `1` Halo 64-bar ring, `2` Horizon dial).
     /// Vinyl groove specular reflections remain physically stationary regardless of `phase`.
+    // Parameter list mirrors Direct2D stage draw context (bounds, art, dual accents, theme, mode, phase).
     #[allow(clippy::too_many_arguments)]
     pub fn draw_vinyl_media_stage(
         &self,
@@ -136,9 +138,11 @@ impl Painter<'_> {
         self.fill_circle(dx, dy, lr * 0.08, Color::WHITE.with_alpha(0.85));
         let sh = RectF::new(sl.x + 4.0, sl.y + 3.0, sl.w, sl.h);
         self.fill_rounded_rect(sh, 9.0, Color::BLACK.with_alpha(0.36));
-        self.draw_sleeve_art(sl, 9.0, art, a, b, ph);
+        self.draw_sleeve_art(sl, 9.0, art, a, b, ph, true);
     }
 
+    /// Elevated **Halo** stage: soft ambient corona, 64-bar radial spectrum ring (brighter along
+    /// elapsed playback), calibrated circular progress arc, and glowing playhead dot.
     fn draw_halo_stage(
         &self,
         r: RectF,
@@ -149,24 +153,58 @@ impl Painter<'_> {
         ph: f32,
     ) {
         let (cx, cy) = (r.center_x(), r.center_y());
-        let out_r = (r.w.min(r.h) * 0.48).max(20.0);
-        let ar = out_r * 0.62;
-        self.stroke_circle(cx, cy, out_r, t.text_primary.with_alpha(0.08), 1.0, false);
-        for i in 0..48 {
+        let out_r = (r.w.min(r.h) * 0.48).max(22.0);
+        let ar = out_r * 0.58;
+        let prog = (0.58 + (ph * 0.14).sin() * 0.14).clamp(0.20, 0.88);
+        let prog_r = ar + (out_r - ar) * 0.15;
+
+        // Soft diffused atmospheric halo disc behind the spectrum ring
+        self.fill_radial_glow(cx, cy, out_r * 1.18, out_r * 1.18, a.with_alpha(0.18));
+        self.fill_radial_glow(cx, cy, out_r * 0.92, out_r * 0.92, b.with_alpha(0.14));
+        self.fill_circle(cx, cy, out_r, Color::BLACK.with_alpha(0.24));
+        self.stroke_circle(cx, cy, out_r, t.text_primary.with_alpha(0.08), 0.9, false);
+
+        // 64-bar radial spectrum ring (played bars glow luminous, remaining bars whisper subtly)
+        let bar_r0 = prog_r + 3.8;
+        let bar_span = (out_r - bar_r0 - 2.0).max(4.0);
+        let bar_w = (out_r * 0.028).clamp(1.2, 2.4);
+        for i in 0..64usize {
+            let u = i as f32 / 64.0;
             let fi = i as f32;
-            let ang = fi / 48.0 * PI * 2.0 - PI * 0.5;
-            let s = (fi * 0.55 + ph * 1.4).sin().abs() * 0.62;
-            let c = (fi * 1.3 - ph * 0.7).cos().abs() * 0.38;
-            let (r0, r1) = (ar + 3.0, ar + 3.0 + (out_r - ar - 3.0) * (s + c).max(0.14));
-            let col = a.lerp(b, fi / 48.0).with_alpha(0.82);
+            let ang = u * PI * 2.0 - PI * 0.5;
+            let env = (fi * 0.48 + ph * 1.25).sin().abs() * 0.48
+                + (fi * 1.17 - ph * 0.85).cos().abs() * 0.34
+                + (fi * 2.13 + ph * 0.4).sin().abs() * 0.18;
+            let len = bar_span * (0.14 + env * 0.86);
+            let played = u <= prog;
+            let base = a.lerp(b, u);
+            let col = if played {
+                base.lerp(Color::WHITE, 0.22).with_alpha(0.92)
+            } else {
+                t.text_primary.with_alpha(0.26)
+            };
             let (ca, sa) = (ang.cos(), ang.sin());
-            let (x0, y0, x1, y1) = (cx + ca * r0, cy + sa * r0, cx + ca * r1, cy + sa * r1);
-            self.draw_line(x0, y0, x1, y1, col, 1.8, false);
+            self.draw_line(
+                cx + ca * bar_r0,
+                cy + sa * bar_r0,
+                cx + ca * (bar_r0 + len),
+                cy + sa * (bar_r0 + len),
+                col,
+                bar_w,
+                false,
+            );
         }
+
+        // Calibrated circular progress track, glowing elapsed arc, and playhead dot
+        self.draw_progress_arc_and_playhead(cx, cy, prog_r, prog, a, b, t);
+
         let art_r = RectF::new(cx - ar, cy - ar, ar * 2.0, ar * 2.0);
-        self.draw_sleeve_art(art_r, ar, art, a, b, ph);
+        self.fill_circle(cx, cy + 2.0, ar + 1.5, Color::BLACK.with_alpha(0.36));
+        self.draw_sleeve_art(art_r, ar, art, a, b, ph, false);
     }
 
+    /// Elevated **Horizon** stage: atmospheric glow, mirrored twin multi-layer waveform ribbons
+    /// with overlaid spectrum bars, calibrated 72-tick concentric dial, and glowing playhead dot.
     fn draw_horizon_stage(
         &self,
         r: RectF,
@@ -176,31 +214,193 @@ impl Painter<'_> {
         t: &ThemeSnapshot,
         ph: f32,
     ) {
-        let cy = r.center_y();
-        self.fill_radial_glow(r.center_x(), cy, r.w * 0.44, r.h * 0.42, a.with_alpha(0.20));
-        let hc = t.text_primary.with_alpha(0.12);
-        self.draw_line(r.x + 6.0, cy, r.right() - 6.0, cy, hc, 0.85, false);
-        let sz = (r.h * 0.74).min(r.w * 0.42).max(24.0);
-        let sl = RectF::new(r.center_x() - sz * 0.5, cy - sz * 0.5, sz, sz);
-        let span = (r.w * 0.5 - sz * 0.5 - 12.0).max(8.0);
+        let (cx, cy) = (r.center_x(), r.center_y());
+        let dial_r = (r.h * 0.45).min(r.w * 0.27).max(20.0);
+        let ar = dial_r * 0.72;
+        let prog = (0.44 + (ph * 0.16).sin() * 0.14).clamp(0.18, 0.86);
+
+        // Atmospheric wide backdrop bloom & subtle horizon datum line
+        self.fill_radial_glow(cx, cy, r.w * 0.46, r.h * 0.44, a.with_alpha(0.22));
+        self.fill_radial_glow(
+            cx + r.w * 0.24,
+            cy,
+            r.w * 0.24,
+            r.h * 0.34,
+            b.with_alpha(0.16),
+        );
+        self.draw_line(
+            r.x + 6.0,
+            cy,
+            r.right() - 6.0,
+            cy,
+            t.text_primary.with_alpha(0.12),
+            0.85,
+            false,
+        );
+
+        // Mirrored twin waveform contour ribbons + rounded capsule spectrum wings
+        let wing_span = (r.w * 0.5 - dial_r - 12.0).max(10.0);
         for side in [-1.0_f32, 1.0_f32] {
-            for i in 0..9 {
-                let u = (i + 1) as f32 / 9.0;
-                let base = if side < 0.0 {
-                    sl.x - 8.0
-                } else {
-                    sl.right() + 8.0
-                };
-                let bx = base + side * u * span;
-                let h =
-                    (1.0 - u * 0.65) * ((i as f32 * 0.8 + ph).sin().abs() * 0.7 + 0.3) * r.h * 0.34;
-                let col = a.lerp(b, u).with_alpha(0.75 * (1.0 - u * 0.3));
-                self.fill_rounded_rect(RectF::new(bx - 1.4, cy - h, 2.8, h * 2.0), 1.4, col);
+            let base = if side < 0.0 {
+                cx - dial_r - 6.0
+            } else {
+                cx + dial_r + 6.0
+            };
+            // Layered translucent mirrored wave ribbons
+            for layer in 0..3usize {
+                let lf = layer as f32;
+                let col = a.lerp(b, lf * 0.42).with_alpha(0.28 - lf * 0.065);
+                for mirror in [-1.0_f32, 1.0_f32] {
+                    let pts: Vec<(f32, f32)> = (0..=18)
+                        .map(|k| {
+                            let u = k as f32 / 18.0;
+                            let env = (1.0 - u * 0.62) * (0.35 + (u * PI).sin() * 0.65);
+                            let amp = r.h * (0.20 + lf * 0.085);
+                            let wave = (u * PI * (2.4 + lf * 0.7) + ph * 0.9 + lf * 0.9)
+                                .sin()
+                                .abs();
+                            let px = base + side * u * wing_span;
+                            let py = cy + mirror * env * amp * (0.32 + wave * 0.68);
+                            (px, py)
+                        })
+                        .collect();
+                    self.stroke_polyline(&pts, col, 1.15 - lf * 0.22);
+                }
+            }
+            // Crisp vertical mirrored equalizer bars floating over the ribbons
+            let bars = 12usize;
+            for i in 0..bars {
+                let u = (i + 1) as f32 / bars as f32;
+                let bx = base + side * u * wing_span;
+                let osc = ((i as f32 * 0.82 + ph * 1.1).sin().abs() * 0.62
+                    + (i as f32 * 1.53 - ph * 0.6).cos().abs() * 0.38)
+                    .max(0.18);
+                let h = (1.0 - u * 0.56) * osc * r.h * 0.34;
+                let col = a
+                    .lerp(b, u)
+                    .lerp(Color::WHITE, 0.22)
+                    .with_alpha(0.84 * (1.0 - u * 0.24));
+                self.fill_rounded_rect(RectF::new(bx - 1.35, cy - h, 2.7, h * 2.0), 1.35, col);
             }
         }
-        self.draw_sleeve_art(sl, 9.0, art, a, b, ph);
+
+        // Calibrated 72-tick concentric instrument dial surrounding circular sleeve art
+        self.fill_circle(cx, cy, dial_r + 3.0, Color::BLACK.with_alpha(0.32));
+        self.stroke_circle(
+            cx,
+            cy,
+            dial_r + 2.0,
+            t.text_primary.with_alpha(0.12),
+            0.85,
+            false,
+        );
+        self.stroke_circle(
+            cx,
+            cy,
+            ar + 2.5,
+            t.text_primary.with_alpha(0.10),
+            0.75,
+            false,
+        );
+        for i in 0..72usize {
+            let u = i as f32 / 72.0;
+            let ang = u * PI * 2.0 - PI * 0.5;
+            let major = i % 6 == 0;
+            let r_in = if major { ar + 5.0 } else { ar + 7.2 };
+            let r_out = dial_r - (if major { 0.0 } else { 2.0 });
+            let played = u <= prog;
+            let col = if played {
+                a.lerp(b, u)
+                    .lerp(Color::WHITE, 0.30)
+                    .with_alpha(if major { 0.94 } else { 0.68 })
+            } else {
+                t.text_primary.with_alpha(if major { 0.48 } else { 0.20 })
+            };
+            let (ca, sa) = (ang.cos(), ang.sin());
+            self.draw_line(
+                cx + ca * r_in,
+                cy + sa * r_in,
+                cx + ca * r_out,
+                cy + sa * r_out,
+                col,
+                if major { 1.45 } else { 0.9 },
+                false,
+            );
+        }
+
+        // Glowing calibrated progress arc + playhead dot aligned cleanly on the inner ring
+        self.draw_progress_arc_and_playhead(cx, cy, ar + 3.2, prog, a, b, t);
+
+        let art_r = RectF::new(cx - ar, cy - ar, ar * 2.0, ar * 2.0);
+        self.draw_sleeve_art(art_r, ar, art, a, b, ph, false);
     }
 
+    // Parameter list mirrors Direct2D progress arc geometry (center, radius, progress, accents, theme).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_progress_arc_and_playhead(
+        &self,
+        cx: f32,
+        cy: f32,
+        r: f32,
+        prog: f32,
+        a: Color,
+        b: Color,
+        t: &ThemeSnapshot,
+    ) {
+        self.stroke_circle(cx, cy, r, t.text_primary.with_alpha(0.14), 1.6, false);
+        let a0 = -PI * 0.5;
+        let sweep = (prog.clamp(0.02, 0.99)) * PI * 2.0;
+        let a1 = a0 + sweep;
+        let p0 = (cx + a0.cos() * r, cy + a0.sin() * r);
+        let p1 = (cx + a1.cos() * r, cy + a1.sin() * r);
+        let arc_size = if sweep > PI {
+            D2D1_ARC_SIZE_LARGE
+        } else {
+            D2D1_ARC_SIZE_SMALL
+        };
+        let head_col = a.lerp(b, prog).lerp(Color::WHITE, 0.34);
+
+        if let Some(br) = self.linear_gradient(
+            p0,
+            p1,
+            &[(0.0, a.lerp(Color::WHITE, 0.18)), (1.0, head_col)],
+        ) {
+            // SAFETY: `d2d_factory` creates a valid open arc geometry closed cleanly before draw.
+            unsafe {
+                if let Ok(geo) = self.gpu.d2d_factory.CreatePathGeometry() {
+                    if let Ok(sink) = geo.Open() {
+                        sink.BeginFigure(
+                            D2D_POINT_2F { x: p0.0, y: p0.1 },
+                            D2D1_FIGURE_BEGIN_HOLLOW,
+                        );
+                        let seg = D2D1_ARC_SEGMENT {
+                            point: D2D_POINT_2F { x: p1.0, y: p1.1 },
+                            size: D2D_SIZE_F {
+                                width: r,
+                                height: r,
+                            },
+                            rotationAngle: 0.0,
+                            sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                            arcSize: arc_size,
+                        };
+                        sink.AddArc(&seg);
+                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                        if sink.Close().is_ok() {
+                            self.dc
+                                .DrawGeometry(&geo, &br, 2.2, Some(&self.gpu.round_stroke));
+                        }
+                    }
+                }
+            }
+        }
+        // Soft radial halo + crisp white glowing playhead bead
+        self.fill_radial_glow(p1.0, p1.1, 9.0, 9.0, head_col.with_alpha(0.55));
+        self.fill_circle(p1.0, p1.1, 3.6, Color::WHITE);
+        self.stroke_circle(p1.0, p1.1, 3.6, head_col, 1.0, false);
+    }
+
+    // Parameter list passes album sleeve bounds, rounding, optional bitmap, dual accents, phase, and mini-EQ toggle.
+    #[allow(clippy::too_many_arguments)]
     fn draw_sleeve_art(
         &self,
         sl: RectF,
@@ -209,6 +409,7 @@ impl Painter<'_> {
         a: Color,
         b: Color,
         ph: f32,
+        show_eq: bool,
     ) {
         if let Some(bmp) = art {
             self.draw_bitmap(bmp, sl, rad, 1.0);
@@ -255,11 +456,13 @@ impl Painter<'_> {
         let cl = self.push_rounded_clip(sl, rad);
         let sp = Color::WHITE.with_alpha(0.18);
         self.draw_line(sl.x + 2.0, sl.y, sl.x + 2.0, sl.bottom(), sp, 1.0, false);
-        let bc = Color::WHITE.with_alpha(0.92);
-        for (i, bh) in [5.0_f32, 9.5, 13.0, 7.5].iter().enumerate() {
-            let mh = (*bh + (ph + i as f32 * 0.9).sin() * 1.4).max(3.0);
-            let bx = sl.x + 9.0 + i as f32 * 4.2;
-            self.fill_rounded_rect(RectF::new(bx, sl.bottom() - 8.0 - mh, 2.2, mh), 1.1, bc);
+        if show_eq {
+            let bc = Color::WHITE.with_alpha(0.92);
+            for (i, bh) in [5.0_f32, 9.5, 13.0, 7.5].iter().enumerate() {
+                let mh = (*bh + (ph + i as f32 * 0.9).sin() * 1.4).max(3.0);
+                let bx = sl.x + 9.0 + i as f32 * 4.2;
+                self.fill_rounded_rect(RectF::new(bx, sl.bottom() - 8.0 - mh, 2.2, mh), 1.1, bc);
+            }
         }
         if cl {
             self.pop_rounded_clip();
@@ -269,6 +472,7 @@ impl Painter<'_> {
 
     /// Draws a calm semantic quick-control tile with tonal gradient, contour waves, icon badge,
     /// crisp label, and sleek `2.5 DIP` bottom status bar (zero neon outline boxes).
+    // Parameter list directly maps tile geometry, copy, semantic tone, state, theme, DPI, and cache.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_semantic_quick_tile(
         &self,
@@ -402,6 +606,7 @@ impl Painter<'_> {
     }
 
     /// Draws a sleek recessed pill tab trough with borderless inactive tabs and one soft capsule.
+    // Parameter list mirrors Direct2D tab strip draw inputs (bounds, items, active index, theme, DPI, cache).
     #[allow(clippy::too_many_arguments)]
     pub fn draw_recessed_tab_strip(
         &self,
@@ -524,6 +729,7 @@ impl Painter<'_> {
         }
     }
 
+    // Parameter list defines an annular sector directly (center, inner/outer radii, start/end angles, color).
     #[allow(clippy::too_many_arguments)]
     fn fill_wedge(&self, cx: f32, cy: f32, ri: f32, ro: f32, a0: f32, a1: f32, col: Color) {
         let pt = |r: f32, a: f32| D2D_POINT_2F {
@@ -572,5 +778,56 @@ impl Painter<'_> {
                 sink.EndFigure(D2D1_FIGURE_END_CLOSED);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::capture::render_offscreen_rgba;
+    use crate::GpuContext;
+    use aurora_design::{resolve_theme_by_id, WindowsSystemPalette};
+    use std::path::PathBuf;
+
+    #[test]
+    fn editorial_stages_vinyl_halo_horizon_render_cleanly() -> anyhow::Result<()> {
+        let gpu = GpuContext::new()?;
+        let win = WindowsSystemPalette::default();
+        let theme = resolve_theme_by_id("aurora-glass-dark", &win, None);
+        let img = render_offscreen_rgba(&gpu, 1080, 320, 144.0, |p, w, h| {
+            p.fill_rect(RectF::new(0.0, 0.0, w, h), Color::from_hex("#0A0F1E"));
+            let card_w = (w - 48.0) / 3.0;
+            for mode in 0u8..3u8 {
+                let cr = RectF::new(12.0 + mode as f32 * (card_w + 12.0), 16.0, card_w, h - 32.0);
+                p.fill_rounded_rect(cr, 14.0, Color::from_hex("#11182C"));
+                p.draw_vinyl_media_stage(
+                    cr.inset(8.0, 8.0),
+                    None,
+                    theme.accent_primary,
+                    theme.accent_secondary,
+                    &theme,
+                    mode,
+                    0.42,
+                );
+                p.stroke_rounded_rect(cr, 14.0, Color::WHITE.with_alpha(0.14), 0.9, false);
+            }
+        })?;
+        assert_eq!(img.dimensions(), (1080, 320));
+        let lit = img
+            .pixels()
+            .filter(|px| px[0] > 40 || px[1] > 40 || px[2] > 50)
+            .count();
+        assert!(
+            lit > 10_000,
+            "editorial media stages appear empty ({lit} lit px)"
+        );
+        if let Some(dir) = std::env::var_os("AURORA_GOLDEN_DIR") {
+            let out = PathBuf::from(dir).join("media-stages-vinyl-halo-horizon-150dpi.png");
+            if let Some(parent) = out.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            img.save(&out)?;
+        }
+        Ok(())
     }
 }

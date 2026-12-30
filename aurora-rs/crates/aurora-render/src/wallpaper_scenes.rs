@@ -160,12 +160,137 @@ impl SceneCtx<'_, '_> {
 
     pub fn line_grad(&self, a: (f32, f32), b: (f32, f32), st: &[(f32, Color)], wf: f32) {
         let (pa, pb) = (self.pt(a.0, a.1), self.pt(b.0, b.1));
-        let w = (self.r.h * wf).max(0.75);
+        let w = (self.r.h * wf).max(0.6);
         if let Some(br) = self.p.linear_gradient(pa, pb, st) {
             let rs = Some(&self.p.gpu.round_stroke);
             // SAFETY: `p.dc`, cached `br`, and `round_stroke` are valid Direct2D COM interfaces.
             unsafe { self.p.dc.DrawLine(dp(pa), dp(pb), &br, w, rs) };
         }
+    }
+
+    pub fn ell_stroke(&self, fx: f32, fy: f32, rxf: f32, ryf: f32, col: Color, wf: f32) {
+        if col.a <= 0.001 {
+            return;
+        }
+        let c = self.pt(fx, fy);
+        let (rx, ry) = ((self.r.w * rxf).max(0.5), (self.r.h * ryf).max(0.5));
+        let w = (self.r.h * wf).max(0.55);
+        if let Some(b) = self.p.solid_brush(col) {
+            let ell = D2D1_ELLIPSE {
+                point: dp(c),
+                radiusX: rx,
+                radiusY: ry,
+            };
+            // SAFETY: `p.dc` and cached solid brush `b` belong to the same device context.
+            unsafe { self.p.dc.DrawEllipse(&ell, &b, w, None) };
+        }
+    }
+
+    pub fn arc_grad(
+        &self,
+        center: (f32, f32),
+        rad_f: f32,
+        angles: (f32, f32),
+        st: &[(f32, Color)],
+        wf: f32,
+        steps: usize,
+    ) {
+        if steps < 2 {
+            return;
+        }
+        let unit = self.r.w.max(self.r.h);
+        let (cx, cy) = self.pt(center.0, center.1);
+        let rad = unit * rad_f;
+        let pts: Vec<(f32, f32)> = (0..=steps)
+            .map(|i| {
+                let t = i as f32 / steps as f32;
+                let a = angles.0 + (angles.1 - angles.0) * t;
+                (cx + a.cos() * rad, cy + a.sin() * rad)
+            })
+            .collect();
+        let (Some(&first), Some(&last)) = (pts.first(), pts.last()) else {
+            return;
+        };
+        let w = (self.r.h * wf).max(0.55);
+        let Some(br) = self.p.linear_gradient(first, last, st) else {
+            return;
+        };
+        // SAFETY: `d2d_factory` creates a valid open path geometry finalized via `Close()`.
+        unsafe {
+            let Ok(geo) = self.p.gpu.d2d_factory.CreatePathGeometry() else {
+                return;
+            };
+            let Ok(sink) = geo.Open() else {
+                return;
+            };
+            sink.BeginFigure(dp(first), D2D1_FIGURE_BEGIN_HOLLOW);
+            for &pt in &pts[1..] {
+                sink.AddLine(dp(pt));
+            }
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            if sink.Close().is_ok() {
+                self.p
+                    .dc
+                    .DrawGeometry(&geo, &br, w, Some(&self.p.gpu.round_stroke));
+            }
+        }
+    }
+
+    pub fn poly_stroke_grad(
+        &self,
+        xy: &[f32],
+        a: (f32, f32),
+        b: (f32, f32),
+        st: &[(f32, Color)],
+        wf: f32,
+    ) {
+        let pts = self.pts(xy);
+        let Some(&first) = pts.first() else {
+            return;
+        };
+        if pts.len() < 2 {
+            return;
+        }
+        let w = (self.r.h * wf).max(0.55);
+        let Some(br) = self
+            .p
+            .linear_gradient(self.pt(a.0, a.1), self.pt(b.0, b.1), st)
+        else {
+            return;
+        };
+        // SAFETY: `d2d_factory` constructs an open polyline geometry drawn on `p.dc`.
+        unsafe {
+            let Ok(geo) = self.p.gpu.d2d_factory.CreatePathGeometry() else {
+                return;
+            };
+            let Ok(sink) = geo.Open() else {
+                return;
+            };
+            sink.BeginFigure(dp(first), D2D1_FIGURE_BEGIN_HOLLOW);
+            for &pt in &pts[1..] {
+                sink.AddLine(dp(pt));
+            }
+            sink.EndFigure(D2D1_FIGURE_END_OPEN);
+            if sink.Close().is_ok() {
+                self.p
+                    .dc
+                    .DrawGeometry(&geo, &br, w, Some(&self.p.gpu.round_stroke));
+            }
+        }
+    }
+
+    pub fn twinkle_star(&self, fx: f32, fy: f32, size_f: f32, tint: Color, alpha: f32) {
+        let (x, y) = self.pt(fx, fy);
+        let s = (self.r.h.min(self.r.w) * size_f).max(0.8);
+        self.glow_abs(x, y, s * 4.8, s * 4.8, tint.with_alpha(alpha * 0.28));
+        self.glow_abs(x, y, s * 1.9, s * 1.9, tint.with_alpha(alpha * 0.56));
+        let ray = s * 3.4;
+        let rw = (s * 0.36).max(0.45);
+        let rc = tint.with_alpha(alpha * 0.72);
+        self.ln((x - ray, y), (x + ray, y), rc, rw);
+        self.ln((x, y - ray), (x, y + ray), rc, rw);
+        self.p
+            .fill_circle(x, y, s * 0.72, Color::WHITE.with_alpha(alpha));
     }
 
     pub fn rrect(&self, x: f32, y: f32, w: f32, h: f32, rad: f32, col: Color) {
@@ -404,7 +529,14 @@ impl SceneCtx<'_, '_> {
             let br = 0.22 + next() * 0.68;
             let sz = (unit * (0.0024 + next() * 0.0036)).max(0.55);
             if glow_every > 0 && i % glow_every == 0 {
-                self.glow_abs(x, y, sz * 3.8, sz * 3.8, tint.with_alpha(br * 0.34));
+                self.glow_abs(x, y, sz * 4.2, sz * 4.2, tint.with_alpha(br * 0.32));
+                if i % (glow_every * 2) == 0 {
+                    let ray = sz * 2.8;
+                    let rw = (sz * 0.32).max(0.4);
+                    let rc = tint.with_alpha(br * 0.52);
+                    self.ln((x - ray, y), (x + ray, y), rc, rw);
+                    self.ln((x, y - ray), (x, y + ray), rc, rw);
+                }
             }
             self.p.fill_circle(x, y, sz, tint.with_alpha(br * tint.a));
         }

@@ -92,7 +92,7 @@ pub fn draw_aurora_mini_dock(
     let icon_rad = (icon_sz * 0.26).clamp(1.5, 5.0);
     let mut x = dock.x + pad_x;
 
-    // Left zone: 4-dot launcher emblem + 4 tiny rounded app-icon tiles
+    // Left zone: 4-dot launcher emblem + 4 keynote colorful app squircles with crisp symbols
     let launch_cx = x + icon_sz * 0.42;
     let d_off = icon_sz * 0.20;
     let d_r = (icon_sz * 0.13).clamp(0.9, 2.6);
@@ -107,39 +107,47 @@ pub fn draw_aurora_mini_dock(
     x += icon_sz + gap;
 
     let is_titanium = snap.id == "obsidian-silk";
-    let tiles = if is_titanium {
+    // Rich vertical gradient app squircles (browser sky-blue, terminal obsidian-mint,
+    // music rose-coral, files emerald-amber); ObsidianSilk stays pure brushed titanium.
+    let tiles: [(Color, Color); 4] = if is_titanium {
         [
-            Color::from_hex("#475569"),
-            Color::from_hex("#94A3B8"),
-            Color::from_hex("#64748B"),
-            Color::from_hex("#334155"),
-        ]
-    } else if is_light {
-        [
-            snap.accent_primary,
-            snap.accent_secondary,
-            snap.state_info,
-            snap.state_success,
+            (Color::from_hex("#64748B"), Color::from_hex("#334155")),
+            (Color::from_hex("#334155"), Color::from_hex("#0F172A")),
+            (Color::from_hex("#CBD5E1"), Color::from_hex("#64748B")),
+            (Color::from_hex("#94A3B8"), Color::from_hex("#475569")),
         ]
     } else {
         [
-            snap.accent_primary.lerp(snap.surface3, 0.28),
-            snap.accent_secondary.lerp(snap.surface3, 0.24),
-            snap.state_info.lerp(snap.surface3, 0.30),
-            snap.state_success.lerp(snap.surface3, 0.32),
+            (Color::from_hex("#38BDF8"), Color::from_hex("#1D4ED8")),
+            (Color::from_hex("#334155"), Color::from_hex("#0F172A")),
+            (Color::from_hex("#FB7185"), Color::from_hex("#BE123C")),
+            (Color::from_hex("#FBBF24"), Color::from_hex("#D97706")),
         ]
     };
-    for (idx, &col) in tiles.iter().enumerate() {
+    for (idx, &(c_top, c_bot)) in tiles.iter().enumerate() {
         let tr = RectF::new(x, cy - icon_sz * 0.5, icon_sz, icon_sz);
-        painter.fill_rounded_rect(tr, icon_rad, col.with_alpha(0.94));
-        let glyph_ink = pick_readable_ink_color(col).with_alpha(0.84);
+        painter.fill_linear_gradient_rounded(tr, icon_rad, c_top, c_bot, true);
+        // Subtle glossy top specular lip + crisp optical outer rim
+        let lip_h = (icon_sz * 0.34).max(1.8);
         painter.fill_rounded_rect(
-            tr.inset(icon_sz * 0.27, icon_sz * 0.27),
-            (icon_rad * 0.55).max(0.8),
-            glyph_ink,
+            RectF::new(tr.x + 1.0, tr.y + 0.8, (tr.w - 2.0).max(1.0), lip_h),
+            (icon_rad - 0.8).max(0.8),
+            Color::WHITE.with_alpha(if is_light { 0.30 } else { 0.22 }),
         );
+        painter.stroke_rounded_rect(
+            tr,
+            icon_rad,
+            if is_light {
+                Color::BLACK.with_alpha(0.10)
+            } else {
+                Color::WHITE.with_alpha(0.24)
+            },
+            0.75,
+            false,
+        );
+        draw_mini_app_symbol(painter, tr, idx, is_titanium);
         if idx == 1 {
-            let dot_y = dock.bottom() - (dock_h * 0.10).max(1.3);
+            let dot_y = dock.bottom() - (dock_h * 0.095).max(1.2);
             painter.fill_circle(
                 tr.center_x(),
                 dot_y,
@@ -266,8 +274,193 @@ pub fn draw_aurora_mini_dock(
         } else {
             snap.text_secondary
         };
-        painter.fill_circle(rx, cy, (btn_r * 0.36).max(1.0), col);
+        if btn_r >= 4.2 {
+            draw_mini_quick_glyph(painter, rx, cy, btn_r, i, col);
+        } else {
+            painter.fill_circle(rx, cy, (btn_r * 0.36).max(1.0), col);
+        }
         rx -= btn_r * 2.0 + gap * 0.70;
+    }
+}
+
+/// Draws crisp miniature vector symbol strokes inside each showcase app squircle.
+fn draw_mini_app_symbol(painter: &Painter<'_>, tr: RectF, idx: usize, is_titanium: bool) {
+    let (cx, cy) = (tr.center_x(), tr.center_y());
+    let s = tr.w;
+    let sw = (s * 0.082).clamp(0.8, 1.65);
+    let ink = Color::WHITE.with_alpha(0.94);
+
+    match idx {
+        // 0: Compass / Browser (ring + diagonal diamond pointer)
+        0 => {
+            let r = s * 0.28;
+            painter.stroke_circle(cx, cy, r, ink.with_alpha(0.90), sw * 0.9, false);
+            painter.fill_triangle(
+                (cx + r * 0.56, cy - r * 0.56),
+                (cx + r * 0.16, cy + r * 0.16),
+                (cx - r * 0.16, cy - r * 0.16),
+                ink,
+            );
+            painter.fill_triangle(
+                (cx - r * 0.56, cy + r * 0.56),
+                (cx + r * 0.16, cy + r * 0.16),
+                (cx - r * 0.16, cy - r * 0.16),
+                if is_titanium {
+                    Color::from_hex("#CBD5E1").with_alpha(0.85)
+                } else {
+                    Color::from_hex("#BAE6FD").with_alpha(0.92)
+                },
+            );
+        }
+        // 1: Terminal (`>_` prompt in crisp emerald/silver)
+        1 => {
+            let prompt = if is_titanium {
+                Color::from_hex("#E2E8F0")
+            } else {
+                Color::from_hex("#34D399")
+            };
+            let px = cx - s * 0.22;
+            painter.draw_line(
+                px,
+                cy - s * 0.16,
+                px + s * 0.17,
+                cy,
+                prompt,
+                sw * 1.1,
+                false,
+            );
+            painter.draw_line(
+                px + s * 0.17,
+                cy,
+                px,
+                cy + s * 0.16,
+                prompt,
+                sw * 1.1,
+                false,
+            );
+            painter.draw_line(
+                cx + s * 0.04,
+                cy + s * 0.16,
+                cx + s * 0.25,
+                cy + s * 0.16,
+                ink,
+                sw * 1.05,
+                false,
+            );
+        }
+        // 2: Music / Media (twin beamed eighth note)
+        2 => {
+            let head_r = (s * 0.105).max(1.1);
+            let lx = cx - s * 0.14;
+            let rx = cx + s * 0.14;
+            let by = cy + s * 0.17;
+            let ty = cy - s * 0.18;
+            painter.fill_circle(lx, by, head_r, ink);
+            painter.fill_circle(rx, by - s * 0.04, head_r, ink);
+            painter.draw_line(
+                lx + head_r * 0.72,
+                by,
+                lx + head_r * 0.72,
+                ty,
+                ink,
+                sw,
+                false,
+            );
+            painter.draw_line(
+                rx + head_r * 0.72,
+                by - s * 0.04,
+                rx + head_r * 0.72,
+                ty - s * 0.04,
+                ink,
+                sw,
+                false,
+            );
+            painter.draw_line(
+                lx + head_r * 0.68,
+                ty,
+                rx + head_r * 0.76,
+                ty - s * 0.04,
+                ink,
+                sw * 1.45,
+                false,
+            );
+        }
+        // 3: Files / Folder (crisp tabbed rounded folder silhouette)
+        _ => {
+            let fw = s * 0.56;
+            let fh = s * 0.36;
+            let fx = cx - fw * 0.5;
+            let fy = cy - fh * 0.38;
+            painter.fill_rounded_rect(
+                RectF::new(fx, fy - fh * 0.20, fw * 0.44, fh * 0.36),
+                (s * 0.05).max(0.6),
+                ink.with_alpha(0.86),
+            );
+            painter.fill_rounded_rect(RectF::new(fx, fy, fw, fh), (s * 0.075).max(0.8), ink);
+            painter.draw_line(
+                fx + fw * 0.18,
+                fy + fh * 0.32,
+                fx + fw * 0.82,
+                fy + fh * 0.32,
+                if is_titanium {
+                    Color::from_hex("#475569").with_alpha(0.42)
+                } else {
+                    Color::from_hex("#D97706").with_alpha(0.46)
+                },
+                (sw * 0.75).max(0.6),
+                false,
+            );
+        }
+    }
+}
+
+/// Tiny crisp vector glyphs for the 3 right-side quick-action circles in the mini-dock.
+fn draw_mini_quick_glyph(painter: &Painter<'_>, cx: f32, cy: f32, r: f32, idx: usize, col: Color) {
+    let sw = (r * 0.19).clamp(0.7, 1.3);
+    match idx {
+        // 0: Search magnifier (accented)
+        0 => {
+            let lr = r * 0.30;
+            painter.stroke_circle(cx - r * 0.08, cy - r * 0.08, lr, col, sw, false);
+            painter.draw_line(
+                cx + lr * 0.46,
+                cy + lr * 0.46,
+                cx + r * 0.42,
+                cy + r * 0.42,
+                col,
+                sw,
+                false,
+            );
+        }
+        // 1: Audio/volume dot + wave arc
+        1 => {
+            painter.fill_circle(cx - r * 0.16, cy, r * 0.18, col);
+            painter.stroke_arc(cx - r * 0.08, cy, r * 0.34, -0.75, 0.75, col, sw * 0.9);
+        }
+        // 2: Control sliders (two mini horizontal tracks)
+        _ => {
+            let off = r * 0.22;
+            painter.draw_line(
+                cx - r * 0.40,
+                cy - off,
+                cx + r * 0.40,
+                cy - off,
+                col,
+                sw * 0.85,
+                false,
+            );
+            painter.draw_line(
+                cx - r * 0.40,
+                cy + off,
+                cx + r * 0.40,
+                cy + off,
+                col,
+                sw * 0.85,
+                false,
+            );
+            painter.fill_circle(cx + r * 0.14, cy - off, r * 0.15, col);
+            painter.fill_circle(cx - r * 0.16, cy + off, r * 0.15, col);
+        }
     }
 }
 
