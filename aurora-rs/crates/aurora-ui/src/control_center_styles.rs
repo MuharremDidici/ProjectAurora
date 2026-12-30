@@ -6,7 +6,7 @@
 //! - Style 3 (`MacosBento`): **Bento Vitrin** — 3-column bento showcase with side-by-side
 //!   vertical liquid-fill glass pill sliders + equalizer media studio capsule.
 
-use aurora_core::Color;
+use aurora_core::{Color, ColorMode};
 use aurora_design::{pick_readable_ink_color, InteractionState, TypeRole as R};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutNode, NodeId, RectF, TextAlign,
@@ -20,10 +20,11 @@ use crate::control_center::{
 };
 use crate::control_center_paint::draw_notif_preview_strip;
 use crate::control_center_widgets::{
-    draw_liquid_capsule_slider, draw_media_equalizer_bars, draw_spatial_orb_tile,
-    draw_vertical_pill_slider, draw_wifi_signal_bars,
+    draw_liquid_capsule_slider, draw_media_equalizer_bars, draw_vertical_pill_slider,
+    draw_wifi_signal_bars,
 };
 use crate::controls::{accessible_hit_rect, Button, ControlCtx};
+use crate::crown_control_center::{draw_semantic_tonal_card, SemanticTone};
 use crate::snapshot::ShellViewModel;
 use crate::tray_popover::rf;
 
@@ -61,6 +62,197 @@ pub(crate) fn bt_subtitle(vm: &ShellViewModel) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn draw_calm_capsule_slider(
+    ctx: &mut ControlCtx<'_, '_>,
+    rect: RectF,
+    slider_id: NodeId,
+    icon: IconKind,
+    label: &str,
+    pct: u8,
+) {
+    let t = ctx.theme;
+    let light = t.color_mode == ColorMode::Light;
+    let rad = rect.h * 0.5;
+    let ratio = f32::from(pct.min(100)) / 100.0;
+    let trough = if t.is_high_contrast {
+        t.surface_recessed
+    } else if light {
+        Color::BLACK.with_alpha(0.06)
+    } else {
+        Color::from_hex("#0D1322").with_alpha(0.72)
+    };
+    ctx.painter.fill_rounded_rect(rect, rad, trough);
+    let fill_w = (rect.w * ratio).max(if ratio > 0.01 { rect.h } else { 0.0 });
+    let fill_col = if t.is_high_contrast {
+        t.accent_primary
+    } else {
+        t.text_primary.with_alpha(if light { 0.62 } else { 0.76 })
+    };
+    let fill_end = if t.is_high_contrast {
+        t.accent_primary
+    } else {
+        fill_col.with_alpha(fill_col.a * 0.84)
+    };
+    if fill_w > 2.0 {
+        let clipped = ctx.painter.push_rounded_clip(rect, rad);
+        ctx.painter.fill_linear_gradient_rounded(
+            rf(rect.x, rect.y, fill_w, rect.h),
+            rad,
+            fill_end,
+            fill_col,
+            false,
+        );
+        if clipped {
+            ctx.painter.pop_rounded_clip();
+        }
+    }
+    ctx.painter.stroke_rounded_rect(
+        rect,
+        rad,
+        if t.is_high_contrast {
+            t.border_strong
+        } else if light {
+            Color::BLACK.with_alpha(0.10)
+        } else {
+            Color::WHITE.with_alpha(0.09)
+        },
+        0.85,
+        false,
+    );
+    let icon_ink = if fill_w >= 28.0 {
+        pick_readable_ink_color(fill_col)
+    } else {
+        t.text_primary
+    };
+    let val_ink = if fill_w >= rect.w - 38.0 {
+        pick_readable_ink_color(fill_col)
+    } else {
+        t.text_secondary
+    };
+    ctx.painter
+        .draw_icon(icon, rect.x + rad, rect.center_y(), 13.5, icon_ink);
+    let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
+    ctx.painter.draw_text_role(
+        &format!("{pct}%"),
+        rf(rect.right() - 48.0, rect.y, 38.0, rect.h),
+        R::ControlNumeric,
+        val_ink,
+        TextAlign::Right,
+        true,
+        false,
+        dpi,
+        tc,
+    );
+    ctx.frame.push_node(LayoutNode {
+        id: slider_id,
+        bounds: rect,
+        clip: ctx.clip,
+        z_index: ctx.z_index,
+        interactive: true,
+        focusable: true,
+        focus_order: None,
+        action: HitAction::Slider(slider_id.0),
+        a11y: A11yNode::new(A11yRole::Slider, label, 0).with_value(format!("{pct}%")),
+        tooltip: Some(label.into()),
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_calm_vertical_pill(
+    ctx: &mut ControlCtx<'_, '_>,
+    rect: RectF,
+    slider_id: NodeId,
+    icon: IconKind,
+    label: &str,
+    pct: u8,
+) {
+    let t = ctx.theme;
+    let light = t.color_mode == ColorMode::Light;
+    let rad = (rect.w * 0.44).min(20.0);
+    let ratio = f32::from(pct.min(100)) / 100.0;
+    let trough = if light {
+        Color::BLACK.with_alpha(0.055)
+    } else {
+        Color::from_hex("#0D1322").with_alpha(0.72)
+    };
+    ctx.painter.fill_rounded_rect(rect, rad, trough);
+    let fill_h = (rect.h * ratio).max(if ratio > 0.01 { 26.0 } else { 0.0 });
+    let top_c = if t.is_high_contrast {
+        t.accent_primary
+    } else {
+        t.text_primary.with_alpha(if light { 0.62 } else { 0.76 })
+    };
+    let bot_c = if t.is_high_contrast {
+        t.accent_primary
+    } else {
+        top_c.with_alpha(top_c.a * 0.84)
+    };
+    let clipped = ctx.painter.push_rounded_clip(rect, rad);
+    if fill_h > 2.0 {
+        let fr = rf(rect.x, rect.bottom() - fill_h, rect.w, fill_h);
+        ctx.painter
+            .fill_linear_gradient_rounded(fr, 0.0, top_c, bot_c, true);
+        ctx.painter.fill_rounded_rect(
+            rf(rect.x + 7.0, fr.y + 3.0, rect.w - 14.0, 2.2),
+            1.1,
+            Color::WHITE.with_alpha(0.32),
+        );
+    }
+    if clipped {
+        ctx.painter.pop_rounded_clip();
+    }
+    ctx.painter.stroke_rounded_rect(
+        rect,
+        rad,
+        if t.is_high_contrast {
+            t.border_strong
+        } else if light {
+            Color::BLACK.with_alpha(0.09)
+        } else {
+            Color::WHITE.with_alpha(0.09)
+        },
+        0.85,
+        false,
+    );
+    let top_ink = if fill_h >= rect.h - 28.0 {
+        pick_readable_ink_color(top_c)
+    } else {
+        t.text_primary
+    };
+    let bot_ink = if fill_h >= 28.0 {
+        pick_readable_ink_color(bot_c)
+    } else {
+        t.text_primary
+    };
+    let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
+    ctx.painter.draw_text_role(
+        &format!("{pct}%"),
+        rf(rect.x, rect.y + 8.0, rect.w, 18.0),
+        R::ControlNumeric,
+        top_ink,
+        TextAlign::Center,
+        true,
+        false,
+        dpi,
+        tc,
+    );
+    ctx.painter
+        .draw_icon(icon, rect.center_x(), rect.bottom() - 19.0, 14.5, bot_ink);
+    ctx.frame.push_node(LayoutNode {
+        id: slider_id,
+        bounds: rect,
+        clip: ctx.clip,
+        z_index: ctx.z_index,
+        interactive: true,
+        focusable: true,
+        focus_order: None,
+        action: HitAction::Slider(slider_id.0),
+        a11y: A11yNode::new(A11yRole::Slider, label, 0).with_value(format!("{pct}%")),
+        tooltip: Some(format!("{label}: %{pct}")),
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
 fn draw_medallion_conn_row(
     ctx: &mut ControlCtx<'_, '_>,
     rect: RectF,
@@ -70,10 +262,13 @@ fn draw_medallion_conn_row(
     title: &str,
     sub: &str,
     active: bool,
+    tone: SemanticTone,
     wifi_sig: Option<u8>,
     bt_batt: Option<u8>,
 ) {
     let t = ctx.theme;
+    let light = t.color_mode == ColorMode::Light;
+    let (_, tone_col, wave_col) = tone.palette(light);
     let st = ctx.state_for(id, active, false, false);
     if st == InteractionState::Hover {
         ctx.painter.fill_rounded_rect(rect, 11.0, t.control_hover);
@@ -81,26 +276,35 @@ fn draw_medallion_conn_row(
     let mr = 14.5;
     let mcx = rect.x + 18.0;
     let mcy = rect.center_y();
-    let m_bg = if active {
+    let m_bg = if t.is_high_contrast && active {
         t.accent_primary
+    } else if active {
+        tone_col.with_alpha(if light { 0.18 } else { 0.24 })
+    } else if light {
+        Color::BLACK.with_alpha(0.06)
     } else {
-        t.surface_recessed
+        Color::WHITE.with_alpha(0.08)
     };
-    let m_ink = if active {
+    let m_ink = if t.is_high_contrast && active {
         pick_readable_ink_color(t.accent_primary)
+    } else if active {
+        if light {
+            wave_col
+        } else {
+            tone_col
+        }
     } else {
         t.text_secondary
     };
-    if active {
-        ctx.painter.fill_radial_glow(
-            mcx,
-            mcy,
-            mr + 5.0,
-            mr + 5.0,
-            t.accent_primary.with_alpha(0.24),
-        );
+    if active && !t.is_high_contrast {
+        ctx.painter
+            .fill_radial_glow(mcx, mcy, mr + 4.0, mr + 4.0, tone_col.with_alpha(0.18));
     }
     ctx.painter.fill_circle(mcx, mcy, mr, m_bg);
+    if active && !t.is_high_contrast {
+        ctx.painter
+            .stroke_circle(mcx, mcy, mr, tone_col.with_alpha(0.32), 0.85, false);
+    }
     ctx.painter.draw_icon(icon, mcx, mcy, 13.0, m_ink);
 
     let reserve_r = if ext_id.is_some() { 26.0 } else { 8.0 };
@@ -140,8 +344,8 @@ fn draw_medallion_conn_row(
             rect.right() - reserve_r - 19.0,
             rect.center_y() + 6.5,
             sig,
-            t.accent_primary,
-            t.border_strong.with_alpha(0.45),
+            tone_col,
+            t.border_strong.with_alpha(0.40),
         );
     } else if let Some(batt) = bt_batt {
         ctx.painter.draw_progress_ring(
@@ -240,6 +444,7 @@ pub(crate) fn render_style_aurora_glass(
         "Wi-Fi",
         &wifi_sub,
         qc.wifi_connected || qc.wifi_enabled,
+        SemanticTone::Teal,
         Some(if qc.wifi_connected {
             qc.wifi_signal_percent
         } else {
@@ -264,6 +469,7 @@ pub(crate) fn render_style_aurora_glass(
         "Bluetooth",
         &bt_sub,
         qc.bluetooth_enabled,
+        SemanticTone::Sapphire,
         None,
         bt_batt,
     );
@@ -272,30 +478,34 @@ pub(crate) fn render_style_aurora_glass(
     let orbs_w = body.right() - orbs_x;
     let ow = (orbs_w - 6.0) * 0.5;
     let oh = (top_h - 6.0) * 0.5;
-    for (i, (nid, ico, lbl, on)) in [
+    for (i, (nid, ico, lbl, on, tone)) in [
         (
             NodeId(NODE_CC_QC_BASE + 2),
             IconKind::Moon,
             "Odak",
             qc.focus_mode_enabled,
+            SemanticTone::Amethyst,
         ),
         (
             NodeId(NODE_CC_QC_BASE + 3),
             IconKind::Coffee,
             "Uyanık",
             qc.keep_awake_enabled,
+            SemanticTone::Amber,
         ),
         (
             NodeId(NODE_CC_QC_BASE + 4),
             IconKind::Sun,
             "Gece",
             qc.night_light_enabled,
+            SemanticTone::Rose,
         ),
         (
             NodeId(NODE_CC_QC_BASE + 5),
             IconKind::Activity,
             "Eko",
             qc.eco_mode_active,
+            SemanticTone::Sage,
         ),
     ]
     .iter()
@@ -303,7 +513,17 @@ pub(crate) fn render_style_aurora_glass(
     {
         let ox = orbs_x + (i % 2) as f32 * (ow + 6.0);
         let oy = body.y + (i / 2) as f32 * (oh + 6.0);
-        draw_spatial_orb_tile(ctx, rf(ox, oy, ow, oh), *nid, *ico, lbl, *on);
+        draw_semantic_tonal_card(
+            ctx,
+            rf(ox, oy, ow, oh),
+            *nid,
+            *ico,
+            lbl,
+            None,
+            *tone,
+            *on,
+            None,
+        );
     }
 
     let mut y = conn.bottom() + 14.0;
@@ -348,15 +568,13 @@ pub(crate) fn render_style_aurora_glass(
         y += 32.0;
     }
 
-    draw_liquid_capsule_slider(
+    draw_calm_capsule_slider(
         ctx,
         rf(body.x, y, body.w, 36.0),
-        None,
         NODE_CC_SLIDER_BRIGHTNESS,
         IconKind::Sun,
         "Parlaklık",
         primary_brightness(vm),
-        false,
     );
     y += 50.0;
     draw_notif_preview_strip(
@@ -399,12 +617,8 @@ pub(crate) fn render_style_windows_fluent(
             "Wi-Fi",
             wifi_sub.as_str(),
             qc.wifi_connected || qc.wifi_enabled,
+            SemanticTone::Teal,
             Some(NODE_CC_OPEN_WIFI_SETTINGS),
-            Some(if qc.wifi_connected {
-                qc.wifi_signal_percent
-            } else {
-                0
-            }),
         ),
         (
             NodeId(NODE_CC_QC_BASE + 1),
@@ -412,8 +626,8 @@ pub(crate) fn render_style_windows_fluent(
             "Bluetooth",
             bt_sub.as_str(),
             qc.bluetooth_enabled,
+            SemanticTone::Sapphire,
             Some(NODE_CC_OPEN_BT_SETTINGS),
-            None,
         ),
         (
             NodeId(NODE_CC_QC_BASE + 2),
@@ -425,7 +639,7 @@ pub(crate) fn render_style_windows_fluent(
                 "Kapalı"
             },
             qc.focus_mode_enabled,
-            None,
+            SemanticTone::Amethyst,
             None,
         ),
         (
@@ -438,7 +652,7 @@ pub(crate) fn render_style_windows_fluent(
                 "Kapalı"
             },
             qc.keep_awake_enabled,
-            None,
+            SemanticTone::Amber,
             None,
         ),
         (
@@ -451,7 +665,7 @@ pub(crate) fn render_style_windows_fluent(
                 "Normal"
             },
             qc.night_light_enabled,
-            None,
+            SemanticTone::Rose,
             None,
         ),
         (
@@ -464,64 +678,56 @@ pub(crate) fn render_style_windows_fluent(
                 "Hazır"
             },
             qc.eco_mode_active,
-            None,
+            SemanticTone::Sage,
             None,
         ),
     ];
     let gap = 8.0;
     let tw = (body.w - gap) * 0.5;
     let th = 62.0;
-    for (idx, (id, ico, title, sub, active, ext, sig)) in tiles.iter().enumerate() {
+    for (idx, (id, ico, title, sub, active, tone, ext)) in tiles.iter().enumerate() {
         let tr = rf(
             body.x + (idx % 2) as f32 * (tw + gap),
             qc_top + (idx / 2) as f32 * (th + gap),
             tw,
             th,
         );
-        let fill = if *active {
-            t.surface_elevated.lerp(t.accent_primary, 0.22)
-        } else {
-            t.surface_elevated.with_alpha(0.76)
-        };
-        let border = if *active {
-            t.accent_primary.with_alpha(0.52)
-        } else {
-            t.border_subtle
-        };
-        ctx.painter.fill_rounded_rect(tr, 12.0, fill);
-        ctx.painter
-            .stroke_rounded_rect(tr, 12.0, border, 1.0, false);
-        if *active {
-            ctx.painter.fill_rounded_rect(
-                rf(tr.x + 12.0, tr.y + 1.0, tr.w - 24.0, 2.2),
-                1.1,
-                t.accent_primary,
+        draw_semantic_tonal_card(ctx, tr, *id, *ico, title, Some(sub), *tone, *active, None);
+        if let Some(eid) = *ext {
+            let er = rf(tr.right() - 26.0, tr.y + 8.0, 20.0, 22.0);
+            if ctx.hovered == Some(eid) {
+                ctx.painter.fill_rounded_rect(er, 6.0, t.control_hover);
+            }
+            ctx.painter.draw_icon(
+                IconKind::ChevronRight,
+                er.center_x(),
+                er.center_y(),
+                11.0,
+                t.text_secondary,
             );
+            ctx.frame.push_node(LayoutNode {
+                id: eid,
+                bounds: accessible_hit_rect(er),
+                clip: ctx.clip,
+                z_index: ctx.z_index + 1,
+                interactive: true,
+                focusable: true,
+                focus_order: None,
+                action: HitAction::Invoke(eid.0),
+                a11y: A11yNode::new(A11yRole::Button, format!("{title} ayarları"), 0),
+                tooltip: Some("Windows Ayarları".into()),
+            });
         }
-        draw_medallion_conn_row(
-            ctx,
-            tr.inset(2.0, 2.0),
-            *id,
-            *ext,
-            *ico,
-            title,
-            sub,
-            *active,
-            *sig,
-            None,
-        );
     }
 
     let sy = qc_top + 3.0 * th + 2.0 * gap + 18.0;
-    draw_liquid_capsule_slider(
+    draw_calm_capsule_slider(
         ctx,
         rf(body.x, sy, body.w, 34.0),
-        None,
         NODE_CC_SLIDER_BRIGHTNESS,
         IconKind::Sun,
         "Parlaklık",
         primary_brightness(vm),
-        false,
     );
     let vol_ico = if vm.audio.is_master_muted {
         IconKind::Mute
@@ -576,6 +782,7 @@ pub(crate) fn render_style_macos_bento(
         "Wi-Fi",
         &wifi_sub,
         qc.wifi_connected || qc.wifi_enabled,
+        SemanticTone::Teal,
         Some(if qc.wifi_connected {
             qc.wifi_signal_percent
         } else {
@@ -592,6 +799,7 @@ pub(crate) fn render_style_macos_bento(
         "Bluetooth",
         &bt_sub,
         qc.bluetooth_enabled,
+        SemanticTone::Sapphire,
         None,
         None,
     );
@@ -604,58 +812,63 @@ pub(crate) fn render_style_macos_bento(
         "Köprü",
         net_sub,
         qc.notification_bridge_enabled,
+        SemanticTone::Amethyst,
         None,
         None,
     );
 
     let mx = conn.right() + gap;
-    let focus_card = rf(mx, body.y, mid_w, 76.0);
-    ctx.painter
-        .fill_rounded_rect(focus_card, 18.0, t.surface_elevated.with_alpha(0.76));
-    ctx.painter
-        .stroke_rounded_rect(focus_card, 18.0, t.border_subtle, 1.0, false);
-    draw_spatial_orb_tile(
+    draw_semantic_tonal_card(
         ctx,
-        focus_card.inset(4.0, 5.0),
+        rf(mx, body.y, mid_w, 76.0),
         NodeId(NODE_CC_QC_BASE + 2),
         IconKind::Moon,
         "Odak",
+        Some(if qc.focus_mode_enabled {
+            "Aktif"
+        } else {
+            "Kapalı"
+        }),
+        SemanticTone::Amethyst,
         qc.focus_mode_enabled,
+        None,
     );
 
     let mw = (mid_w - 6.0) * 0.5;
-    for (i, (nid, ico, lbl, on)) in [
+    for (i, (nid, ico, lbl, on, tone)) in [
         (
             NodeId(NODE_CC_QC_BASE + 3),
             IconKind::Coffee,
             "Uyanık",
             qc.keep_awake_enabled,
+            SemanticTone::Amber,
         ),
         (
             NodeId(NODE_CC_QC_BASE + 4),
             IconKind::Sun,
             "Gece",
             qc.night_light_enabled,
+            SemanticTone::Rose,
         ),
     ]
     .iter()
     .enumerate()
     {
-        let mc = rf(
-            mx + i as f32 * (mw + 6.0),
-            focus_card.bottom() + gap,
-            mw,
-            76.0,
+        draw_semantic_tonal_card(
+            ctx,
+            rf(mx + i as f32 * (mw + 6.0), body.y + 76.0 + gap, mw, 76.0),
+            *nid,
+            *ico,
+            lbl,
+            None,
+            *tone,
+            *on,
+            None,
         );
-        ctx.painter
-            .fill_rounded_rect(mc, 16.0, t.surface_elevated.with_alpha(0.76));
-        ctx.painter
-            .stroke_rounded_rect(mc, 16.0, t.border_subtle, 1.0, false);
-        draw_spatial_orb_tile(ctx, mc.inset(2.0, 6.0), *nid, *ico, lbl, *on);
     }
 
     let rx = mx + mid_w + gap;
-    draw_vertical_pill_slider(
+    draw_calm_vertical_pill(
         ctx,
         rf(rx, body.y, 42.0, top_h),
         NODE_CC_SLIDER_BRIGHTNESS,

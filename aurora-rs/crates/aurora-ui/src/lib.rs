@@ -30,6 +30,7 @@ pub mod crown_control_center;
 pub mod crown_drop_paint;
 pub mod crown_hit;
 pub mod crown_hover;
+pub mod crown_media_stage;
 pub mod crown_paint;
 pub mod crown_shelf;
 pub mod crown_tabs;

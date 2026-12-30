@@ -107,7 +107,10 @@ pub fn draw_architecture_shell(
         for pr in lay.zone_rects.windows(2) {
             let (gx, cy) = ((pr[0].right() + pr[1].x) * 0.5, pr[0].center_y());
             match arch {
-                "neon-monorail" => d.line(pr[0].right(), cy, pr[1].x, cy, d.acc(0.85), 2.0),
+                "neon-monorail" => {
+                    d.glow(gx, cy, (pr[1].x - pr[0].right()) * 0.65, 5.0, d.acc(0.22));
+                    d.line(pr[0].right(), cy, pr[1].x, cy, d.acc(0.46), 1.1);
+                }
                 "arc-split" => d.fill(rf(gx - 1.5, cy - 8.0, 3.0, 16.0), 1.5, d.acc(0.55)),
                 "tri-island" => d.dot(gx, cy, 2.0, t.text_muted.with_alpha(0.45)),
                 _ => {}
@@ -175,13 +178,39 @@ pub fn draw_architecture_item_chrome(
         }
         "magnetic-beads" => {
             let (rad, cx, cy) = (r.w.max(r.h) * 0.5 + 5.5, r.center_x(), r.center_y());
-            d.dot(cx, cy + 3.0, rad + 1.5, Color::BLACK.with_alpha(0.24));
+            // Soft ambient drop shadow + floating crystal orb fill (preserves warm tint at center)
+            d.glow(
+                cx,
+                cy + 3.5,
+                rad + 3.5,
+                rad + 1.5,
+                Color::BLACK.with_alpha(d.a(0.11, 0.24)),
+            );
             d.dot(cx, cy, rad, t.material.tint_color);
+            d.glow(
+                cx - rad * 0.30,
+                cy - rad * 0.34,
+                rad * 0.56,
+                rad * 0.44,
+                d.w(0.30, 0.13),
+            );
             if hov || act {
-                d.glow(cx, cy - rad * 0.25, rad * 0.9, rad * 0.7, d.acc(0.24));
+                d.glow(cx, cy - rad * 0.20, rad * 0.90, rad * 0.72, d.acc(0.18));
             }
-            let ring = sel(act, d.acc(0.85), t.border_strong.with_alpha(0.78));
-            d.ring(cx, cy, rad, ring, t.material.border_width_dip.max(1.2));
+            // Delicate 0.85px orb contour + whisper top-left specular arc
+            let ring = sel(
+                act,
+                d.acc(0.56),
+                sel(
+                    hov,
+                    d.acc(0.34),
+                    t.border_subtle.with_alpha(d.a(0.52, 0.38)),
+                ),
+            );
+            d.ring(cx, cy, rad, ring, 0.85);
+            d.p.push_clip(rf(cx - rad - 1.0, cy - rad - 1.0, rad + 4.0, rad * 0.82));
+            d.ring(cx, cy, rad - 0.5, d.w(0.68, 0.34), 0.85);
+            d.p.pop_clip();
         }
         "floating-cards" => {
             let c = r.outset(4.0, 4.0);
@@ -351,19 +380,45 @@ fn draw_zone(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, z: usize) {
         "kinetic-wave" => draw_wave(d, c, r, pill),
         "neon-monorail" => {
             let bot = t.accent_secondary;
-            d.glow(r.center_x(), y0 + 1.0, r.w * 0.48, 14.0, d.acc(0.32));
+            let rad_m = ro(7.0);
+            // Diffused optical light-guide halos strictly along the top & bottom rails
+            d.glow(r.center_x(), y0 + 1.0, r.w * 0.44, 11.0, d.acc(0.18));
             d.glow(
                 r.center_x(),
                 y1 - 1.0,
-                r.w * 0.48,
-                12.0,
-                bot.with_alpha(0.24),
+                r.w * 0.40,
+                10.0,
+                bot.with_alpha(0.14),
             );
-            d.cry(r, ro(5.0), m);
-            d.hspan(r, 4.0, y0 + 1.0, t.accent_primary, 2.2);
-            d.hspan(r, 8.0, y1 - 1.0, bot.with_alpha(0.88), 1.8);
-            d.dot(x0 + 4.0, r.center_y(), 2.2, t.accent_primary);
-            d.dot(x1 - 4.0, r.center_y(), 2.2, bot);
+            d.cry(r, rad_m, m);
+            // Layered translucent tapered core hairlines (wide soft -> mid -> fine center filament)
+            let w1 = (r.w - 20.0).max(12.0);
+            let w2 = (r.w * 0.72).max(12.0);
+            let w3 = (r.w * 0.38).max(10.0);
+            let cx = r.center_x();
+            d.fill(rf(cx - w1 * 0.5, y0 + 0.6, w1, 1.4), 0.7, d.acc(0.20));
+            d.fill(rf(cx - w2 * 0.5, y0 + 0.6, w2, 1.2), 0.6, d.acc(0.42));
+            d.fill(rf(cx - w3 * 0.5, y0 + 0.5, w3, 1.1), 0.55, d.acc(0.76));
+            d.fill(
+                rf(cx - w1 * 0.5, y1 - 2.0, w1, 1.2),
+                0.6,
+                bot.with_alpha(0.16),
+            );
+            d.fill(
+                rf(cx - w2 * 0.5, y1 - 1.8, w2, 1.0),
+                0.5,
+                bot.with_alpha(0.36),
+            );
+            d.fill(
+                rf(cx - w3 * 0.5, y1 - 1.6, w3, 0.9),
+                0.45,
+                bot.with_alpha(0.60),
+            );
+            // Feathered optical end nodes
+            d.glow(x0 + 6.0, r.center_y(), 5.5, 5.5, d.acc(0.28));
+            d.dot(x0 + 6.0, r.center_y(), 1.5, d.acc(0.78));
+            d.glow(x1 - 6.0, r.center_y(), 5.5, 5.5, bot.with_alpha(0.26));
+            d.dot(x1 - 6.0, r.center_y(), 1.5, bot.with_alpha(0.74));
         }
         _ => d.cry(r, rad, m),
     }
@@ -470,12 +525,14 @@ fn draw_wave(d: &Draw<'_, '_>, c: &ZoneCtx<'_>, r: RectF, pill: f32) {
 
 fn draw_detached_shell(d: &Draw<'_, '_>, lay: &DockComputedLayout, m: &MaterialSpec, beads: bool) {
     if beads {
-        let (r, lc) = (lay.shell_rect, d.acc(0.42));
+        let (r, lc, soft) = (lay.shell_rect, d.acc(0.24), d.acc(0.09));
         if lay.edge.is_vertical() {
             let cx = r.center_x();
-            return d.line(cx, r.y + 16.0, cx, r.bottom() - 16.0, lc, 2.0);
+            d.line(cx, r.y + 18.0, cx, r.bottom() - 18.0, soft, 4.0);
+            return d.line(cx, r.y + 16.0, cx, r.bottom() - 16.0, lc, 1.0);
         }
-        d.hspan(r, 18.0, r.center_y(), lc, 2.0);
+        d.hspan(r, 18.0, r.center_y(), soft, 4.0);
+        d.hspan(r, 18.0, r.center_y(), lc, 1.0);
     }
     let ox = sel(beads, 2.0, 3.0);
     for w in &lay.widget_slots {

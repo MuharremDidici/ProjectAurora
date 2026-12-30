@@ -190,6 +190,7 @@ pub fn draw_osd_pill(
     dpi_scale: f32,
     text_cache: &mut TextLayoutCache,
 ) {
+    let light = theme.color_mode == aurora_core::ColorMode::Light;
     let rad = rect.h * 0.5;
     let mat = MaterialSpec::resolve(
         MaterialKind::ClearCrystal,
@@ -200,6 +201,19 @@ pub fn draw_osd_pill(
         true,
     );
     painter.draw_crystal_surface(rect, rad, theme, &mat, true);
+    if !theme.is_high_contrast {
+        // Whisper Snell rim catchlight across the top edge of the pill
+        let rim_ins = (rad * 0.85).min(rect.w * 0.35);
+        painter.draw_line(
+            rect.x + rim_ins,
+            rect.y + 0.85,
+            rect.right() - rim_ins,
+            rect.y + 0.85,
+            aurora_core::Color::WHITE.with_alpha(if light { 0.62 } else { 0.22 }),
+            0.85,
+            false,
+        );
+    }
 
     let accent = match kind {
         OsdKind::PowerCharging => theme.state_success,
@@ -211,18 +225,30 @@ pub fn draw_osd_pill(
         _ => theme.accent_primary,
     };
 
-    painter.draw_icon(
-        kind.icon(active),
-        rect.x + 24.0,
-        rect.center_y(),
-        17.0,
-        accent,
+    // Calm tinted circular icon badge
+    let b_cx = rect.x + 24.0;
+    let b_cy = rect.center_y();
+    let b_rad = 14.0;
+    painter.fill_circle(
+        b_cx,
+        b_cy,
+        b_rad,
+        accent.with_alpha(if light { 0.14 } else { 0.16 }),
     );
+    painter.stroke_circle(
+        b_cx,
+        b_cy,
+        b_rad,
+        accent.with_alpha(if light { 0.26 } else { 0.28 }),
+        0.8,
+        false,
+    );
+    painter.draw_icon(kind.icon(active), b_cx, b_cy, 15.0, accent);
 
     if kind.uses_progress_bar() {
         painter.draw_text_role(
             label,
-            RectF::new(rect.x + 42.0, rect.y + 6.0, rect.w - 102.0, 16.0),
+            RectF::new(rect.x + 46.0, rect.y + 7.5, rect.w - 108.0, 16.0),
             TypeRole::ChipPrimary,
             theme.text_primary,
             TextAlign::Left,
@@ -233,9 +259,9 @@ pub fn draw_osd_pill(
         );
         painter.draw_text_role(
             value_text,
-            RectF::new(rect.right() - 58.0, rect.y + 6.0, 44.0, 16.0),
+            RectF::new(rect.right() - 60.0, rect.y + 7.5, 44.0, 16.0),
             TypeRole::ControlNumeric,
-            theme.text_primary,
+            theme.text_secondary,
             TextAlign::Right,
             true,
             false,
@@ -243,16 +269,30 @@ pub fn draw_osd_pill(
             text_cache,
         );
 
-        let track = RectF::new(rect.x + 42.0, rect.bottom() - 14.0, rect.w - 58.0, 5.0);
-        painter.fill_rounded_rect(track, 2.5, theme.surface3);
+        let track = RectF::new(rect.x + 46.0, rect.bottom() - 14.0, rect.w - 62.0, 4.4);
+        let trough = if theme.is_high_contrast {
+            theme.surface3
+        } else if light {
+            aurora_core::Color::BLACK.with_alpha(0.11)
+        } else {
+            aurora_core::Color::WHITE.with_alpha(0.11)
+        };
+        painter.fill_rounded_rect(track, 2.2, trough);
         let fill_w = (track.w * ratio_0_1.clamp(0.0, 1.0)).max(0.0);
         if fill_w > 0.5 {
-            painter.fill_rounded_rect(RectF::new(track.x, track.y, fill_w, track.h), 2.5, accent);
+            let end_col = accent.lerp(aurora_core::Color::WHITE, if light { 0.0 } else { 0.20 });
+            painter.fill_linear_gradient_rounded(
+                RectF::new(track.x, track.y, fill_w, track.h),
+                2.2,
+                accent,
+                end_col,
+                false,
+            );
         }
     } else {
         painter.draw_text_role(
             label,
-            RectF::new(rect.x + 42.0, rect.y, rect.w - 122.0, rect.h),
+            RectF::new(rect.x + 46.0, rect.y, rect.w - 126.0, rect.h),
             TypeRole::RowTitle,
             theme.text_primary,
             TextAlign::Left,
@@ -261,14 +301,33 @@ pub fn draw_osd_pill(
             dpi_scale,
             text_cache,
         );
-        let pill_r = RectF::new(rect.right() - 74.0, rect.center_y() - 11.0, 60.0, 22.0);
-        let pill_bg = if active { accent } else { theme.surface3 };
+        let pill_r = RectF::new(rect.right() - 74.0, rect.center_y() - 10.5, 58.0, 21.0);
+        let pill_bg = if active {
+            accent.with_alpha(if theme.is_high_contrast {
+                1.0
+            } else if light {
+                0.16
+            } else {
+                0.22
+            })
+        } else if light {
+            aurora_core::Color::BLACK.with_alpha(0.07)
+        } else {
+            aurora_core::Color::WHITE.with_alpha(0.08)
+        };
         let pill_ink = if active {
-            aurora_design::pick_readable_ink_color(accent)
+            if theme.is_high_contrast {
+                aurora_design::pick_readable_ink_color(accent)
+            } else {
+                accent
+            }
         } else {
             theme.text_secondary
         };
-        painter.fill_rounded_rect(pill_r, 11.0, pill_bg);
+        painter.fill_rounded_rect(pill_r, 10.5, pill_bg);
+        if active && !theme.is_high_contrast {
+            painter.stroke_rounded_rect(pill_r, 10.5, accent.with_alpha(0.32), 0.8, false);
+        }
         painter.draw_text_role(
             value_text,
             pill_r,

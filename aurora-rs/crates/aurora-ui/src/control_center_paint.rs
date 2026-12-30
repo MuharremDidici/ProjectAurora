@@ -2,9 +2,7 @@
 //! and battery progress-ring footer for `FlyoutKind::ControlCenter`.
 
 use aurora_core::Color;
-use aurora_design::{
-    pick_readable_ink_color, InteractionState, MaterialKind, SurfaceRadii, TypeRole as R,
-};
+use aurora_design::{InteractionState, MaterialKind, SurfaceRadii, TypeRole as R};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutNode, NodeId, RectF, TextAlign,
 };
@@ -21,6 +19,7 @@ use crate::control_center_styles_b::{render_style_atelier_matte, render_style_co
 use crate::control_center_tabs::{render_cc_mixer_tab, render_cc_notifications_tab};
 use crate::control_center_widgets::{app_monogram_color, draw_app_monogram_badge};
 use crate::controls::{accessible_hit_rect, Button, ControlCtx};
+use crate::crown_control_center::{draw_active_tab_capsule, draw_recessed_trough_shell};
 use crate::snapshot::ShellViewModel;
 use crate::surface_material::resolve_surface_material;
 use crate::tray_popover::{pick, rf, PanelUi};
@@ -167,10 +166,7 @@ fn draw_cc_tab_header(
     };
     let cyc_w = 82.0;
     let seg = rf(bar.x, bar.y, (bar.w - cyc_w - 6.0).max(160.0), bar.h);
-    ctx.painter
-        .fill_rounded_rect(seg, tab_r, t.surface_elevated.with_alpha(0.68));
-    ctx.painter
-        .stroke_rounded_rect(seg, tab_r, t.border_subtle, 1.0, false);
+    draw_recessed_trough_shell(ctx.painter, seg, tab_r, t);
 
     let gap = 3.0;
     let tw = (seg.w - gap * 4.0) / 3.0;
@@ -180,6 +176,7 @@ fn draw_cc_tab_header(
         "Bildirim".into()
     };
     let labels = ["Kontrol", n_lbl.as_str(), "Mikser"];
+    let cap_r = (tab_r - 3.0).max(5.0);
     for (idx, (tab, lbl)) in ControlCenterTab::ALL.iter().zip(labels.iter()).enumerate() {
         let tr = rf(
             seg.x + gap + idx as f32 * (tw + gap),
@@ -190,16 +187,20 @@ fn draw_cc_tab_header(
         let nid = NodeId(NODE_CC_TAB_BASE + idx as u64);
         let sel = *tab == active;
         let st = ctx.state_for(nid, sel, false, false);
-        let (bg, ink) = if sel {
-            (t.accent_primary, pick_readable_ink_color(t.accent_primary))
-        } else if st == InteractionState::Hover || st == InteractionState::Pressed {
-            (t.control_hover, t.text_primary)
+        let ink = if sel {
+            draw_active_tab_capsule(ctx.painter, tr, cap_r, t)
         } else {
-            (Color::TRANSPARENT, t.text_secondary)
+            if st == InteractionState::Hover || st == InteractionState::Pressed {
+                ctx.painter.fill_rounded_rect(tr, cap_r, t.control_hover);
+            }
+            if st == InteractionState::Hover {
+                t.text_primary
+            } else {
+                t.text_secondary
+            }
         };
-        if bg.a > 0.01 {
-            ctx.painter
-                .fill_rounded_rect(tr, (tab_r - 3.0).max(5.0), bg);
+        if st.shows_focus_ring() {
+            ctx.painter.draw_focus_ring(tr, cap_r, t);
         }
         let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
         ctx.painter.draw_text_role(
@@ -224,6 +225,7 @@ fn draw_cc_tab_header(
             action: HitAction::Toggle(nid.0),
             a11y: A11yNode::new(A11yRole::TabItem, *lbl, 0).with_state(A11yState {
                 selected: sel,
+                focused: ctx.focus.focused() == Some(nid),
                 ..Default::default()
             }),
             tooltip: None,

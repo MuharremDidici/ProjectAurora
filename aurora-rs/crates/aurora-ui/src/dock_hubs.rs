@@ -2,10 +2,8 @@
 //! `dendritic`, `radial`) with exact physical-pixel `DwmThumbnailSlot` coordinates for live
 //! `DwmRegisterThumbnail` previews and complete per-window actions.
 
-use aurora_core::{AppWindowEntry, Color, PhysicalRect, ShellRuntimePreferences};
-use aurora_design::{
-    IconLook, InteractionState, MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole,
-};
+use aurora_core::{AppWindowEntry, Color, ColorMode, PhysicalRect, ShellRuntimePreferences};
+use aurora_design::{IconLook, MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconAtlas, IconKind, LayoutFrame, LayoutFrameBuilder,
     LayoutNode, NodeId, Painter, RectF, TextAlign, TextLayoutCache,
@@ -358,31 +356,47 @@ impl HubCtx<'_, '_> {
         rad: SurfaceRadii,
         mut ico: Option<&mut IconSrc<'_>>,
     ) {
-        let (p, t) = (self.p, self.t);
+        let (p, t, light) = (self.p, self.t, self.t.color_mode == ColorMode::Light);
         let base = WINDOW_HUB_CARD_BASE + i as u64 * WINDOW_HUB_CARD_STRIDE;
         let ids = [0, 1, 2, 3, 4].map(|o| NodeId(base + o));
-        let hov = self.hov == Some(ids[0]);
-        let st = sel(
-            hov,
-            InteractionState::Hover,
-            sel(
-                w.is_active,
-                InteractionState::Selected,
-                InteractionState::Default,
-            ),
-        );
-        let cr = s.card_rect_dip;
-        let _ = p.draw_interaction_frame(cr, rad.card, st, false, t);
+        let (hov, cr) = (self.hov == Some(ids[0]), s.card_rect_dip);
+        let bg = if t.is_high_contrast {
+            t.surface1
+        } else if hov {
+            t.surface_elevated
+                .lerp(Color::WHITE, sel(light, 0.24, 0.06))
+        } else if w.is_active {
+            t.surface_elevated
+                .lerp(t.accent_primary, sel(light, 0.08, 0.10))
+        } else {
+            t.surface_elevated.with_alpha(sel(light, 0.62, 0.44))
+        };
+        let rim = if t.is_high_contrast {
+            sel(hov || w.is_active, t.focus_indicator, t.border_strong)
+        } else if hov || w.is_active {
+            t.accent_primary.with_alpha(0.46)
+        } else {
+            sel(light, Color::BLACK, Color::WHITE).with_alpha(0.08)
+        };
+        if hov && !t.is_high_contrast {
+            p.draw_soft_shadow(cr, rad.card, 0.26, 2.5, 5.0);
+        }
+        p.fill_rounded_rect(cr, rad.card, bg);
+        p.stroke_rounded_rect(cr, rad.card, rim, 0.85, false);
+        if !t.is_high_contrast {
+            let hl = Color::WHITE.with_alpha(sel(light, 0.65, 0.14));
+            p.draw_line(
+                cr.x + rad.card,
+                cr.y + 0.75,
+                cr.right() - rad.card,
+                cr.y + 0.75,
+                hl,
+                0.75,
+                false,
+            );
+        }
         let ir = rf(cr.x + 8.0, cr.y + 6.0, 16.0, 16.0);
-        let drew = ico.as_deref_mut().is_some_and(|(a, lk, atl, g)| {
-            let ks = [
-                a.icon_key.as_str(),
-                a.group.group_key.as_str(),
-                a.group.executable_path.as_str(),
-            ];
-            draw_atlas_icon_with_fallback(p, atl, *g, &ks, a.effective_icon_look(*lk), t, ir)
-        });
-        if !drew {
+        if !draw_hub_icon(p, t, ir, ico.as_deref_mut()) {
             p.draw_icon(
                 IconKind::Monitor,
                 ir.center_x(),
@@ -405,53 +419,37 @@ impl HubCtx<'_, '_> {
             t.text_primary,
             TextAlign::Left,
         );
-
         self.micro(s.jump_rect_dip, None, ids[4], false);
         self.micro(s.minimize_rect_dip, Some(IconKind::Minimize), ids[2], false);
         self.micro(s.maximize_rect_dip, Some(IconKind::Maximize), ids[3], false);
         self.micro(s.close_rect_dip, Some(IconKind::Close), ids[1], true);
-
-        let pv = s.preview_rect_dip;
-        let rim = sel(
+        let (pv, fb_r) = draw_wireframe_preview(
+            p,
+            s.preview_rect_dip,
+            rad.control,
             hov || w.is_active,
-            t.accent_primary.with_alpha(0.65),
-            t.border_subtle,
+            w.is_minimized,
+            t,
+            light,
         );
-        p.fill_rounded_rect(pv, rad.control, Color::from_hex("#111722").with_alpha(0.86));
-        p.stroke_rounded_rect(pv, rad.control, rim, 1.0, false);
-        let fb_sz = 26.0_f32;
-        let fb_r = rf(
-            pv.center_x() - fb_sz * 0.5,
-            pv.center_y() - fb_sz * 0.5,
-            fb_sz,
-            fb_sz,
-        );
-        p.fill_rounded_rect(fb_r.outset(6.0, 6.0), 10.0, Color::WHITE.with_alpha(0.08));
-        let drew_fb = ico.is_some_and(|(a, lk, atl, g)| {
-            let ks = [
-                a.icon_key.as_str(),
-                a.group.group_key.as_str(),
-                a.group.executable_path.as_str(),
-            ];
-            draw_atlas_icon_with_fallback(p, atl, *g, &ks, a.effective_icon_look(*lk), t, fb_r)
-        });
-        if !drew_fb {
+        if !draw_hub_icon(p, t, fb_r, ico) {
+            let ic = sel(light, Color::BLACK, Color::WHITE).with_alpha(0.38);
             p.draw_icon(
                 IconKind::Monitor,
-                pv.center_x(),
-                pv.center_y(),
-                18.0,
-                Color::WHITE.with_alpha(0.32),
+                fb_r.center_x(),
+                fb_r.center_y(),
+                13.0,
+                ic,
             );
         }
         if w.is_minimized {
-            let mb = rf(pv.x + 6.0, pv.bottom() - 21.0, 96.0, 15.0);
-            p.fill_rounded_rect(mb, 4.5, Color::BLACK.with_alpha(0.55));
+            let mb = rf(pv.x + 7.0, pv.bottom() - 20.0, 96.0, 14.0);
+            p.fill_rounded_rect(mb, 7.0, Color::BLACK.with_alpha(sel(light, 0.60, 0.56)));
             self.txt(
                 "Simge Durumunda",
                 mb,
                 TypeRole::MicroBadge,
-                Color::WHITE.with_alpha(0.82),
+                Color::WHITE.with_alpha(0.86),
                 TextAlign::Center,
             );
         }
@@ -479,25 +477,26 @@ impl HubCtx<'_, '_> {
 
     fn hover_ink(&self, r: RectF, rad: f32, nid: NodeId, danger: bool, accent: bool) -> Color {
         let (t, hov) = (self.t, self.hov == Some(nid));
+        let coral = Color::from_hex("#FB7185");
         if hov {
-            let bg = sel(danger, t.state_danger.with_alpha(0.22), t.control_hover);
+            let bg = sel(danger, coral.with_alpha(0.24), t.control_hover);
             self.p.fill_rounded_rect(r, rad, bg);
         }
         let idle = sel(accent, t.accent_primary, t.text_secondary);
         sel(
             hov && danger,
-            t.state_danger,
+            coral,
             sel(hov && !accent, t.text_primary, idle),
         )
     }
     fn micro(&self, r: RectF, ico: Option<IconKind>, nid: NodeId, danger: bool) {
         let (ink, cx, cy) = (
-            self.hover_ink(r, 4.0, nid, danger, false),
+            self.hover_ink(r, 6.0, nid, danger, false),
             r.center_x(),
             r.center_y(),
         );
         if let Some(k) = ico {
-            self.p.draw_icon(k, cx, cy, 9.5, ink);
+            self.p.draw_icon(k, cx, cy, 9.2, ink);
         } else {
             for dx in [-3.4_f32, 0.0, 3.4] {
                 self.p.fill_circle(cx + dx, cy, 1.15, ink);
@@ -510,6 +509,86 @@ impl HubCtx<'_, '_> {
         let a = A11yNode::new(A11yRole::Button, lbl, self.tok);
         self.push(nid, r, (40, None), HitAction::Invoke(nid.0), a, lbl);
     }
+}
+
+fn draw_hub_icon(
+    p: &Painter<'_>,
+    t: &ThemeSnapshot,
+    r: RectF,
+    ico: Option<&mut IconSrc<'_>>,
+) -> bool {
+    ico.is_some_and(|(a, lk, atl, g)| {
+        let ks = [
+            a.icon_key.as_str(),
+            a.group.group_key.as_str(),
+            a.group.executable_path.as_str(),
+        ];
+        draw_atlas_icon_with_fallback(p, atl, *g, &ks, a.effective_icon_look(*lk), t, r)
+    })
+}
+
+fn draw_wireframe_preview(
+    p: &Painter<'_>,
+    pv: RectF,
+    rad: f32,
+    hi: bool,
+    is_min: bool,
+    t: &ThemeSnapshot,
+    light: bool,
+) -> (RectF, RectF) {
+    let bg = if t.is_high_contrast {
+        t.surface_recessed
+    } else {
+        Color::from_hex(sel(light, "#E9EEF6", "#0E1421")).with_alpha(sel(light, 0.92, 0.86))
+    };
+    let ink = sel(light, Color::BLACK, Color::WHITE);
+    let rim = if t.is_high_contrast {
+        t.border_strong
+    } else if hi {
+        t.accent_primary.with_alpha(0.36)
+    } else {
+        ink.with_alpha(sel(light, 0.09, 0.07))
+    };
+    p.fill_rounded_rect(pv, rad, bg);
+    p.stroke_rounded_rect(pv, rad, rim, 0.8, false);
+    let (wf, bar) = (pv.inset(10.0, 9.0), ink.with_alpha(sel(light, 0.10, 0.12)));
+    p.fill_rounded_rect(wf, 5.5, ink.with_alpha(0.042));
+    p.stroke_rounded_rect(wf, 5.5, ink.with_alpha(0.115), 0.75, false);
+    p.draw_line(
+        wf.x + 1.0,
+        wf.y + 11.0,
+        wf.right() - 1.0,
+        wf.y + 11.0,
+        bar,
+        0.75,
+        false,
+    );
+    for (di, dx) in [6.0_f32, 11.0, 16.0].iter().enumerate() {
+        p.fill_circle(
+            wf.x + dx,
+            wf.y + 5.5,
+            1.5,
+            ink.with_alpha(sel(di == 0, 0.34, 0.18)),
+        );
+    }
+    p.fill_rounded_rect(
+        rf(wf.x + 24.0, wf.y + 4.0, (wf.w * 0.36).max(16.0), 3.0),
+        1.5,
+        bar,
+    );
+    for (li, frac) in [0.68_f32, 0.48, 0.58, 0.36].iter().enumerate() {
+        let ly = wf.y + 18.0 + li as f32 * 9.5;
+        if ly + 4.0 < wf.bottom() - sel(is_min, 14.0, 4.0) {
+            p.fill_rounded_rect(
+                rf(wf.x + 8.0, ly, ((wf.w - 36.0) * frac).max(14.0), 3.2),
+                1.6,
+                bar,
+            );
+        }
+    }
+    let fb_r = rf(wf.right() - 27.0, wf.y + 17.0, 20.0, 20.0);
+    p.fill_rounded_rect(fb_r.outset(4.0, 4.0), 7.0, ink.with_alpha(0.065));
+    (pv, fb_r)
 }
 
 fn bbox(rects: &[RectF]) -> RectF {

@@ -111,6 +111,8 @@ pub type CrownController = CrownState;
 pub struct CrownState {
     pub mode: IslandViewMode,
     pub active_tab: CrownTab,
+    /// Now Playing visual stage mode inside `Canlı Sahne`: `0 = Vinyl`, `1 = Halo`, `2 = Horizon`.
+    pub media_stage_mode: u8,
     pub user_expanded: bool,
     pub user_maximized: bool,
     pub hover_open_enabled: bool,
@@ -148,6 +150,7 @@ impl CrownState {
         Self {
             mode: IslandViewMode::IdleAmbient,
             active_tab: CrownTab::LiveStage,
+            media_stage_mode: 0,
             user_expanded: false,
             user_maximized: false,
             hover_open_enabled: true,
@@ -176,6 +179,18 @@ impl CrownState {
 
     pub fn set_active_tab(&mut self, tab: CrownTab) {
         self.active_tab = tab;
+    }
+    pub fn set_media_stage_mode(&mut self, mode: u8) {
+        self.media_stage_mode = mode % 3;
+    }
+    /// Handles Crown-local UI toggles that do not require shell-side side effects.
+    pub fn handle_local_click(&mut self, nid: NodeId) -> bool {
+        let base = crate::crown_media_stage::NODE_CROWN_MEDIA_MODE_BASE;
+        if (base..base + 3).contains(&nid.0) {
+            self.set_media_stage_mode((nid.0 - base) as u8);
+            return true;
+        }
+        false
     }
     pub fn record_metrics(&mut self, m: &SystemMetricsSnapshot) {
         push_ring(&mut self.cpu_history, m.cpu_percent.clamp(0.0, 100.0));
@@ -633,5 +648,15 @@ mod tests {
         assert!(crown.user_expanded);
         assert_eq!(crown.leave_collapse_at_ms, None);
         assert_eq!(crown.hover_enter_since_ms, None);
+
+        assert_eq!(crown.media_stage_mode, 0);
+        let base = crate::crown_media_stage::NODE_CROWN_MEDIA_MODE_BASE;
+        assert!(crown.handle_local_click(NodeId(base + 1)));
+        assert_eq!(crown.media_stage_mode, 1);
+        assert!(crown.handle_local_click(NodeId(base + 2)));
+        assert_eq!(crown.media_stage_mode, 2);
+        assert!(crown.handle_local_click(NodeId(base)));
+        assert_eq!(crown.media_stage_mode, 0);
+        assert!(!crown.handle_local_click(NodeId(5_101)));
     }
 }

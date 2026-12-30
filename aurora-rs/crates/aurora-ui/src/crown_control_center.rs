@@ -1,16 +1,19 @@
 //! 4-Tab Expanded Dynamic Island Control Deck (`Canlı Sahne` · `Süper Raf` · `Araçlar` · `Telemetri`).
 
-use aurora_core::Color;
+use aurora_core::{Color, ColorMode};
 use aurora_design::{
-    IslandSilhouetteShape, IslandStyleSpec, MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole,
+    pick_readable_ink_color, InteractionState, IslandSilhouetteShape, IslandStyleSpec,
+    MaterialKind, ThemeSnapshot, TypeRole,
 };
 use aurora_render::{
-    HitAction, IconKind, LayoutFrameBuilder, NodeId, Painter, RectF, TextAlign, TextLayoutCache,
+    A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutFrameBuilder, LayoutNode, NodeId,
+    Painter, RectF, TextAlign, TextLayoutCache,
 };
 
-use crate::controls::{Button, ControlCtx, Slider, ToggleSwitch};
+use crate::controls::{accessible_hit_rect, ControlCtx};
 use crate::crown::{CrownState, CrownTab};
 use crate::crown_drop_paint::render_crown_drop_chooser;
+use crate::crown_media_stage::{draw_media_stage, draw_refined_slider};
 use crate::crown_paint::draw_top_notch_crystal_surface;
 use crate::crown_tabs::{render_crown_super_shelf_tab, render_crown_tools_tab};
 use crate::crown_tabs_b::{render_crown_telemetry_tab, NODE_CROWN_TAB_BASE};
@@ -21,6 +24,448 @@ use crate::surface_material::resolve_surface_material;
 #[inline]
 pub(crate) fn rf(x: f32, y: f32, w: f32, h: f32) -> RectF {
     RectF::new(x, y, w, h)
+}
+
+/// Semantic tonal accent family shared across Dynamic Island & Control Center quick tiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SemanticTone {
+    Teal,
+    Sapphire,
+    Amethyst,
+    Amber,
+    Rose,
+    Sage,
+}
+
+impl SemanticTone {
+    pub(crate) fn palette(self, light: bool) -> (Color, Color, Color) {
+        // (surface_wash, bar_and_icon_accent, subtle_wave_stroke)
+        let (d, l) = match self {
+            Self::Teal => (
+                ("#0F766E", "#2DD4BF", "#5EEAD4"),
+                ("#CCFBF1", "#0D9488", "#0F766E"),
+            ),
+            Self::Sapphire => (
+                ("#1D4ED8", "#60A5FA", "#93C5FD"),
+                ("#DBEAFE", "#2563EB", "#1D4ED8"),
+            ),
+            Self::Amethyst => (
+                ("#6D28D9", "#A78BFA", "#C4B5FD"),
+                ("#EDE9FE", "#7C3AED", "#6D28D9"),
+            ),
+            Self::Amber => (
+                ("#B45309", "#FBBF24", "#FCD34D"),
+                ("#FEF3C7", "#D97706", "#B45309"),
+            ),
+            Self::Rose => (
+                ("#BE123C", "#FB7185", "#FDA4AF"),
+                ("#FFE4E6", "#E11D48", "#BE123C"),
+            ),
+            Self::Sage => (
+                ("#047857", "#34D399", "#6EE7B7"),
+                ("#D1FAE5", "#059669", "#047857"),
+            ),
+        };
+        let (w, b, s) = if light { l } else { d };
+        (Color::from_hex(w), Color::from_hex(b), Color::from_hex(s))
+    }
+}
+
+/// Paints a RustBar-inspired calm recessed pill capsule for active tabs inside a full-pill trough.
+pub(crate) fn draw_recessed_trough_shell(p: &Painter<'_>, bar: RectF, rad: f32, t: &ThemeSnapshot) {
+    let light = t.color_mode == ColorMode::Light;
+    let bg = if t.is_high_contrast {
+        t.surface_recessed
+    } else if light {
+        Color::BLACK.with_alpha(0.055)
+    } else {
+        Color::BLACK.with_alpha(0.30)
+    };
+    p.fill_rounded_rect(bar, rad, bg);
+    let rim = if t.is_high_contrast {
+        t.border_strong
+    } else if light {
+        Color::BLACK.with_alpha(0.09)
+    } else {
+        Color::WHITE.with_alpha(0.09)
+    };
+    p.stroke_rounded_rect(bar, rad, rim, 0.85, false);
+}
+
+/// Paints the active tab's calm soft luminous capsule (subtle accent wash + top catchlight).
+pub(crate) fn draw_active_tab_capsule(
+    p: &Painter<'_>,
+    r: RectF,
+    rad: f32,
+    t: &ThemeSnapshot,
+) -> Color {
+    let light = t.color_mode == ColorMode::Light;
+    if t.is_high_contrast {
+        p.fill_rounded_rect(r, rad, t.accent_primary);
+        return pick_readable_ink_color(t.accent_primary);
+    }
+    let wash_top = t
+        .accent_primary
+        .lerp(Color::WHITE, if light { 0.70 } else { 0.22 })
+        .with_alpha(if light { 0.92 } else { 0.26 });
+    let wash_bot = t
+        .accent_primary
+        .lerp(t.surface_elevated, if light { 0.65 } else { 0.50 })
+        .with_alpha(if light { 0.84 } else { 0.18 });
+    p.fill_linear_gradient_rounded(r, rad, wash_top, wash_bot, true);
+    p.stroke_rounded_rect(
+        r,
+        rad,
+        Color::WHITE.with_alpha(if light { 0.75 } else { 0.18 }),
+        0.8,
+        false,
+    );
+    let inset = (rad * 0.75).min(r.w * 0.35);
+    p.draw_line(
+        r.x + inset,
+        r.y + 0.8,
+        r.right() - inset,
+        r.y + 0.8,
+        Color::WHITE.with_alpha(if light { 0.92 } else { 0.38 }),
+        0.9,
+        false,
+    );
+    t.text_primary
+}
+
+/// Paints a RustBar `island.png`-inspired semantic tonal quick-control card (zero neon outlines).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_semantic_tonal_card(
+    ctx: &mut ControlCtx<'_, '_>,
+    tr: RectF,
+    nid: NodeId,
+    icon: IconKind,
+    label: &str,
+    sub: Option<&str>,
+    tone: SemanticTone,
+    on: bool,
+    focus_order: Option<u32>,
+) {
+    let t = ctx.theme;
+    let light = t.color_mode == ColorMode::Light;
+    let rad = 13.0_f32;
+    let st = ctx.state_for(nid, on, false, false);
+    let (wash, bar_col, wave_col) = tone.palette(light);
+
+    let bg_top = if t.is_high_contrast {
+        if on {
+            t.accent_primary
+        } else {
+            t.surface1
+        }
+    } else if on {
+        let base = if light {
+            wash
+        } else {
+            Color::from_hex("#0E1422").lerp(wash, 0.56)
+        };
+        if st == InteractionState::Hover {
+            base.lerp(Color::WHITE, 0.08)
+        } else {
+            base
+        }
+    } else if st == InteractionState::Hover {
+        t.control_hover
+    } else if light {
+        Color::BLACK.with_alpha(0.045)
+    } else {
+        Color::from_hex("#111726").with_alpha(0.66)
+    };
+    let bg_bot = if t.is_high_contrast {
+        bg_top
+    } else if on {
+        if light {
+            wash.lerp(Color::WHITE, 0.36)
+        } else {
+            Color::from_hex("#0B101B").lerp(wash, 0.24)
+        }
+    } else {
+        bg_top.with_alpha(if light { 0.88 } else { 0.58 })
+    };
+
+    ctx.painter
+        .fill_linear_gradient_rounded(tr, rad, bg_top, bg_bot, true);
+    let clipped = ctx.painter.push_rounded_clip(tr, rad);
+    if on && !t.is_high_contrast {
+        ctx.painter.fill_radial_glow(
+            tr.x + 16.0,
+            tr.y + 14.0,
+            tr.w * 0.62,
+            tr.h * 0.72,
+            bar_col.with_alpha(if light { 0.22 } else { 0.20 }),
+        );
+        // Delicate diagonal vector wave lines echoing RustBar `island.png`
+        for k in 0..3 {
+            let y0 = tr.y + tr.h * (0.48 + k as f32 * 0.14);
+            let wc = wave_col.with_alpha(if light { 0.14 } else { 0.10 });
+            ctx.painter.draw_line(
+                tr.x - 4.0,
+                y0 + 10.0,
+                tr.center_x(),
+                y0 - 4.0,
+                wc,
+                0.9,
+                false,
+            );
+            ctx.painter.draw_line(
+                tr.center_x(),
+                y0 - 4.0,
+                tr.right() + 4.0,
+                y0 + 7.0,
+                wc,
+                0.9,
+                false,
+            );
+        }
+    }
+    if clipped {
+        ctx.painter.pop_rounded_clip();
+    }
+
+    let rim = if t.is_high_contrast {
+        if on {
+            t.focus_indicator
+        } else {
+            t.border_strong
+        }
+    } else if on {
+        bar_col.with_alpha(if light { 0.28 } else { 0.24 })
+    } else if light {
+        Color::BLACK.with_alpha(0.08)
+    } else {
+        Color::WHITE.with_alpha(0.07)
+    };
+    ctx.painter.stroke_rounded_rect(tr, rad, rim, 0.85, false);
+
+    // Delicate rounded icon badge + crisp label + optional subtitle
+    let bsz = if tr.h >= 56.0 { 22.0 } else { 20.0 };
+    let br = rf(tr.x + 8.0, tr.y + 8.0, bsz, bsz);
+    let badge_bg = if t.is_high_contrast && on {
+        pick_readable_ink_color(t.accent_primary).with_alpha(0.18)
+    } else if on {
+        bar_col.with_alpha(if light { 0.18 } else { 0.22 })
+    } else if light {
+        Color::BLACK.with_alpha(0.06)
+    } else {
+        Color::WHITE.with_alpha(0.07)
+    };
+    let ico_ink = if t.is_high_contrast && on {
+        pick_readable_ink_color(t.accent_primary)
+    } else if on {
+        if light {
+            wave_col
+        } else {
+            bar_col.lerp(Color::WHITE, 0.28)
+        }
+    } else {
+        t.text_secondary
+    };
+    ctx.painter.fill_rounded_rect(br, 6.5, badge_bg);
+    ctx.painter
+        .draw_icon(icon, br.center_x(), br.center_y(), 11.5, ico_ink);
+
+    let txt_ink = if t.is_high_contrast && on {
+        pick_readable_ink_color(t.accent_primary)
+    } else if on {
+        t.text_primary
+    } else {
+        t.text_secondary
+    };
+    let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
+    let label_y = if sub.is_some() {
+        tr.bottom() - 30.0
+    } else {
+        tr.bottom() - 21.5
+    };
+    ctx.painter.draw_text_role(
+        label,
+        rf(tr.x + 8.0, label_y, tr.w - 16.0, 14.0),
+        TypeRole::ChipSecondary,
+        txt_ink,
+        TextAlign::Left,
+        true,
+        false,
+        dpi,
+        tc,
+    );
+    if let Some(s) = sub {
+        let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
+        ctx.painter.draw_text_role(
+            s,
+            rf(tr.x + 8.0, tr.bottom() - 17.5, tr.w - 16.0, 11.5),
+            TypeRole::MicroBadge,
+            if on { t.text_secondary } else { t.text_muted },
+            TextAlign::Left,
+            true,
+            false,
+            dpi,
+            tc,
+        );
+    }
+
+    // Sleek 2.5 DIP colored bottom status bar (ON only)
+    if on {
+        let bar_w = (tr.w - 22.0).max(16.0);
+        let status_c = if t.is_high_contrast {
+            pick_readable_ink_color(t.accent_primary)
+        } else {
+            bar_col
+        };
+        ctx.painter.fill_rounded_rect(
+            rf(tr.x + 11.0, tr.bottom() - 4.5, bar_w, 2.5),
+            1.25,
+            status_c,
+        );
+    } else {
+        ctx.painter.fill_rounded_rect(
+            rf(tr.x + 11.0, tr.bottom() - 4.0, (tr.w * 0.28).max(12.0), 2.0),
+            1.0,
+            if light {
+                Color::BLACK.with_alpha(0.10)
+            } else {
+                Color::WHITE.with_alpha(0.12)
+            },
+        );
+    }
+    if st.shows_focus_ring() {
+        ctx.painter.draw_focus_ring(tr, rad, t);
+    }
+    ctx.frame.push_node(LayoutNode {
+        id: nid,
+        bounds: accessible_hit_rect(tr),
+        clip: ctx.clip,
+        z_index: ctx.z_index,
+        interactive: true,
+        focusable: true,
+        focus_order,
+        action: HitAction::Toggle(nid.0),
+        a11y: A11yNode::new(A11yRole::ToggleButton, label, 0).with_state(A11yState {
+            checked: on,
+            selected: on,
+            focused: ctx.focus.focused() == Some(nid),
+            pressed: st == InteractionState::Pressed,
+            ..Default::default()
+        }),
+        tooltip: Some(label.into()),
+    });
+}
+
+fn draw_soft_toggle_switch(
+    ctx: &mut ControlCtx<'_, '_>,
+    rect: RectF,
+    id: NodeId,
+    label: &str,
+    checked: bool,
+    focus_order: Option<u32>,
+    action: HitAction,
+) {
+    let t = ctx.theme;
+    let light = t.color_mode == ColorMode::Light;
+    let st = ctx.state_for(id, false, false, false);
+    let h = rect.h.clamp(16.0, 20.0);
+    let w = rect.w.max(h * 1.85);
+    let pill = rf(rect.x, rect.center_y() - h * 0.5, w, h);
+    let rad = h * 0.5;
+    let bg = if t.is_high_contrast {
+        if checked {
+            t.accent_primary
+        } else {
+            t.surface_recessed
+        }
+    } else if checked {
+        t.accent_primary.with_alpha(if light { 0.30 } else { 0.28 })
+    } else if st == InteractionState::Hover {
+        t.control_hover
+    } else if light {
+        Color::BLACK.with_alpha(0.08)
+    } else {
+        Color::WHITE.with_alpha(0.09)
+    };
+    ctx.painter.fill_rounded_rect(pill, rad, bg);
+    let rim = if t.is_high_contrast {
+        t.border_strong
+    } else if checked {
+        t.accent_primary.with_alpha(0.42)
+    } else if light {
+        Color::BLACK.with_alpha(0.12)
+    } else {
+        Color::WHITE.with_alpha(0.12)
+    };
+    ctx.painter.stroke_rounded_rect(pill, rad, rim, 0.8, false);
+    let tr = (h - 5.5) * 0.5;
+    let tx = if checked {
+        pill.right() - rad
+    } else {
+        pill.x + rad
+    };
+    let thumb = if checked {
+        if t.is_high_contrast {
+            pick_readable_ink_color(t.accent_primary)
+        } else if light {
+            t.accent_primary
+        } else {
+            Color::from_hex("#F1F5F9")
+        }
+    } else {
+        t.text_secondary
+    };
+    ctx.painter.fill_circle(tx, pill.center_y(), tr, thumb);
+    if st.shows_focus_ring() {
+        ctx.painter.draw_focus_ring(pill, rad, t);
+    }
+    ctx.frame.push_node(LayoutNode {
+        id,
+        bounds: accessible_hit_rect(pill),
+        clip: ctx.clip,
+        z_index: ctx.z_index,
+        interactive: true,
+        focusable: true,
+        focus_order,
+        action,
+        a11y: A11yNode::new(A11yRole::ToggleButton, label, 0).with_state(A11yState {
+            checked,
+            focused: ctx.focus.focused() == Some(id),
+            pressed: st == InteractionState::Pressed,
+            ..Default::default()
+        }),
+        tooltip: None,
+    });
+}
+
+fn draw_elevated_group_card(p: &Painter<'_>, r: RectF, rad: f32, t: &ThemeSnapshot) {
+    let light = t.color_mode == ColorMode::Light;
+    let fill = if t.is_high_contrast {
+        t.surface1
+    } else if light {
+        Color::WHITE.with_alpha(0.56)
+    } else {
+        Color::from_hex("#111726").with_alpha(0.52)
+    };
+    p.fill_rounded_rect(r, rad, fill);
+    let rim = if t.is_high_contrast {
+        t.border_strong
+    } else if light {
+        Color::BLACK.with_alpha(0.08)
+    } else {
+        Color::WHITE.with_alpha(0.08)
+    };
+    p.stroke_rounded_rect(r, rad, rim, 0.85, false);
+    if !t.is_high_contrast {
+        p.draw_line(
+            r.x + rad,
+            r.y + 0.75,
+            r.right() - rad,
+            r.y + 0.75,
+            Color::WHITE.with_alpha(if light { 0.72 } else { 0.14 }),
+            0.8,
+            false,
+        );
+    }
 }
 
 pub(crate) fn draw_txt(
@@ -39,14 +484,28 @@ pub(crate) fn draw_txt(
 
 #[inline]
 pub(crate) fn txt_p(ctx: &mut ControlCtx<'_, '_>, r: RectF, text: &str, role: TypeRole) {
-    let col = ctx.theme.text_primary;
-    draw_txt(ctx, r, text, role, col, TextAlign::Left, true);
+    draw_txt(
+        ctx,
+        r,
+        text,
+        role,
+        ctx.theme.text_primary,
+        TextAlign::Left,
+        true,
+    );
 }
 
 #[inline]
 pub(crate) fn txt_s(ctx: &mut ControlCtx<'_, '_>, r: RectF, text: &str, role: TypeRole) {
-    let col = ctx.theme.text_secondary;
-    draw_txt(ctx, r, text, role, col, TextAlign::Left, true);
+    draw_txt(
+        ctx,
+        r,
+        text,
+        role,
+        ctx.theme.text_secondary,
+        TextAlign::Left,
+        true,
+    );
 }
 
 #[inline]
@@ -110,27 +569,17 @@ pub(crate) fn render_expanded_control_center(
         return;
     }
 
-    let tab_bar = rf(target_r.x + 16.0, target_r.y + 8.0, target_r.w - 32.0, 26.0);
-    draw_crown_tab_bar(&mut ctx, tab_bar, state.active_tab, radii);
-    let top = target_r.y + 42.0;
-    let div_y = top - 4.0;
-    ctx.painter.draw_hairline_divider(
-        target_r.x + 16.0,
-        div_y,
-        target_r.right() - 16.0,
-        div_y,
-        theme,
-        dpi_scale,
-    );
-
+    let tab_bar = rf(target_r.x + 16.0, target_r.y + 8.0, target_r.w - 32.0, 29.0);
+    draw_crown_tab_bar(&mut ctx, tab_bar, state.active_tab);
+    let top = target_r.y + 44.0;
     let body = rf(
         target_r.x + 16.0,
         top,
         (target_r.w - 32.0).max(240.0),
-        (target_r.bottom() - 10.0 - top).max(120.0),
+        (target_r.bottom() - 11.0 - top).max(120.0),
     );
     match state.active_tab {
-        CrownTab::LiveStage => render_live_stage_tab(&mut ctx, body, radii, vm),
+        CrownTab::LiveStage => render_live_stage_tab(&mut ctx, body, vm, state.media_stage_mode),
         CrownTab::SuperShelf => render_crown_super_shelf_tab(&mut ctx, body, radii, vm),
         CrownTab::Tools => render_crown_tools_tab(&mut ctx, body, radii, vm),
         CrownTab::Telemetry => render_crown_telemetry_tab(&mut ctx, body, radii, vm, state),
@@ -140,196 +589,149 @@ pub(crate) fn render_expanded_control_center(
     }
 }
 
-fn draw_crown_tab_bar(
-    ctx: &mut ControlCtx<'_, '_>,
-    bar: RectF,
-    active: CrownTab,
-    radii: SurfaceRadii,
-) {
+fn draw_crown_tab_bar(ctx: &mut ControlCtx<'_, '_>, bar: RectF, active: CrownTab) {
+    let rad = bar.h * 0.5;
+    draw_recessed_trough_shell(ctx.painter, bar, rad, ctx.theme);
     let tabs = [
         (CrownTab::LiveStage, IconKind::Headphones),
         (CrownTab::SuperShelf, IconKind::Clip),
         (CrownTab::Tools, IconKind::Bolt),
         (CrownTab::Telemetry, IconKind::Activity),
     ];
-    let gap = 6.0;
-    let tw = ((bar.w - gap * 3.0) / 4.0).max(60.0);
+    let gap = 3.0;
+    let inner = bar.inset(3.0, 3.0);
+    let tw = ((inner.w - gap * 3.0) / 4.0).max(60.0);
+    let pill_r = inner.h * 0.5;
     for (idx, (tab, ico)) in tabs.iter().enumerate() {
-        let tr = rf(bar.x + idx as f32 * (tw + gap), bar.y, tw, bar.h);
+        let tr = rf(inner.x + idx as f32 * (tw + gap), inner.y, tw, inner.h);
         let nid = NodeId(NODE_CROWN_TAB_BASE + idx as u64);
         let sel = *tab == active;
-        let mut b = Button::new(nid, tab.label(), HitAction::Toggle(nid.0));
-        b.icon = Some(*ico);
-        b.selected = sel;
-        b.is_primary = sel;
-        b.radius = (radii.control - 1.0).max(6.0);
-        b.focus_order = Some(2 + idx as u32);
-        b.draw(ctx, tr);
+        let st = ctx.state_for(nid, sel, false, false);
+        let ink = if sel {
+            draw_active_tab_capsule(ctx.painter, tr, pill_r, ctx.theme)
+        } else {
+            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+                ctx.painter
+                    .fill_rounded_rect(tr, pill_r, ctx.theme.control_hover);
+            }
+            if st == InteractionState::Hover {
+                ctx.theme.text_primary
+            } else {
+                ctx.theme.text_secondary
+            }
+        };
+        if st.shows_focus_ring() {
+            ctx.painter.draw_focus_ring(tr, pill_r, ctx.theme);
+        }
+        ctx.painter
+            .draw_icon(*ico, tr.x + 20.0, tr.center_y(), 12.5, ink);
+        draw_txt(
+            ctx,
+            rf(tr.x + 31.0, tr.y, (tr.w - 37.0).max(16.0), tr.h),
+            tab.label(),
+            TypeRole::ChipSecondary,
+            ink,
+            TextAlign::Left,
+            true,
+        );
+        ctx.frame.push_node(LayoutNode {
+            id: nid,
+            bounds: accessible_hit_rect(tr),
+            clip: ctx.clip,
+            z_index: ctx.z_index,
+            interactive: true,
+            focusable: true,
+            focus_order: Some(2 + idx as u32),
+            action: HitAction::Toggle(nid.0),
+            a11y: A11yNode::new(A11yRole::Button, tab.label(), 0).with_state(A11yState {
+                selected: sel,
+                focused: ctx.focus.focused() == Some(nid),
+                pressed: st == InteractionState::Pressed,
+                ..Default::default()
+            }),
+            tooltip: None,
+        });
     }
 }
 
 fn render_live_stage_tab(
     ctx: &mut ControlCtx<'_, '_>,
     body: RectF,
-    radii: SurfaceRadii,
     vm: &ShellViewModel,
+    stage_mode: u8,
 ) {
-    let mid = body.center_x();
-    ctx.painter.draw_hairline_divider(
-        mid,
-        body.y + 4.0,
-        mid,
-        body.bottom() - 4.0,
-        ctx.theme,
-        ctx.dpi_scale,
-    );
-    draw_live_left(ctx, body, mid, radii, vm);
-    draw_live_right(ctx, body, mid, vm);
+    let col_gap = 12.0;
+    let lw = (body.w - col_gap) * 0.50;
+    let lx = body.x;
+    let rx = lx + lw + col_gap;
+    let rw = (body.right() - rx).max(160.0);
+    draw_live_left(ctx, rf(lx, body.y, lw, body.h), vm, stage_mode);
+    draw_live_right(ctx, rf(rx, body.y, rw, body.h), vm);
 }
 
-fn draw_live_left(
-    ctx: &mut ControlCtx<'_, '_>,
-    body: RectF,
-    mid: f32,
-    radii: SurfaceRadii,
-    vm: &ShellViewModel,
-) {
-    let (t, dpi) = (ctx.theme, ctx.dpi_scale);
-    let lx = body.x + 2.0;
-    let lw = (mid - lx - 14.0).max(160.0);
-    txt_s(
-        ctx,
-        rf(lx, body.y + 2.0, lw, 15.0),
-        "Medya ve Hızlı Kontroller",
-        TypeRole::SectionKicker,
-    );
-
-    let art = rf(lx, body.y + 21.0, 50.0, 50.0);
-    ctx.painter
-        .fill_rounded_rect(art, radii.control, t.surface_elevated);
-    ctx.painter
-        .stroke_rounded_rect(art, radii.control, t.border_subtle, 1.0, false);
-    ctx.painter.draw_icon(
-        IconKind::Headphones,
-        art.center_x(),
-        art.center_y(),
-        20.0,
-        t.accent_primary,
-    );
-
-    let title = if vm.media.title.is_empty() {
-        "Aktif Medya Yok"
-    } else {
-        vm.media.title.as_str()
-    };
-    let artist = if vm.media.artist.is_empty() {
-        "Çalma başlatıldığında görünür"
-    } else {
-        vm.media.artist.as_str()
-    };
-    let (mx, mw) = (art.right() + 10.0, (lw - 60.0).max(60.0));
-    txt_p(ctx, rf(mx, art.y, mw, 18.0), title, TypeRole::RowTitle);
-    txt_s(
-        ctx,
-        rf(mx, art.y + 18.0, mw, 14.0),
-        artist,
-        TypeRole::Caption,
-    );
-
-    let play_ico = if vm.media.is_playing {
-        IconKind::Pause
-    } else {
-        IconKind::Play
-    };
-    for (id, ico, dx, w, pri, ord) in [
-        (5_101u64, IconKind::Prev, 0.0, 26.0, false, 10u32),
-        (5_102, play_ico, 31.0, 28.0, true, 11),
-        (5_103, IconKind::Next, 64.0, 26.0, false, 12),
-    ] {
-        let mut b = Button::new(NodeId(id), "", HitAction::Invoke(id));
-        b.icon = Some(ico);
-        b.is_primary = pri;
-        b.radius = 7.0;
-        b.focus_order = Some(ord);
-        b.draw(ctx, rf(mx + dx, art.y + 34.0, w, 22.0));
-    }
-
-    let ratio = if vm.media.duration_secs > 0 {
-        (vm.media.position_secs as f32 / vm.media.duration_secs as f32).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    Slider {
-        id: NodeId(5_104),
-        label: "Medya Zaman Çizelgesi",
-        value_0_1: ratio,
-        disabled: !vm.media.can_seek,
-        focus_order: Some(13),
-        action: HitAction::Slider(5_104),
-    }
-    .draw(ctx, rf(lx, body.y + 82.0, lw, 16.0));
-    let (ps, ds) = (
-        format_mmss(vm.media.position_secs),
-        format_mmss(vm.media.duration_secs),
-    );
-    txt_s(
-        ctx,
-        rf(lx, body.y + 98.0, 56.0, 14.0),
-        &ps,
-        TypeRole::ControlNumeric,
-    );
-    txt_r(
-        ctx,
-        rf(lx + lw - 56.0, body.y + 98.0, 56.0, 14.0),
-        &ds,
-        TypeRole::ControlNumeric,
-        t.text_secondary,
-    );
-    ctx.painter
-        .draw_hairline_divider(lx, body.y + 117.0, lx + lw, body.y + 117.0, t, dpi);
+fn draw_live_left(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel, stage_mode: u8) {
+    let t = ctx.theme;
+    let stage_r = rf(col.x, col.y, col.w, 146.0);
+    draw_media_stage(ctx, stage_r, vm, stage_mode);
 
     let qc = &vm.quick_controls;
     let toggles = [
-        (NodeId(5_110), IconKind::Wifi, "Wi-Fi", qc.wifi_enabled),
+        (
+            NodeId(5_110),
+            IconKind::Wifi,
+            "Wi-Fi",
+            qc.wifi_enabled,
+            SemanticTone::Teal,
+        ),
         (
             NodeId(5_111),
             IconKind::Bluetooth,
             "Bluetooth",
             qc.bluetooth_enabled,
+            SemanticTone::Sapphire,
         ),
-        (NodeId(5_112), IconKind::Moon, "Odak", qc.focus_mode_enabled),
+        (
+            NodeId(5_112),
+            IconKind::Moon,
+            "Odak",
+            qc.focus_mode_enabled,
+            SemanticTone::Amethyst,
+        ),
         (
             NodeId(5_113),
             IconKind::Coffee,
             "Uyanık",
             qc.keep_awake_enabled,
+            SemanticTone::Amber,
         ),
     ];
-    let tile_w = (lw - 18.0) / 4.0;
-    for (i, (nid, ico, lbl, on)) in toggles.iter().enumerate() {
-        let tr = rf(lx + i as f32 * (tile_w + 6.0), body.y + 124.0, tile_w, 48.0);
-        let mut btn = Button::new(*nid, "", HitAction::Toggle(nid.0));
-        btn.selected = *on;
-        btn.radius = radii.control;
-        btn.focus_order = Some(20 + i as u32);
-        let st = btn.draw(ctx, tr);
-        let ink = aurora_design::InteractionStyle::resolve(st, false, t).ink;
-        ctx.painter
-            .draw_icon(*ico, tr.center_x(), tr.y + 17.0, 14.0, ink);
-        draw_txt(
+    let tile_gap = 6.0;
+    let tile_w = (col.w - tile_gap * 3.0) / 4.0;
+    let tile_y = stage_r.bottom() + 8.0;
+    let tile_h = 62.0;
+    for (i, (nid, ico, lbl, on, tone)) in toggles.iter().enumerate() {
+        let tr = rf(
+            col.x + i as f32 * (tile_w + tile_gap),
+            tile_y,
+            tile_w,
+            tile_h,
+        );
+        draw_semantic_tonal_card(
             ctx,
-            rf(tr.x + 2.0, tr.y + 30.0, tr.w - 4.0, 14.0),
+            tr,
+            *nid,
+            *ico,
             lbl,
-            TypeRole::ChipSecondary,
-            ink,
-            TextAlign::Center,
-            true,
+            None,
+            *tone,
+            *on,
+            Some(20 + i as u32),
         );
     }
 
-    ctx.painter
-        .draw_hairline_divider(lx, body.y + 180.0, lx + lw, body.y + 180.0, t, dpi);
-    let priv_col = if vm.privacy.camera_active || vm.privacy.mic_active {
+    let foot_y = tile_y + tile_h + 7.0;
+    let priv_on = vm.privacy.camera_active || vm.privacy.mic_active;
+    let priv_col = if priv_on {
         t.state_danger
     } else {
         t.state_success
@@ -342,35 +744,35 @@ fn draw_live_left(
         "Kamera ve Mikrofon Kapalı"
     };
     ctx.painter
-        .fill_circle(lx + 5.0, body.y + 198.0, 3.8, priv_col);
+        .fill_circle(col.x + 6.0, foot_y + 8.0, 3.2, priv_col);
     txt_p(
         ctx,
-        rf(lx + 15.0, body.y + 190.0, lw - 15.0, 16.0),
+        rf(col.x + 14.0, foot_y, col.w - 14.0, 16.0),
         priv_lbl,
         TypeRole::Caption,
     );
     let bt_line = vm
         .bluetooth_devices
         .first()
-        .map(|d| format!("{} · {}%", d.name, d.battery_percent))
+        .map(|d| format!("{} · %{}", d.name, d.battery_percent))
         .unwrap_or_else(|| "Bağlı Bluetooth aksesuarı yok".into());
     txt_s(
         ctx,
-        rf(lx, body.y + 210.0, lw, 16.0),
+        rf(col.x + 2.0, foot_y + 15.0, col.w - 2.0, 15.0),
         &bt_line,
         TypeRole::Caption,
     );
 }
 
-fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, body: RectF, mid: f32, vm: &ShellViewModel) {
-    let (t, dpi) = (ctx.theme, ctx.dpi_scale);
-    let rx = mid + 14.0;
-    let rw = (body.right() - 2.0 - rx).max(160.0);
+fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel) {
+    let t = ctx.theme;
+    let sys_card = rf(col.x, col.y, col.w, 126.0);
+    draw_elevated_group_card(ctx.painter, sys_card, 16.0, t);
     txt_s(
         ctx,
-        rf(rx, body.y + 2.0, rw, 15.0),
-        "Ses, DDC/CI Parlaklık ve Mikser",
-        TypeRole::SectionKicker,
+        rf(sys_card.x + 12.0, sys_card.y + 7.0, sys_card.w - 24.0, 14.0),
+        "SES VE PARLAKLIK",
+        TypeRole::MicroBadge,
     );
 
     let mon_name = vm
@@ -400,6 +802,7 @@ fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, body: RectF, mid: f32, vm: &She
             "Ana Ses",
             vm.audio.master_volume_percent,
             false,
+            true,
         ),
         (
             NodeId(5_202),
@@ -407,75 +810,103 @@ fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, body: RectF, mid: f32, vm: &She
             "Mikrofon",
             vm.audio.mic_volume_percent,
             !vm.audio.mic_supported,
+            false,
         ),
-        (NodeId(5_203), IconKind::Sun, mon_name, mon_pct, false),
+        (
+            NodeId(5_203),
+            IconKind::Sun,
+            mon_name,
+            mon_pct,
+            false,
+            false,
+        ),
     ];
-    for (i, (nid, ico, label, pct, disabled)) in sliders.iter().enumerate() {
-        let y = body.y + 22.0 + i as f32 * 38.0;
-        ctx.painter
-            .draw_icon(*ico, rx + 7.0, y + 8.0, 13.0, t.text_primary);
+    for (i, (nid, ico, label, pct, disabled, use_accent)) in sliders.iter().enumerate() {
+        let y = sys_card.y + 23.0 + i as f32 * 33.5;
+        let rx = sys_card.x + 12.0;
+        let rw = sys_card.w - 24.0;
+        ctx.painter.draw_icon(
+            *ico,
+            rx + 7.0,
+            y + 7.5,
+            12.5,
+            if *use_accent {
+                t.accent_primary
+            } else {
+                t.text_secondary
+            },
+        );
         txt_p(
             ctx,
-            rf(rx + 22.0, y, rw - 68.0, 16.0),
+            rf(rx + 20.0, y, rw - 64.0, 15.0),
             label,
-            TypeRole::RowTitle,
+            TypeRole::ChipPrimary,
         );
         txt_r(
             ctx,
-            rf(rx + rw - 44.0, y, 44.0, 16.0),
+            rf(rx + rw - 42.0, y, 42.0, 15.0),
             &format!("{pct}%"),
             TypeRole::ControlNumeric,
             t.text_secondary,
         );
-        Slider {
-            id: *nid,
+        draw_refined_slider(
+            ctx,
+            rf(rx, y + 15.0, rw, 14.0),
+            *nid,
             label,
-            value_0_1: f32::from(*pct) / 100.0,
-            disabled: *disabled,
-            focus_order: Some(30 + i as u32),
-            action: HitAction::Slider(nid.0),
-        }
-        .draw(ctx, rf(rx, y + 17.0, rw, 15.0));
+            f32::from(*pct) / 100.0,
+            *use_accent,
+            *disabled,
+            Some(30 + i as u32),
+            HitAction::Slider(nid.0),
+        );
     }
 
-    ctx.painter
-        .draw_hairline_divider(rx, body.y + 139.0, rx + rw, body.y + 139.0, t, dpi);
+    let mix_y = sys_card.bottom() + 8.0;
+    let mix_card = rf(col.x, mix_y, col.w, (col.bottom() - mix_y).max(114.0));
+    draw_elevated_group_card(ctx.painter, mix_card, 16.0, t);
+    txt_s(
+        ctx,
+        rf(mix_card.x + 12.0, mix_card.y + 7.0, mix_card.w - 24.0, 14.0),
+        "UYGULAMA MİKSERİ",
+        TypeRole::MicroBadge,
+    );
     for (i, sess) in vm.audio.app_sessions.iter().take(3).enumerate() {
-        let y = body.y + 146.0 + i as f32 * 37.0;
+        let y = mix_card.y + 22.0 + i as f32 * 32.5;
+        let rx = mix_card.x + 12.0;
+        let rw = mix_card.w - 24.0;
         let name = if sess.display_name.is_empty() {
             sess.process_name.as_str()
         } else {
             sess.display_name.as_str()
         };
-        txt_p(ctx, rf(rx, y, rw - 94.0, 15.0), name, TypeRole::Control);
+        txt_p(ctx, rf(rx, y, rw - 88.0, 15.0), name, TypeRole::Control);
         txt_r(
             ctx,
-            rf(rx + rw - 90.0, y, 42.0, 15.0),
+            rf(rx + rw - 86.0, y, 40.0, 15.0),
             &format!("{}%", sess.volume_percent),
             TypeRole::ControlNumeric,
             t.text_secondary,
         );
-        ToggleSwitch {
-            id: NodeId(5_300 + i as u64 * 2),
-            label: name,
-            checked: !sess.is_muted,
-            disabled: false,
-            focus_order: Some(40 + i as u32 * 2),
-            action: HitAction::Toggle(u64::from(sess.process_id)),
-        }
-        .draw(ctx, rf(rx + rw - 40.0, y - 1.0, 38.0, 17.0));
-        Slider {
-            id: NodeId(5_301 + i as u64 * 2),
-            label: name,
-            value_0_1: f32::from(sess.volume_percent) / 100.0,
-            disabled: sess.is_muted,
-            focus_order: Some(41 + i as u32 * 2),
-            action: HitAction::Slider(u64::from(sess.process_id)),
-        }
-        .draw(ctx, rf(rx, y + 17.0, rw - 46.0, 14.0));
+        draw_soft_toggle_switch(
+            ctx,
+            rf(rx + rw - 38.0, y - 0.5, 36.0, 16.0),
+            NodeId(5_300 + i as u64 * 2),
+            name,
+            !sess.is_muted,
+            Some(40 + i as u32 * 2),
+            HitAction::Toggle(u64::from(sess.process_id)),
+        );
+        draw_refined_slider(
+            ctx,
+            rf(rx, y + 15.0, rw - 44.0, 13.0),
+            NodeId(5_301 + i as u64 * 2),
+            name,
+            f32::from(sess.volume_percent) / 100.0,
+            false,
+            sess.is_muted,
+            Some(41 + i as u32 * 2),
+            HitAction::Slider(u64::from(sess.process_id)),
+        );
     }
-}
-
-fn format_mmss(secs: u32) -> String {
-    format!("{}:{:02}", secs / 60, secs % 60)
 }
