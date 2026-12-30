@@ -10,7 +10,7 @@ use aurora_render::{A11yRole, RectF, TextAlign};
 use crate::action_ids::StudioHitTarget;
 use crate::model::{StudioSection, StudioState, ThemesSubTab};
 use crate::pages::rows::PageCtx;
-use crate::studio_palette::{draw_elevated_card, StudioRadii};
+use crate::studio_palette::StudioRadii;
 
 const CONFIG_STEPS: [(&str, &str, u8); 4] = [
     ("1 · Dock Şekli", "Bağımsız Dock formu ve yerleşimi", 0),
@@ -39,14 +39,32 @@ pub(crate) fn render_config_flow_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
     let w = ctx.content_w();
     let active_step = active_config_step(ctx.state);
     let single_row = w >= 560.0;
-    let (pad, pill_h) = (4.0_f32, 28.0_f32);
+    let (pad, pill_h) = (3.5_f32, 25.0_f32);
     let bar_h = if single_row {
         pill_h + pad * 2.0
     } else {
         pill_h * 2.0 + 4.0 + pad * 2.0
     };
     let bar = RectF::new(x, y, w, bar_h);
-    draw_elevated_card(ctx.painter, bar, StudioRadii::NESTED_CARD, &pal, false);
+    let bar_rad = if single_row {
+        bar.h * 0.5
+    } else {
+        StudioRadii::NESTED_CARD
+    };
+    ctx.painter.fill_rounded_rect(
+        bar,
+        bar_rad,
+        pal.surface_card_inset
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.44 }),
+    );
+    ctx.painter.stroke_rounded_rect(
+        bar,
+        bar_rad,
+        pal.outline_variant
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.72 }),
+        if pal.is_high_contrast { 1.25 } else { 0.85 },
+        false,
+    );
 
     let inner = bar.inset(pad, pad);
     let chev_gap = 12.0_f32;
@@ -58,7 +76,7 @@ pub(crate) fn render_config_flow_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
     let chev_ink = if pal.is_high_contrast {
         pal.text_secondary
     } else {
-        pal.text_secondary.with_alpha(0.75)
+        pal.text_secondary.with_alpha(0.45)
     };
     for (i, &(label, desc, step_idx)) in CONFIG_STEPS.iter().enumerate() {
         let sr = if single_row {
@@ -91,7 +109,7 @@ pub(crate) fn render_config_flow_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
             );
         }
     }
-    bar.bottom() + 12.0
+    bar.bottom() + 9.0
 }
 
 fn draw_step_pill(
@@ -105,38 +123,37 @@ fn draw_step_pill(
     let pal = ctx.palette();
     let target = StudioHitTarget::JumpConfigStep(step_idx);
     let st = ctx.interaction(target, active);
-    let r = StudioRadii::CONTROL;
+    let r = sr.h * 0.5;
 
     if active {
         let border = if pal.is_high_contrast {
             pal.outline_strong
         } else {
-            pal.primary
+            pal.chip_selected_border.with_alpha(0.75)
         };
-        let bw = if pal.is_high_contrast { 1.5 } else { 1.25 };
-        ctx.painter.fill_rounded_rect(sr, r, pal.primary_soft);
+        let bw = if pal.is_high_contrast { 1.5 } else { 0.85 };
+        ctx.painter.fill_rounded_rect(sr, r, pal.chip_selected_fill);
         ctx.painter.stroke_rounded_rect(sr, r, border, bw, false);
         ctx.painter
-            .fill_circle(sr.x + 11.0, sr.center_y(), 3.2, pal.primary);
+            .fill_circle(sr.x + 12.0, sr.center_y(), 2.5, pal.primary);
     } else if st == InteractionState::Hover {
-        ctx.painter.fill_rounded_rect(sr, r, pal.surface_card_inset);
         ctx.painter
-            .stroke_rounded_rect(sr, r, pal.outline_variant, 1.0, false);
+            .fill_rounded_rect(sr, r, pal.surface_card_inset.with_alpha(0.75));
     } else if st == InteractionState::Pressed {
         ctx.painter.fill_rounded_rect(sr, r, pal.surface_track);
-        ctx.painter
-            .stroke_rounded_rect(sr, r, pal.outline_strong, 1.0, false);
     }
     if st == InteractionState::FocusVisible {
         ctx.painter.draw_focus_ring(sr, r, ctx.theme);
     }
 
     let text_r = if active {
-        RectF::new(sr.x + 18.0, sr.y, (sr.w - 22.0).max(40.0), sr.h)
+        RectF::new(sr.x + 18.0, sr.y, (sr.w - 24.0).max(40.0), sr.h)
     } else {
         sr.inset(6.0, 0.0)
     };
-    let ink = if active || matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+    let ink = if active {
+        pal.chip_selected_ink
+    } else if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
         pal.text_primary
     } else {
         pal.text_secondary

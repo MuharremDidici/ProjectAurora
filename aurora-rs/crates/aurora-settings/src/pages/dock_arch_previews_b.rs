@@ -227,17 +227,17 @@ pub(crate) fn draw_mini_dock_arch_part2(
             ctx.painter.fill_radial_glow(
                 bar.center_x(),
                 bar.center_y(),
-                bar.w * 0.46,
-                10.0,
-                c.accent.with_alpha(0.32),
+                bar.w * 0.44,
+                9.0,
+                c.accent.with_alpha(0.22),
             );
             ctx.painter.draw_line(
                 bar.x + 2.0,
                 bar.y,
                 bar.right() - 2.0,
                 bar.y,
-                c.accent,
-                1.6,
+                c.accent.with_alpha(0.76),
+                1.2,
                 false,
             );
             ctx.painter.draw_line(
@@ -245,8 +245,8 @@ pub(crate) fn draw_mini_dock_arch_part2(
                 bar.bottom(),
                 bar.right() - 2.0,
                 bar.bottom(),
-                c.accent,
-                1.6,
+                c.accent.with_alpha(0.76),
+                1.2,
                 false,
             );
             draw_mini_icon_dots(ctx, bar, 4, c.accent, Color::from_hex("#E2E8F0"));

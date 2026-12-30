@@ -8,13 +8,15 @@
 use aurora_design::{
     crisp_hairline_dip, InteractionState, IslandSilhouetteShape, IslandStyleSpec, TypeRole,
 };
-use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
+use aurora_render::{A11yRole, RectF, TextAlign};
 
 use crate::action_ids::{PrefToggleId, StudioHitTarget};
 use crate::pages::preview_stage::render_live_preview_stage;
 use crate::pages::rows::PageCtx;
 use crate::pages::turkish_copy::{island_desc_tr, island_name_tr, island_visibility_name_tr};
-use crate::studio_palette::{draw_elevated_card, draw_inset_tile, StudioRadii};
+use crate::studio_palette::{
+    draw_atelier_selected_card, draw_elevated_card, draw_frosted_checkmark_badge, StudioRadii,
+};
 
 const CARD_INSET: f32 = 16.0;
 const CARD_TOP: f32 = 14.0;
@@ -238,14 +240,7 @@ fn draw_island_style_card(
     let hovered = st == InteractionState::Hover;
 
     if selected {
-        draw_inset_tile(
-            ctx.painter,
-            card,
-            StudioRadii::NESTED_CARD,
-            true,
-            false,
-            &pal,
-        );
+        draw_atelier_selected_card(ctx.painter, card, StudioRadii::NESTED_CARD, &pal, false);
     } else {
         draw_elevated_card(ctx.painter, card, StudioRadii::NESTED_CARD, &pal, false);
         if hovered {
@@ -253,7 +248,7 @@ fn draw_island_style_card(
                 card,
                 StudioRadii::NESTED_CARD,
                 pal.outline_strong,
-                1.2,
+                1.1,
                 false,
             );
         }
@@ -261,21 +256,20 @@ fn draw_island_style_card(
 
     let stage = RectF::new(card.x + 8.0, card.y + 8.0, card.w - 16.0, 32.0);
     let stage_fill = if selected {
-        pal.surface_card
+        pal.surface_card_inset
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.72 })
     } else {
         pal.surface_card_inset
     };
-    let stage_border = if selected && !pal.is_high_contrast {
-        pal.primary.with_alpha(0.32)
-    } else {
+    let stage_border =
         pal.outline_variant
-    };
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.80 });
     ctx.painter.fill_rounded_rect(stage, 7.0, stage_fill);
     ctx.painter.stroke_rounded_rect(
         stage,
         7.0,
         stage_border,
-        if pal.is_high_contrast { 1.25 } else { 0.85 },
+        if pal.is_high_contrast { 1.25 } else { 0.8 },
         false,
     );
 
@@ -336,30 +330,16 @@ fn draw_island_style_card(
     }
 
     if selected {
-        let chk = RectF::new(stage.right() - 18.0, stage.y + 4.0, 15.0, 15.0);
-        ctx.painter
-            .fill_circle(chk.center_x(), chk.center_y(), 7.5, pal.primary);
-        ctx.painter.draw_icon(
-            IconKind::Check,
-            chk.center_x(),
-            chk.center_y(),
-            9.0,
-            pal.on_primary,
-        );
+        draw_frosted_checkmark_badge(ctx.painter, stage.right() - 11.0, stage.y + 11.0, 7.5, &pal);
     }
 
     let name = island_name_tr(spec.id);
     let desc = island_desc_tr(spec.id);
-    let title_ink = if selected {
-        pal.primary
-    } else {
-        pal.text_primary
-    };
     ctx.painter.draw_text_role(
         name,
         RectF::new(card.x + 10.0, stage.bottom() + 6.0, card.w - 20.0, 18.0),
         TypeRole::RowTitle,
-        title_ink,
+        pal.text_primary,
         TextAlign::Left,
         true,
         false,
@@ -441,14 +421,7 @@ fn draw_toast_style_card(
     let target = StudioHitTarget::SetNotificationToastStyle(idx);
     let st = ctx.interaction(target, selected);
     if selected {
-        draw_inset_tile(
-            ctx.painter,
-            card,
-            StudioRadii::NESTED_CARD,
-            true,
-            false,
-            &pal,
-        );
+        draw_atelier_selected_card(ctx.painter, card, StudioRadii::NESTED_CARD, &pal, false);
     } else {
         draw_elevated_card(ctx.painter, card, StudioRadii::NESTED_CARD, &pal, false);
         if st == InteractionState::Hover {
@@ -456,7 +429,7 @@ fn draw_toast_style_card(
                 card,
                 StudioRadii::NESTED_CARD,
                 pal.outline_strong,
-                1.2,
+                1.1,
                 false,
             );
         }
@@ -464,13 +437,14 @@ fn draw_toast_style_card(
 
     let stage = RectF::new(card.x + 8.0, card.y + 8.0, card.w - 16.0, 34.0);
     let stage_fill = if selected {
-        pal.surface_card
+        pal.surface_card_inset
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.72 })
     } else {
         pal.surface_card_inset
     };
     ctx.painter.fill_rounded_rect(stage, 7.0, stage_fill);
     ctx.painter
-        .stroke_rounded_rect(stage, 7.0, pal.outline_variant, 0.85, false);
+        .stroke_rounded_rect(stage, 7.0, pal.outline_variant, 0.8, false);
 
     let box_bg = if pal.is_high_contrast || pal.is_light {
         pal.surface_card
@@ -577,11 +551,6 @@ fn draw_toast_style_card(
         }
     }
 
-    let title_ink = if selected {
-        pal.primary
-    } else {
-        pal.text_primary
-    };
     let title_w = if selected {
         card.w - 38.0
     } else {
@@ -591,7 +560,7 @@ fn draw_toast_style_card(
         name,
         RectF::new(card.x + 10.0, stage.bottom() + 7.0, title_w, 18.0),
         TypeRole::RowTitle,
-        title_ink,
+        pal.text_primary,
         TextAlign::Left,
         true,
         false,
@@ -599,15 +568,12 @@ fn draw_toast_style_card(
         ctx.text_cache,
     );
     if selected {
-        let chk = RectF::new(card.right() - 24.0, stage.bottom() + 8.5, 14.0, 14.0);
-        ctx.painter
-            .fill_circle(chk.center_x(), chk.center_y(), 7.0, pal.primary);
-        ctx.painter.draw_icon(
-            IconKind::Check,
-            chk.center_x(),
-            chk.center_y(),
-            8.5,
-            pal.on_primary,
+        draw_frosted_checkmark_badge(
+            ctx.painter,
+            card.right() - 17.0,
+            stage.bottom() + 15.5,
+            7.5,
+            &pal,
         );
     }
     ctx.painter.draw_text_role(

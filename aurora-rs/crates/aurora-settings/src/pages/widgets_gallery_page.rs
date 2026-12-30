@@ -18,7 +18,10 @@ use crate::pages::widgets_gallery_rows::draw_widget_catalog_row;
 use crate::pages::widgets_skin_bar::{
     render_desktop_skin_bar, render_desktop_variant_tip, render_dock_interaction_tip,
 };
-use crate::studio_palette::{draw_elevated_card, draw_pill_chip, StudioRadii};
+use crate::studio_palette::{
+    draw_atelier_selected_card, draw_elevated_card, draw_frosted_checkmark_badge, draw_pill_chip,
+    StudioRadii,
+};
 use crate::widgets_catalog::{
     desktop_widget_variant_options, filtered_widget_entries, DESKTOP_WIDGET_CATALOG,
     DOCK_WIDGET_CATALOG,
@@ -195,8 +198,8 @@ fn render_desktop_edit_action_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
     let pal = ctx.palette();
     let x = ctx.content_x();
     let w = ctx.content_w();
-    let stacked = w < 630.0;
-    let bar_h = if stacked { 104.0 } else { 62.0 };
+    let stacked = w < 640.0;
+    let bar_h = if stacked { 98.0 } else { 58.0 };
     let bar = RectF::new(x, y, w, bar_h);
 
     let hl = matches!(
@@ -207,28 +210,34 @@ fn render_desktop_edit_action_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
     if hl {
         ctx.painter
             .fill_rounded_rect(bar, StudioRadii::CARD_OUTER, pal.primary_soft);
-        ctx.painter
-            .stroke_rounded_rect(bar, StudioRadii::CARD_OUTER, pal.primary, 1.6, false);
+        ctx.painter.stroke_rounded_rect(
+            bar,
+            StudioRadii::CARD_OUTER,
+            pal.primary.with_alpha(0.65),
+            1.4,
+            false,
+        );
     }
 
     let (edit_r, lock_r) = if stacked {
         (
-            RectF::new(bar.x + 12.0, bar.y + 10.0, bar.w - 24.0, 38.0),
-            RectF::new(bar.x + 12.0, bar.y + 56.0, bar.w - 24.0, 38.0),
+            RectF::new(bar.x + 12.0, bar.y + 10.0, bar.w - 24.0, 34.0),
+            RectF::new(bar.x + 12.0, bar.y + 52.0, bar.w - 24.0, 34.0),
         )
     } else {
-        let lock_w = 248.0_f32.min(bar.w * 0.39);
-        let edit_w = (bar.w - lock_w - 34.0).max(240.0);
+        let lock_w = 246.0_f32.min(bar.w * 0.39);
+        let edit_w = (bar.w - lock_w - 38.0).clamp(240.0, 290.0);
         (
-            RectF::new(bar.x + 12.0, bar.y + 12.0, edit_w, 38.0),
-            RectF::new(bar.right() - lock_w - 12.0, bar.y + 12.0, lock_w, 38.0),
+            RectF::new(bar.x + 12.0, bar.y + 12.0, edit_w, 34.0),
+            RectF::new(bar.right() - lock_w - 12.0, bar.y + 12.0, lock_w, 34.0),
         )
     };
 
-    // Primary Desktop Widget Edit Mode CTA button
+    // Primary Desktop Widget Edit Mode CTA full-pill button
     let edit_active = ctx.state.desktop_widgets_edit_active;
     let edit_target = StudioHitTarget::ToggleDesktopWidgetsEdit;
     let edit_st = ctx.interaction(edit_target, edit_active);
+    let edit_rad = edit_r.h * 0.5;
     let base_btn = if edit_active {
         pal.success
     } else {
@@ -244,20 +253,23 @@ fn render_desktop_edit_action_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
     } else {
         pal.on_primary
     };
-    ctx.painter
-        .fill_rounded_rect(edit_r, StudioRadii::CONTROL, btn_bg);
-    if pal.is_high_contrast {
-        ctx.painter.stroke_rounded_rect(
-            edit_r,
-            StudioRadii::CONTROL,
-            pal.outline_strong,
-            1.5,
+    ctx.painter.fill_rounded_rect(edit_r, edit_rad, btn_bg);
+    if !pal.is_high_contrast {
+        ctx.painter.draw_line(
+            edit_r.x + edit_rad * 0.72,
+            edit_r.y + 0.85,
+            edit_r.right() - edit_rad * 0.72,
+            edit_r.y + 0.85,
+            aurora_core::Color::WHITE.with_alpha(0.24),
+            1.0,
             false,
         );
+    } else {
+        ctx.painter
+            .stroke_rounded_rect(edit_r, edit_rad, pal.outline_strong, 1.5, false);
     }
     if edit_st == InteractionState::FocusVisible {
-        ctx.painter
-            .draw_focus_ring(edit_r, StudioRadii::CONTROL, ctx.theme);
+        ctx.painter.draw_focus_ring(edit_r, edit_rad, ctx.theme);
     }
     ctx.painter.draw_icon(
         if edit_active {
@@ -265,22 +277,22 @@ fn render_desktop_edit_action_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
         } else {
             IconKind::Sliders
         },
-        edit_r.x + 16.0,
+        edit_r.x + 17.0,
         edit_r.center_y(),
-        14.0,
+        13.0,
         btn_ink,
     );
     let edit_label = if edit_active {
-        "Düzenleme Modu Aktif — Masaüstünde Sürükle / Bitir"
+        "Düzenleme Modu Aktif — Bitir"
     } else {
-        "Masaüstü Widget'larını Düzenle (Sürükle / Boyutlandır)"
+        "Masaüstü Widget'larını Düzenle"
     };
     ctx.painter.draw_text_role(
         edit_label,
-        RectF::new(edit_r.x + 30.0, edit_r.y, edit_r.w - 38.0, edit_r.h),
+        RectF::new(edit_r.x + 31.0, edit_r.y, edit_r.w - 44.0, edit_r.h),
         TypeRole::RowTitle,
         btn_ink,
-        TextAlign::Left,
+        TextAlign::Center,
         true,
         false,
         ctx.dpi_scale,
@@ -295,37 +307,38 @@ fn render_desktop_edit_action_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
         edit_active,
     );
 
-    // Recessed lock toggle box: Widget Konumlarını Kilitle
+    // Quiet recessed lock capsule: Widget Konumlarını Kilitle
     let locked = ctx.state.widgets_locked;
     let lock_target = StudioHitTarget::TogglePref(PrefToggleId::WidgetsLocked);
     let lock_st = ctx.interaction(lock_target, false);
+    let lock_rad = lock_r.h * 0.5;
     let lock_bg = match lock_st {
         InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.05),
         InteractionState::Pressed => pal.surface_card_inset.lerp(pal.text_primary, 0.10),
-        _ => pal.surface_card_inset,
+        _ => pal
+            .surface_card_inset
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.65 }),
     };
-    ctx.painter
-        .fill_rounded_rect(lock_r, StudioRadii::CONTROL, lock_bg);
+    ctx.painter.fill_rounded_rect(lock_r, lock_rad, lock_bg);
     ctx.painter.stroke_rounded_rect(
         lock_r,
-        StudioRadii::CONTROL,
+        lock_rad,
         if lock_st == InteractionState::Hover {
             pal.outline_strong
         } else {
             pal.outline_variant
         },
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        if pal.is_high_contrast { 1.5 } else { 0.9 },
         false,
     );
     if lock_st == InteractionState::FocusVisible {
-        ctx.painter
-            .draw_focus_ring(lock_r, StudioRadii::CONTROL, ctx.theme);
+        ctx.painter.draw_focus_ring(lock_r, lock_rad, ctx.theme);
     }
     ctx.painter.draw_icon(
         IconKind::Lock,
-        lock_r.x + 14.0,
+        lock_r.x + 15.0,
         lock_r.center_y(),
-        13.0,
+        12.5,
         if locked {
             pal.primary
         } else {
@@ -334,7 +347,7 @@ fn render_desktop_edit_action_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
     );
     ctx.painter.draw_text_role(
         "Widget Konumlarını Kilitle",
-        RectF::new(lock_r.x + 26.0, lock_r.y, lock_r.w - 76.0, lock_r.h),
+        RectF::new(lock_r.x + 28.0, lock_r.y, lock_r.w - 78.0, lock_r.h),
         TypeRole::Control,
         pal.text_primary,
         TextAlign::Left,
@@ -343,7 +356,7 @@ fn render_desktop_edit_action_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
         ctx.dpi_scale,
         ctx.text_cache,
     );
-    let sw = RectF::new(lock_r.right() - 46.0, lock_r.center_y() - 9.5, 36.0, 19.0);
+    let sw = RectF::new(lock_r.right() - 44.0, lock_r.center_y() - 9.0, 34.0, 18.0);
     ctx.painter
         .draw_toggle_switch(sw, locked, lock_st, ctx.theme);
     ctx.push_node(
@@ -380,18 +393,20 @@ fn render_desktop_presets_grid(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
         let active = ctx.state.active_desktop_preset == preset.id;
         let target = StudioHitTarget::SelectDesktopPreset(idx as u8);
         let st = ctx.interaction(target, active);
-        draw_elevated_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, false);
         if active {
-            ctx.painter
-                .stroke_rounded_rect(r, StudioRadii::NESTED_CARD, pal.primary, 2.0, false);
-        } else if st == InteractionState::Hover {
-            ctx.painter.stroke_rounded_rect(
-                r,
-                StudioRadii::NESTED_CARD,
-                pal.outline_strong,
-                1.2,
-                false,
-            );
+            draw_atelier_selected_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, false);
+            draw_frosted_checkmark_badge(ctx.painter, r.right() - 16.0, r.y + 16.0, 8.0, &pal);
+        } else {
+            draw_elevated_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, false);
+            if st == InteractionState::Hover {
+                ctx.painter.stroke_rounded_rect(
+                    r,
+                    StudioRadii::NESTED_CARD,
+                    pal.outline_strong,
+                    1.1,
+                    false,
+                );
+            }
         }
         if st == InteractionState::FocusVisible {
             ctx.painter
@@ -399,13 +414,9 @@ fn render_desktop_presets_grid(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
         }
         ctx.painter.draw_text_role(
             preset.label_tr,
-            RectF::new(r.x + 14.0, r.y + 10.0, r.w - 28.0, 18.0),
+            RectF::new(r.x + 14.0, r.y + 10.0, r.w - 38.0, 18.0),
             TypeRole::RowTitle,
-            if active {
-                pal.primary
-            } else {
-                pal.text_primary
-            },
+            pal.text_primary,
             TextAlign::Left,
             true,
             false,

@@ -7,7 +7,8 @@ use aurora_core::{Color, ColorMode};
 use aurora_design::{composite_over, ensure_min_contrast, ThemeSnapshot};
 
 pub use crate::studio_primitives::{
-    draw_elevated_card, draw_inset_tile, draw_pill_chip, draw_status_pill,
+    draw_atelier_selected_card, draw_elevated_card, draw_frosted_checkmark_badge,
+    draw_icon_medallion, draw_inset_tile, draw_pill_chip, draw_status_pill, MedallionHue,
 };
 
 /// Canonical Material 3 Atelier Studio corner radii in logical DIPs.
@@ -152,16 +153,16 @@ impl StudioPalette {
                 Color::rgba(0, 0, 0, 0.34),
             )
         };
-        let (chip_alpha, nav_alpha, ink_mix) = if is_light {
-            (0.14, 0.11, theme.text_primary)
+        let (chip_alpha, nav_alpha, border_alpha, ink_mix) = if is_light {
+            (0.095, 0.085, 0.26, theme.text_primary)
         } else {
-            (0.18, 0.13, Color::WHITE)
+            (0.145, 0.115, 0.34, Color::WHITE)
         };
         let chip_selected_fill = composite_over(
             theme.accent_primary.with_alpha(chip_alpha),
             surface_card_inset,
         );
-        let chip_selected_border = theme.accent_primary.with_alpha(0.42);
+        let chip_selected_border = theme.accent_primary.with_alpha(border_alpha);
         let chip_selected_ink = ensure_min_contrast(
             theme
                 .accent_primary

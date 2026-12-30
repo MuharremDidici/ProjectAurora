@@ -399,7 +399,7 @@ fn draw_appbar_workarea_status_note(
             if pal.is_high_contrast {
                 pal.outline_strong
             } else {
-                pal.success.with_alpha(0.28)
+                pal.success.with_alpha(0.18)
             },
         )
     } else {
@@ -409,17 +409,17 @@ fn draw_appbar_workarea_status_note(
             if pal.is_high_contrast {
                 pal.outline_strong
             } else {
-                pal.warning.with_alpha(0.32)
+                pal.warning.with_alpha(0.22)
             },
         )
     };
     ctx.painter
-        .fill_rounded_rect(banner, StudioRadii::CONTROL, bg);
+        .fill_rounded_rect(banner, StudioRadii::NESTED_CARD, bg);
     ctx.painter.stroke_rounded_rect(
         banner,
-        StudioRadii::CONTROL,
+        StudioRadii::NESTED_CARD,
         border,
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        if pal.is_high_contrast { 1.5 } else { 0.85 },
         false,
     );
 

@@ -7,10 +7,13 @@ use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::StudioHitTarget;
 use crate::pages::rows::PageCtx;
-use crate::studio_palette::{draw_elevated_card, StudioPalette, StudioRadii};
+use crate::studio_palette::{
+    draw_atelier_selected_card, draw_elevated_card, draw_icon_medallion, MedallionHue,
+    StudioPalette, StudioRadii,
+};
 use crate::widgets_catalog::{
     desktop_widget_variant_options, dock_widget_variant_options, WidgetCatalogEntry,
-    DESKTOP_WIDGET_CATALOG, DOCK_WIDGET_CATALOG,
+    WidgetGalleryFilter, DESKTOP_WIDGET_CATALOG, DOCK_WIDGET_CATALOG,
 };
 
 const DOCK_ZONE_PILLS: [(&str, &str, u8); 4] = [
@@ -20,8 +23,29 @@ const DOCK_ZONE_PILLS: [(&str, &str, u8); 4] = [
     ("En Sağ", "far-right", 3),
 ];
 
-/// Renders one elevated Dock or Desktop widget catalog card, including 4-Zone pills,
-/// Stil/Variant selector, and `◀` / `▶` reorder arrows for every enabled Dock widget.
+fn widget_medallion_hue(entry: &WidgetCatalogEntry) -> MedallionHue {
+    match entry.id {
+        "clock" | "world-clock-desk" | "countdown" | "pomodoro" => MedallionHue::Amber,
+        "media" | "audio-mixer" | "photo-frame" | "music" => MedallionHue::Violet,
+        "weather" | "network-desk" | "net-speed" | "ping" => MedallionHue::Sky,
+        "battery" | "system" | "storage-desk" | "market" => MedallionHue::Emerald,
+        "quick-drop" | "local-ai" | "ai-quota" | "launcher" => MedallionHue::Teal,
+        "daily-brief" | "calendar" | "notes" | "todo" | "habits-desk" | "focus-rings" => {
+            MedallionHue::Sapphire
+        }
+        _ => match entry.category {
+            WidgetGalleryFilter::Media => MedallionHue::Violet,
+            WidgetGalleryFilter::Network => MedallionHue::Sky,
+            WidgetGalleryFilter::System => MedallionHue::Emerald,
+            WidgetGalleryFilter::DeveloperAi => MedallionHue::Teal,
+            WidgetGalleryFilter::Core => MedallionHue::Amber,
+            _ => MedallionHue::Sapphire,
+        },
+    }
+}
+
+/// Renders one elevated Dock or Desktop widget catalog card with calm Atelier left-accent
+/// selection, frosted semantic icon medallion, 4-Zone pill trough, and quiet recessed style pill.
 pub(crate) fn draw_widget_catalog_row(
     ctx: &mut PageCtx<'_, '_>,
     r: RectF,
@@ -59,27 +83,42 @@ pub(crate) fn draw_widget_catalog_row(
         enabled
     };
 
-    draw_elevated_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, false);
-    if is_desktop_view && enabled {
-        ctx.painter
-            .stroke_rounded_rect(r, StudioRadii::NESTED_CARD, pal.primary, 1.6, false);
+    let st = ctx.interaction(target, false);
+    if enabled {
+        draw_atelier_selected_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, true);
+    } else {
+        draw_elevated_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, false);
+        if st == InteractionState::Hover {
+            ctx.painter.stroke_rounded_rect(
+                r,
+                StudioRadii::NESTED_CARD,
+                pal.outline_strong,
+                1.0,
+                false,
+            );
+        }
     }
 
     let header_y = if has_controls {
-        r.y + 4.0
+        r.y + 6.0
     } else {
-        r.y + (r.h - 40.0) * 0.5
+        r.y + (r.h - 42.0) * 0.5
     };
-    let header_hit = RectF::new(r.x + 4.0, header_y, r.w - 8.0, 40.0);
-    let st = ctx.interaction(target, false);
+    let header_hit = RectF::new(r.x + 6.0, header_y, r.w - 12.0, 40.0);
     match st {
         InteractionState::Hover => {
-            ctx.painter
-                .fill_rounded_rect(header_hit, StudioRadii::CONTROL, pal.surface_card_inset);
+            ctx.painter.fill_rounded_rect(
+                header_hit,
+                StudioRadii::CONTROL,
+                pal.surface_card_inset.with_alpha(0.65),
+            );
         }
         InteractionState::Pressed => {
-            ctx.painter
-                .fill_rounded_rect(header_hit, StudioRadii::CONTROL, pal.surface_track);
+            ctx.painter.fill_rounded_rect(
+                header_hit,
+                StudioRadii::CONTROL,
+                pal.surface_track.with_alpha(0.80),
+            );
         }
         InteractionState::FocusVisible => {
             ctx.painter
@@ -89,17 +128,21 @@ pub(crate) fn draw_widget_catalog_row(
     }
 
     let header_cy = header_hit.center_y();
-    let icon_col = if enabled {
-        pal.primary
-    } else {
-        pal.text_secondary
-    };
-    ctx.painter
-        .draw_icon(entry.icon, r.x + 20.0, header_cy, 15.0, icon_col);
-    let text_w = (r.w - 94.0).max(80.0);
+    draw_icon_medallion(
+        ctx.painter,
+        r.x + 28.0,
+        header_cy,
+        30.0,
+        entry.icon,
+        widget_medallion_hue(entry),
+        enabled,
+        &pal,
+    );
+    let text_x = r.x + 51.0;
+    let text_w = (r.w - 110.0).max(80.0);
     draw_text(
         ctx,
-        RectF::new(r.x + 36.0, header_y + 3.0, text_w, 17.0),
+        RectF::new(text_x, header_y + 3.0, text_w, 17.0),
         entry.title_tr,
         TypeRole::RowTitle,
         pal.text_primary,
@@ -115,21 +158,28 @@ pub(crate) fn draw_widget_catalog_row(
     } else {
         format!("{} · {} stil", entry.condition_hint, variant_n)
     };
-    let meta_col = if is_desktop_view && enabled {
-        pal.primary
+    let meta_x = if is_desktop_view && enabled {
+        ctx.painter
+            .fill_circle(text_x + 3.0, header_y + 28.5, 2.3, pal.primary);
+        text_x + 9.0
     } else {
-        pal.text_secondary
+        text_x
     };
     draw_text(
         ctx,
-        RectF::new(r.x + 36.0, header_y + 21.0, text_w, 15.0),
+        RectF::new(
+            meta_x,
+            header_y + 21.0,
+            (text_w - (meta_x - text_x)).max(40.0),
+            15.0,
+        ),
         &meta,
         TypeRole::ChipSecondary,
-        meta_col,
+        pal.text_secondary,
         TextAlign::Left,
     );
 
-    let sw = RectF::new(r.right() - 48.0, header_cy - 9.5, 36.0, 19.0);
+    let sw = RectF::new(r.right() - 48.0, header_cy - 9.0, 34.0, 18.0);
     ctx.painter.draw_toggle_switch(sw, enabled, st, ctx.theme);
     ctx.push_node(
         target,
@@ -142,11 +192,11 @@ pub(crate) fn draw_widget_catalog_row(
 
     if is_desktop_view {
         if variant_n > 1 {
-            let style_x = r.x + 36.0;
+            let style_x = r.x + 13.0;
             let style_r = RectF::new(
                 style_x,
-                r.y + 48.0,
-                (r.right() - 12.0 - style_x).max(160.0),
+                r.y + 50.0,
+                (r.right() - 13.0 - style_x).max(160.0),
                 26.0,
             );
             let options = desktop_widget_variant_options(entry.id);
@@ -178,37 +228,66 @@ fn draw_enabled_dock_controls(
     dock_idx: u16,
     pal: &StudioPalette,
 ) {
-    let strip_x = r.x + 70.0;
+    let strip_x = r.x + 54.0;
     let strip_right = r.right() - 12.0;
     let strip_w = (strip_right - strip_x).max(160.0);
     let pill_h = 24.0_f32;
 
-    // Row 2: Full-pill 4-Zone placement pills (`En Sol` | `Sol` | `Sağ` | `En Sağ`)
+    // Row 2: Recessed full-pill 4-Zone trough (`En Sol` | `Sol` | `Sağ` | `En Sağ`)
     let active_zone = ctx.state.dock_widget_zone(entry.id).to_string();
-    let zone_y = r.y + 48.0;
+    let zone_y = r.y + 49.0;
     draw_text(
         ctx,
-        RectF::new(r.x + 36.0, zone_y, 34.0, pill_h),
-        "Bölge:",
+        RectF::new(r.x + 14.0, zone_y, 38.0, pill_h),
+        "Bölge",
         TypeRole::MicroBadge,
         pal.text_secondary,
         TextAlign::Left,
     );
-    let pgap = 5.0_f32;
-    let pw = (strip_w - pgap * 3.0) / 4.0;
+    let trough = RectF::new(strip_x, zone_y, strip_w, pill_h);
+    let trough_rad = trough.h * 0.5;
+    ctx.painter
+        .fill_rounded_rect(trough, trough_rad, pal.surface_track);
+    ctx.painter.stroke_rounded_rect(
+        trough,
+        trough_rad,
+        pal.outline_variant,
+        if pal.is_high_contrast { 1.25 } else { 0.85 },
+        false,
+    );
+    let inner = trough.inset(2.0, 2.0);
+    let pgap = 2.0_f32;
+    let pw = (inner.w - pgap * 3.0) / 4.0;
     for (i, &(zlabel, zid, zidx)) in DOCK_ZONE_PILLS.iter().enumerate() {
-        let pr = RectF::new(strip_x + i as f32 * (pw + pgap), zone_y, pw, pill_h);
+        let pr = RectF::new(inner.x + i as f32 * (pw + pgap), inner.y, pw, inner.h);
         let ztarget = StudioHitTarget::SetDockWidgetZone {
             widget_idx: dock_idx,
             zone_idx: zidx,
         };
         let zselected = active_zone == zid;
         let zst = ctx.interaction(ztarget, zselected);
-        draw_control_pill_bg(ctx, pr, pill_h * 0.5, zselected, false, zst, pal);
+        let cap_rad = pr.h * 0.5;
+        if zselected {
+            ctx.painter
+                .fill_rounded_rect(pr, cap_rad, pal.chip_selected_fill);
+            ctx.painter.stroke_rounded_rect(
+                pr,
+                cap_rad,
+                pal.chip_selected_border,
+                if pal.is_high_contrast { 1.25 } else { 0.9 },
+                false,
+            );
+        } else if zst == InteractionState::Hover {
+            ctx.painter
+                .fill_rounded_rect(pr, cap_rad, pal.surface_card_inset.with_alpha(0.70));
+        }
+        if zst == InteractionState::FocusVisible {
+            ctx.painter.draw_focus_ring(pr, cap_rad, ctx.theme);
+        }
         let zink = if zselected {
-            pal.on_primary
+            pal.chip_selected_ink
         } else {
-            pal.text_primary
+            pal.text_secondary
         };
         draw_text(
             ctx,
@@ -228,12 +307,12 @@ fn draw_enabled_dock_controls(
         );
     }
 
-    // Row 3: Stil/Variant pill cycler + ◀ / ▶ order arrows
-    let style_y = r.y + 77.0;
+    // Row 3: Stil/Variant recessed pill cycler + ◀ / ▶ order arrows
+    let style_y = r.y + 78.0;
     draw_text(
         ctx,
-        RectF::new(r.x + 36.0, style_y, 34.0, pill_h),
-        "Stil:",
+        RectF::new(r.x + 14.0, style_y, 38.0, pill_h),
+        "Stil",
         TypeRole::MicroBadge,
         pal.text_secondary,
         TextAlign::Left,
@@ -283,6 +362,7 @@ fn draw_enabled_dock_controls(
     );
 }
 
+// Shared style-cycler painter for both Dock and Desktop widget catalog rows.
 #[allow(clippy::too_many_arguments)]
 fn draw_style_cycler_pill<F>(
     ctx: &mut PageCtx<'_, '_>,
@@ -290,7 +370,7 @@ fn draw_style_cycler_pill<F>(
     title_tr: &str,
     options: &[(&str, &str)],
     active_var: &str,
-    force_tint: bool,
+    _force_tint: bool,
     prefix_stil: bool,
     make_target: F,
     pal: &StudioPalette,
@@ -309,23 +389,19 @@ fn draw_style_cycler_pill<F>(
     let vtarget = make_target(next_idx);
     let is_custom = active_idx > 0;
     let vst = ctx.interaction(vtarget, false);
-    draw_control_pill_bg(
-        ctx,
-        style_r,
-        style_r.h * 0.5,
-        false,
-        force_tint || is_custom,
-        vst,
-        pal,
-    );
+    draw_quiet_recessed_pill(ctx, style_r, style_r.h * 0.5, vst, pal);
     ctx.painter.draw_icon(
         IconKind::Sparkles,
-        style_r.x + 12.0,
+        style_r.x + 13.0,
         style_r.center_y(),
-        10.5,
-        pal.primary,
+        10.0,
+        if is_custom && !pal.is_high_contrast {
+            pal.primary.lerp(pal.text_secondary, 0.30)
+        } else {
+            pal.text_secondary
+        },
     );
-    let badge_w = if prefix_stil { 50.0 } else { 44.0 };
+    let badge_w = if prefix_stil { 60.0 } else { 54.0 };
     let label = if prefix_stil {
         format!("Stil: {active_label}")
     } else {
@@ -334,32 +410,36 @@ fn draw_style_cycler_pill<F>(
     draw_text(
         ctx,
         RectF::new(
-            style_r.x + 22.0,
+            style_r.x + 24.0,
             style_r.y,
-            (style_r.w - badge_w - 32.0).max(40.0),
+            (style_r.w - badge_w - 34.0).max(40.0),
             style_r.h,
         ),
         &label,
         TypeRole::MicroBadge,
-        pal.text_primary,
+        if pal.is_high_contrast {
+            pal.text_primary
+        } else {
+            pal.text_primary.lerp(pal.text_secondary, 0.14)
+        },
         TextAlign::Left,
     );
-    let count_badge = format!("({}/{}) ▸", active_idx + 1, options.len());
+    let count_badge = format!("{}/{}  ›", active_idx + 1, options.len());
     let badge_col = if vst == InteractionState::Hover {
-        pal.primary
+        pal.text_primary
     } else {
         pal.text_secondary
     };
     draw_text(
         ctx,
         RectF::new(
-            style_r.right() - badge_w - 8.0,
+            style_r.right() - badge_w - 10.0,
             style_r.y,
             badge_w,
             style_r.h,
         ),
         &count_badge,
-        TypeRole::MicroBadge,
+        TypeRole::ControlNumeric,
         badge_col,
         TextAlign::Right,
     );
@@ -388,13 +468,13 @@ fn draw_reorder_arrow(
 ) {
     let target = StudioHitTarget::MoveDockWidgetOrder { widget_idx, delta };
     let st = ctx.interaction(target, false);
-    draw_control_pill_bg(ctx, rect, rect.h * 0.5, false, false, st, pal);
+    draw_quiet_recessed_pill(ctx, rect, rect.h * 0.5, st, pal);
     ctx.painter.draw_icon(
         icon,
         rect.center_x(),
         rect.center_y(),
-        12.0,
-        pal.text_primary,
+        11.5,
+        pal.text_secondary,
     );
     let val = if delta < 0 { "-1" } else { "+1" };
     ctx.push_node(
@@ -407,46 +487,34 @@ fn draw_reorder_arrow(
     );
 }
 
-fn draw_control_pill_bg(
+fn draw_quiet_recessed_pill(
     ctx: &mut PageCtx<'_, '_>,
     r: RectF,
     radius: f32,
-    selected: bool,
-    tinted: bool,
     st: InteractionState,
     pal: &StudioPalette,
 ) {
-    if selected {
-        ctx.painter.fill_rounded_rect(r, radius, pal.primary);
-        if pal.is_high_contrast {
-            ctx.painter
-                .stroke_rounded_rect(r, radius, pal.outline_strong, 1.5, false);
-        }
+    let base = if pal.is_high_contrast {
+        pal.surface_card_inset
     } else {
-        let base = if tinted {
-            pal.primary_soft
-        } else {
-            pal.surface_card_inset
-        };
-        let fill = match st {
-            InteractionState::Hover => base.lerp(pal.text_primary, 0.06),
-            InteractionState::Pressed => base.lerp(pal.text_primary, 0.11),
-            _ => base,
-        };
-        let (border, bw) = if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
-            (pal.outline_strong, 1.2)
-        } else if tinted {
-            (pal.primary.with_alpha(0.45), 1.0)
-        } else {
-            (
-                pal.outline_variant,
-                if pal.is_high_contrast { 1.5 } else { 1.0 },
-            )
-        };
-        ctx.painter.fill_rounded_rect(r, radius, fill);
-        ctx.painter
-            .stroke_rounded_rect(r, radius, border, bw, false);
-    }
+        pal.surface_track.with_alpha(0.76)
+    };
+    let fill = match st {
+        InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.06),
+        InteractionState::Pressed => pal.surface_card_inset.lerp(pal.text_primary, 0.11),
+        _ => base,
+    };
+    let (border, bw) = if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+        (pal.outline_strong, 1.0)
+    } else {
+        (
+            pal.outline_variant,
+            if pal.is_high_contrast { 1.25 } else { 0.85 },
+        )
+    };
+    ctx.painter.fill_rounded_rect(r, radius, fill);
+    ctx.painter
+        .stroke_rounded_rect(r, radius, border, bw, false);
     if st == InteractionState::FocusVisible {
         ctx.painter.draw_focus_ring(r, radius, ctx.theme);
     }

@@ -199,9 +199,9 @@ pub(crate) fn draw_preview_mini_widget_card(ctx: &mut PageCtx<'_, '_>, stage: Re
     let text_sec = pal.text_secondary;
 
     ctx.painter.fill_rounded_rect(
-        RectF::new(card.x + 5.0, card.y + 7.0, 3.0, card.h - 14.0),
-        1.5,
-        accent_sec,
+        RectF::new(card.x + 5.0, card.y + 9.0, 2.0, card.h - 18.0),
+        1.0,
+        accent_sec.with_alpha(if pal.is_high_contrast { 1.0 } else { 0.85 }),
     );
 
     ctx.painter.draw_icon(
@@ -287,21 +287,14 @@ pub(crate) fn draw_preview_mini_widget_card(ctx: &mut PageCtx<'_, '_>, stage: Re
     }
 }
 
-/// Renders the Live Preview Stage top-left frosted metadata pill, compact rounded-8 clock/weather
-/// pill, and top-right Material 3 `draw_status_pill` WCAG badge.
+/// Renders a single calm editorial lockup top-left (bold theme title + subtle material subtitle,
+/// zero boxy double-stacking) and clean minimalist clock/weather + WCAG pills top-right.
 pub(crate) fn draw_stage_overlay_badges(
     ctx: &mut PageCtx<'_, '_>,
     stage: RectF,
     island_spec: &IslandStyleSpec,
 ) {
     let pal = ctx.palette();
-    let pill_bg = if pal.is_high_contrast {
-        pal.surface_card
-    } else if pal.is_light {
-        pal.surface_card.with_alpha(0.86)
-    } else {
-        pal.surface_card.with_alpha(0.76)
-    };
     let isl_half_w = match island_spec.shape {
         IslandSilhouetteShape::SlimBar => 296.0_f32.min(stage.w * 0.40) * 0.5,
         IslandSilhouetteShape::EdgeHairline => 92.0,
@@ -309,63 +302,52 @@ pub(crate) fn draw_stage_overlay_badges(
         _ => 248.0_f32.min(stage.w * 0.34) * 0.5,
     };
 
-    // Top-left crisp rounded-full frosted pill: {Tema} · {Materyal} · {Düzen}
-    let meta_w = (stage.w * 0.5 - isl_half_w - 20.0).clamp(144.0, 256.0);
-    let meta_pill = RectF::new(stage.x + 12.0, stage.y + 7.0, meta_w, 22.0);
-    ctx.painter
-        .fill_rounded_rect(meta_pill, meta_pill.h * 0.5, pill_bg);
-    ctx.painter.stroke_rounded_rect(
-        meta_pill,
-        meta_pill.h * 0.5,
-        pal.outline_variant,
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
-        false,
-    );
-    let meta_text = format!(
-        "{} · {} · {}",
-        ctx.theme.display_name,
+    let side_w = (stage.w * 0.5 - isl_half_w - 22.0).max(118.0);
+
+    // Top-left unboxed editorial lockup floating cleanly over the cinematic top scrim.
+    let (title_ink, sub_ink) = if pal.is_high_contrast {
+        (pal.text_primary, pal.text_secondary)
+    } else if pal.is_light {
+        (
+            aurora_design::ensure_min_contrast(
+                Color::from_hex("#0F172A"),
+                Color::rgba(248, 250, 252, 0.90),
+                7.0,
+            ),
+            aurora_design::ensure_min_contrast(
+                Color::from_hex("#334155"),
+                Color::rgba(248, 250, 252, 0.90),
+                4.5,
+            ),
+        )
+    } else {
+        (
+            Color::from_hex("#F8FAFC"),
+            Color::from_hex("#CBD5E1").with_alpha(0.88),
+        )
+    };
+    let meta_sub = format!(
+        "{} · {}",
         material_name_tr(ctx.state.active_material),
         dock_bar_layout_name_tr(&ctx.state.dock_bar_layout)
     );
+    let title_w = side_w.min(340.0);
     ctx.painter.draw_text_role(
-        &meta_text,
-        meta_pill.inset(10.0, 0.0),
-        TypeRole::ChipSecondary,
-        pal.text_primary,
+        &ctx.theme.display_name,
+        RectF::new(stage.x + 18.0, stage.y + 8.0, title_w, 22.0),
+        TypeRole::SectionTitle,
+        title_ink,
         TextAlign::Left,
         true,
         false,
         ctx.dpi_scale,
         ctx.text_cache,
     );
-
-    // Compact rounded-8 clock/weather pill underneath top-left metadata pill
-    let clock_short = ctx
-        .state
-        .preview
-        .clock_hhmmss
-        .get(..5)
-        .unwrap_or(&ctx.state.preview.clock_hhmmss);
-    let wx_label = format!(
-        "{clock_short} · {} · {}",
-        ctx.state.preview.weather_city, ctx.state.preview.weather_temp
-    );
-    let wx_w = (wx_label.chars().count() as f32 * 7.4 + 26.0).clamp(184.0, 232.0);
-    let wx_pill = RectF::new(stage.x + 12.0, stage.y + 34.0, wx_w, 26.0);
-    ctx.painter
-        .fill_rounded_rect(wx_pill, StudioRadii::CONTROL, pill_bg);
-    ctx.painter.stroke_rounded_rect(
-        wx_pill,
-        StudioRadii::CONTROL,
-        pal.outline_variant,
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
-        false,
-    );
     ctx.painter.draw_text_role(
-        &wx_label,
-        wx_pill.inset(10.0, 0.0),
-        TypeRole::ControlNumeric,
-        pal.text_primary,
+        &meta_sub,
+        RectF::new(stage.x + 18.0, stage.y + 29.0, title_w, 16.0),
+        TypeRole::Caption,
+        sub_ink,
         TextAlign::Left,
         true,
         false,
@@ -375,8 +357,8 @@ pub(crate) fn draw_stage_overlay_badges(
 
     // Top-right Material 3 full-pill WCAG status badge
     let wcag = WcagBadgeSummary::from_theme(ctx.theme);
-    let wcag_w = (stage.w * 0.5 - isl_half_w - 20.0).clamp(118.0, 140.0);
-    let wcag_pill = RectF::new(stage.right() - wcag_w - 12.0, stage.y + 7.0, wcag_w, 22.0);
+    let wcag_w = side_w.clamp(118.0, 140.0);
+    let wcag_pill = RectF::new(stage.right() - wcag_w - 14.0, stage.y + 8.0, wcag_w, 22.0);
     draw_status_pill(
         ctx.painter,
         wcag_pill,
@@ -387,6 +369,62 @@ pub(crate) fn draw_stage_overlay_badges(
         ctx.dpi_scale,
         ctx.text_cache,
     );
+
+    // Minimalist clock/weather readout: frosted pill next to WCAG when stage is wide,
+    // or whisper-quiet unboxed micro-line below the editorial title on compact stages.
+    let clock_short = ctx
+        .state
+        .preview
+        .clock_hhmmss
+        .get(..5)
+        .unwrap_or(&ctx.state.preview.clock_hhmmss);
+    let wx_label = format!(
+        "{clock_short} · {} · {}",
+        ctx.state.preview.weather_city, ctx.state.preview.weather_temp
+    );
+    let wx_w = (wx_label.chars().count() as f32 * 6.8 + 24.0).clamp(142.0, 196.0);
+    if side_w >= wcag_w + wx_w + 16.0 {
+        let wx_pill = RectF::new(wcag_pill.x - wx_w - 8.0, stage.y + 8.0, wx_w, 22.0);
+        let pill_bg = if pal.is_high_contrast {
+            pal.surface_card
+        } else if pal.is_light {
+            pal.surface_card.with_alpha(0.78)
+        } else {
+            Color::rgba(15, 20, 30, 0.54)
+        };
+        ctx.painter
+            .fill_rounded_rect(wx_pill, wx_pill.h * 0.5, pill_bg);
+        ctx.painter.stroke_rounded_rect(
+            wx_pill,
+            wx_pill.h * 0.5,
+            pal.outline_variant,
+            if pal.is_high_contrast { 1.25 } else { 0.85 },
+            false,
+        );
+        ctx.painter.draw_text_role(
+            &wx_label,
+            wx_pill.inset(10.0, 0.0),
+            TypeRole::ControlNumeric,
+            title_ink,
+            TextAlign::Center,
+            true,
+            false,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+    } else if stage.h >= 120.0 {
+        ctx.painter.draw_text_role(
+            &wx_label,
+            RectF::new(stage.x + 18.0, stage.y + 47.0, title_w, 15.0),
+            TypeRole::ControlNumeric,
+            sub_ink,
+            TextAlign::Left,
+            true,
+            false,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+    }
 }
 
 /// Paints the running-app indicator in the Live Preview Stage honoring `dock_indicator_style`.

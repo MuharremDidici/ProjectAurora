@@ -172,13 +172,27 @@ impl PageCtx<'_, '_> {
         y + 46.0
     }
 
-    /// Renders the elevated **Top Active Status Ribbon** with a Material 3 success status pill.
+    /// Renders a whisper-calm editorial active status ribbon with a compact success pill.
     pub fn draw_status_ribbon(&mut self, y: f32, summary_text: &str) -> f32 {
         let pal = self.palette();
         let x = self.content_x();
         let w = self.content_w();
-        let ribbon = RectF::new(x, y, w, 36.0);
-        draw_elevated_card(self.painter, ribbon, StudioRadii::NESTED_CARD, &pal, false);
+        let ribbon = RectF::new(x, y, w, 30.0);
+        let rib_rad = ribbon.h * 0.5;
+        self.painter.fill_rounded_rect(
+            ribbon,
+            rib_rad,
+            pal.surface_card_inset
+                .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.34 }),
+        );
+        self.painter.stroke_rounded_rect(
+            ribbon,
+            rib_rad,
+            pal.outline_variant
+                .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.60 }),
+            if pal.is_high_contrast { 1.25 } else { 0.85 },
+            false,
+        );
 
         let toast_label = self
             .state
@@ -186,26 +200,26 @@ impl PageCtx<'_, '_> {
             .as_deref()
             .unwrap_or("✓ Canlı Uygulandı");
         let badge_text = toast_label.trim_start_matches('✓').trim();
-        let badge_w = (badge_text.chars().count() as f32 * 6.5 + 34.0).clamp(118.0, 178.0);
+        let badge_w = (badge_text.chars().count() as f32 * 6.5 + 32.0).clamp(112.0, 174.0);
         let badge = RectF::new(
-            ribbon.right() - badge_w - 8.0,
-            ribbon.y + 6.0,
+            ribbon.right() - badge_w - 5.0,
+            ribbon.y + 4.0,
             badge_w,
-            24.0,
+            22.0,
         );
 
         self.painter
-            .fill_circle(ribbon.x + 14.0, ribbon.center_y(), 3.5, pal.primary);
+            .fill_circle(ribbon.x + 13.0, ribbon.center_y(), 2.6, pal.primary);
         self.painter.draw_text_role(
             summary_text,
             RectF::new(
-                ribbon.x + 26.0,
+                ribbon.x + 23.0,
                 ribbon.y,
-                (badge.x - ribbon.x - 36.0).max(120.0),
+                (badge.x - ribbon.x - 32.0).max(120.0),
                 ribbon.h,
             ),
-            TypeRole::Control,
-            pal.text_primary,
+            TypeRole::Caption,
+            pal.text_secondary,
             TextAlign::Left,
             true,
             false,
@@ -224,7 +238,7 @@ impl PageCtx<'_, '_> {
             self.text_cache,
         );
 
-        ribbon.bottom() + 12.0
+        ribbon.bottom() + 10.0
     }
 
     /// Renders an airy horizontal sub-tab bar with a single solid `primary` active pill.
@@ -324,6 +338,7 @@ impl PageCtx<'_, '_> {
     }
 
     /// Renders a setting row whose options wrap cleanly underneath as full-pill chips.
+    // Row layout helper keeps all row metadata explicit so callers stay declarative.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_choice_pills_row(
         &mut self,

@@ -6,7 +6,7 @@
 //!   3. `Fare ve Hareketler` (`shell_behavior_tab.rs`)
 
 use aurora_design::{DockSilhouetteKind, DockStyleSpec, InteractionState, TypeRole};
-use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
+use aurora_render::{A11yRole, RectF, TextAlign};
 
 use crate::action_ids::StudioHitTarget;
 use crate::model::DockSubTab;
@@ -19,7 +19,10 @@ use crate::pages::shell_behavior_tab::{render_dock_layout_tab, render_dock_mouse
 use crate::pages::turkish_copy::{
     dock_arch_desc_tr, dock_arch_name_tr, dock_bar_layout_name_tr, dock_edge_name_tr,
 };
-use crate::studio_palette::{draw_elevated_card, draw_inset_tile, draw_pill_chip, StudioRadii};
+use crate::studio_palette::{
+    draw_atelier_selected_card, draw_elevated_card, draw_frosted_checkmark_badge, draw_pill_chip,
+    StudioRadii,
+};
 
 const ARCH_FILTERS: [(&str, u8); 5] = [
     ("Öne Çıkanlar", 0),
@@ -198,17 +201,19 @@ fn render_dock_bar_layout_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
     );
 
     let bar = RectF::new(x + pad_x, bar_y, inner_w, 32.0);
+    let bar_rad = bar.h * 0.5;
     ctx.painter
-        .fill_rounded_rect(bar, StudioRadii::CONTROL, pal.surface_track);
+        .fill_rounded_rect(bar, bar_rad, pal.surface_track);
     ctx.painter.stroke_rounded_rect(
         bar,
-        StudioRadii::CONTROL,
+        bar_rad,
         pal.outline_variant,
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        if pal.is_high_contrast { 1.5 } else { 0.9 },
         false,
     );
 
-    let inner = bar.inset(2.5, 2.5);
+    let inner = bar.inset(3.0, 3.0);
+    let cap_rad = inner.h * 0.5;
     let gap = 4.0_f32;
     // Give the first option extra width so "3 Ayrı Ada (Widget | Uyg | Saat)" never clips.
     let weights = [1.45_f32, 0.90_f32, 0.75_f32];
@@ -223,20 +228,25 @@ fn render_dock_bar_layout_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
         let st = ctx.interaction(target, selected);
         if selected {
             ctx.painter
-                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.primary);
+                .fill_rounded_rect(sr, cap_rad, pal.chip_selected_fill);
+            ctx.painter.stroke_rounded_rect(
+                sr,
+                cap_rad,
+                pal.chip_selected_border,
+                if pal.is_high_contrast { 1.5 } else { 1.0 },
+                false,
+            );
         } else if st == InteractionState::Hover {
             ctx.painter
-                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.surface_card_inset);
+                .fill_rounded_rect(sr, cap_rad, pal.surface_card_inset.with_alpha(0.75));
         } else if st == InteractionState::Pressed {
-            ctx.painter
-                .fill_rounded_rect(sr, StudioRadii::SEGMENT_INNER, pal.surface_card);
+            ctx.painter.fill_rounded_rect(sr, cap_rad, pal.surface_card);
         }
         if st == InteractionState::FocusVisible {
-            ctx.painter
-                .draw_focus_ring(sr, StudioRadii::SEGMENT_INNER, ctx.theme);
+            ctx.painter.draw_focus_ring(sr, cap_rad, ctx.theme);
         }
         let ink = if selected {
-            pal.on_primary
+            pal.chip_selected_ink
         } else if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
             pal.text_primary
         } else {
@@ -244,7 +254,7 @@ fn render_dock_bar_layout_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 {
         };
         ctx.painter.draw_text_role(
             label,
-            sr.inset(4.0, 0.0),
+            sr.inset(6.0, 0.0),
             if selected {
                 TypeRole::RowTitle
             } else {
@@ -340,14 +350,7 @@ fn draw_dock_arch_card(
     let hovered = st == InteractionState::Hover;
 
     if selected {
-        draw_inset_tile(
-            ctx.painter,
-            card,
-            StudioRadii::NESTED_CARD,
-            true,
-            false,
-            &pal,
-        );
+        draw_atelier_selected_card(ctx.painter, card, StudioRadii::NESTED_CARD, &pal, false);
     } else {
         draw_elevated_card(ctx.painter, card, StudioRadii::NESTED_CARD, &pal, false);
         if hovered {
@@ -355,7 +358,7 @@ fn draw_dock_arch_card(
                 card,
                 StudioRadii::NESTED_CARD,
                 pal.outline_strong,
-                1.2,
+                1.1,
                 false,
             );
         }
@@ -363,14 +366,16 @@ fn draw_dock_arch_card(
 
     let sketch = RectF::new(card.x + 8.0, card.y + 8.0, card.w - 16.0, 42.0);
     let sketch_fill = if selected {
-        pal.surface_card
+        pal.surface_card_inset
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.72 })
     } else {
         pal.surface_card_inset
     };
     let sketch_border = if selected && !pal.is_high_contrast {
-        pal.primary.with_alpha(0.32)
+        pal.outline_variant
     } else {
         pal.outline_variant
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.80 })
     };
     ctx.painter
         .fill_rounded_rect(sketch, StudioRadii::CONTROL, sketch_fill);
@@ -378,36 +383,28 @@ fn draw_dock_arch_card(
         sketch,
         StudioRadii::CONTROL,
         sketch_border,
-        if pal.is_high_contrast { 1.25 } else { 0.85 },
+        if pal.is_high_contrast { 1.25 } else { 0.8 },
         false,
     );
     draw_mini_dock_architecture_card(ctx, sketch, spec);
 
     if selected {
-        let chk = RectF::new(sketch.right() - 20.0, sketch.y + 4.0, 16.0, 16.0);
-        ctx.painter
-            .fill_circle(chk.center_x(), chk.center_y(), 8.0, pal.primary);
-        ctx.painter.draw_icon(
-            IconKind::Check,
-            chk.center_x(),
-            chk.center_y(),
-            9.5,
-            pal.on_primary,
+        draw_frosted_checkmark_badge(
+            ctx.painter,
+            sketch.right() - 12.0,
+            sketch.y + 12.0,
+            8.5,
+            &pal,
         );
     }
 
     let name = dock_arch_name_tr(spec.id);
     let desc = dock_arch_desc_tr(spec.id);
-    let title_ink = if selected {
-        pal.primary
-    } else {
-        pal.text_primary
-    };
     ctx.painter.draw_text_role(
         name,
         RectF::new(card.x + 11.0, sketch.bottom() + 6.0, card.w - 22.0, 18.0),
         TypeRole::RowTitle,
-        title_ink,
+        pal.text_primary,
         TextAlign::Left,
         true,
         false,

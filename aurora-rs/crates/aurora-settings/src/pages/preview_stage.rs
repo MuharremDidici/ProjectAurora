@@ -117,17 +117,17 @@ pub fn render_live_preview_stage(ctx: &mut PageCtx<'_, '_>, y: f32, height: f32)
         ctx.theme.accent_primary,
         is_light,
     );
-    // Cinematic top/bottom vignette scrims so the floating Island, pills, and Dock sit with calm depth.
+    // Cinematic top/bottom vignette scrims so the floating editorial title, Island, and Dock sit with calm depth.
     if !pal.is_high_contrast {
         let (top_scrim, bot_scrim) = if is_light {
             (
-                Color::rgba(255, 255, 255, 0.34),
-                Color::rgba(248, 250, 252, 0.62),
+                Color::rgba(255, 255, 255, 0.56),
+                Color::rgba(248, 250, 252, 0.64),
             )
         } else {
-            (Color::rgba(9, 12, 20, 0.36), Color::rgba(9, 12, 20, 0.72))
+            (Color::rgba(9, 12, 20, 0.46), Color::rgba(9, 12, 20, 0.72))
         };
-        let top_r = RectF::new(stage.x, stage.y, stage.w, stage.h * 0.42);
+        let top_r = RectF::new(stage.x, stage.y, stage.w, stage.h * 0.48);
         let bot_r = RectF::new(stage.x, stage.y + stage.h * 0.38, stage.w, stage.h * 0.62);
         ctx.painter.fill_linear_gradient_rounded(
             top_r,

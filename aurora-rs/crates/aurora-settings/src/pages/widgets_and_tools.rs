@@ -7,7 +7,10 @@ use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::{PrefToggleId, StudioHitTarget};
 use crate::pages::rows::PageCtx;
-use crate::studio_palette::{draw_elevated_card, StudioRadii};
+use crate::studio_palette::{
+    draw_atelier_selected_card, draw_elevated_card, draw_frosted_checkmark_badge,
+    draw_icon_medallion, MedallionHue, StudioRadii,
+};
 
 pub use crate::pages::system_and_onboarding::{
     render_onboarding_page, render_overview_page, render_system_and_recovery_page,
@@ -35,7 +38,7 @@ pub fn render_tools_and_privacy_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
     };
     let gap = 10.0_f32;
     let cw = (ctx.content_w() - gap * (cols as f32 - 1.0)) / cols as f32;
-    let ch = 70.0_f32;
+    let ch = 78.0_f32;
     let profiles_snapshot = ctx.state.profiles.clone();
 
     for (idx, prof) in profiles_snapshot.iter().take(4).enumerate() {
@@ -50,47 +53,52 @@ pub fn render_tools_and_privacy_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
         let active = ctx.state.active_profile_id == prof.id;
         let target = StudioHitTarget::SelectProfile(idx as u8);
         let st = ctx.interaction(target, active);
-        draw_elevated_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, false);
         if active {
-            ctx.painter
-                .stroke_rounded_rect(r, StudioRadii::NESTED_CARD, pal.primary, 2.0, false);
-        } else if st == InteractionState::Hover {
-            ctx.painter.stroke_rounded_rect(
-                r,
-                StudioRadii::NESTED_CARD,
-                pal.outline_strong,
-                1.2,
-                false,
-            );
+            draw_atelier_selected_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, false);
+            draw_frosted_checkmark_badge(ctx.painter, r.right() - 15.0, r.y + 15.0, 7.5, &pal);
+        } else {
+            draw_elevated_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, false);
+            if st == InteractionState::Hover {
+                ctx.painter.stroke_rounded_rect(
+                    r,
+                    StudioRadii::NESTED_CARD,
+                    pal.outline_strong,
+                    1.1,
+                    false,
+                );
+            }
         }
         if st == InteractionState::FocusVisible {
             ctx.painter
                 .draw_focus_ring(r, StudioRadii::NESTED_CARD, ctx.theme);
         }
-        ctx.painter.draw_icon(
+        let hue = match (prof.focus_mode_enabled, idx % 4) {
+            (true, _) => MedallionHue::Violet,
+            (_, 0) => MedallionHue::Primary,
+            (_, 1) => MedallionHue::Sky,
+            (_, 2) => MedallionHue::Emerald,
+            _ => MedallionHue::Amber,
+        };
+        draw_icon_medallion(
+            ctx.painter,
+            r.x + 25.0,
+            r.y + 24.0,
+            26.0,
             if prof.focus_mode_enabled {
                 IconKind::Moon
             } else {
                 IconKind::Sparkles
             },
-            r.x + 16.0,
-            r.y + 20.0,
-            14.0,
-            if active {
-                pal.primary
-            } else {
-                pal.text_secondary
-            },
+            hue,
+            active,
+            &pal,
         );
+        let title_w = if active { r.w - 72.0 } else { r.w - 56.0 };
         ctx.painter.draw_text_role(
             &prof.name,
-            RectF::new(r.x + 30.0, r.y + 11.0, r.w - 42.0, 18.0),
+            RectF::new(r.x + 46.0, r.y + 15.0, title_w.max(40.0), 18.0),
             TypeRole::RowTitle,
-            if active {
-                pal.primary
-            } else {
-                pal.text_primary
-            },
+            pal.text_primary,
             TextAlign::Left,
             true,
             false,
@@ -99,7 +107,7 @@ pub fn render_tools_and_privacy_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
         );
         ctx.painter.draw_text_role(
             &prof.description,
-            RectF::new(r.x + 14.0, r.y + 34.0, r.w - 28.0, 28.0),
+            RectF::new(r.x + 14.0, r.y + 42.0, r.w - 28.0, 28.0),
             TypeRole::Caption,
             pal.text_secondary,
             TextAlign::Left,

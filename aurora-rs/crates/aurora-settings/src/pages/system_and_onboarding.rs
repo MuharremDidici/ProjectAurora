@@ -11,7 +11,10 @@ use crate::model::{StudioSection, StudioUpdatePhase};
 pub use crate::pages::onboarding_page::render_onboarding_page;
 use crate::pages::preview_stage::render_live_preview_stage;
 use crate::pages::rows::PageCtx;
-use crate::studio_palette::{draw_elevated_card, draw_status_pill, StudioRadii};
+use crate::studio_palette::{
+    draw_atelier_selected_card, draw_elevated_card, draw_icon_medallion, draw_status_pill,
+    MedallionHue, StudioRadii,
+};
 
 fn glass_guard_label(status: GlassGuardStatus) -> &'static str {
     match status {
@@ -36,30 +39,8 @@ fn txt(ctx: &mut PageCtx<'_, '_>, r: RectF, text: &str, role: TypeRole, color: C
     );
 }
 
-fn grouped_actions_card(
-    ctx: &mut PageCtx<'_, '_>,
-    y: f32,
-    rows: &[(&str, &str, &str, &str, bool, StudioHitTarget)],
-) -> f32 {
-    let (inset, pad_v) = (16.0_f32, 8.0_f32);
-    let body_h: f32 = rows
-        .iter()
-        .map(|r| ctx.setting_row_height(r.2, 50.0, inset))
-        .sum();
-    let card = RectF::new(ctx.content_x(), y, ctx.content_w(), pad_v * 2.0 + body_h);
-    ctx.draw_grouped_card_bg(card);
-    let last = rows.len().saturating_sub(1);
-    ctx.with_inset(inset, |c| {
-        let mut ry = y + pad_v;
-        for (i, &(id, title, desc, btn, primary, tgt)) in rows.iter().enumerate() {
-            ry = c.draw_action_row(ry, id, title, desc, btn, primary, tgt, i < last);
-        }
-        ry + pad_v
-    })
-}
-
-/// Renders the **Overview** landing page with Live Preview Stage, 4 elevated KPI cards,
-/// and grouped quick-jump action rows.
+/// Renders the **Overview** landing page as a calm flagship Atelier Home with Hero Preview Stage,
+/// 4 semantic-tinted KPI tiles, and a 2x2 quick-access card grid.
 pub fn render_overview_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
     let pal = ctx.palette();
     let mut y = ctx.draw_page_header(
@@ -68,7 +49,7 @@ pub fn render_overview_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
         "Saf GPU masaüstü kabuğu durumu, aktif tasarım profili ve hızlı erişim",
         false,
     );
-    y = render_live_preview_stage(ctx, y, 152.0);
+    y = render_live_preview_stage(ctx, y, 156.0);
 
     let wcag = WcagBadgeSummary::from_theme(ctx.theme);
     let dock_spec = DockStyleSpec::by_id(&ctx.state.prefs.shell_architecture);
@@ -78,65 +59,195 @@ pub fn render_overview_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {
             "Aktif Tema",
             ctx.theme.display_name.as_str(),
             wcag.compact_badge_text(),
+            IconKind::Palette,
+            MedallionHue::Violet,
         ),
         (
             "Kabuk & Ada",
             dock_spec.display_name,
             isl_spec.display_name.to_string(),
+            IconKind::Grid,
+            MedallionHue::Sky,
         ),
         (
             "Widget Motoru",
             "66 Dock + 23 Masaüstü",
             format!("{} aktif çip", ctx.state.enabled_dock_widgets.len()),
+            IconKind::Activity,
+            MedallionHue::Emerald,
         ),
         (
             "GlassCrashGuard",
             glass_guard_label(ctx.state.glass_guard_status),
             "Kapalıyken 0 MB".into(),
+            IconKind::Lock,
+            MedallionHue::Amber,
         ),
     ];
     let cols = if ctx.content_w() >= 640.0 { 4 } else { 2 };
-    let (gap, kh) = (10.0_f32, 72.0_f32);
+    let (gap, kh) = (10.0_f32, 84.0_f32);
     let kw = (ctx.content_w() - gap * (cols as f32 - 1.0)) / cols as f32;
-    for (i, (kicker, val, sub)) in kpis.iter().enumerate() {
+    for (i, (kicker, val, sub, icon, hue)) in kpis.iter().enumerate() {
         let rx = ctx.content_x() + (i % cols) as f32 * (kw + gap);
         let ry = y + (i / cols) as f32 * (kh + gap);
         let r = RectF::new(rx, ry, kw, kh);
         draw_elevated_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, false);
-        let (tx, tw) = (r.x + 14.0, r.w - 28.0);
+        if !pal.is_high_contrast {
+            let clipped = ctx.painter.push_rounded_clip(r, StudioRadii::NESTED_CARD);
+            let tint = hue.resolve(&pal);
+            ctx.painter.fill_radial_glow(
+                r.x + 24.0,
+                r.y + 18.0,
+                (r.w * 0.52).max(70.0),
+                60.0,
+                tint.with_alpha(if pal.is_light { 0.055 } else { 0.075 }),
+            );
+            if clipped {
+                ctx.painter.pop_rounded_clip();
+            }
+        }
+        draw_icon_medallion(
+            ctx.painter,
+            r.x + 27.0,
+            r.y + 26.0,
+            26.0,
+            *icon,
+            *hue,
+            true,
+            &pal,
+        );
         txt(
             ctx,
-            RectF::new(tx, r.y + 10.0, tw, 14.0),
+            RectF::new(r.x + 48.0, r.y + 18.0, (r.w - 58.0).max(60.0), 16.0),
             kicker,
             TypeRole::SectionKicker,
             pal.text_secondary,
         );
+        let (tx, tw) = (r.x + 14.0, r.w - 28.0);
         txt(
             ctx,
-            RectF::new(tx, r.y + 26.0, tw, 18.0),
+            RectF::new(tx, r.y + 44.0, tw, 18.0),
             val,
             TypeRole::RowTitle,
             pal.text_primary,
         );
         txt(
             ctx,
-            RectF::new(tx, r.y + 47.0, tw, 15.0),
+            RectF::new(tx, r.y + 62.0, tw, 15.0),
             sub,
             TypeRole::ControlNumeric,
-            pal.primary,
+            pal.text_secondary,
         );
     }
 
-    y += kpis.len().div_ceil(cols) as f32 * (kh + gap) + 12.0;
+    y += kpis.len().div_ceil(cols) as f32 * (kh + gap) + 14.0;
     y = ctx.draw_kicker(y, "Hızlı Geçiş");
 
     let jumps = [
-        ("overview-themes", "Temalar, 2B HSV ve Optik Materyal Stüdyosu", "25 küratörlü tema, 5 donanım materyali, bulanıklık ve canlı WCAG AAA rozeti.", "Stüdyoyu Aç", true, StudioHitTarget::SelectSection(StudioSection::ThemesAndOptics)),
-        ("overview-dock", "Dock ve 21 Kabuk Mimarisi", "Yatay/dikey kenar, yoğunluk, AppBar çalışma alanı ve DWM pencere önizlemeleri.", "Yapılandır", false, StudioHitTarget::SelectSection(StudioSection::DockAndShell)),
-        ("overview-widgets", "66 Dock ve 23 Masaüstü Widget Galerisi", "9 AI kotası, 5 pro medya stili, sistem kokpiti, dünya saatleri ve 6 çakışmasız ön ayar.", "Galeriyi Aç", false, StudioHitTarget::SelectSection(StudioSection::WidgetsGallery)),
-        ("overview-recovery", "Sistem, Kurtarma ve Doğrulanmış Güncellemeler", "Self-Heal tanılama, yedekleme, GlassCrashGuard ve acil görev çubuğu kurtarma.", "Kontrol Et", false, StudioHitTarget::SelectSection(StudioSection::SystemAndRecovery)),
+        (
+            "Tasarım Stüdyosu",
+            "25 küratörlü tema, 5 donanım materyali, HSV ve canlı WCAG rozeti.",
+            IconKind::Palette,
+            MedallionHue::Violet,
+            StudioSection::ThemesAndOptics,
+            true,
+        ),
+        (
+            "Dock ve Kabuk",
+            "21 mimari, bölme düzeni, AppBar çalışma alanı ve DWM önizlemeleri.",
+            IconKind::Grid,
+            MedallionHue::Sky,
+            StudioSection::DockAndShell,
+            false,
+        ),
+        (
+            "Widget Galerisi",
+            "66 Dock + 23 masaüstü kartı, stil seçiciler ve 6 çakışmasız ön ayar.",
+            IconKind::Sparkles,
+            MedallionHue::Emerald,
+            StudioSection::WidgetsGallery,
+            false,
+        ),
+        (
+            "Sistem ve Kurtarma",
+            "Self-Heal tanılama, yedekleme, Watchdog ve doğrulanmış güncellemeler.",
+            IconKind::Refresh,
+            MedallionHue::Amber,
+            StudioSection::SystemAndRecovery,
+            false,
+        ),
     ];
-    grouped_actions_card(ctx, y, &jumps) + 18.0
+    let jcols = if ctx.content_w() >= 600.0 { 2 } else { 1 };
+    let (jgap, jh) = (10.0_f32, 74.0_f32);
+    let jw = (ctx.content_w() - jgap * (jcols as f32 - 1.0)) / jcols as f32;
+    for (i, &(title, desc, icon, hue, sec, featured)) in jumps.iter().enumerate() {
+        let rx = ctx.content_x() + (i % jcols) as f32 * (jw + jgap);
+        let ry = y + (i / jcols) as f32 * (jh + jgap);
+        let r = RectF::new(rx, ry, jw, jh);
+        let target = StudioHitTarget::SelectSection(sec);
+        let st = ctx.interaction(target, false);
+        if featured {
+            draw_atelier_selected_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, true);
+        } else {
+            draw_elevated_card(ctx.painter, r, StudioRadii::NESTED_CARD, &pal, false);
+        }
+        if st == InteractionState::Hover {
+            ctx.painter.stroke_rounded_rect(
+                r,
+                StudioRadii::NESTED_CARD,
+                pal.outline_strong,
+                1.1,
+                false,
+            );
+        }
+        if st == InteractionState::FocusVisible {
+            ctx.painter
+                .draw_focus_ring(r, StudioRadii::NESTED_CARD, ctx.theme);
+        }
+        draw_icon_medallion(
+            ctx.painter,
+            r.x + 29.0,
+            r.center_y(),
+            34.0,
+            icon,
+            hue,
+            true,
+            &pal,
+        );
+        let text_x = r.x + 56.0;
+        let text_w = (r.w - 86.0).max(80.0);
+        txt(
+            ctx,
+            RectF::new(text_x, r.y + 15.0, text_w, 18.0),
+            title,
+            TypeRole::RowTitle,
+            pal.text_primary,
+        );
+        ctx.painter.draw_text_role(
+            desc,
+            RectF::new(text_x, r.y + 34.0, text_w, 30.0),
+            TypeRole::Caption,
+            pal.text_secondary,
+            TextAlign::Left,
+            false,
+            true,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+        ctx.painter.draw_icon(
+            IconKind::ChevronRight,
+            r.right() - 18.0,
+            r.center_y(),
+            13.0,
+            if st == InteractionState::Hover {
+                pal.text_primary
+            } else {
+                pal.text_secondary
+            },
+        );
+        ctx.push_node(target, r, A11yRole::Button, title, Some(desc.into()), false);
+    }
+    y + jumps.len().div_ceil(jcols) as f32 * (jh + jgap) + 18.0
 }
 
 /// Renders the **System, Recovery & Verified Auto-Updater** page.
@@ -259,6 +370,7 @@ fn draw_banner_button(
     target: StudioHitTarget,
 ) {
     let pal = ctx.palette();
+    let rad = rect.h * 0.5;
     let st = ctx.interaction(target, false);
     let (fill, border, bw, ink) = if is_primary {
         let base = match st {
@@ -270,27 +382,27 @@ fn draw_banner_button(
         (base, pal.outline_strong, hc_bw, pal.on_primary)
     } else {
         let base = match st {
-            InteractionState::Hover => pal.surface_card_inset,
+            InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.05),
             InteractionState::Pressed => pal.surface_track,
-            _ => pal.surface_card,
+            _ => pal
+                .surface_card_inset
+                .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.58 }),
         };
         let bc = if st == InteractionState::Hover {
             pal.outline_strong
         } else {
             pal.outline_variant
         };
-        let bw = if pal.is_high_contrast { 1.5 } else { 1.0 };
+        let bw = if pal.is_high_contrast { 1.5 } else { 0.9 };
         (base, bc, bw, pal.text_primary)
     };
-    ctx.painter
-        .fill_rounded_rect(rect, StudioRadii::CONTROL, fill);
+    ctx.painter.fill_rounded_rect(rect, rad, fill);
     if bw > 0.0 {
         ctx.painter
-            .stroke_rounded_rect(rect, StudioRadii::CONTROL, border, bw, false);
+            .stroke_rounded_rect(rect, rad, border, bw, false);
     }
     if st == InteractionState::FocusVisible {
-        ctx.painter
-            .draw_focus_ring(rect, StudioRadii::CONTROL, ctx.theme);
+        ctx.painter.draw_focus_ring(rect, rad, ctx.theme);
     }
     ctx.painter.draw_text_role(
         label,
@@ -371,11 +483,30 @@ fn render_update_banner(ctx: &mut PageCtx<'_, '_>, y: f32, glass_txt: &str) -> f
     };
 
     let banner = RectF::new(ctx.content_x(), y, ctx.content_w(), banner_h);
-    draw_elevated_card(ctx.painter, banner, StudioRadii::CARD_OUTER, &pal, false);
-    if let Some(bc) = accent_border {
-        ctx.painter
-            .stroke_rounded_rect(banner, StudioRadii::CARD_OUTER, bc, 1.4, false);
+    if accent_border.is_some() {
+        draw_atelier_selected_card(ctx.painter, banner, StudioRadii::CARD_OUTER, &pal, true);
+    } else {
+        draw_elevated_card(ctx.painter, banner, StudioRadii::CARD_OUTER, &pal, false);
     }
+    let (med_icon, med_hue) = match &phase {
+        StudioUpdatePhase::Error { .. } => (IconKind::Bell, MedallionHue::Amber),
+        StudioUpdatePhase::Checking | StudioUpdatePhase::Downloading { .. } => {
+            (IconKind::Refresh, MedallionHue::Sky)
+        }
+        StudioUpdatePhase::UpdateAvailable { .. } => (IconKind::Sparkles, MedallionHue::Primary),
+        _ if guard_ok => (IconKind::Check, MedallionHue::Emerald),
+        _ => (IconKind::Bell, MedallionHue::Amber),
+    };
+    draw_icon_medallion(
+        ctx.painter,
+        banner.x + 32.0,
+        banner.y + 33.0,
+        30.0,
+        med_icon,
+        med_hue,
+        true,
+        &pal,
+    );
     let icon_pad = if pill_icon.is_some() { 34.0 } else { 24.0 };
     let pill_w = (pill_label.chars().count() as f32 * 6.4 + icon_pad).clamp(74.0, 140.0);
     let pill_r = RectF::new(
@@ -394,10 +525,11 @@ fn render_update_banner(ctx: &mut PageCtx<'_, '_>, y: f32, glass_txt: &str) -> f
         ctx.dpi_scale,
         ctx.text_cache,
     );
-    let title_w = (pill_r.x - (banner.x + 18.0) - 12.0).max(160.0);
+    let title_x = banner.x + 56.0;
+    let title_w = (pill_r.x - title_x - 12.0).max(160.0);
     txt(
         ctx,
-        RectF::new(banner.x + 18.0, banner.y + 14.0, title_w, 20.0),
+        RectF::new(title_x, banner.y + 14.0, title_w, 20.0),
         &title,
         TypeRole::RowTitle,
         pal.text_primary,
@@ -412,12 +544,12 @@ fn render_update_banner(ctx: &mut PageCtx<'_, '_>, y: f32, glass_txt: &str) -> f
             );
             txt(
                 ctx,
-                RectF::new(banner.x + 18.0, banner.y + 36.0, banner.w - 36.0, 18.0),
+                RectF::new(title_x, banner.y + 36.0, banner.w - 72.0, 18.0),
                 &sub,
                 TypeRole::Caption,
                 pal.text_secondary,
             );
-            let install_btn = RectF::new(banner.x + 18.0, banner.y + 62.0, 136.0, 30.0);
+            let install_btn = RectF::new(title_x, banner.y + 62.0, 136.0, 30.0);
             let notes_btn = RectF::new(install_btn.right() + 10.0, banner.y + 62.0, 128.0, 30.0);
             draw_banner_button(
                 ctx,
@@ -437,17 +569,12 @@ fn render_update_banner(ctx: &mut PageCtx<'_, '_>, y: f32, glass_txt: &str) -> f
         StudioUpdatePhase::Downloading { progress_pct, .. } => {
             txt(
                 ctx,
-                RectF::new(banner.x + 18.0, banner.y + 36.0, banner.w - 36.0, 18.0),
+                RectF::new(title_x, banner.y + 36.0, banner.w - 72.0, 18.0),
                 &status_copy,
                 TypeRole::Caption,
                 pal.text_secondary,
             );
-            let track = RectF::new(
-                banner.x + 18.0,
-                banner.y + 62.0,
-                (banner.w - 36.0).max(80.0),
-                6.0,
-            );
+            let track = RectF::new(title_x, banner.y + 62.0, (banner.w - 74.0).max(80.0), 6.0);
             ctx.painter.fill_rounded_rect(track, 3.0, pal.surface_track);
             let frac = f32::from((*progress_pct).min(100)) / 100.0;
             let fill_w = (track.w * frac).max(if *progress_pct > 0 { 6.0 } else { 0.0 });
@@ -461,8 +588,8 @@ fn render_update_banner(ctx: &mut PageCtx<'_, '_>, y: f32, glass_txt: &str) -> f
         }
         StudioUpdatePhase::Error { message, .. } => {
             let open_btn = RectF::new(banner.right() - 140.0, banner.y + 46.0, 124.0, 30.0);
-            let msg_w = (open_btn.x - (banner.x + 18.0) - 12.0).max(160.0);
-            let msg_r = RectF::new(banner.x + 18.0, banner.y + 39.0, msg_w, 42.0);
+            let msg_w = (open_btn.x - title_x - 12.0).max(160.0);
+            let msg_r = RectF::new(title_x, banner.y + 39.0, msg_w, 42.0);
             ctx.painter.draw_text_role(
                 message,
                 msg_r,
@@ -485,7 +612,7 @@ fn render_update_banner(ctx: &mut PageCtx<'_, '_>, y: f32, glass_txt: &str) -> f
         _ => {
             txt(
                 ctx,
-                RectF::new(banner.x + 18.0, banner.y + 38.0, banner.w - 36.0, 18.0),
+                RectF::new(title_x, banner.y + 38.0, banner.w - 72.0, 18.0),
                 &status_copy,
                 TypeRole::Caption,
                 pal.text_secondary,

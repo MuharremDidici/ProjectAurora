@@ -92,6 +92,7 @@ impl PageCtx<'_, '_> {
         node_interaction(self.state, target.node_id(), selected)
     }
 
+    // Flat layout-node registration takes target, geometry, role, copy, and selection directly.
     #[allow(clippy::too_many_arguments)]
     pub fn push_node(
         &mut self,
@@ -143,6 +144,7 @@ impl PageCtx<'_, '_> {
     }
 
     /// Renders a toggle row separated by an optional crisp `1px` `outline_variant` divider.
+    // Row builders keep title, description, target, state, and divider explicit at call sites.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_toggle_row(
         &mut self,
@@ -189,6 +191,7 @@ impl PageCtx<'_, '_> {
     }
 
     /// Renders a segmented choice row inside the fixed `180 DIP` control rail.
+    // Row builders keep title, description, options, active index, and divider explicit at call sites.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_segmented_row(
         &mut self,
@@ -272,6 +275,7 @@ impl PageCtx<'_, '_> {
     }
 
     /// Renders a slider row with right-aligned tabular `ControlNumeric` readout.
+    // Row builders keep title, description, value, readout, target, and divider explicit at call sites.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_slider_row(
         &mut self,
@@ -291,10 +295,15 @@ impl PageCtx<'_, '_> {
         let (text_col, ctrl_col) = StudioLayout::split_setting_row(row);
         self.draw_row_copy(text_col, title, description, &pal);
 
+        let readout_w = if readout.chars().count() > 6 {
+            76.0
+        } else {
+            42.0
+        };
         let slider_r = RectF::new(
             ctrl_col.x,
             ctrl_col.center_y() - 9.0,
-            ctrl_col.w - 46.0,
+            (ctrl_col.w - readout_w - 4.0).max(76.0),
             18.0,
         );
         let st = self.interaction(target, false);
@@ -305,7 +314,7 @@ impl PageCtx<'_, '_> {
             RectF::new(
                 slider_r.right() + 4.0,
                 ctrl_col.center_y() - 9.0,
-                42.0,
+                readout_w,
                 18.0,
             ),
             TypeRole::ControlNumeric,
@@ -331,6 +340,7 @@ impl PageCtx<'_, '_> {
     }
 
     /// Renders an action button row inside the fixed `180 DIP` control rail.
+    // Row builders keep title, description, CTA copy, target, and divider explicit at call sites.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_action_row(
         &mut self,

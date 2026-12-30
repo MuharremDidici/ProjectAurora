@@ -9,7 +9,7 @@ use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 use crate::action_ids::StudioHitTarget;
 use crate::layout::StudioLayout;
 use crate::pages::rows::PageCtx;
-use crate::studio_palette::{StudioPalette, StudioRadii};
+use crate::studio_palette::{draw_icon_medallion, MedallionHue, StudioPalette, StudioRadii};
 
 pub(crate) const CARD_INSET: f32 = 16.0;
 pub(crate) const CARD_TOP: f32 = 14.0;
@@ -82,31 +82,32 @@ struct OutlinedBtn<'a> {
 }
 
 fn draw_outlined_button(ctx: &mut PageCtx<'_, '_>, btn: OutlinedBtn<'_>, pal: &StudioPalette) {
+    let rad = btn.rect.h * 0.5;
     let st = ctx.interaction(btn.target, false);
     let fill = match st {
-        InteractionState::Hover => pal.surface_card_inset,
+        InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.05),
         InteractionState::Pressed => pal.surface_track,
-        _ => pal.surface_card,
+        _ => pal
+            .surface_card_inset
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.58 }),
     };
     let border = if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
         pal.outline_strong
     } else if btn.accent_ink && !pal.is_high_contrast {
-        pal.primary.with_alpha(0.55)
+        pal.primary.with_alpha(0.34)
     } else {
         pal.outline_variant
     };
-    ctx.painter
-        .fill_rounded_rect(btn.rect, StudioRadii::CONTROL, fill);
+    ctx.painter.fill_rounded_rect(btn.rect, rad, fill);
     ctx.painter.stroke_rounded_rect(
         btn.rect,
-        StudioRadii::CONTROL,
+        rad,
         border,
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        if pal.is_high_contrast { 1.5 } else { 0.9 },
         false,
     );
     if st == InteractionState::FocusVisible {
-        ctx.painter
-            .draw_focus_ring(btn.rect, StudioRadii::CONTROL, ctx.theme);
+        ctx.painter.draw_focus_ring(btn.rect, rad, ctx.theme);
     }
     let ink = if btn.accent_ink && !pal.is_high_contrast {
         pal.primary
@@ -233,8 +234,8 @@ pub(crate) fn draw_dock_pinned_folders_section(ctx: &mut PageCtx<'_, '_>, start_
                 if pal.is_high_contrast { 1.25 } else { 1.0 },
                 false,
             );
-            let text_x = tile.x + 36.0;
-            let btn_rect = RectF::new(tile.right() - 94.0, tile.center_y() - 13.5, 82.0, 27.0);
+            let text_x = tile.x + 50.0;
+            let btn_rect = RectF::new(tile.right() - 94.0, tile.center_y() - 13.0, 82.0, 26.0);
             let text_w = (btn_rect.x - text_x - 12.0).max(80.0);
             let display_name = Path::new(folder_path)
                 .file_name()
@@ -242,12 +243,15 @@ pub(crate) fn draw_dock_pinned_folders_section(ctx: &mut PageCtx<'_, '_>, start_
                 .filter(|s| !s.is_empty())
                 .unwrap_or(folder_path.as_str());
 
-            c.painter.draw_icon(
-                IconKind::Folder,
-                tile.x + 18.0,
+            draw_icon_medallion(
+                c.painter,
+                tile.x + 26.0,
                 tile.center_y(),
-                15.0,
-                pal.primary,
+                28.0,
+                IconKind::Folder,
+                MedallionHue::Amber,
+                true,
+                &pal,
             );
             draw_single_text(
                 c,

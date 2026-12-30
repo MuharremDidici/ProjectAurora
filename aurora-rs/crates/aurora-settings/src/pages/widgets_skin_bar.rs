@@ -1,12 +1,14 @@
 //! Desktop Widget Theme Sync toggle (`Temayı Widget'lara Yedir`) + 6-Surface Skin Bar
 //! (`SetDesktopWidgetSkin`) and Material 3 tip strips rendered inside `Widget Galerisi`.
 
-use aurora_design::{InteractionState, TypeRole};
+use aurora_design::{crisp_hairline_dip, InteractionState, TypeRole};
 use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::{PrefToggleId, StudioHitTarget};
 use crate::pages::rows::PageCtx;
-use crate::studio_palette::{draw_elevated_card, StudioRadii};
+use crate::studio_palette::{
+    draw_elevated_card, draw_icon_medallion, draw_pill_chip, MedallionHue, StudioRadii,
+};
 use crate::widgets_catalog::DESKTOP_WIDGET_SKINS;
 
 /// Renders the **Temayı Widget'lara Yedir** toggle + **Masaüstü Widget Teması (6 Yüzey)**
@@ -37,49 +39,37 @@ pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 
             .stroke_rounded_rect(bar, StudioRadii::CARD_OUTER, pal.primary, 1.6, false);
     }
 
-    // 1. Top "Temayı Widget'lara Yedir" toggle row inside the card
-    let sync_row = RectF::new(bar.x + 12.0, bar.y + 10.0, bar.w - 24.0, 40.0);
+    // 1. Calm editorial "Temayı Widget'lara Yedir" row separated by whisper hairline divider
+    let sync_row = RectF::new(bar.x + 12.0, bar.y + 8.0, bar.w - 24.0, 42.0);
     let sync_target = StudioHitTarget::TogglePref(PrefToggleId::SyncThemeToWidgets);
     let sync_st = ctx.interaction(sync_target, sync_active);
-    let sync_bg = if sync_active {
-        pal.primary_soft
-    } else {
-        match sync_st {
-            InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.05),
-            InteractionState::Pressed => pal.surface_card_inset.lerp(pal.text_primary, 0.10),
-            _ => pal.surface_card_inset,
-        }
-    };
-    ctx.painter
-        .fill_rounded_rect(sync_row, StudioRadii::CONTROL, sync_bg);
-    ctx.painter.stroke_rounded_rect(
-        sync_row,
-        StudioRadii::CONTROL,
-        if sync_active {
-            pal.primary.with_alpha(0.55)
-        } else if sync_st == InteractionState::Hover {
-            pal.outline_strong
-        } else {
-            pal.outline_variant
-        },
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
-        false,
-    );
-    ctx.painter.draw_icon(
-        IconKind::Sparkles,
-        sync_row.x + 15.0,
+    if sync_st == InteractionState::Hover {
+        ctx.painter.fill_rounded_rect(
+            sync_row,
+            StudioRadii::CONTROL,
+            pal.surface_card_inset.with_alpha(0.60),
+        );
+    } else if sync_st == InteractionState::Pressed {
+        ctx.painter.fill_rounded_rect(
+            sync_row,
+            StudioRadii::CONTROL,
+            pal.surface_track.with_alpha(0.75),
+        );
+    }
+    draw_icon_medallion(
+        ctx.painter,
+        sync_row.x + 18.0,
         sync_row.center_y(),
-        13.5,
-        if sync_active {
-            pal.primary
-        } else {
-            pal.text_secondary
-        },
+        28.0,
+        IconKind::Sparkles,
+        MedallionHue::Primary,
+        sync_active,
+        &pal,
     );
-    let sync_text_w = (sync_row.w - 86.0).max(160.0);
+    let sync_text_w = (sync_row.w - 92.0).max(160.0);
     ctx.painter.draw_text_role(
         "Temayı Widget'lara Yedir",
-        RectF::new(sync_row.x + 28.0, sync_row.y + 4.0, sync_text_w, 17.0),
+        RectF::new(sync_row.x + 40.0, sync_row.y + 4.0, sync_text_w, 17.0),
         TypeRole::RowTitle,
         pal.text_primary,
         TextAlign::Left,
@@ -95,7 +85,7 @@ pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 
     };
     ctx.painter.draw_text_role(
         sync_desc,
-        RectF::new(sync_row.x + 28.0, sync_row.y + 20.0, sync_text_w, 15.0),
+        RectF::new(sync_row.x + 40.0, sync_row.y + 21.0, sync_text_w, 15.0),
         TypeRole::Caption,
         pal.text_secondary,
         TextAlign::Left,
@@ -105,10 +95,10 @@ pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 
         ctx.text_cache,
     );
     let sw_r = RectF::new(
-        sync_row.right() - 46.0,
-        sync_row.center_y() - 9.5,
-        36.0,
-        19.0,
+        sync_row.right() - 44.0,
+        sync_row.center_y() - 9.0,
+        34.0,
+        18.0,
     );
     ctx.painter
         .draw_toggle_switch(sw_r, sync_active, sync_st, ctx.theme);
@@ -116,6 +106,15 @@ pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 
         ctx.painter
             .draw_focus_ring(sync_row, StudioRadii::CONTROL, ctx.theme);
     }
+    ctx.painter.draw_line(
+        bar.x + 14.0,
+        bar.y + sync_header_h,
+        bar.right() - 14.0,
+        bar.y + sync_header_h,
+        pal.outline_variant,
+        crisp_hairline_dip(ctx.dpi_scale),
+        false,
+    );
     ctx.push_node(
         sync_target,
         sync_row,
@@ -208,57 +207,13 @@ pub(crate) fn render_desktop_skin_bar(ctx: &mut PageCtx<'_, '_>, y: f32) -> f32 
         let selected = !sync_active && active_skin == spec.id;
         let target = StudioHitTarget::SetDesktopWidgetSkin(idx as u8);
         let st = ctx.interaction(target, selected);
-        if selected {
-            ctx.painter
-                .fill_rounded_rect(pr, StudioRadii::CONTROL, pal.primary);
-            if pal.is_high_contrast {
-                ctx.painter.stroke_rounded_rect(
-                    pr,
-                    StudioRadii::CONTROL,
-                    pal.outline_strong,
-                    1.5,
-                    false,
-                );
-            }
-        } else {
-            let fill = match st {
-                InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.06),
-                InteractionState::Pressed => pal.surface_card_inset.lerp(pal.text_primary, 0.11),
-                _ => pal.surface_card_inset,
-            };
-            ctx.painter
-                .fill_rounded_rect(pr, StudioRadii::CONTROL, fill);
-            ctx.painter.stroke_rounded_rect(
-                pr,
-                StudioRadii::CONTROL,
-                if st == InteractionState::Hover || st == InteractionState::Pressed {
-                    pal.outline_strong
-                } else {
-                    pal.outline_variant
-                },
-                if pal.is_high_contrast { 1.5 } else { 1.0 },
-                false,
-            );
-        }
-        if st == InteractionState::FocusVisible {
-            ctx.painter
-                .draw_focus_ring(pr, StudioRadii::CONTROL, ctx.theme);
-        }
-        let ink = if selected {
-            pal.on_primary
-        } else if sync_active && st != InteractionState::Hover {
-            pal.text_secondary
-        } else {
-            pal.text_primary
-        };
-        ctx.painter.draw_text_role(
-            spec.label_tr,
+        draw_pill_chip(
+            ctx.painter,
             pr,
-            TypeRole::MicroBadge,
-            ink,
-            TextAlign::Center,
-            true,
-            false,
+            spec.label_tr,
+            selected,
+            st,
+            &pal,
             ctx.dpi_scale,
             ctx.text_cache,
         );
@@ -303,27 +258,41 @@ fn render_tip_strip(ctx: &mut PageCtx<'_, '_>, y: f32, icon: IconKind, tip_tr: &
     let tip_h = if single_line { 32.0 } else { 44.0 };
     let r = RectF::new(x, y, w, tip_h);
 
-    ctx.painter
-        .fill_rounded_rect(r, StudioRadii::NESTED_CARD, pal.surface_card_inset);
+    ctx.painter.fill_rounded_rect(
+        r,
+        StudioRadii::NESTED_CARD,
+        pal.surface_card_inset
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.48 }),
+    );
     ctx.painter.stroke_rounded_rect(
         r,
         StudioRadii::NESTED_CARD,
-        pal.outline_variant,
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        pal.outline_variant
+            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.65 }),
+        if pal.is_high_contrast { 1.25 } else { 0.85 },
         false,
     );
-    ctx.painter
-        .draw_icon(icon, r.x + 16.0, r.center_y(), 13.0, pal.primary);
+    ctx.painter.draw_icon(
+        icon,
+        r.x + 15.0,
+        r.center_y(),
+        12.0,
+        if pal.is_high_contrast {
+            pal.text_primary
+        } else {
+            pal.primary.lerp(pal.text_secondary, 0.30)
+        },
+    );
     let text_rect = if single_line {
-        RectF::new(r.x + 30.0, r.y, (r.w - 42.0).max(140.0), r.h)
+        RectF::new(r.x + 29.0, r.y, (r.w - 41.0).max(140.0), r.h)
     } else {
-        RectF::new(r.x + 30.0, r.y + 6.0, (r.w - 42.0).max(140.0), r.h - 12.0)
+        RectF::new(r.x + 29.0, r.y + 6.0, (r.w - 41.0).max(140.0), r.h - 12.0)
     };
     ctx.painter.draw_text_role(
         tip_tr,
         text_rect,
         TypeRole::ChipSecondary,
-        pal.text_primary,
+        pal.text_secondary,
         TextAlign::Left,
         single_line,
         !single_line,

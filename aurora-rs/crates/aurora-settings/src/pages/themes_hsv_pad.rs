@@ -2,7 +2,9 @@
 //! readability meter strip for **Bağımsız Renk Özelleştirici** (`themes_hsv_tab.rs`).
 
 use aurora_core::Color;
-use aurora_design::{ContrastTier, InteractionState, TypeRole};
+use aurora_design::{
+    composite_over, ensure_min_contrast, ContrastTier, InteractionState, TypeRole,
+};
 use aurora_render::{A11yRole, IconKind, RectF, TextAlign};
 
 use crate::action_ids::StudioHitTarget;
@@ -172,15 +174,37 @@ pub(crate) fn draw_hsv_action_chip(
     let st = ctx.interaction(target, false);
     let rad = rect.h * 0.5;
     let (fill, border, ink) = if accented {
-        (
-            if st == InteractionState::Hover {
-                pal.chip_selected_fill.lerp(pal.primary, 0.12)
-            } else {
-                pal.chip_selected_fill
-            },
-            pal.chip_selected_border,
-            pal.chip_selected_ink,
-        )
+        let base_a = if pal.is_light { 0.065 } else { 0.095 };
+        let soft_fill = composite_over(pal.primary.with_alpha(base_a), pal.surface_card_inset);
+        let fill = if pal.is_high_contrast {
+            pal.surface_card_inset
+        } else if st == InteractionState::Hover {
+            composite_over(
+                pal.primary.with_alpha(base_a + 0.045),
+                pal.surface_card_inset,
+            )
+        } else {
+            soft_fill
+        };
+        let border = if pal.is_high_contrast {
+            pal.outline_strong
+        } else if st == InteractionState::Hover {
+            pal.primary.with_alpha(0.36)
+        } else {
+            pal.primary
+                .with_alpha(if pal.is_light { 0.22 } else { 0.26 })
+        };
+        let ink = if pal.is_high_contrast {
+            pal.text_primary
+        } else {
+            ensure_min_contrast(
+                pal.primary
+                    .lerp(pal.text_primary, if pal.is_light { 0.36 } else { 0.42 }),
+                fill,
+                4.5,
+            )
+        };
+        (fill, border, ink)
     } else {
         (
             if st == InteractionState::Hover {
