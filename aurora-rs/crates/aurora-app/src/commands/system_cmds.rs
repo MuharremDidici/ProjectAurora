@@ -42,6 +42,18 @@ pub fn toggle_widgets_edit_message_id() -> u32 {
     unsafe { RegisterWindowMessageW(w!("AuroraV9ToggleWidgetsEdit")) }
 }
 
+/// Returns the OS-registered message ID requesting a graceful Layer-1 shell shutdown (`--quit`).
+pub fn graceful_exit_message_id() -> u32 {
+    // SAFETY: `RegisterWindowMessageW` is thread-safe and returns a stable OS-wide message ID.
+    unsafe { RegisterWindowMessageW(w!("AuroraV9GracefulExit")) }
+}
+
+/// Returns the OS-registered message ID requesting a live shell self-heal (`AuroraV9SelfHeal`).
+pub fn self_heal_message_id() -> u32 {
+    // SAFETY: `RegisterWindowMessageW` is thread-safe and returns a stable OS-wide message ID.
+    unsafe { RegisterWindowMessageW(w!("AuroraV9SelfHeal")) }
+}
+
 /// Returns the OS-registered live-sync message ID (`AuroraV9WidgetsChanged`) broadcast by the
 /// live `aurora.exe` shell whenever desktop or dock widgets change on disk so open `--studio`
 /// windows refresh their toggles, variants, zones, and skins immediately.
@@ -99,6 +111,16 @@ pub fn broadcast_prefs_reloaded() {
 /// Signals the running `aurora.exe` shell to toggle interactive Desktop Widgets Edit Mode live.
 pub fn broadcast_toggle_widgets_edit() {
     post_to_shell_wake_bus(toggle_widgets_edit_message_id());
+}
+
+/// Signals the running `aurora.exe` shell to exit gracefully via Layer-1 teardown.
+pub fn broadcast_graceful_exit() {
+    post_to_shell_wake_bus(graceful_exit_message_id());
+}
+
+/// Signals the running `aurora.exe` shell to execute `UiAction::SelfHealShell` live.
+pub fn broadcast_self_heal() {
+    post_to_shell_wake_bus(self_heal_message_id());
 }
 
 /// Runs the dedicated Pure Native On-Demand Settings & Theme Studio (`aurora.exe --studio`).

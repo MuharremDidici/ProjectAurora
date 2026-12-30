@@ -6,15 +6,19 @@ use std::process::{Command, Stdio};
 
 use aurora_storage::aurora_data_dir;
 use aurora_win32::restore_taskbar_standalone;
-use windows::core::w;
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, WAIT_OBJECT_0,
 };
 use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
 use windows::Win32::System::Threading::{
-    CreateMutexW, GetCurrentProcess, OpenProcess, WaitForSingleObject, INFINITE,
-    PROCESS_SYNCHRONIZE,
+    CreateMutexW, GetCurrentProcess, OpenMutexW, OpenProcess, WaitForSingleObject, INFINITE,
+    PROCESS_SYNCHRONIZE, SYNCHRONIZATION_ACCESS_RIGHTS,
 };
+
+const SINGLE_INSTANCE_MUTEX_NAME: PCWSTR = w!("Global\\ProjectAuroraV3SingleInstance");
+const SYNCHRONIZE_ACCESS: SYNCHRONIZATION_ACCESS_RIGHTS =
+    SYNCHRONIZATION_ACCESS_RIGHTS(0x0010_0000);
 
 /// Parsed execution mode for `aurora.exe`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +30,7 @@ pub enum CliMode {
         smoke_exit_secs: Option<u64>,
     },
     RestoreTaskbar,
+    Quit,
     WatchdogPid(u32),
     Studio {
         initial_section: Option<String>,
@@ -44,6 +49,9 @@ pub fn parse_cli_args(args: &[String]) -> CliMode {
     }
     if let Some(pid) = parse_arg_value(args, "--watchdog-pid").and_then(|s| s.parse::<u32>().ok()) {
         return CliMode::WatchdogPid(pid);
+    }
+    if args.iter().any(|a| a == "--quit") {
+        return CliMode::Quit;
     }
     if args.iter().any(|a| a == "--studio") {
         let initial_section = parse_arg_value(args, "--section");
@@ -96,8 +104,7 @@ impl SingleInstanceGuard {
         // SAFETY: `CreateMutexW` returns a new mutex handle owned by this process; `GetLastError`
         // immediately checks `ERROR_ALREADY_EXISTS` on the same thread before closing duplicates.
         unsafe {
-            let handle =
-                CreateMutexW(None, true, w!("Global\\ProjectAuroraV3SingleInstance")).ok()?;
+            let handle = CreateMutexW(None, true, SINGLE_INSTANCE_MUTEX_NAME).ok()?;
             if GetLastError() == ERROR_ALREADY_EXISTS {
                 let _ = CloseHandle(handle);
                 return None;
@@ -130,6 +137,21 @@ pub fn write_clean_exit_flag() {
     let _ = std::fs::write(clean_exit_flag_path(), b"clean");
 }
 
+/// Returns `true` if a live `aurora.exe` shell currently holds the single-instance mutex.
+pub fn is_shell_instance_running() -> bool {
+    // SAFETY: `OpenMutexW` opens the named single-instance mutex with `SYNCHRONIZE` access only;
+    // any valid returned handle is closed immediately before returning.
+    unsafe {
+        if let Ok(handle) = OpenMutexW(SYNCHRONIZE_ACCESS, false, SINGLE_INSTANCE_MUTEX_NAME) {
+            if !handle.is_invalid() {
+                let _ = CloseHandle(handle);
+                return true;
+            }
+        }
+        false
+    }
+}
+
 /// Layer-2 zero-CPU watchdog subprocess (`aurora.exe --watchdog-pid <PID>`).
 /// Blocks on `WaitForSingleObject(INFINITE)` at 0% idle CPU and restores the native Windows
 /// taskbar in `< 100 ms` if the host shell terminates without writing `clean_exit.flag`.
@@ -144,12 +166,26 @@ pub fn run_watchdog(parent_pid: u32) {
             if wait == WAIT_OBJECT_0 {
                 let flag = clean_exit_flag_path();
                 if !flag.exists() {
-                    restore_taskbar_standalone();
+                    if !is_shell_instance_running() {
+                        restore_taskbar_standalone();
+                    }
                 } else {
                     let _ = std::fs::remove_file(flag);
                 }
             }
         }
+    }
+}
+
+/// Requests a graceful Layer-1 shutdown of any running `aurora.exe` shell via IPC and waits
+/// up to 3 seconds for the single-instance mutex to clear.
+pub fn run_graceful_quit() {
+    crate::commands::system_cmds::broadcast_graceful_exit();
+    for _ in 0..60 {
+        if !is_shell_instance_running() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
 
@@ -208,6 +244,10 @@ mod tests {
         assert_eq!(
             parse_cli_args(&sv(&["aurora.exe", "--restore-taskbar"])),
             CliMode::RestoreTaskbar
+        );
+        assert_eq!(
+            parse_cli_args(&sv(&["aurora.exe", "--quit"])),
+            CliMode::Quit
         );
         assert_eq!(
             parse_cli_args(&sv(&["aurora.exe", "--watchdog-pid", "4242"])),

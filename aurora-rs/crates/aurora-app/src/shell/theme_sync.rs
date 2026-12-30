@@ -278,14 +278,18 @@ pub fn apply_live_settings_reload(
 pub struct PumpSignals {
     pub prefs_reloaded: bool,
     pub toggle_widgets_edit: bool,
+    pub self_heal: bool,
+    pub graceful_exit: bool,
 }
 
 /// Drains all pending Win32 messages on the UI thread, detecting live settings reload
-/// (`AuroraV9SettingsReload`) and Desktop Widgets Edit Mode toggle broadcasts.
+/// (`AuroraV9SettingsReload`), Desktop Widgets Edit Mode toggle, self-heal, and graceful exit.
 pub fn pump_win32_messages_for_reload(
     reload_msg: u32,
     legacy_reload_msg: u32,
     toggle_widgets_edit_msg: u32,
+    self_heal_msg: u32,
+    graceful_exit_msg: u32,
 ) -> PumpSignals {
     let mut sig = PumpSignals::default();
     // SAFETY: Standard STA Win32 non-blocking message pump on the UI thread.
@@ -299,6 +303,12 @@ pub fn pump_win32_messages_for_reload(
             }
             if toggle_widgets_edit_msg != 0 && msg.message == toggle_widgets_edit_msg {
                 sig.toggle_widgets_edit = true;
+            }
+            if self_heal_msg != 0 && msg.message == self_heal_msg {
+                sig.self_heal = true;
+            }
+            if graceful_exit_msg != 0 && msg.message == graceful_exit_msg {
+                sig.graceful_exit = true;
             }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);

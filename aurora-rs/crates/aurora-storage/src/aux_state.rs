@@ -126,7 +126,10 @@ struct BootSentinelState {
     last_boot_utc: String,
 }
 
-/// Automatically triggers Safe Mode if 3 consecutive boots terminated abnormally within 90 seconds.
+const CRASH_LOOP_WINDOW_SECS: i64 = 180;
+
+/// Automatically triggers Safe Mode if 3 consecutive unclean boots occur within a 180-second
+/// crash-loop window.
 pub struct StartupCrashSentinel {
     path: PathBuf,
 }
@@ -139,14 +142,28 @@ impl StartupCrashSentinel {
         }
     }
 
-    pub fn record_boot_and_check_safe_mode(&self) -> bool {
+    pub fn record_boot_at(&self, now: chrono::DateTime<Utc>) -> bool {
         let mut st: BootSentinelState = read_json_or_rotate(&self.path, "boot_sentinel");
+        if !st.last_boot_utc.trim().is_empty() {
+            if let Ok(prev) = chrono::DateTime::parse_from_rfc3339(&st.last_boot_utc) {
+                let delta = now
+                    .signed_duration_since(prev.with_timezone(&Utc))
+                    .num_seconds();
+                if !(-60..=CRASH_LOOP_WINDOW_SECS).contains(&delta) {
+                    st.consecutive_unclean_boots = 0;
+                }
+            }
+        }
         st.consecutive_unclean_boots = st.consecutive_unclean_boots.saturating_add(1);
-        st.last_boot_utc = Utc::now().to_rfc3339();
+        st.last_boot_utc = now.to_rfc3339();
         if let Ok(b) = serde_json::to_vec_pretty(&st) {
             let _ = atomic_write_bytes(&self.path, &b);
         }
         st.consecutive_unclean_boots >= 3
+    }
+
+    pub fn record_boot_and_check_safe_mode(&self) -> bool {
+        self.record_boot_at(Utc::now())
     }
 
     pub fn mark_healthy(&self) {
@@ -210,6 +227,23 @@ mod tests {
         assert!(sentinel.record_boot_and_check_safe_mode());
         sentinel.mark_healthy();
         assert!(!sentinel.record_boot_and_check_safe_mode());
+
+        // Windowed crash-loop check: 3 boots within 180s trigger Safe Mode,
+        // while a boot > 180s after 2 prior unclean boots resets the counter to 1.
+        let win_sentinel = StartupCrashSentinel::new(Some(dir.join("windowed")));
+        let t0 = chrono::DateTime::parse_from_rfc3339("2026-12-30T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert!(!win_sentinel.record_boot_at(t0));
+        assert!(!win_sentinel.record_boot_at(t0 + chrono::Duration::seconds(60)));
+        assert!(win_sentinel.record_boot_at(t0 + chrono::Duration::seconds(120)));
+
+        win_sentinel.mark_healthy();
+        assert!(!win_sentinel.record_boot_at(t0));
+        assert!(!win_sentinel.record_boot_at(t0 + chrono::Duration::seconds(60)));
+        assert!(!win_sentinel.record_boot_at(t0 + chrono::Duration::seconds(241)));
+        assert!(!win_sentinel.record_boot_at(t0 + chrono::Duration::seconds(300)));
+        assert!(win_sentinel.record_boot_at(t0 + chrono::Duration::seconds(340)));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

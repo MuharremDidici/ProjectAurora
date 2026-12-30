@@ -130,15 +130,21 @@ pub fn run_startup_appbar_settle(
     monitors: &mut Vec<LiveMonitorHandle>,
     now: Instant,
     work_area_grace_until: &mut Option<Instant>,
+    deferred_appbar_resync_after_fs: &mut bool,
     logger: &PrivacySafeLogger,
 ) {
-    if state.shell.effective_native_taskbar_hidden() && state.shell.fullscreen_monitors.is_empty() {
+    if !state.shell.effective_native_taskbar_hidden() {
+        return;
+    }
+    if state.shell.fullscreen_monitors.is_empty() {
         if sync_taskbar_and_appbar(appbar, state, false, true, false, logger) {
             *work_area_grace_until = Some(now + WORK_AREA_GRACE);
             *monitors = enumerate_monitors();
             state.shell.monitors = monitors.iter().map(|m| m.descriptor.clone()).collect();
         }
         refit_maximized_windows_if_safe(appbar, state);
+    } else {
+        *deferred_appbar_resync_after_fs = true;
     }
 }
 
@@ -147,7 +153,8 @@ pub fn run_startup_appbar_settle(
 #[allow(clippy::too_many_arguments)]
 pub fn run_periodic_taskbar_guard(
     appbar: &mut NativeAppBarManager,
-    state: &AppState,
+    state: &mut AppState,
+    monitors: &mut Vec<LiveMonitorHandle>,
     now: Instant,
     display_wake_settle_until: Option<Instant>,
     peek_tray_until_ms: u64,
@@ -167,6 +174,8 @@ pub fn run_periodic_taskbar_guard(
     if state.shell.fullscreen_monitors.is_empty() {
         if sync_taskbar_and_appbar(appbar, state, false, false, false, logger) {
             *work_area_grace_until = Some(now + WORK_AREA_GRACE);
+            *monitors = enumerate_monitors();
+            state.shell.monitors = monitors.iter().map(|m| m.descriptor.clone()).collect();
         }
     } else {
         *deferred_appbar_resync_after_fs = true;

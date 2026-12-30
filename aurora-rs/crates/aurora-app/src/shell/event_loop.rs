@@ -78,6 +78,8 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
     let reload_msg = system_cmds::reload_prefs_message_id();
     let legacy_reload_msg = system_cmds::legacy_reload_prefs_message_id();
     let toggle_widgets_edit_msg = system_cmds::toggle_widgets_edit_message_id();
+    let self_heal_msg = system_cmds::self_heal_message_id();
+    let graceful_exit_msg = system_cmds::graceful_exit_message_id();
     let prefs_path = ctx.stores.prefs.file_path().clone();
     let widgets_path = aurora_data_dir().join("widgets_layout.json");
     let mut config_mtime = ConfigMtimeTracker::snapshot(&prefs_path, &widgets_path);
@@ -131,8 +133,16 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
             sentinel_marked_healthy = true;
         }
 
-        let pump =
-            pump_win32_messages_for_reload(reload_msg, legacy_reload_msg, toggle_widgets_edit_msg);
+        let pump = pump_win32_messages_for_reload(
+            reload_msg,
+            legacy_reload_msg,
+            toggle_widgets_edit_msg,
+            self_heal_msg,
+            graceful_exit_msg,
+        );
+        if pump.graceful_exit {
+            break;
+        }
         let prefs_reloaded = pump.prefs_reloaded;
         let cur_sec = chrono::Local::now().timestamp();
         let ticked_new_sec = cur_sec != last_clock_sec;
@@ -196,6 +206,9 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
 
         // 2-4. Drain CoreAudio/Media/Privacy, LL Keyboard, and WinEvent/Mouse Shell Hooks
         let mut ui_actions: Vec<UiAction> = Vec::new();
+        if pump.self_heal {
+            ui_actions.push(UiAction::SelfHealShell);
+        }
         let mut return_flyout_to_parent = false;
         drain_audio_media_privacy(ctx, &ch.audio_ev_rx, &mut pending_audio_device_sync_at);
         drain_low_level_keys(ctx, &ch.key_rx, &mut ui_actions);
@@ -300,6 +313,7 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
                 ctx.monitors,
                 now,
                 &mut work_area_grace_until,
+                &mut deferred_appbar_resync_after_fs,
                 ctx.stores.logger,
             );
         }
@@ -405,6 +419,7 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
             run_periodic_taskbar_guard(
                 ctx.appbar,
                 ctx.state,
+                ctx.monitors,
                 now,
                 display_wake_settle_until,
                 peek_tray_until_ms,

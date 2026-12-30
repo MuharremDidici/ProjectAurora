@@ -143,6 +143,16 @@ pub fn run_shell_host(force_safe_mode: bool, smoke_exit_secs: Option<u64>) -> Re
     );
     state.shell.diag_logs_path = aurora_logs_dir().to_string_lossy().to_string();
     state.shell.cached_startup_enabled = is_startup_enabled();
+    if safe_mode {
+        state.notifications.push_island_toast(
+            0,
+            "Aurora",
+            "Güvenli Mod Aktif",
+            "Windows görev çubuğu ve çalışma alanı geçici olarak bırakıldı. Normal moda dönmek için Dock sağ tık → Kabuğu Yenile.",
+            0,
+        );
+        state.notifications.island_toast_until_ms = 9_000;
+    }
 
     if smoke_exit_secs.is_none() {
         spawn_watchdog();

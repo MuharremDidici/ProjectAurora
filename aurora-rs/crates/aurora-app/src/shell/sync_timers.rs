@@ -319,6 +319,8 @@ pub fn refresh_window_catalog_and_fullscreen(
         *deferred_appbar_resync_after_fs = false;
         if sync_taskbar_and_appbar(ctx.appbar, ctx.state, false, true, false, ctx.stores.logger) {
             *work_area_grace_until = Some(now + WORK_AREA_GRACE);
+            *ctx.monitors = enumerate_monitors();
+            ctx.state.shell.monitors = ctx.monitors.iter().map(|m| m.descriptor.clone()).collect();
         }
     }
 }

@@ -338,17 +338,30 @@ pub fn dispatch_ui_action(ctx: &mut CommandContext<'_>, action: UiAction) {
             ctx.state.bump_flyout();
         }
         UiAction::SelfHealShell => {
+            let was_safe = ctx.state.shell.diag_safe_mode;
+            ctx.state.shell.diag_safe_mode = false;
             let _ = std::fs::remove_file(aurora_data_dir().join("boot_sentinel.json"));
+            if ctx.state.shell.effective_native_taskbar_hidden() {
+                let _ = aurora_win32::start_tray_proxy();
+                aurora_win32::ensure_tray_proxy_topmost();
+            }
             ctx.effects.needs_taskbar_sync = true;
             ctx.effects.force_appbar_reapply = true;
             ctx.effects.needs_bounds_sync = true;
             ctx.effects.needs_theme_sync = true;
             ctx.effects.rebake_icons = true;
             ctx.effects.close_overlay = true;
-            ctx.toast(
-                "Kabuk Yenilendi",
-                "Görev çubuğu, AppBar ve tema katmanları tazelendi.",
-            );
+            if was_safe {
+                ctx.toast(
+                    "Normal Moda Dönüldü",
+                    "Güvenli mod kapatıldı; görev çubuğu ve AppBar yeniden etkin.",
+                );
+            } else {
+                ctx.toast(
+                    "Kabuk Yenilendi",
+                    "Görev çubuğu, AppBar ve tema katmanları tazelendi.",
+                );
+            }
         }
         UiAction::RestoreNativeTaskbar => {
             restore_taskbar_standalone();
@@ -515,5 +528,78 @@ pub fn dispatch_ui_action(ctx: &mut CommandContext<'_>, action: UiAction) {
             ctx.effects.dismiss_osd = true;
             ctx.state.bump_crown();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::AppState;
+    use crate::workers::BgSender;
+    use aurora_core::ShellRuntimePreferences;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Arc;
+
+    #[test]
+    fn self_heal_shell_exits_safe_mode_and_forces_appbar_resync() {
+        let dir =
+            std::env::temp_dir().join(format!("aurora_self_heal_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let prefs_store = ShellPreferencesStore::new(Some(dir.join("shell_settings.json")));
+        let widgets_store = WidgetsLayoutStore::new(Some(dir.clone()));
+        let aurora_db = AuroraDb::open(Some(dir.join("aurora.db")));
+        let clip_db = ClipboardVaultDb::open(Some(dir.join("clip.db")));
+        let aux_store = AuxiliaryStateStore::new(Some(dir.clone()));
+        let logger = PrivacySafeLogger::new(Some(dir.join("logs")));
+
+        let prefs = ShellRuntimePreferences {
+            hide_native_taskbar_while_active: false,
+            ..Default::default()
+        };
+        let mut state = AppState::in_memory_default(prefs);
+        state.shell.diag_safe_mode = true;
+
+        let mut audio = CoreAudioController::new();
+        let mut qr_server = LanQrShareServer::new();
+        let mut dwm_preview = None;
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let bg_tx = BgSender {
+            fast: tx.clone(),
+            slow: tx.clone(),
+            search: tx,
+        };
+        let pending = Arc::new(AtomicUsize::new(0));
+
+        let mut cmd_ctx = CommandContext {
+            state: &mut state,
+            stores: CommandStores {
+                prefs: &prefs_store,
+                widgets: &widgets_store,
+                aurora_db: &aurora_db,
+                clip_db: &clip_db,
+                aux: &aux_store,
+                logger: &logger,
+            },
+            audio: &mut audio,
+            qr_server: &mut qr_server,
+            dwm_preview: &mut dwm_preview,
+            bg_tx: &bg_tx,
+            pending_tray_probes: &pending,
+            now_ms: 1_000,
+            effects: Default::default(),
+        };
+
+        dispatch_ui_action(&mut cmd_ctx, UiAction::SelfHealShell);
+        assert!(!cmd_ctx.state.shell.diag_safe_mode);
+        assert!(cmd_ctx.effects.needs_taskbar_sync);
+        assert!(cmd_ctx.effects.force_appbar_reapply);
+        assert!(cmd_ctx.effects.needs_bounds_sync);
+        assert!(cmd_ctx.effects.needs_theme_sync);
+        assert!(cmd_ctx.effects.rebake_icons);
+        assert!(cmd_ctx.effects.close_overlay);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

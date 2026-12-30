@@ -51,6 +51,9 @@ fn main() {
         CliMode::RestoreTaskbar => {
             run_restore_taskbar();
         }
+        CliMode::Quit => {
+            crate::watchdog::run_graceful_quit();
+        }
         CliMode::WatchdogPid(pid) => {
             run_watchdog(pid);
         }

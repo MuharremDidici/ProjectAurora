@@ -241,6 +241,101 @@ fn persist_recovery_state_to(
     }
 }
 
+fn resolve_initial_recovery_snapshot(
+    existing: Option<&AppBarRecoveryState>,
+    live_state: i32,
+    live_work_areas: &HashMap<String, RECT>,
+) -> (i32, HashMap<String, RECT>) {
+    if let Some(prev) = existing {
+        let prev_areas: HashMap<String, RECT> = prev
+            .saved_work_areas
+            .iter()
+            .map(|(k, sr)| {
+                (
+                    k.clone(),
+                    RECT {
+                        left: sr.left,
+                        top: sr.top,
+                        right: sr.right,
+                        bottom: sr.bottom,
+                    },
+                )
+            })
+            .collect();
+        let areas = if prev_areas.is_empty() {
+            live_work_areas.clone()
+        } else {
+            prev_areas
+        };
+        (prev.original_state, areas)
+    } else {
+        (live_state, live_work_areas.clone())
+    }
+}
+
+fn autohide_transition_settled(
+    current_monitors: &[(String, PhysicalRect, PhysicalRect)],
+    previous_work_areas: &HashMap<String, RECT>,
+) -> bool {
+    if current_monitors.is_empty() {
+        return true;
+    }
+    current_monitors.iter().all(|(dev, bounds, wa)| {
+        if *wa == *bounds {
+            return true;
+        }
+        previous_work_areas.get(dev).is_some_and(|prev| {
+            let prev_area = i64::from(prev.right.saturating_sub(prev.left))
+                .saturating_mul(i64::from(prev.bottom.saturating_sub(prev.top)));
+            let cur_area = i64::from(wa.width).saturating_mul(i64::from(wa.height));
+            cur_area > prev_area
+        })
+    })
+}
+
+fn capture_live_work_areas() -> HashMap<String, RECT> {
+    enumerate_monitors()
+        .into_iter()
+        .filter(|m| is_real_valid_monitor(&m.descriptor))
+        .map(|m| {
+            let w = m.descriptor.work_area;
+            (
+                m.descriptor.device_id,
+                RECT {
+                    left: w.x,
+                    top: w.y,
+                    right: w.right(),
+                    bottom: w.bottom(),
+                },
+            )
+        })
+        .collect()
+}
+
+fn wait_for_autohide_work_area_settle(
+    previous_work_areas: &HashMap<String, RECT>,
+    max_wait_ms: u64,
+) {
+    let deadline = Instant::now() + std::time::Duration::from_millis(max_wait_ms);
+    loop {
+        let cur: Vec<(String, PhysicalRect, PhysicalRect)> = enumerate_monitors()
+            .into_iter()
+            .filter(|m| is_real_valid_monitor(&m.descriptor))
+            .map(|m| {
+                (
+                    m.descriptor.device_id,
+                    m.descriptor.bounds,
+                    m.descriptor.work_area,
+                )
+            })
+            .collect();
+        if autohide_transition_settled(&cur, previous_work_areas) || Instant::now() >= deadline {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+}
+
 fn load_recovery_state_from(path: &Path) -> Option<AppBarRecoveryState> {
     let bytes = std::fs::read(path).ok()?;
     serde_json::from_slice(&bytes).ok()
@@ -341,19 +436,34 @@ impl NativeAppBarManager {
     }
 
     pub fn hide_native_taskbar(&mut self) {
+        let rec_path = appbar_recovery_path();
+        let existing_rec = load_recovery_state_from(&rec_path);
         self.capture_original_work_areas_if_empty();
+        let mut transitioned_to_autohide = false;
+        let mut pre_autohide_areas: HashMap<String, RECT> = HashMap::new();
         // SAFETY: Snapshots Explorer's `ABM_GETSTATE` flag, enables `ABS_AUTOHIDE`, and hides
         // Explorer taskbar windows without modifying Explorer memory or registry blobs.
         unsafe {
             let primary = find_explorer_tray_wnd();
             if !primary.0.is_null() {
+                let mut get_abd = APPBARDATA {
+                    cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+                    hWnd: primary,
+                    ..Default::default()
+                };
+                let live_state = SHAppBarMessage(ABM_GETSTATE, &mut get_abd) as i32;
                 if !self.native_suppressed {
-                    let mut get_abd = APPBARDATA {
-                        cbSize: std::mem::size_of::<APPBARDATA>() as u32,
-                        hWnd: primary,
-                        ..Default::default()
-                    };
-                    self.original_state = SHAppBarMessage(ABM_GETSTATE, &mut get_abd) as i32;
+                    let (orig_state, orig_areas) = resolve_initial_recovery_snapshot(
+                        existing_rec.as_ref(),
+                        live_state,
+                        &self.saved_work_areas,
+                    );
+                    self.original_state = orig_state;
+                    self.saved_work_areas = orig_areas;
+                }
+                if (live_state as u32 & ABS_AUTOHIDE) == 0 {
+                    transitioned_to_autohide = true;
+                    pre_autohide_areas = capture_live_work_areas();
                 }
                 let _ = EnableWindow(primary, true);
                 let mut abd = APPBARDATA {
@@ -363,19 +473,26 @@ impl NativeAppBarManager {
                     ..Default::default()
                 };
                 SHAppBarMessage(ABM_SETSTATE, &mut abd);
+            } else if !self.native_suppressed {
+                let (orig_state, orig_areas) = resolve_initial_recovery_snapshot(
+                    existing_rec.as_ref(),
+                    self.original_state,
+                    &self.saved_work_areas,
+                );
+                self.original_state = orig_state;
+                self.saved_work_areas = orig_areas;
             }
             suppress_all_tray_windows();
+        }
+        if transitioned_to_autohide {
+            wait_for_autohide_work_area_settle(&pre_autohide_areas, 250);
         }
         self.native_suppressed = true;
         self.last_signature = None;
         self.spi_fallback_devices.clear();
         self.refit_applied_cache.clear();
         self.reconciler.reset();
-        persist_recovery_state_to(
-            &appbar_recovery_path(),
-            self.original_state,
-            &self.saved_work_areas,
-        );
+        persist_recovery_state_to(&rec_path, self.original_state, &self.saved_work_areas);
     }
 
     pub fn enforce_native_taskbar_suppressed(&self, changed_hwnd: Option<HWND>) {
@@ -688,7 +805,9 @@ impl NativeAppBarManager {
         let mut notes: Vec<String> = Vec::new();
         // Always ensure Explorer stays in ABS_AUTOHIDE and hidden BEFORE negotiating AppBar strips
         // so ABM_QUERYPOS does not stack Aurora's strip on top of a resurrected 48/60px taskbar!
+        let pre_autohide_areas = capture_live_work_areas();
         if self.ensure_native_taskbar_autohide() {
+            wait_for_autohide_work_area_settle(&pre_autohide_areas, 250);
             notes.push("autohide_restored".into());
         }
         // SAFETY: Hides Explorer taskbar windows before negotiating per-monitor AppBar slots.
@@ -855,7 +974,29 @@ impl NativeAppBarManager {
                 // Drop conflicting slot before falling back to SPI_SETWORKAREA so Explorer's
                 // AppBar list never fights the direct work-area rect on WM_SETTINGCHANGE.
                 self.release_slot(&m.descriptor.device_id);
-                notes.push(format!("fallback_spi:{}", m.descriptor.device_id));
+                let (after_edge, want_edge) = match edge_u32 {
+                    ABE_LEFT => (live_after_appbar.map(|r| r.left), desired_wa.x),
+                    ABE_RIGHT => (live_after_appbar.map(|r| r.right), desired_wa.right()),
+                    _ => (live_after_appbar.map(|r| r.bottom), desired_wa.bottom()),
+                };
+                let diag = if !registered {
+                    format!(
+                        "fallback_spi:{}(reg=false,want={want_edge})",
+                        m.descriptor.device_id
+                    )
+                } else {
+                    match after_edge {
+                        Some(a) => format!(
+                            "fallback_spi:{}(after={a},want={want_edge})",
+                            m.descriptor.device_id
+                        ),
+                        None => format!(
+                            "fallback_spi:{}(after=none,want={want_edge})",
+                            m.descriptor.device_id
+                        ),
+                    }
+                };
+                notes.push(diag);
                 let mut rc = RECT {
                     left: desired_wa.x,
                     top: desired_wa.y,
@@ -2636,6 +2777,98 @@ mod tests {
             PhysicalRect::new(0, 0, 2560, 1389),
             wa_100,
             "Bottom"
+        ));
+    }
+
+    #[test]
+    fn hide_recovery_snapshot_preserves_existing_pre_aurora_state_across_crashes() {
+        let mut saved = HashMap::new();
+        saved.insert(
+            r"\\.\DISPLAY1".to_string(),
+            SavedRectSerde {
+                left: 0,
+                top: 0,
+                right: 2560,
+                bottom: 1392,
+            },
+        );
+        let existing = AppBarRecoveryState {
+            original_state: 0,
+            saved_work_areas: saved,
+        };
+        let empty_live: HashMap<String, RECT> = HashMap::new();
+
+        // After an unclean exit where Explorer stays in ABS_AUTOHIDE with empty live work areas,
+        // the pre-Aurora snapshot must be preserved verbatim.
+        let (st, areas) =
+            resolve_initial_recovery_snapshot(Some(&existing), ABS_AUTOHIDE as i32, &empty_live);
+        assert_eq!(st, 0);
+        let r = areas
+            .get(r"\\.\DISPLAY1")
+            .expect("DISPLAY1 work area must be preserved");
+        assert_eq!((r.left, r.top, r.right, r.bottom), (0, 0, 2560, 1392));
+
+        // When no prior recovery file exists, capture the live OS state and work areas.
+        let mut live_areas = HashMap::new();
+        live_areas.insert(
+            r"\\.\DISPLAY1".to_string(),
+            RECT {
+                left: 0,
+                top: 0,
+                right: 2560,
+                bottom: 1392,
+            },
+        );
+        let (st_fresh, areas_fresh) =
+            resolve_initial_recovery_snapshot(None, ABS_AUTOHIDE as i32, &live_areas);
+        assert_eq!(st_fresh, ABS_AUTOHIDE as i32);
+        let rf = areas_fresh
+            .get(r"\\.\DISPLAY1")
+            .expect("live DISPLAY1 work area must be captured");
+        assert_eq!((rf.left, rf.top, rf.right, rf.bottom), (0, 0, 2560, 1392));
+
+        // Existing entry with empty saved_work_areas keeps original_state while falling back to live areas.
+        let existing_empty_areas = AppBarRecoveryState {
+            original_state: 0,
+            saved_work_areas: HashMap::new(),
+        };
+        let (st_fb, areas_fb) = resolve_initial_recovery_snapshot(
+            Some(&existing_empty_areas),
+            ABS_AUTOHIDE as i32,
+            &live_areas,
+        );
+        assert_eq!(st_fb, 0);
+        assert_eq!(areas_fb.len(), 1);
+    }
+
+    #[test]
+    fn autohide_settle_predicate_detects_full_and_expanded_work_areas() {
+        let full = PhysicalRect::new(0, 0, 2560, 1440);
+        let pre_wa = PhysicalRect::new(0, 0, 2560, 1392);
+        let expanded_with_top_bar = PhysicalRect::new(0, 24, 2560, 1416); // area grew from 3563520 -> 3624960
+        let mut prev = HashMap::new();
+        prev.insert(
+            r"\\.\DISPLAY1".to_string(),
+            RECT {
+                left: 0,
+                top: 0,
+                right: 2560,
+                bottom: 1392,
+            },
+        );
+
+        assert!(autohide_transition_settled(&[], &prev));
+        assert!(autohide_transition_settled(
+            &[(r"\\.\DISPLAY1".into(), full, full)],
+            &prev
+        ));
+        assert!(!autohide_transition_settled(
+            &[(r"\\.\DISPLAY1".into(), full, pre_wa)],
+            &prev
+        ));
+        assert!(autohide_transition_settled(
+            &[(r"\\.\DISPLAY1".into(), full, expanded_with_top_bar)],
+            &prev
         ));
     }
 }

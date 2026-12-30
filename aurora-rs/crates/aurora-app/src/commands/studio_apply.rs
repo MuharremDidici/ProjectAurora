@@ -483,6 +483,7 @@ pub fn apply_studio_command(ctx: &mut StudioPersistCtx, cmd: &StudioCommand) -> 
         }
         StudioCommand::RunSelfHeal => {
             let _ = std::fs::remove_file(aurora_data_dir().join("boot_sentinel.json"));
+            crate::commands::system_cmds::broadcast_self_heal();
         }
         StudioCommand::SetCyclingGroupsEnabled(_)
         | StudioCommand::SetConditionalVisibilityEnabled(_)
