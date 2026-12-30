@@ -1557,3 +1557,267 @@ fn golden_control_center_five_styles_dark_and_light_150dpi() -> Result<()> {
     verify_non_blank_png(&light_out)?;
     Ok(())
 }
+
+fn synth_album_cover(dim: u32) -> BgraSurface {
+    let mut pixels = vec![0u8; (dim as usize) * (dim as usize) * 4];
+    for y in 0..dim {
+        let ty = y as f32 / dim as f32;
+        for x in 0..dim {
+            let tx = x as f32 / dim as f32;
+            let dx = tx - 0.5;
+            let dy = ty - 0.42;
+            let ring = (dx * dx + dy * dy).sqrt();
+            let mut r = 20.0 + 190.0 * tx * (1.0 - ty * 0.4);
+            let mut g = 34.0 + 165.0 * (1.0 - ty * 0.7);
+            let mut b = 88.0 + 145.0 * ty;
+            if ring < 0.24 {
+                r = 250.0;
+                g = 204.0;
+                b = 21.0;
+            } else if ring < 0.28 {
+                r = 255.0;
+                g = 247.0;
+                b = 237.0;
+            }
+            let idx = ((y as usize) * (dim as usize) + (x as usize)) * 4;
+            pixels[idx] = b.clamp(0.0, 255.0).round() as u8;
+            pixels[idx + 1] = g.clamp(0.0, 255.0).round() as u8;
+            pixels[idx + 2] = r.clamp(0.0, 255.0).round() as u8;
+            pixels[idx + 3] = 255;
+        }
+    }
+    BgraSurface {
+        width: dim,
+        height: dim,
+        pixels,
+    }
+}
+
+#[test]
+fn golden_ui_dynamic_island_light_kyoto_and_porcelain_150dpi() -> Result<()> {
+    let gpu = GpuContext::new().or_else(|_| GpuContext::new_warp())?;
+    let dpi = 144.0_f32;
+    let scale = dpi / 96.0;
+    let canvas_w = 1360.0_f32;
+    let canvas_h = 468.0_f32;
+    let out_path = golden_out_dir().join("ui-dynamic-island-light-150dpi.png");
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+
+    let kyoto_theme =
+        resolve_theme_by_id("warm-latte-light", &WindowsSystemPalette::default(), None);
+    let porcelain_theme =
+        resolve_theme_by_id("solar-ceramic", &WindowsSystemPalette::default(), None);
+    let mut tc = TextLayoutCache::new();
+    let mut atlas = IconAtlas::new();
+    let cover = synth_album_cover(128);
+    let _ = atlas.insert_with_look(
+        "__media_art__",
+        &cover,
+        IconLook::Original,
+        &IconBakeContext::from_theme(&kyoto_theme),
+    );
+    let _ = atlas.insert_with_look(
+        "__media_art__",
+        &cover,
+        IconLook::Original,
+        &IconBakeContext::from_theme(&porcelain_theme),
+    );
+    let dev_gen = gpu.device_generation();
+    let focus = FocusManager::new();
+
+    let mut vm_kyoto =
+        build_control_center_showcase_vm(aurora_ui::ControlCenterStyle::AtelierMatte);
+    vm_kyoto.media.title = "Fenerbahçe Marşı (Live)".into();
+    vm_kyoto.media.artist = "Berat Kunt".into();
+    vm_kyoto.media.is_playing = true;
+    vm_kyoto.media.position_secs = 72;
+    vm_kyoto.media.duration_secs = 214;
+    vm_kyoto.media_artwork_key = Some("__media_art__".into());
+    vm_kyoto.quick_controls.wifi_enabled = true;
+    vm_kyoto.quick_controls.bluetooth_enabled = true;
+    vm_kyoto.quick_controls.focus_mode_enabled = false;
+    vm_kyoto.quick_controls.keep_awake_enabled = false;
+    vm_kyoto.audio.master_volume_percent = 89;
+    vm_kyoto.audio.mic_volume_percent = 60;
+    vm_kyoto.monitors_brightness = vec![aurora_core::ExternalMonitorBrightness {
+        id: "mon-1".into(),
+        name: "Dahili Ekran".into(),
+        brightness_percent: 99,
+        is_internal: true,
+    }];
+    vm_kyoto.audio.app_sessions = vec![
+        aurora_core::PerAppAudioSession {
+            process_id: 5001,
+            process_name: "steamwebhelper.exe".into(),
+            display_name: "Steamwebhelper".into(),
+            volume_percent: 100,
+            is_muted: false,
+            routed_device_id: None,
+        },
+        aurora_core::PerAppAudioSession {
+            process_id: 5002,
+            process_name: "steam.exe".into(),
+            display_name: "Steam".into(),
+            volume_percent: 80,
+            is_muted: true,
+            routed_device_id: None,
+        },
+        aurora_core::PerAppAudioSession {
+            process_id: 5003,
+            process_name: "msedgewebview2.exe".into(),
+            display_name: "Msedgewebview2".into(),
+            volume_percent: 100,
+            is_muted: false,
+            routed_device_id: None,
+        },
+        aurora_core::PerAppAudioSession {
+            process_id: 5004,
+            process_name: "ms-teams.exe".into(),
+            display_name: "".into(),
+            volume_percent: 72,
+            is_muted: false,
+            routed_device_id: None,
+        },
+    ];
+
+    let mut vm_porcelain = vm_kyoto.clone();
+    vm_porcelain.quick_controls.focus_mode_enabled = true;
+    vm_porcelain.quick_controls.keep_awake_enabled = true;
+
+    let mut kyoto_pill = CrownState::new();
+    let _ = kyoto_pill.step_springs(1.0, &vm_kyoto, true);
+    let mut kyoto_crown = CrownState::new();
+    kyoto_crown.set_expanded(true);
+    let _ = kyoto_crown.step_springs(1.0, &vm_kyoto, true);
+
+    let mut porcelain_pill = CrownState::new();
+    let _ = porcelain_pill.step_springs(1.0, &vm_porcelain, true);
+    let mut porcelain_crown = CrownState::new();
+    porcelain_crown.set_expanded(true);
+    porcelain_crown.set_media_stage_mode(1); // Halo mode showcasing circular real art clip
+    let _ = porcelain_crown.step_springs(1.0, &vm_porcelain, true);
+
+    let mut kyoto_frame: Option<LayoutFrame> = None;
+    render_offscreen_to_png(
+        &gpu,
+        (canvas_w * scale).round() as u32,
+        (canvas_h * scale).round() as u32,
+        dpi,
+        &out_path,
+        |p, w, h| {
+            let full = RectF::new(0.0, 0.0, w, h);
+            p.fill_linear_gradient_rounded(
+                full,
+                0.0,
+                Color::from_hex("#EDE6DC"),
+                Color::from_hex("#DCE4EE"),
+                false,
+            );
+            p.draw_text_role(
+                "Kyoto Paper (warm-latte-light) · Inactive Odak/Uyanık + Real Album Art (Vinyl) + Humanized Mixer",
+                RectF::new(24.0, 14.0, 640.0, 18.0),
+                TypeRole::SectionKicker,
+                kyoto_theme.text_secondary,
+                TextAlign::Left,
+                true,
+                false,
+                scale,
+                &mut tc,
+            );
+            p.draw_text_role(
+                "Porselen Gün (solar-ceramic) · All 4 Active Pastel Porcelain Tiles + Real Album Art (Halo)",
+                RectF::new(696.0, 14.0, 640.0, 18.0),
+                TypeRole::SectionKicker,
+                porcelain_theme.text_secondary,
+                TextAlign::Left,
+                true,
+                false,
+                scale,
+                &mut tc,
+            );
+            let _ = aurora_ui::crown::render_crown_with_atlas(
+                p,
+                RectF::new(16.0, 36.0, 648.0, 56.0),
+                scale,
+                1,
+                1,
+                &vm_kyoto,
+                &mut kyoto_pill,
+                &kyoto_theme,
+                &focus,
+                &mut tc,
+                Some((&mut atlas, dev_gen)),
+            );
+            kyoto_frame = Some(aurora_ui::crown::render_crown_with_atlas(
+                p,
+                RectF::new(16.0, 100.0, 648.0, 344.0),
+                scale,
+                2,
+                2,
+                &vm_kyoto,
+                &mut kyoto_crown,
+                &kyoto_theme,
+                &focus,
+                &mut tc,
+                Some((&mut atlas, dev_gen)),
+            ));
+            let _ = aurora_ui::crown::render_crown_with_atlas(
+                p,
+                RectF::new(692.0, 36.0, 648.0, 56.0),
+                scale,
+                3,
+                3,
+                &vm_porcelain,
+                &mut porcelain_pill,
+                &porcelain_theme,
+                &focus,
+                &mut tc,
+                Some((&mut atlas, dev_gen)),
+            );
+            let _ = aurora_ui::crown::render_crown_with_atlas(
+                p,
+                RectF::new(692.0, 100.0, 648.0, 344.0),
+                scale,
+                4,
+                4,
+                &vm_porcelain,
+                &mut porcelain_crown,
+                &porcelain_theme,
+                &focus,
+                &mut tc,
+                Some((&mut atlas, dev_gen)),
+            );
+        },
+    )?;
+
+    verify_non_blank_png(&out_path)?;
+    let img = image::open(&out_path)?.to_rgba8();
+    let frame = kyoto_frame.ok_or_else(|| anyhow::anyhow!("Kyoto frame missing"))?;
+    for (label, nid) in [("Odak", 5_112u64), ("Uyanık", 5_113u64)] {
+        let node = frame
+            .node_by_id(aurora_render::NodeId(nid))
+            .ok_or_else(|| anyhow::anyhow!("Tile node {label} missing"))?;
+        let x0 = ((node.bounds.x + 8.0) * scale).round() as u32;
+        let x1 = ((node.bounds.right() - 8.0) * scale).round() as u32;
+        let y0 = ((node.bounds.y + node.bounds.h * 0.55) * scale).round() as u32;
+        let y1 = ((node.bounds.bottom() - 10.0) * scale).round() as u32;
+        let mut sum = 0.0f64;
+        let mut count = 0u64;
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let p = img.get_pixel(px, py);
+                sum +=
+                    0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2]);
+                count += 1;
+            }
+        }
+        let avg_luma = sum / count.max(1) as f64;
+        assert!(
+            avg_luma > 150.0,
+            "Inactive Light Mode tile {label} regressed dark! avg_luma={avg_luma:.1}"
+        );
+    }
+    Ok(())
+}

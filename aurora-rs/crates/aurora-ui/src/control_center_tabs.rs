@@ -16,7 +16,9 @@ use crate::control_center::{
 use crate::control_center_paint::draw_notif_card_row;
 use crate::control_center_widgets::{draw_app_monogram_badge, draw_liquid_capsule_slider};
 use crate::controls::{accessible_hit_rect, Button, ControlCtx};
-use crate::crown_control_center::{draw_active_tab_capsule, draw_recessed_trough_shell};
+use crate::crown_control_center::{
+    deduplicate_audio_sessions, draw_active_tab_capsule, draw_recessed_trough_shell,
+};
 use crate::snapshot::ShellViewModel;
 use crate::tray_popover::{rf, PanelUi};
 
@@ -295,7 +297,8 @@ pub(crate) fn render_cc_mixer_tab(
     if y + 34.0 > body.bottom() {
         return;
     }
-    let m_hdr = format!("Uygulama Ses Mikseri · {}", vm.audio.app_sessions.len());
+    let dedup_sessions = deduplicate_audio_sessions(&vm.audio.app_sessions);
+    let m_hdr = format!("Uygulama Ses Mikseri · {}", dedup_sessions.len());
     kicker(
         ctx,
         rf(body.x + 2.0, y, body.w - 4.0, 16.0),
@@ -303,15 +306,15 @@ pub(crate) fn render_cc_mixer_tab(
         t.text_secondary,
     );
     y += 20.0;
-    let start = state.mixer_visible_slice_start(vm.audio.app_sessions.len());
-    for (slot, sess) in vm.audio.app_sessions.iter().skip(start).take(5).enumerate() {
+    let start = state.mixer_visible_slice_start(dedup_sessions.len());
+    for (orig_idx, sess, display_name) in dedup_sessions.iter().skip(start).take(5) {
         if y + 40.0 > body.bottom() {
             break;
         }
-        draw_app_monogram_badge(ctx, body.x + 13.0, y + 17.0, 12.0, &sess.display_name);
+        draw_app_monogram_badge(ctx, body.x + 13.0, y + 17.0, 12.0, display_name);
         let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
         ctx.painter.draw_text_role(
-            &sess.display_name,
+            display_name,
             rf(body.x + 32.0, y - 1.0, body.w - 40.0, 13.0),
             R::ChipSecondary,
             t.text_primary,
@@ -329,10 +332,10 @@ pub(crate) fn render_cc_mixer_tab(
         draw_liquid_capsule_slider(
             ctx,
             rf(body.x + 32.0, y + 12.0, body.w - 32.0, 24.0),
-            Some(NodeId(NODE_CC_APP_MUTE_BASE + slot as u64)),
+            Some(NodeId(NODE_CC_APP_MUTE_BASE + *orig_idx as u64)),
             NodeId(u64::from(sess.process_id)),
             ico,
-            &sess.display_name,
+            display_name,
             sess.volume_percent,
             sess.is_muted,
             false,

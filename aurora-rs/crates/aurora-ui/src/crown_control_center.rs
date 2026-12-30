@@ -1,13 +1,13 @@
 //! 4-Tab Expanded Dynamic Island Control Deck (`Canlı Sahne` · `Süper Raf` · `Araçlar` · `Telemetri`).
 
-use aurora_core::{Color, ColorMode};
+use aurora_core::{Color, ColorMode, PerAppAudioSession};
 use aurora_design::{
     pick_readable_ink_color, InteractionState, IslandSilhouetteShape, IslandStyleSpec,
     MaterialKind, ThemeSnapshot, TypeRole,
 };
 use aurora_render::{
-    A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutFrameBuilder, LayoutNode, NodeId,
-    Painter, RectF, TextAlign, TextLayoutCache,
+    A11yNode, A11yRole, A11yState, HitAction, IconAtlas, IconKind, LayoutFrameBuilder, LayoutNode,
+    NodeId, Painter, RectF, TextAlign, TextLayoutCache,
 };
 
 use crate::controls::{accessible_hit_rect, ControlCtx};
@@ -39,31 +39,31 @@ pub(crate) enum SemanticTone {
 
 impl SemanticTone {
     pub(crate) fn palette(self, light: bool) -> (Color, Color, Color) {
-        // (surface_wash, bar_and_icon_accent, subtle_wave_stroke)
+        // (surface_wash, bar_and_icon_accent, deep_ink_or_wave)
         let (d, l) = match self {
             Self::Teal => (
                 ("#0F766E", "#2DD4BF", "#5EEAD4"),
-                ("#CCFBF1", "#0D9488", "#0F766E"),
+                ("#FFFFFF", "#059669", "#047857"),
             ),
             Self::Sapphire => (
                 ("#1D4ED8", "#60A5FA", "#93C5FD"),
-                ("#DBEAFE", "#2563EB", "#1D4ED8"),
+                ("#FFFFFF", "#2563EB", "#1D4ED8"),
             ),
             Self::Amethyst => (
                 ("#6D28D9", "#A78BFA", "#C4B5FD"),
-                ("#EDE9FE", "#7C3AED", "#6D28D9"),
+                ("#FFFFFF", "#7C3AED", "#6D28D9"),
             ),
             Self::Amber => (
                 ("#B45309", "#FBBF24", "#FCD34D"),
-                ("#FEF3C7", "#D97706", "#B45309"),
+                ("#FFFFFF", "#D97706", "#B45309"),
             ),
             Self::Rose => (
                 ("#BE123C", "#FB7185", "#FDA4AF"),
-                ("#FFE4E6", "#E11D48", "#BE123C"),
+                ("#FFFFFF", "#E11D48", "#BE123C"),
             ),
             Self::Sage => (
                 ("#047857", "#34D399", "#6EE7B7"),
-                ("#D1FAE5", "#059669", "#047857"),
+                ("#FFFFFF", "#059669", "#047857"),
             ),
         };
         let (w, b, s) = if light { l } else { d };
@@ -71,28 +71,116 @@ impl SemanticTone {
     }
 }
 
-/// Paints a RustBar-inspired calm recessed pill capsule for active tabs inside a full-pill trough.
+/// Converts raw OS audio process/display names into clean human-readable app labels.
+pub(crate) fn humanize_audio_session_name(display: &str, process: &str) -> String {
+    let strip_exe = |raw: &str| -> String {
+        let t = raw.trim();
+        let lower = t.to_ascii_lowercase();
+        if lower.ends_with(".exe") && t.len() > 4 {
+            t[..t.len() - 4].trim().to_string()
+        } else {
+            t.to_string()
+        }
+    };
+
+    let proc_stem = strip_exe(process);
+    let disp_stem = strip_exe(display);
+    let proc_key = proc_stem.to_ascii_lowercase();
+    let disp_key = disp_stem.to_ascii_lowercase();
+
+    for key in [proc_key.as_str(), disp_key.as_str()] {
+        if key.is_empty() {
+            continue;
+        }
+        if key.contains("steamwebhelper") || key == "steam" {
+            return "Steam".into();
+        }
+        if key.contains("msedgewebview2") || key == "webview2" {
+            return "WebView2".into();
+        }
+        if key == "msedge" || key == "edge" {
+            return "Edge".into();
+        }
+        if key == "chrome" || key == "google chrome" {
+            return "Chrome".into();
+        }
+        if key == "firefox" || key == "mozilla firefox" {
+            return "Firefox".into();
+        }
+        if key == "discord" {
+            return "Discord".into();
+        }
+        if key == "spotify" {
+            return "Spotify".into();
+        }
+        if key == "ms-teams" || key == "msteams" || key == "teams" || key == "microsoft teams" {
+            return "Teams".into();
+        }
+    }
+
+    let chosen = if !disp_stem.is_empty() {
+        disp_stem
+    } else {
+        proc_stem
+    };
+    if !chosen.is_empty() && chosen.chars().all(|c| !c.is_ascii_uppercase()) {
+        let mut chars = chosen.chars();
+        if let Some(first) = chars.next() {
+            let mut out = first.to_uppercase().to_string();
+            out.push_str(chars.as_str());
+            return out;
+        }
+    }
+    chosen
+}
+
+/// Deduplicates audio sessions sharing the same humanized app name, keeping the loudest unmuted
+/// session while preserving original slice index and appearance order.
+pub(crate) fn deduplicate_audio_sessions(
+    sessions: &[PerAppAudioSession],
+) -> Vec<(usize, &PerAppAudioSession, String)> {
+    let mut out: Vec<(usize, &PerAppAudioSession, String)> = Vec::with_capacity(sessions.len());
+    for (idx, sess) in sessions.iter().enumerate() {
+        let label = humanize_audio_session_name(&sess.display_name, &sess.process_name);
+        let key = label.to_ascii_lowercase();
+        let score = (!sess.is_muted, sess.volume_percent);
+        if let Some(existing) = out
+            .iter_mut()
+            .find(|(_, _, name)| name.to_ascii_lowercase() == key)
+        {
+            let prev_score = (!existing.1.is_muted, existing.1.volume_percent);
+            if score > prev_score {
+                *existing = (idx, sess, label);
+            }
+        } else {
+            out.push((idx, sess, label));
+        }
+    }
+    out
+}
+
+/// Paints a calm recessed pill trough for segmented tab controls.
 pub(crate) fn draw_recessed_trough_shell(p: &Painter<'_>, bar: RectF, rad: f32, t: &ThemeSnapshot) {
     let light = t.color_mode == ColorMode::Light;
     let bg = if t.is_high_contrast {
         t.surface_recessed
     } else if light {
-        Color::BLACK.with_alpha(0.055)
+        Color::rgba(15, 23, 42, 0.055)
     } else {
-        Color::BLACK.with_alpha(0.30)
+        Color::BLACK.with_alpha(0.32)
     };
     p.fill_rounded_rect(bar, rad, bg);
     let rim = if t.is_high_contrast {
         t.border_strong
     } else if light {
-        Color::BLACK.with_alpha(0.09)
+        Color::rgba(15, 23, 42, 0.07)
     } else {
-        Color::WHITE.with_alpha(0.09)
+        Color::WHITE.with_alpha(0.08)
     };
-    p.stroke_rounded_rect(bar, rad, rim, 0.85, false);
+    p.stroke_rounded_rect(bar, rad, rim, 0.75, false);
 }
 
-/// Paints the active tab's calm soft luminous capsule (subtle accent wash + top catchlight).
+/// Paints the active tab capsule: pure elevated white pill in Light Mode, soft glass pill in Dark.
 pub(crate) fn draw_active_tab_capsule(
     p: &Painter<'_>,
     r: RectF,
@@ -104,36 +192,37 @@ pub(crate) fn draw_active_tab_capsule(
         p.fill_rounded_rect(r, rad, t.accent_primary);
         return pick_readable_ink_color(t.accent_primary);
     }
-    let wash_top = t
-        .accent_primary
-        .lerp(Color::WHITE, if light { 0.70 } else { 0.22 })
-        .with_alpha(if light { 0.92 } else { 0.26 });
+    if light {
+        p.fill_rounded_rect(
+            rf(r.x, r.y + 1.0, r.w, r.h),
+            rad,
+            Color::rgba(15, 23, 42, 0.08),
+        );
+        p.fill_rounded_rect(r, rad, Color::WHITE);
+        p.stroke_rounded_rect(r, rad, Color::rgba(15, 23, 42, 0.05), 0.7, false);
+        return t.text_primary;
+    }
+    let wash_top = t.accent_primary.lerp(Color::WHITE, 0.22).with_alpha(0.28);
     let wash_bot = t
         .accent_primary
-        .lerp(t.surface_elevated, if light { 0.65 } else { 0.50 })
-        .with_alpha(if light { 0.84 } else { 0.18 });
+        .lerp(t.surface_elevated, 0.50)
+        .with_alpha(0.18);
     p.fill_linear_gradient_rounded(r, rad, wash_top, wash_bot, true);
-    p.stroke_rounded_rect(
-        r,
-        rad,
-        Color::WHITE.with_alpha(if light { 0.75 } else { 0.18 }),
-        0.8,
-        false,
-    );
+    p.stroke_rounded_rect(r, rad, Color::WHITE.with_alpha(0.16), 0.8, false);
     let inset = (rad * 0.75).min(r.w * 0.35);
     p.draw_line(
         r.x + inset,
         r.y + 0.8,
         r.right() - inset,
         r.y + 0.8,
-        Color::WHITE.with_alpha(if light { 0.92 } else { 0.38 }),
-        0.9,
+        Color::WHITE.with_alpha(0.36),
+        0.85,
         false,
     );
     t.text_primary
 }
 
-/// Paints a RustBar `island.png`-inspired semantic tonal quick-control card (zero neon outlines).
+/// Paints a refined semantic tonal quick-control tile (luminous porcelain in Light, obsidian glass in Dark).
 // Immediate-mode card renderer taking layout, icon, copy, semantic tone, state, and focus order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_semantic_tonal_card(
@@ -153,40 +242,62 @@ pub(crate) fn draw_semantic_tonal_card(
     let st = ctx.state_for(nid, on, false, false);
     let (wash, bar_col, wave_col) = tone.palette(light);
 
-    let bg_top = if t.is_high_contrast {
-        if on {
-            t.accent_primary
-        } else {
-            t.surface1
-        }
-    } else if on {
-        let base = if light {
-            wash
-        } else {
-            Color::from_hex("#0E1422").lerp(wash, 0.56)
-        };
-        if st == InteractionState::Hover {
-            base.lerp(Color::WHITE, 0.08)
-        } else {
-            base
-        }
-    } else if st == InteractionState::Hover {
-        t.control_hover
+    let (bg_top, bg_bot) = if t.is_high_contrast {
+        let c = if on { t.accent_primary } else { t.surface1 };
+        (c, c)
     } else if light {
-        Color::BLACK.with_alpha(0.045)
-    } else {
-        Color::from_hex("#111726").with_alpha(0.66)
-    };
-    let bg_bot = if t.is_high_contrast {
-        bg_top
-    } else if on {
-        if light {
-            wash.lerp(Color::WHITE, 0.36)
+        let shadow_a = if st == InteractionState::Hover {
+            0.075
         } else {
-            Color::from_hex("#0B101B").lerp(wash, 0.24)
+            0.045
+        };
+        ctx.painter.fill_rounded_rect(
+            rf(tr.x, tr.y + 1.0, tr.w, tr.h),
+            rad,
+            Color::rgba(15, 23, 42, shadow_a),
+        );
+        if on {
+            let top_tint = if st == InteractionState::Hover {
+                0.14
+            } else {
+                0.11
+            };
+            let bot_tint = if st == InteractionState::Hover {
+                0.17
+            } else {
+                0.14
+            };
+            (
+                Color::WHITE.lerp(bar_col, top_tint).with_alpha(0.96),
+                Color::WHITE.lerp(bar_col, bot_tint).with_alpha(0.94),
+            )
+        } else if st == InteractionState::Hover {
+            (
+                Color::WHITE.with_alpha(0.92),
+                Color::from_hex("#F1F5F9").with_alpha(0.88),
+            )
+        } else {
+            (
+                Color::WHITE.with_alpha(0.76),
+                Color::from_hex("#F1F5F9").with_alpha(0.72),
+            )
         }
+    } else if on {
+        let top = Color::from_hex("#0D1322").lerp(wash, 0.44);
+        let top = if st == InteractionState::Hover {
+            top.lerp(Color::WHITE, 0.08)
+        } else {
+            top
+        };
+        let bot = Color::from_hex("#080D18").lerp(wash, 0.22);
+        (top.with_alpha(0.92), bot.with_alpha(0.90))
     } else {
-        bg_top.with_alpha(if light { 0.88 } else { 0.58 })
+        let base = if st == InteractionState::Hover {
+            Color::from_hex("#1B2436").with_alpha(0.78)
+        } else {
+            Color::from_hex("#111726").with_alpha(0.72)
+        };
+        (base, Color::from_hex("#0B101B").with_alpha(0.64))
     };
 
     ctx.painter
@@ -198,19 +309,18 @@ pub(crate) fn draw_semantic_tonal_card(
             tr.y + 14.0,
             tr.w * 0.62,
             tr.h * 0.72,
-            bar_col.with_alpha(if light { 0.22 } else { 0.20 }),
+            bar_col.with_alpha(if light { 0.12 } else { 0.20 }),
         );
-        // Delicate diagonal vector wave lines echoing RustBar `island.png`
         for k in 0..3 {
             let y0 = tr.y + tr.h * (0.48 + k as f32 * 0.14);
-            let wc = wave_col.with_alpha(if light { 0.14 } else { 0.10 });
+            let wc = wave_col.with_alpha(if light { 0.075 } else { 0.095 });
             ctx.painter.draw_line(
                 tr.x - 4.0,
                 y0 + 10.0,
                 tr.center_x(),
                 y0 - 4.0,
                 wc,
-                0.9,
+                0.85,
                 false,
             );
             ctx.painter.draw_line(
@@ -219,7 +329,7 @@ pub(crate) fn draw_semantic_tonal_card(
                 tr.right() + 4.0,
                 y0 + 7.0,
                 wc,
-                0.9,
+                0.85,
                 false,
             );
         }
@@ -235,25 +345,25 @@ pub(crate) fn draw_semantic_tonal_card(
             t.border_strong
         }
     } else if on {
-        bar_col.with_alpha(if light { 0.28 } else { 0.24 })
+        bar_col.with_alpha(if light { 0.24 } else { 0.26 })
     } else if light {
-        Color::BLACK.with_alpha(0.08)
+        Color::rgba(15, 23, 42, 0.08)
     } else {
-        Color::WHITE.with_alpha(0.07)
+        Color::WHITE.with_alpha(0.075)
     };
-    ctx.painter.stroke_rounded_rect(tr, rad, rim, 0.85, false);
+    ctx.painter.stroke_rounded_rect(tr, rad, rim, 0.8, false);
 
     // Delicate rounded icon badge + crisp label + optional subtitle
     let bsz = if tr.h >= 56.0 { 22.0 } else { 20.0 };
-    let br = rf(tr.x + 8.0, tr.y + 8.0, bsz, bsz);
+    let br = rf(tr.x + 7.0, tr.y + 8.0, bsz, bsz);
     let badge_bg = if t.is_high_contrast && on {
         pick_readable_ink_color(t.accent_primary).with_alpha(0.18)
     } else if on {
-        bar_col.with_alpha(if light { 0.18 } else { 0.22 })
+        bar_col.with_alpha(if light { 0.15 } else { 0.22 })
     } else if light {
-        Color::BLACK.with_alpha(0.06)
+        Color::rgba(15, 23, 42, 0.055)
     } else {
-        Color::WHITE.with_alpha(0.07)
+        Color::WHITE.with_alpha(0.075)
     };
     let ico_ink = if t.is_high_contrast && on {
         pick_readable_ink_color(t.accent_primary)
@@ -263,6 +373,8 @@ pub(crate) fn draw_semantic_tonal_card(
         } else {
             bar_col.lerp(Color::WHITE, 0.28)
         }
+    } else if light {
+        Color::from_hex("#334155")
     } else {
         t.text_secondary
     };
@@ -273,7 +385,13 @@ pub(crate) fn draw_semantic_tonal_card(
     let txt_ink = if t.is_high_contrast && on {
         pick_readable_ink_color(t.accent_primary)
     } else if on {
-        t.text_primary
+        if light {
+            wave_col.lerp(Color::from_hex("#0F172A"), 0.42)
+        } else {
+            t.text_primary
+        }
+    } else if light {
+        Color::from_hex("#1E293B")
     } else {
         t.text_secondary
     };
@@ -285,7 +403,7 @@ pub(crate) fn draw_semantic_tonal_card(
     };
     ctx.painter.draw_text_role(
         label,
-        rf(tr.x + 8.0, label_y, tr.w - 16.0, 14.0),
+        rf(tr.x + 7.0, label_y, (tr.w - 14.0).max(16.0), 14.0),
         TypeRole::ChipSecondary,
         txt_ink,
         TextAlign::Left,
@@ -298,7 +416,12 @@ pub(crate) fn draw_semantic_tonal_card(
         let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
         ctx.painter.draw_text_role(
             s,
-            rf(tr.x + 8.0, tr.bottom() - 17.5, tr.w - 16.0, 11.5),
+            rf(
+                tr.x + 7.0,
+                tr.bottom() - 17.5,
+                (tr.w - 14.0).max(16.0),
+                11.5,
+            ),
             TypeRole::MicroBadge,
             if on { t.text_secondary } else { t.text_muted },
             TextAlign::Left,
@@ -311,23 +434,23 @@ pub(crate) fn draw_semantic_tonal_card(
 
     // Sleek 2.5 DIP colored bottom status bar (ON only)
     if on {
-        let bar_w = (tr.w - 22.0).max(16.0);
+        let bar_w = (tr.w - 18.0).max(16.0);
         let status_c = if t.is_high_contrast {
             pick_readable_ink_color(t.accent_primary)
         } else {
             bar_col
         };
         ctx.painter.fill_rounded_rect(
-            rf(tr.x + 11.0, tr.bottom() - 4.5, bar_w, 2.5),
+            rf(tr.x + 9.0, tr.bottom() - 4.5, bar_w, 2.5),
             1.25,
             status_c,
         );
     } else {
         ctx.painter.fill_rounded_rect(
-            rf(tr.x + 11.0, tr.bottom() - 4.0, (tr.w * 0.28).max(12.0), 2.0),
+            rf(tr.x + 9.0, tr.bottom() - 4.0, (tr.w * 0.28).max(12.0), 2.0),
             1.0,
             if light {
-                Color::BLACK.with_alpha(0.10)
+                Color::rgba(15, 23, 42, 0.11)
             } else {
                 Color::WHITE.with_alpha(0.12)
             },
@@ -368,8 +491,8 @@ fn draw_soft_toggle_switch(
     let t = ctx.theme;
     let light = t.color_mode == ColorMode::Light;
     let st = ctx.state_for(id, false, false, false);
-    let h = rect.h.clamp(16.0, 20.0);
-    let w = rect.w.max(h * 1.85);
+    let h = rect.h.clamp(18.0, 20.0);
+    let w = rect.w.max(36.0);
     let pill = rf(rect.x, rect.center_y() - h * 0.5, w, h);
     let rad = h * 0.5;
     let bg = if t.is_high_contrast {
@@ -379,43 +502,45 @@ fn draw_soft_toggle_switch(
             t.surface_recessed
         }
     } else if checked {
-        t.accent_primary.with_alpha(if light { 0.30 } else { 0.28 })
+        let base = Color::from_hex(if light { "#059669" } else { "#10B981" });
+        if st == InteractionState::Hover {
+            base.lerp(Color::WHITE, 0.10)
+        } else {
+            base
+        }
     } else if st == InteractionState::Hover {
-        t.control_hover
+        if light {
+            Color::rgba(15, 23, 42, 0.22)
+        } else {
+            Color::rgba(255, 255, 255, 0.24)
+        }
     } else if light {
-        Color::BLACK.with_alpha(0.08)
+        Color::rgba(15, 23, 42, 0.16)
     } else {
-        Color::WHITE.with_alpha(0.09)
+        Color::rgba(255, 255, 255, 0.18)
     };
     ctx.painter.fill_rounded_rect(pill, rad, bg);
-    let rim = if t.is_high_contrast {
-        t.border_strong
-    } else if checked {
-        t.accent_primary.with_alpha(0.42)
-    } else if light {
-        Color::BLACK.with_alpha(0.12)
-    } else {
-        Color::WHITE.with_alpha(0.12)
-    };
-    ctx.painter.stroke_rounded_rect(pill, rad, rim, 0.8, false);
-    let tr = (h - 5.5) * 0.5;
+    if t.is_high_contrast {
+        ctx.painter
+            .stroke_rounded_rect(pill, rad, t.border_strong, 1.0, false);
+    }
+    let tr = (h - 4.0) * 0.5;
     let tx = if checked {
         pill.right() - rad
     } else {
         pill.x + rad
     };
-    let thumb = if checked {
-        if t.is_high_contrast {
-            pick_readable_ink_color(t.accent_primary)
-        } else if light {
-            t.accent_primary
-        } else {
-            Color::from_hex("#F1F5F9")
-        }
+    let cy = pill.center_y();
+    if !t.is_high_contrast {
+        ctx.painter
+            .fill_circle(tx, cy + 1.0, tr + 0.4, Color::rgba(15, 23, 42, 0.20));
+    }
+    let thumb = if t.is_high_contrast && checked {
+        pick_readable_ink_color(t.accent_primary)
     } else {
-        t.text_secondary
+        Color::WHITE
     };
-    ctx.painter.fill_circle(tx, pill.center_y(), tr, thumb);
+    ctx.painter.fill_circle(tx, cy, tr, thumb);
     if st.shows_focus_ring() {
         ctx.painter.draw_focus_ring(pill, rad, t);
     }
@@ -440,29 +565,36 @@ fn draw_soft_toggle_switch(
 
 fn draw_elevated_group_card(p: &Painter<'_>, r: RectF, rad: f32, t: &ThemeSnapshot) {
     let light = t.color_mode == ColorMode::Light;
+    if !t.is_high_contrast && light {
+        p.fill_rounded_rect(
+            rf(r.x, r.y + 1.5, r.w, r.h),
+            rad,
+            Color::rgba(15, 23, 42, 0.05),
+        );
+    }
     let fill = if t.is_high_contrast {
         t.surface1
     } else if light {
-        Color::WHITE.with_alpha(0.56)
+        Color::WHITE.with_alpha(0.78)
     } else {
-        Color::from_hex("#111726").with_alpha(0.52)
+        Color::from_hex("#111726").with_alpha(0.56)
     };
     p.fill_rounded_rect(r, rad, fill);
     let rim = if t.is_high_contrast {
         t.border_strong
     } else if light {
-        Color::BLACK.with_alpha(0.08)
+        Color::rgba(15, 23, 42, 0.07)
     } else {
         Color::WHITE.with_alpha(0.08)
     };
-    p.stroke_rounded_rect(r, rad, rim, 0.85, false);
+    p.stroke_rounded_rect(r, rad, rim, 0.8, false);
     if !t.is_high_contrast {
         p.draw_line(
             r.x + rad,
             r.y + 0.75,
             r.right() - rad,
             r.y + 0.75,
-            Color::WHITE.with_alpha(if light { 0.72 } else { 0.14 }),
+            Color::WHITE.with_alpha(if light { 0.85 } else { 0.14 }),
             0.8,
             false,
         );
@@ -534,6 +666,7 @@ pub(crate) fn render_expanded_control_center(
     focus: &FocusManager,
     text_cache: &mut TextLayoutCache,
     builder: &mut LayoutFrameBuilder,
+    media_atlas: Option<(&mut IconAtlas, u64)>,
 ) {
     let radii = spec.radii(true);
     let radius = radii
@@ -541,7 +674,14 @@ pub(crate) fn render_expanded_control_center(
         .min(shell_r.w * 0.5)
         .min(shell_r.h * 0.5)
         .max(0.0);
-    let mat = resolve_surface_material(MaterialKind::FrostedMica, theme, &vm.preferences);
+    let mut mat = resolve_surface_material(MaterialKind::FrostedMica, theme, &vm.preferences);
+    if theme.color_mode == ColorMode::Light && !theme.is_high_contrast {
+        // Keep Light Mode Dynamic Island luminous porcelain instead of muddy taupe-beige bleed.
+        let lifted = mat.tint_color.lerp(Color::WHITE, 0.42);
+        let alpha = mat.tint_opacity.max(0.90);
+        mat.tint_color = lifted.with_alpha(alpha);
+        mat.tint_opacity = alpha;
+    }
     builder.push_opaque_shell(shell_r);
     if spec.shape == IslandSilhouetteShape::TopNotch {
         draw_top_notch_crystal_surface(painter, shell_r, radius, theme, &mat);
@@ -581,7 +721,9 @@ pub(crate) fn render_expanded_control_center(
         (target_r.bottom() - 11.0 - top).max(120.0),
     );
     match state.active_tab {
-        CrownTab::LiveStage => render_live_stage_tab(&mut ctx, body, vm, state.media_stage_mode),
+        CrownTab::LiveStage => {
+            render_live_stage_tab(&mut ctx, body, vm, state.media_stage_mode, media_atlas)
+        }
         CrownTab::SuperShelf => render_crown_super_shelf_tab(&mut ctx, body, radii, vm),
         CrownTab::Tools => render_crown_tools_tab(&mut ctx, body, radii, vm),
         CrownTab::Telemetry => render_crown_telemetry_tab(&mut ctx, body, radii, vm, state),
@@ -661,20 +803,27 @@ fn render_live_stage_tab(
     body: RectF,
     vm: &ShellViewModel,
     stage_mode: u8,
+    media_atlas: Option<(&mut IconAtlas, u64)>,
 ) {
     let col_gap = 12.0;
     let lw = (body.w - col_gap) * 0.50;
     let lx = body.x;
     let rx = lx + lw + col_gap;
     let rw = (body.right() - rx).max(160.0);
-    draw_live_left(ctx, rf(lx, body.y, lw, body.h), vm, stage_mode);
+    draw_live_left(ctx, rf(lx, body.y, lw, body.h), vm, stage_mode, media_atlas);
     draw_live_right(ctx, rf(rx, body.y, rw, body.h), vm);
 }
 
-fn draw_live_left(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel, stage_mode: u8) {
+fn draw_live_left(
+    ctx: &mut ControlCtx<'_, '_>,
+    col: RectF,
+    vm: &ShellViewModel,
+    stage_mode: u8,
+    media_atlas: Option<(&mut IconAtlas, u64)>,
+) {
     let t = ctx.theme;
     let stage_r = rf(col.x, col.y, col.w, 146.0);
-    draw_media_stage(ctx, stage_r, vm, stage_mode);
+    draw_media_stage(ctx, stage_r, vm, stage_mode, media_atlas);
 
     let qc = &vm.quick_controls;
     let toggles = [
@@ -707,7 +856,7 @@ fn draw_live_left(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel,
             SemanticTone::Amber,
         ),
     ];
-    let tile_gap = 6.0;
+    let tile_gap = 5.0;
     let tile_w = (col.w - tile_gap * 3.0) / 4.0;
     let tile_y = stage_r.bottom() + 8.0;
     let tile_h = 62.0;
@@ -873,26 +1022,22 @@ fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel
         "UYGULAMA MİKSERİ",
         TypeRole::MicroBadge,
     );
-    for (i, sess) in vm.audio.app_sessions.iter().take(3).enumerate() {
-        let y = mix_card.y + 22.0 + i as f32 * 32.5;
+    let dedup_sessions = deduplicate_audio_sessions(&vm.audio.app_sessions);
+    for (i, (_, sess, name)) in dedup_sessions.iter().take(3).enumerate() {
+        let y = mix_card.y + 22.0 + i as f32 * 33.0;
         let rx = mix_card.x + 12.0;
         let rw = mix_card.w - 24.0;
-        let name = if sess.display_name.is_empty() {
-            sess.process_name.as_str()
-        } else {
-            sess.display_name.as_str()
-        };
-        txt_p(ctx, rf(rx, y, rw - 88.0, 15.0), name, TypeRole::Control);
+        txt_p(ctx, rf(rx, y, rw - 92.0, 15.0), name, TypeRole::Control);
         txt_r(
             ctx,
-            rf(rx + rw - 86.0, y, 40.0, 15.0),
+            rf(rx + rw - 90.0, y, 42.0, 15.0),
             &format!("{}%", sess.volume_percent),
             TypeRole::ControlNumeric,
             t.text_secondary,
         );
         draw_soft_toggle_switch(
             ctx,
-            rf(rx + rw - 38.0, y - 0.5, 36.0, 16.0),
+            rf(rx + rw - 36.0, y + 4.0, 36.0, 20.0),
             NodeId(5_300 + i as u64 * 2),
             name,
             !sess.is_muted,
@@ -901,7 +1046,7 @@ fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel
         );
         draw_refined_slider(
             ctx,
-            rf(rx, y + 15.0, rw - 44.0, 13.0),
+            rf(rx, y + 16.0, (rw - 46.0).max(40.0), 14.0),
             NodeId(5_301 + i as u64 * 2),
             name,
             f32::from(sess.volume_percent) / 100.0,
@@ -910,5 +1055,62 @@ fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel
             Some(41 + i as u32 * 2),
             HitAction::Slider(u64::from(sess.process_id)),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_sess(pid: u32, display: &str, process: &str, vol: u8, muted: bool) -> PerAppAudioSession {
+        PerAppAudioSession {
+            process_id: pid,
+            process_name: process.into(),
+            display_name: display.into(),
+            volume_percent: vol,
+            is_muted: muted,
+            routed_device_id: None,
+        }
+    }
+
+    #[test]
+    fn humanize_and_deduplicate_audio_sessions_keep_loudest_unmuted() {
+        assert_eq!(
+            humanize_audio_session_name("Steamwebhelper", "steamwebhelper.exe"),
+            "Steam"
+        );
+        assert_eq!(
+            humanize_audio_session_name("Msedgewebview2", "msedgewebview2.exe"),
+            "WebView2"
+        );
+        assert_eq!(humanize_audio_session_name("", "msedge.exe"), "Edge");
+        assert_eq!(
+            humanize_audio_session_name("chrome.exe", "chrome.exe"),
+            "Chrome"
+        );
+        assert_eq!(humanize_audio_session_name("", "firefox.exe"), "Firefox");
+        assert_eq!(
+            humanize_audio_session_name("discord", "Discord.exe"),
+            "Discord"
+        );
+        assert_eq!(
+            humanize_audio_session_name("Spotify", "Spotify.exe"),
+            "Spotify"
+        );
+        assert_eq!(humanize_audio_session_name("", "ms-teams.exe"), "Teams");
+        assert_eq!(humanize_audio_session_name("vlc.exe", "vlc.exe"), "Vlc");
+
+        let sessions = vec![
+            mk_sess(1, "Steamwebhelper", "steamwebhelper.exe", 100, true),
+            mk_sess(2, "Steam", "steam.exe", 65, false),
+            mk_sess(3, "Msedgewebview2", "msedgewebview2.exe", 40, false),
+            mk_sess(4, "Msedgewebview2", "msedgewebview2.exe", 95, false),
+        ];
+        let dedup = deduplicate_audio_sessions(&sessions);
+        assert_eq!(dedup.len(), 2);
+        assert_eq!(dedup[0].2, "Steam");
+        assert_eq!(dedup[0].1.process_id, 2);
+        assert_eq!(dedup[1].2, "WebView2");
+        assert_eq!(dedup[1].1.process_id, 4);
     }
 }

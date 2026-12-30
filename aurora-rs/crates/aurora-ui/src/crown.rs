@@ -349,6 +349,35 @@ pub fn render_crown(
     focus: &FocusManager,
     text_cache: &mut TextLayoutCache,
 ) -> LayoutFrame {
+    render_crown_with_atlas(
+        painter,
+        viewport_dip,
+        dpi_scale,
+        revision,
+        generation_token,
+        vm,
+        state,
+        theme,
+        focus,
+        text_cache,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_crown_with_atlas(
+    painter: &Painter<'_>,
+    viewport_dip: RectF,
+    dpi_scale: f32,
+    revision: u64,
+    generation_token: u64,
+    vm: &ShellViewModel,
+    state: &mut CrownState,
+    theme: &ThemeSnapshot,
+    focus: &FocusManager,
+    text_cache: &mut TextLayoutCache,
+    media_atlas: Option<(&mut aurora_render::IconAtlas, u64)>,
+) -> LayoutFrame {
     let spec = IslandStyleSpec::by_id(vm.preferences.effective_island_style());
     let mode = state.resolve_view_mode(vm);
     let mut builder = LayoutFrame::builder(revision, generation_token, viewport_dip, dpi_scale);
@@ -421,6 +450,7 @@ pub fn render_crown(
             focus,
             text_cache,
             &mut builder,
+            media_atlas,
         );
         return builder.build();
     }
@@ -467,7 +497,15 @@ pub fn render_crown(
             );
         }
         _ => draw_collapsed_ambient_content(
-            painter, shell_r, spec, mode, vm, theme, dpi_scale, text_cache,
+            painter,
+            shell_r,
+            spec,
+            mode,
+            vm,
+            theme,
+            dpi_scale,
+            text_cache,
+            media_atlas,
         ),
     }
     if clipped {

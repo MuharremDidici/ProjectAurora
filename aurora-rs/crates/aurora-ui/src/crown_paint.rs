@@ -1,11 +1,15 @@
 //! Collapsed Dynamic Island silhouette rendering across all 8 canonical geometries
 //! plus ambient media/weather/pulse, BT pop-in, privacy guard LED, and toast morph painters.
 
-use aurora_core::{Color, ShellRuntimePreferences};
+use aurora_core::{Color, ColorMode, ShellRuntimePreferences};
 use aurora_design::{
-    IslandSilhouetteShape, IslandStyleSpec, MaterialSpec, ThemeSnapshot, TypeRole,
+    IconBakeContext, IconLook, IslandSilhouetteShape, IslandStyleSpec, MaterialSpec, ThemeSnapshot,
+    TypeRole,
 };
-use aurora_render::{IconKind, LayoutFrameBuilder, Painter, RectF, TextAlign, TextLayoutCache};
+use aurora_render::{
+    IconAtlas, IconAtlasKey, IconKind, LayoutFrameBuilder, Painter, RectF, TextAlign,
+    TextLayoutCache,
+};
 
 use crate::crown::{IslandIdleMode, IslandViewMode};
 use crate::snapshot::{BluetoothPopInView, IslandToastView, ShellViewModel};
@@ -239,6 +243,7 @@ pub(crate) fn draw_collapsed_ambient_content(
     theme: &ThemeSnapshot,
     dpi: f32,
     cache: &mut TextLayoutCache,
+    media_atlas: Option<(&mut IconAtlas, u64)>,
 ) {
     if spec.shape == IslandSilhouetteShape::EdgeHairline && !mode.is_alert() {
         return;
@@ -284,7 +289,10 @@ pub(crate) fn draw_collapsed_ambient_content(
         draw_badge(p, br, brad, col, ico, 12.0);
         txt.primary(lbl, rf(tx, cr.y, tw, cr.h), TypeRole::ChipPrimary);
     } else if vm.media.has_session && matches!(idle, IslandIdleMode::MediaAmbient) {
-        draw_badge(p, br, brad, acc, IconKind::Headphones, 12.5);
+        let drew_art = draw_collapsed_media_art(p, br, brad, vm, theme, media_atlas);
+        if !drew_art {
+            draw_badge(p, br, brad, acc, IconKind::Headphones, 12.5);
+        }
         let eq = if vm.media.is_playing && lw > 130.0 {
             28.0
         } else {
@@ -356,6 +364,46 @@ pub(crate) fn draw_collapsed_ambient_content(
         theme.text_primary,
         TextAlign::Right,
     );
+}
+
+fn draw_collapsed_media_art(
+    p: &Painter<'_>,
+    r: RectF,
+    radius: f32,
+    vm: &ShellViewModel,
+    theme: &ThemeSnapshot,
+    media_atlas: Option<(&mut IconAtlas, u64)>,
+) -> bool {
+    let (Some(raw_key), Some((atlas, dev_gen))) = (vm.media_artwork_key.as_deref(), media_atlas)
+    else {
+        return false;
+    };
+    let key_str = raw_key.trim();
+    if key_str.is_empty() {
+        return false;
+    }
+    let primary_ctx = IconBakeContext::from_theme(theme);
+    let opposite_ctx = IconBakeContext {
+        color_mode: match theme.color_mode {
+            ColorMode::Dark => ColorMode::Light,
+            ColorMode::Light => ColorMode::Dark,
+        },
+        high_contrast: theme.is_high_contrast,
+        ..primary_ctx
+    };
+    let k_primary = IconAtlasKey::new(key_str, IconLook::Original, &primary_ctx);
+    let k_alt = IconAtlasKey::new(key_str, IconLook::Original, &opposite_ctx);
+    let drawn = p.draw_atlas_icon(atlas, dev_gen, &k_primary, r, radius)
+        || p.draw_atlas_icon(atlas, dev_gen, &k_alt, r, radius);
+    if drawn {
+        let rim = if theme.color_mode == ColorMode::Light {
+            Color::rgba(15, 23, 42, 0.14)
+        } else {
+            Color::WHITE.with_alpha(0.24)
+        };
+        p.stroke_rounded_rect(r, radius, rim, 0.75, false);
+    }
+    drawn
 }
 
 pub(crate) fn draw_bt_popin_content(

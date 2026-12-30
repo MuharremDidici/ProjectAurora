@@ -6,8 +6,9 @@ use std::time::Instant;
 
 use aurora_design::{DockStyleSpec, InteractionState, MaterialKind};
 use aurora_render::RectF;
+use aurora_ui::crown::render_crown_with_atlas;
 use aurora_ui::dock::render_dock_with_widgets_and_atlas;
-use aurora_ui::{render_crown, render_omnisearch, render_osd_hud, DockComputedLayout};
+use aurora_ui::{render_omnisearch, render_osd_hud, DockComputedLayout};
 use aurora_widgets::render_dock_widget_in_slot_with_atlas;
 use aurora_win32::LiveMonitorHandle;
 
@@ -256,7 +257,7 @@ impl ShellSurfaces {
                     &mut self.glass_policy,
                     crown_rev,
                     |p, w, h| {
-                        render_crown(
+                        render_crown_with_atlas(
                             p,
                             RectF::new(0.0, 0.0, w, h),
                             dpi_scale,
@@ -267,6 +268,7 @@ impl ShellSurfaces {
                             &theme,
                             &self.crown.focus,
                             &mut self.text_cache,
+                            Some((&mut self.atlas, dev_gen)),
                         )
                     },
                 );
