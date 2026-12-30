@@ -123,6 +123,87 @@ pub(crate) fn render_cc_notifications_tab(
     }
 }
 
+/// Strips redundant OS driver noise (`"Gaming Headset"`, `"High Definition Audio"`, `"(R)"`,
+/// parenthesized driver suffixes) into concise, dignified device labels while preserving UTF-8.
+pub(crate) fn shorten_audio_device_name(name: &str) -> String {
+    let original = name.trim();
+    if original.is_empty() {
+        return String::new();
+    }
+    let mut s = original.to_string();
+    for marker in ["(R)", "(r)", "(TM)", "(tm)"] {
+        s = s.replace(marker, "");
+    }
+    // Strip trailing parenthesized driver suffixes like "Speakers (Realtek Audio)"
+    while let Some(trimmed) = s.trim_end().strip_suffix(')') {
+        let mut depth = 1usize;
+        let mut open_byte = None;
+        for (idx, ch) in trimmed.char_indices().rev() {
+            if ch == ')' {
+                depth += 1;
+            } else if ch == '(' {
+                depth -= 1;
+                if depth == 0 {
+                    open_byte = Some(idx);
+                    break;
+                }
+            }
+        }
+        let Some(pos) = open_byte else {
+            break;
+        };
+        let prefix = trimmed[..pos].trim_end();
+        if prefix.chars().count() >= 3 {
+            s = prefix.to_string();
+        } else {
+            break;
+        }
+    }
+    for (needle, repl) in [
+        ("High Definition Audio Device", "Audio"),
+        ("High Definition Audio", "Audio"),
+        ("HD Audio", "Audio"),
+        ("Gaming Headset", ""),
+        ("Stereo Headset", ""),
+        ("USB Headset", "USB"),
+        ("Wireless Headset", "Wireless"),
+        ("Bluetooth Headset", "Bluetooth"),
+    ] {
+        s = replace_ascii_case_insensitive(&s, needle, repl);
+    }
+    let cleaned = s
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim_matches(|c: char| matches!(c, '-' | '·' | '—' | ','))
+        .trim()
+        .to_string();
+    if cleaned.is_empty() {
+        original.to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn replace_ascii_case_insensitive(input: &str, needle: &str, replacement: &str) -> String {
+    let in_low = input.to_ascii_lowercase();
+    let n_low = needle.to_ascii_lowercase();
+    if in_low.len() != input.len() || n_low.is_empty() {
+        return input.replace(needle, replacement);
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut cursor = 0usize;
+    while let Some(rel) = in_low[cursor..].find(&n_low) {
+        let start = cursor + rel;
+        let end = start + n_low.len();
+        out.push_str(&input[cursor..start]);
+        out.push_str(replacement);
+        cursor = end;
+    }
+    out.push_str(&input[cursor..]);
+    out
+}
+
 pub(crate) fn render_cc_mixer_tab(
     ctx: &mut ControlCtx<'_, '_>,
     body: RectF,
@@ -134,11 +215,14 @@ pub(crate) fn render_cc_mixer_tab(
     let out_title = if vm.audio.default_output_name.is_empty() {
         "Ana Ses Çıkışı".into()
     } else {
-        format!("Çıkış · {}", vm.audio.default_output_name)
+        format!(
+            "Çıkış · {}",
+            shorten_audio_device_name(&vm.audio.default_output_name)
+        )
     };
     kicker(
         ctx,
-        rf(body.x + 2.0, y, body.w - 72.0, 18.0),
+        rf(body.x + 2.0, y, body.w - 72.0, 17.0),
         &out_title,
         t.text_secondary,
     );
@@ -148,8 +232,8 @@ pub(crate) fn render_cc_mixer_tab(
         HitAction::Invoke(NODE_CC_OPEN_SOUND_SETTINGS.0),
     );
     sb.radius = 10.0;
-    sb.draw(ctx, rf(body.right() - 62.0, y - 2.0, 62.0, 21.0));
-    y += 22.0;
+    sb.draw(ctx, rf(body.right() - 62.0, y - 2.0, 62.0, 20.0));
+    y += 19.0;
 
     let vol_ico = if vm.audio.is_master_muted {
         IconKind::Mute
@@ -158,7 +242,7 @@ pub(crate) fn render_cc_mixer_tab(
     };
     draw_liquid_capsule_slider(
         ctx,
-        rf(body.x, y, body.w, 34.0),
+        rf(body.x, y, body.w, 30.0),
         Some(NODE_CC_MASTER_MUTE),
         NODE_CC_SLIDER_MASTER_VOL,
         vol_ico,
@@ -170,12 +254,20 @@ pub(crate) fn render_cc_mixer_tab(
     y = draw_device_chips(
         ctx,
         body.x,
-        y + 40.0,
+        y + 35.0,
         body.w,
         NODE_CC_AUDIO_OUT_BASE,
         &vm.audio.outputs,
         &vm.audio.default_output_id,
         4,
+    );
+    ctx.painter.draw_hairline_divider(
+        body.x + 2.0,
+        y - 3.0,
+        body.right() - 2.0,
+        y - 3.0,
+        t,
+        ctx.dpi_scale,
     );
 
     let (mic_lbl, mic_col) = if vm.privacy.mic_privacy_blocked {
@@ -189,11 +281,11 @@ pub(crate) fn render_cc_mixer_tab(
     };
     kicker(
         ctx,
-        rf(body.x + 2.0, y + 2.0, body.w - 4.0, 16.0),
+        rf(body.x + 2.0, y + 1.0, body.w - 4.0, 16.0),
         mic_lbl,
         mic_col,
     );
-    y += 20.0;
+    y += 18.0;
     let mic_ico = if vm.audio.is_mic_muted {
         IconKind::MicOff
     } else {
@@ -201,7 +293,7 @@ pub(crate) fn render_cc_mixer_tab(
     };
     draw_liquid_capsule_slider(
         ctx,
-        rf(body.x, y, body.w, 32.0),
+        rf(body.x, y, body.w, 28.0),
         Some(NODE_CC_MIC_MUTE),
         NODE_CC_SLIDER_MIC_VOL,
         mic_ico,
@@ -213,25 +305,33 @@ pub(crate) fn render_cc_mixer_tab(
     y = draw_device_chips(
         ctx,
         body.x,
-        y + 38.0,
+        y + 33.0,
         body.w,
         NODE_CC_AUDIO_IN_BASE,
         &vm.audio.inputs,
         &vm.audio.default_input_id,
-        3,
+        4,
+    );
+    ctx.painter.draw_hairline_divider(
+        body.x + 2.0,
+        y - 3.0,
+        body.right() - 2.0,
+        y - 3.0,
+        t,
+        ctx.dpi_scale,
     );
 
     kicker(
         ctx,
-        rf(body.x + 2.0, y + 2.0, body.w - 4.0, 16.0),
+        rf(body.x + 2.0, y + 1.0, body.w - 4.0, 16.0),
         "Ekran Parlaklığı",
         t.text_secondary,
     );
-    y += 20.0;
+    y += 18.0;
     if vm.monitors_brightness.is_empty() {
         draw_liquid_capsule_slider(
             ctx,
-            rf(body.x, y, body.w, 30.0),
+            rf(body.x, y, body.w, 26.0),
             None,
             NODE_CC_SLIDER_BRIGHTNESS,
             IconKind::Sun,
@@ -240,7 +340,7 @@ pub(crate) fn render_cc_mixer_tab(
             false,
             false,
         );
-        y += 38.0;
+        y += 33.0;
     } else {
         for (mi, mon) in vm.monitors_brightness.iter().take(2).enumerate() {
             let sid = if mi == 0 {
@@ -250,7 +350,7 @@ pub(crate) fn render_cc_mixer_tab(
             };
             draw_liquid_capsule_slider(
                 ctx,
-                rf(body.x, y, body.w, 30.0),
+                rf(body.x, y, body.w, 26.0),
                 None,
                 sid,
                 IconKind::Sun,
@@ -259,19 +359,27 @@ pub(crate) fn render_cc_mixer_tab(
                 false,
                 false,
             );
-            y += 36.0;
+            y += 32.0;
         }
     }
+    ctx.painter.draw_hairline_divider(
+        body.x + 2.0,
+        y - 3.0,
+        body.right() - 2.0,
+        y - 3.0,
+        t,
+        ctx.dpi_scale,
+    );
 
     kicker(
         ctx,
-        rf(body.x + 2.0, y, body.w - 4.0, 16.0),
+        rf(body.x + 2.0, y + 1.0, body.w - 4.0, 16.0),
         "Güç Modu",
         t.text_secondary,
     );
     y += 18.0;
-    let power_bar = rf(body.x, y, body.w, 28.0);
-    draw_recessed_trough_shell(ctx.painter, power_bar, 14.0, t);
+    let power_bar = rf(body.x, y, body.w, 26.0);
+    draw_recessed_trough_shell(ctx.painter, power_bar, 13.0, t);
     let inner_p = power_bar.inset(3.0, 3.0);
     let pw = (inner_p.w - 6.0) / 3.0;
     for (pi, (id, lbl)) in [
@@ -293,7 +401,15 @@ pub(crate) fn render_cc_mixer_tab(
             true,
         );
     }
-    y += 36.0;
+    y += 33.0;
+    ctx.painter.draw_hairline_divider(
+        body.x + 2.0,
+        y - 3.0,
+        body.right() - 2.0,
+        y - 3.0,
+        t,
+        ctx.dpi_scale,
+    );
     if y + 34.0 > body.bottom() {
         return;
     }
@@ -301,21 +417,21 @@ pub(crate) fn render_cc_mixer_tab(
     let m_hdr = format!("Uygulama Ses Mikseri · {}", dedup_sessions.len());
     kicker(
         ctx,
-        rf(body.x + 2.0, y, body.w - 4.0, 16.0),
+        rf(body.x + 2.0, y + 1.0, body.w - 4.0, 16.0),
         &m_hdr,
         t.text_secondary,
     );
-    y += 20.0;
+    y += 19.0;
     let start = state.mixer_visible_slice_start(dedup_sessions.len());
     for (orig_idx, sess, display_name) in dedup_sessions.iter().skip(start).take(5) {
-        if y + 40.0 > body.bottom() {
+        if y + 35.0 > body.bottom() {
             break;
         }
-        draw_app_monogram_badge(ctx, body.x + 13.0, y + 17.0, 12.0, display_name);
+        draw_app_monogram_badge(ctx, body.x + 12.0, y + 16.0, 11.0, display_name);
         let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
         ctx.painter.draw_text_role(
             display_name,
-            rf(body.x + 32.0, y - 1.0, body.w - 40.0, 13.0),
+            rf(body.x + 30.0, y - 1.0, body.w - 36.0, 12.5),
             R::ChipSecondary,
             t.text_primary,
             TextAlign::Left,
@@ -331,7 +447,7 @@ pub(crate) fn render_cc_mixer_tab(
         };
         draw_liquid_capsule_slider(
             ctx,
-            rf(body.x + 32.0, y + 12.0, body.w - 32.0, 24.0),
+            rf(body.x + 30.0, y + 12.0, body.w - 30.0, 22.0),
             Some(NodeId(NODE_CC_APP_MUTE_BASE + *orig_idx as u64)),
             NodeId(u64::from(sess.process_id)),
             ico,
@@ -340,7 +456,7 @@ pub(crate) fn render_cc_mixer_tab(
             sess.is_muted,
             false,
         );
-        y += 42.0;
+        y += 37.0;
     }
 }
 
@@ -453,44 +569,82 @@ fn draw_device_chips(
     if devices.is_empty() {
         return y;
     }
-    let shown = devices.len().min(max_items);
+    let chip_h = 24.0_f32;
+    let row_gap = 2.0_f32;
+    let cap = max_items.min(4);
+    let shown = devices.len().min(cap);
     if shown == 1 {
         let dev = &devices[0];
+        let short = shorten_audio_device_name(&dev.name);
         let nid = NodeId(base_id);
         let sel = dev.is_default || (!default_id.is_empty() && dev.id == default_id);
-        let r = rf(x, y, w, 26.0);
-        draw_frosted_pill_btn(ctx, nid, &dev.name, r, sel, false);
+        let r = rf(x, y, w, chip_h);
+        draw_frosted_pill_btn(ctx, nid, &short, r, sel, false);
         if sel {
             ctx.painter
-                .fill_circle(r.x + 14.0, r.center_y(), 3.0, ctx.theme.accent_primary);
+                .fill_circle(r.x + 12.0, r.center_y(), 2.8, ctx.theme.accent_primary);
         }
-        return y + 34.0;
+        return y + chip_h + 7.0;
     }
     let cols = 2usize.min(shown).max(1);
     let rows = shown.div_ceil(cols);
-    let trough_h = rows as f32 * 26.0 + rows.saturating_sub(1) as f32 * 3.0 + 6.0;
+    let trough_h = rows as f32 * chip_h + rows.saturating_sub(1) as f32 * row_gap + 6.0;
     let trough = rf(x, y, w, trough_h);
-    draw_recessed_trough_shell(ctx.painter, trough, 14.0, ctx.theme);
+    draw_recessed_trough_shell(ctx.painter, trough, 11.5, ctx.theme);
     let inner = trough.inset(3.0, 3.0);
     let cw = (inner.w - 3.0 * (cols.saturating_sub(1)) as f32) / cols as f32;
-    for (idx, dev) in devices.iter().take(max_items).enumerate() {
+    for (idx, dev) in devices.iter().take(cap).enumerate() {
         let col = idx % cols;
         let row = idx / cols;
         let nid = NodeId(base_id + idx as u64);
         let sel = dev.is_default || (!default_id.is_empty() && dev.id == default_id);
-        draw_frosted_pill_btn(
-            ctx,
-            nid,
-            &dev.name,
-            rf(
-                inner.x + col as f32 * (cw + 3.0),
-                inner.y + row as f32 * 29.0,
-                cw,
-                26.0,
-            ),
-            sel,
-            true,
+        let short = shorten_audio_device_name(&dev.name);
+        let cr = rf(
+            inner.x + col as f32 * (cw + 3.0),
+            inner.y + row as f32 * (chip_h + row_gap),
+            cw,
+            chip_h,
         );
+        draw_frosted_pill_btn(ctx, nid, &short, cr, sel, true);
+        if sel {
+            ctx.painter
+                .fill_circle(cr.x + 9.5, cr.center_y(), 2.6, ctx.theme.accent_primary);
+        }
     }
     y + trough_h + 7.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shorten_audio_device_name;
+
+    #[test]
+    fn shorten_audio_device_name_strips_driver_noise_cleanly() {
+        assert_eq!(
+            shorten_audio_device_name("G435 Bluetooth Gaming Headset"),
+            "G435 Bluetooth"
+        );
+        assert_eq!(
+            shorten_audio_device_name("G435 Wireless Gaming Headset"),
+            "G435 Wireless"
+        );
+        assert_eq!(
+            shorten_audio_device_name("NVIDIA High Definition Audio"),
+            "NVIDIA Audio"
+        );
+        assert_eq!(
+            shorten_audio_device_name("Realtek(R) Audio"),
+            "Realtek Audio"
+        );
+        assert_eq!(shorten_audio_device_name("Iriun Webcam"), "Iriun Webcam");
+        assert_eq!(
+            shorten_audio_device_name("Speakers (2- Realtek(R) Audio)"),
+            "Speakers"
+        );
+        assert_eq!(
+            shorten_audio_device_name("Studio Kulaklık"),
+            "Studio Kulaklık"
+        );
+        assert_eq!(shorten_audio_device_name("Headset"), "Headset");
+    }
 }

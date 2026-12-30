@@ -124,7 +124,9 @@ pub(crate) fn draw_media_equalizer_bars(
     }
 }
 
-/// Next-gen full-capsule liquid-fill slider with icon & tabular `%` integrated inside the track.
+/// Next-gen full-capsule liquid-fill slider with icon inside the track and crisp tabular `%`
+/// readout positioned strictly OUTSIDE the capsule (`track_r` + `4 DIP` gap + `readout_r`),
+/// guaranteeing zero knob-on-percentage collisions at any value `0..=100%`.
 /// Only the primary slider (`use_accent = true`) uses `accent_primary`; secondary sliders render
 /// in calm frosted slate (Light Mode) or translucent pearl silver (Dark Mode).
 // Immediate-mode slider primitive takes layout, optional mute id, slider id, copy, value, and tone flag.
@@ -142,18 +144,20 @@ pub(crate) fn draw_liquid_capsule_slider(
 ) {
     let t = ctx.theme;
     let light = t.color_mode == ColorMode::Light;
-    let rad = rect.h * 0.5;
+    let track_r = rf(rect.x, rect.y, (rect.w - 44.0).max(60.0), rect.h);
+    let readout_r = rf(track_r.right() + 4.0, rect.y, 40.0, rect.h);
+    let rad = track_r.h * 0.5;
     let ratio = f32::from(pct.min(100)) / 100.0;
     let trough = if t.is_high_contrast {
         t.surface_recessed
     } else if light {
-        Color::BLACK.with_alpha(0.055)
+        Color::rgba(15, 23, 42, 0.065)
     } else {
         Color::WHITE.with_alpha(0.065)
     };
-    ctx.painter.fill_rounded_rect(rect, rad, trough);
+    ctx.painter.fill_rounded_rect(track_r, rad, trough);
 
-    let fill_w = (rect.w * ratio).max(if ratio > 0.01 { rect.h } else { 0.0 });
+    let fill_w = (track_r.w * ratio).max(if ratio > 0.01 { track_r.h } else { 0.0 });
     let (c1, c2, knob_rim) = if muted {
         (
             Color::rgba(100, 116, 139, if light { 0.22 } else { 0.18 }),
@@ -165,17 +169,17 @@ pub(crate) fn draw_liquid_capsule_slider(
             t.accent_primary
         } else {
             t.accent_primary
-                .lerp(Color::WHITE, if light { 0.14 } else { 0.04 })
-                .with_alpha(if light { 0.88 } else { 0.94 })
+                .lerp(Color::WHITE, if light { 0.12 } else { 0.04 })
+                .with_alpha(if light { 0.90 } else { 0.94 })
         };
         let a2 = if t.is_high_contrast {
             t.accent_primary
         } else {
             t.accent_primary
-                .lerp(t.accent_secondary, 0.30)
-                .with_alpha(if light { 0.84 } else { 0.90 })
+                .lerp(t.accent_secondary, 0.28)
+                .with_alpha(if light { 0.86 } else { 0.90 })
         };
-        (a1, a2, t.accent_primary.with_alpha(0.36))
+        (a1, a2, t.accent_primary.with_alpha(0.34))
     } else if light {
         // Refined frosted slate for secondary Light Mode sliders (zero cobalt overload)
         (
@@ -192,59 +196,62 @@ pub(crate) fn draw_liquid_capsule_slider(
         )
     };
 
+    let left_cx = track_r.x + rad;
     if fill_w > 2.0 {
-        let clipped = ctx.painter.push_rounded_clip(rect, rad);
+        let clipped = ctx.painter.push_rounded_clip(track_r, rad);
         ctx.painter.fill_linear_gradient_rounded(
-            rf(rect.x, rect.y, fill_w, rect.h),
+            rf(track_r.x, track_r.y, fill_w, track_r.h),
             rad,
             c1,
             c2,
             false,
         );
         let sheen = rf(
-            rect.x + 6.0,
-            rect.y + 1.5,
+            track_r.x + 6.0,
+            track_r.y + 1.5,
             (fill_w - 12.0).max(0.0),
-            rect.h * 0.28,
+            track_r.h * 0.28,
         );
         if sheen.w > 8.0 && !muted {
             ctx.painter
                 .fill_rounded_rect(sheen, sheen.h * 0.5, Color::WHITE.with_alpha(0.22));
         }
-        // Sleek sculpted circular knob nested cleanly inside the right edge of the fill
-        if !muted && fill_w >= rect.h * 0.85 {
-            let hx = (rect.x + fill_w - rad).clamp(rect.x + rad, rect.right() - rad);
+        // Sleek sculpted circular knob nested strictly inside `track_r` and clear of the left icon
+        if !muted && fill_w >= track_r.h * 0.85 {
+            let hx = (track_r.x + fill_w - rad).clamp(track_r.x + rad, track_r.right() - rad);
             let kr = (rad - 3.6).clamp(4.5, 11.5);
-            ctx.painter.fill_circle(
-                hx,
-                rect.center_y() + 0.9,
-                kr + 0.6,
-                Color::BLACK.with_alpha(0.18),
-            );
-            ctx.painter.fill_circle(
-                hx,
-                rect.center_y(),
-                kr,
-                if light {
-                    Color::WHITE
-                } else {
-                    Color::from_hex("#F8FAFC")
-                },
-            );
-            ctx.painter
-                .stroke_circle(hx, rect.center_y(), kr, knob_rim, 0.85, false);
+            if hx - kr >= left_cx + 7.5 {
+                ctx.painter.fill_circle(
+                    hx,
+                    track_r.center_y() + 0.9,
+                    kr + 0.6,
+                    Color::BLACK.with_alpha(0.18),
+                );
+                ctx.painter.fill_circle(
+                    hx,
+                    track_r.center_y(),
+                    kr,
+                    if light {
+                        Color::WHITE
+                    } else {
+                        Color::from_hex("#F8FAFC")
+                    },
+                );
+                ctx.painter
+                    .stroke_circle(hx, track_r.center_y(), kr, knob_rim, 0.85, false);
+            }
         }
         if clipped {
             ctx.painter.pop_rounded_clip();
         }
     }
     ctx.painter.stroke_rounded_rect(
-        rect,
+        track_r,
         rad,
         if t.is_high_contrast {
             t.border_strong
         } else if light {
-            Color::BLACK.with_alpha(0.085)
+            Color::rgba(15, 23, 42, 0.085)
         } else {
             Color::WHITE.with_alpha(0.10)
         },
@@ -253,31 +260,24 @@ pub(crate) fn draw_liquid_capsule_slider(
     );
 
     let bg_ref = if light {
-        Color::from_hex("#F4F5F7")
+        Color::from_hex("#F8FAFC")
     } else {
         Color::from_hex("#141B29")
     };
     let eff_c1 = bg_ref.lerp(c1, c1.a);
-    let eff_c2 = bg_ref.lerp(c2, c2.a);
     let left_over_fill = !muted && fill_w >= 28.0;
-    let right_over_fill = !muted && fill_w >= rect.w - 38.0;
     let icon_ink = if left_over_fill {
         pick_readable_ink_color(eff_c1)
     } else {
         t.text_primary
     };
-    let val_ink = if right_over_fill {
-        pick_readable_ink_color(eff_c2)
-    } else {
-        t.text_secondary
-    };
-    let left_cx = rect.x + rad;
+    let val_ink = if muted { t.text_muted } else { t.text_primary };
     ctx.painter
-        .draw_icon(icon, left_cx, rect.center_y(), 13.5, icon_ink);
+        .draw_icon(icon, left_cx, track_r.center_y(), 13.0, icon_ink);
     let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
     ctx.painter.draw_text_role(
         &format!("{pct}%"),
-        rf(rect.right() - 48.0, rect.y, 38.0, rect.h),
+        readout_r,
         R::ControlNumeric,
         val_ink,
         TextAlign::Right,
@@ -289,7 +289,7 @@ pub(crate) fn draw_liquid_capsule_slider(
 
     ctx.frame.push_node(LayoutNode {
         id: slider_id,
-        bounds: rect,
+        bounds: track_r,
         clip: ctx.clip,
         z_index: ctx.z_index,
         interactive: true,
@@ -300,7 +300,7 @@ pub(crate) fn draw_liquid_capsule_slider(
         tooltip: Some(label.into()),
     });
     if let Some(bid) = btn_id {
-        let hit = rf(rect.x, rect.y, rect.h.max(30.0), rect.h);
+        let hit = rf(track_r.x, track_r.y, track_r.h.max(30.0), track_r.h);
         ctx.frame.push_node(LayoutNode {
             id: bid,
             bounds: hit,

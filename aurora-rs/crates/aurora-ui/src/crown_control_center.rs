@@ -2,8 +2,8 @@
 
 use aurora_core::{Color, ColorMode, PerAppAudioSession};
 use aurora_design::{
-    pick_readable_ink_color, InteractionState, IslandSilhouetteShape, IslandStyleSpec,
-    MaterialKind, ThemeSnapshot, TypeRole,
+    contrast_ratio_colors, pick_readable_ink_color, InteractionState, IslandSilhouetteShape,
+    IslandStyleSpec, MaterialKind, ThemeSnapshot, TypeRole,
 };
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconAtlas, IconKind, LayoutFrameBuilder, LayoutNode,
@@ -247,9 +247,9 @@ pub(crate) fn draw_semantic_tonal_card(
         (c, c)
     } else if light {
         let shadow_a = if st == InteractionState::Hover {
-            0.075
+            0.08
         } else {
-            0.045
+            0.05
         };
         ctx.painter.fill_rounded_rect(
             rf(tr.x, tr.y + 1.0, tr.w, tr.h),
@@ -257,29 +257,21 @@ pub(crate) fn draw_semantic_tonal_card(
             Color::rgba(15, 23, 42, shadow_a),
         );
         if on {
-            let top_tint = if st == InteractionState::Hover {
-                0.14
+            // Crisp luminous frosted white Apple Home card (zero pastel mint/baby-blue tint wash)
+            if st == InteractionState::Hover {
+                (Color::WHITE.with_alpha(0.95), Color::WHITE.with_alpha(0.90))
             } else {
-                0.11
-            };
-            let bot_tint = if st == InteractionState::Hover {
-                0.17
-            } else {
-                0.14
-            };
-            (
-                Color::WHITE.lerp(bar_col, top_tint).with_alpha(0.96),
-                Color::WHITE.lerp(bar_col, bot_tint).with_alpha(0.94),
-            )
+                (Color::WHITE.with_alpha(0.90), Color::WHITE.with_alpha(0.86))
+            }
         } else if st == InteractionState::Hover {
             (
                 Color::WHITE.with_alpha(0.92),
-                Color::from_hex("#F1F5F9").with_alpha(0.88),
+                Color::from_hex("#F4F5F8").with_alpha(0.88),
             )
         } else {
             (
-                Color::WHITE.with_alpha(0.76),
-                Color::from_hex("#F1F5F9").with_alpha(0.72),
+                Color::from_hex("#F4F5F8").with_alpha(0.84),
+                Color::from_hex("#F4F5F8").with_alpha(0.80),
             )
         }
     } else if on {
@@ -303,17 +295,17 @@ pub(crate) fn draw_semantic_tonal_card(
     ctx.painter
         .fill_linear_gradient_rounded(tr, rad, bg_top, bg_bot, true);
     let clipped = ctx.painter.push_rounded_clip(tr, rad);
-    if on && !t.is_high_contrast {
+    if on && !t.is_high_contrast && !light {
         ctx.painter.fill_radial_glow(
             tr.x + 16.0,
             tr.y + 14.0,
             tr.w * 0.62,
             tr.h * 0.72,
-            bar_col.with_alpha(if light { 0.12 } else { 0.20 }),
+            bar_col.with_alpha(0.20),
         );
         for k in 0..3 {
             let y0 = tr.y + tr.h * (0.48 + k as f32 * 0.14);
-            let wc = wave_col.with_alpha(if light { 0.075 } else { 0.095 });
+            let wc = wave_col.with_alpha(0.095);
             ctx.painter.draw_line(
                 tr.x - 4.0,
                 y0 + 10.0,
@@ -345,53 +337,67 @@ pub(crate) fn draw_semantic_tonal_card(
             t.border_strong
         }
     } else if on {
-        bar_col.with_alpha(if light { 0.24 } else { 0.26 })
+        bar_col.with_alpha(if light { 0.18 } else { 0.26 })
     } else if light {
-        Color::rgba(15, 23, 42, 0.08)
+        Color::rgba(15, 23, 42, 0.085)
     } else {
         Color::WHITE.with_alpha(0.075)
     };
-    ctx.painter.stroke_rounded_rect(tr, rad, rim, 0.8, false);
+    ctx.painter.stroke_rounded_rect(tr, rad, rim, 0.85, false);
 
-    // Delicate rounded icon badge + crisp label + optional subtitle
+    // Vibrant rounded-squircle medallion in Light Mode ON, translucent badge in Dark Mode
     let bsz = if tr.h >= 56.0 { 22.0 } else { 20.0 };
-    let br = rf(tr.x + 7.0, tr.y + 8.0, bsz, bsz);
-    let badge_bg = if t.is_high_contrast && on {
-        pick_readable_ink_color(t.accent_primary).with_alpha(0.18)
-    } else if on {
-        bar_col.with_alpha(if light { 0.15 } else { 0.22 })
-    } else if light {
-        Color::rgba(15, 23, 42, 0.055)
+    let brad = bsz * 0.36;
+    let br = rf(tr.x + 7.5, tr.y + 7.5, bsz, bsz);
+    if light && on && !t.is_high_contrast {
+        ctx.painter.fill_rounded_rect(
+            rf(br.x, br.y + 1.0, br.w, br.h),
+            brad,
+            bar_col.with_alpha(0.28),
+        );
+        ctx.painter.fill_linear_gradient_rounded(
+            br,
+            brad,
+            bar_col.lerp(Color::WHITE, 0.10),
+            bar_col.lerp(Color::BLACK, 0.08),
+            true,
+        );
+        ctx.painter
+            .draw_icon(icon, br.center_x(), br.center_y(), 11.5, Color::WHITE);
     } else {
-        Color::WHITE.with_alpha(0.075)
-    };
-    let ico_ink = if t.is_high_contrast && on {
-        pick_readable_ink_color(t.accent_primary)
-    } else if on {
-        if light {
-            wave_col
+        let badge_bg = if t.is_high_contrast && on {
+            pick_readable_ink_color(t.accent_primary).with_alpha(0.18)
+        } else if on {
+            bar_col.with_alpha(0.22)
+        } else if light {
+            Color::rgba(15, 23, 42, 0.065)
         } else {
+            Color::WHITE.with_alpha(0.075)
+        };
+        let ico_ink = if t.is_high_contrast && on {
+            pick_readable_ink_color(t.accent_primary)
+        } else if on {
             bar_col.lerp(Color::WHITE, 0.28)
-        }
-    } else if light {
-        Color::from_hex("#334155")
-    } else {
-        t.text_secondary
-    };
-    ctx.painter.fill_rounded_rect(br, 6.5, badge_bg);
-    ctx.painter
-        .draw_icon(icon, br.center_x(), br.center_y(), 11.5, ico_ink);
+        } else if light {
+            Color::from_hex("#334155")
+        } else {
+            t.text_secondary
+        };
+        ctx.painter.fill_rounded_rect(br, brad, badge_bg);
+        ctx.painter
+            .draw_icon(icon, br.center_x(), br.center_y(), 11.5, ico_ink);
+    }
 
     let txt_ink = if t.is_high_contrast && on {
         pick_readable_ink_color(t.accent_primary)
     } else if on {
         if light {
-            wave_col.lerp(Color::from_hex("#0F172A"), 0.42)
+            Color::from_hex("#0F172A")
         } else {
             t.text_primary
         }
     } else if light {
-        Color::from_hex("#1E293B")
+        Color::from_hex("#334155")
     } else {
         t.text_secondary
     };
@@ -502,9 +508,12 @@ fn draw_soft_toggle_switch(
             t.surface_recessed
         }
     } else if checked {
-        let base = Color::from_hex(if light { "#059669" } else { "#10B981" });
+        let base = t
+            .accent_primary
+            .lerp(t.accent_secondary, 0.20)
+            .with_alpha(if light { 0.92 } else { 0.88 });
         if st == InteractionState::Hover {
-            base.lerp(Color::WHITE, 0.10)
+            base.lerp(Color::WHITE, 0.12)
         } else {
             base
         }
@@ -523,6 +532,18 @@ fn draw_soft_toggle_switch(
     if t.is_high_contrast {
         ctx.painter
             .stroke_rounded_rect(pill, rad, t.border_strong, 1.0, false);
+    } else {
+        ctx.painter.stroke_rounded_rect(
+            pill,
+            rad,
+            if light {
+                Color::rgba(15, 23, 42, 0.08)
+            } else {
+                Color::WHITE.with_alpha(0.14)
+            },
+            0.7,
+            false,
+        );
     }
     let tr = (h - 4.0) * 0.5;
     let tx = if checked {
@@ -533,10 +554,12 @@ fn draw_soft_toggle_switch(
     let cy = pill.center_y();
     if !t.is_high_contrast {
         ctx.painter
-            .fill_circle(tx, cy + 1.0, tr + 0.4, Color::rgba(15, 23, 42, 0.20));
+            .fill_circle(tx, cy + 1.0, tr + 0.5, Color::rgba(15, 23, 42, 0.22));
     }
     let thumb = if t.is_high_contrast && checked {
         pick_readable_ink_color(t.accent_primary)
+    } else if checked && contrast_ratio_colors(bg, Color::WHITE) < 2.2 {
+        Color::from_hex("#0F172A")
     } else {
         Color::WHITE
     };
@@ -973,7 +996,7 @@ fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel
         ),
     ];
     for (i, (nid, ico, label, pct, disabled, use_accent)) in sliders.iter().enumerate() {
-        let y = sys_card.y + 23.0 + i as f32 * 33.5;
+        let y = sys_card.y + 24.0 + i as f32 * 33.5;
         let rx = sys_card.x + 12.0;
         let rw = sys_card.w - 24.0;
         ctx.painter.draw_icon(
@@ -1002,7 +1025,7 @@ fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel
         );
         draw_refined_slider(
             ctx,
-            rf(rx, y + 15.0, rw, 14.0),
+            rf(rx, y + 15.5, rw, 14.0),
             *nid,
             label,
             f32::from(*pct) / 100.0,
@@ -1024,7 +1047,7 @@ fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel
     );
     let dedup_sessions = deduplicate_audio_sessions(&vm.audio.app_sessions);
     for (i, (_, sess, name)) in dedup_sessions.iter().take(3).enumerate() {
-        let y = mix_card.y + 22.0 + i as f32 * 33.0;
+        let y = mix_card.y + 23.0 + i as f32 * 33.0;
         let rx = mix_card.x + 12.0;
         let rw = mix_card.w - 24.0;
         txt_p(ctx, rf(rx, y, rw - 92.0, 15.0), name, TypeRole::Control);
@@ -1037,7 +1060,7 @@ fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel
         );
         draw_soft_toggle_switch(
             ctx,
-            rf(rx + rw - 36.0, y + 4.0, 36.0, 20.0),
+            rf(rx + rw - 36.0, y + 6.0, 36.0, 20.0),
             NodeId(5_300 + i as u64 * 2),
             name,
             !sess.is_muted,
@@ -1046,7 +1069,7 @@ fn draw_live_right(ctx: &mut ControlCtx<'_, '_>, col: RectF, vm: &ShellViewModel
         );
         draw_refined_slider(
             ctx,
-            rf(rx, y + 16.0, (rw - 46.0).max(40.0), 14.0),
+            rf(rx, y + 16.5, (rw - 46.0).max(40.0), 14.0),
             NodeId(5_301 + i as u64 * 2),
             name,
             f32::from(sess.volume_percent) / 100.0,

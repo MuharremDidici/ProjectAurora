@@ -63,7 +63,8 @@ pub(crate) fn bt_subtitle(vm: &ShellViewModel) -> String {
     }
 }
 
-// Calm secondary slider primitive passes bounds, slider id, icon, label, and percentage directly.
+// Calm secondary slider primitive with right-side tabular `%` readout outside the capsule
+// so percentages align vertically with `draw_liquid_capsule_slider` across all Control Center styles.
 #[allow(clippy::too_many_arguments)]
 fn draw_calm_capsule_slider(
     ctx: &mut ControlCtx<'_, '_>,
@@ -75,17 +76,19 @@ fn draw_calm_capsule_slider(
 ) {
     let t = ctx.theme;
     let light = t.color_mode == ColorMode::Light;
-    let rad = rect.h * 0.5;
+    let track_r = rf(rect.x, rect.y, (rect.w - 44.0).max(60.0), rect.h);
+    let readout_r = rf(track_r.right() + 4.0, rect.y, 40.0, rect.h);
+    let rad = track_r.h * 0.5;
     let ratio = f32::from(pct.min(100)) / 100.0;
     let trough = if t.is_high_contrast {
         t.surface_recessed
     } else if light {
-        Color::BLACK.with_alpha(0.06)
+        Color::rgba(15, 23, 42, 0.065)
     } else {
         Color::from_hex("#0D1322").with_alpha(0.72)
     };
-    ctx.painter.fill_rounded_rect(rect, rad, trough);
-    let fill_w = (rect.w * ratio).max(if ratio > 0.01 { rect.h } else { 0.0 });
+    ctx.painter.fill_rounded_rect(track_r, rad, trough);
+    let fill_w = (track_r.w * ratio).max(if ratio > 0.01 { track_r.h } else { 0.0 });
     let fill_col = if t.is_high_contrast {
         t.accent_primary
     } else {
@@ -97,9 +100,9 @@ fn draw_calm_capsule_slider(
         fill_col.with_alpha(fill_col.a * 0.84)
     };
     if fill_w > 2.0 {
-        let clipped = ctx.painter.push_rounded_clip(rect, rad);
+        let clipped = ctx.painter.push_rounded_clip(track_r, rad);
         ctx.painter.fill_linear_gradient_rounded(
-            rf(rect.x, rect.y, fill_w, rect.h),
+            rf(track_r.x, track_r.y, fill_w, track_r.h),
             rad,
             fill_end,
             fill_col,
@@ -110,12 +113,12 @@ fn draw_calm_capsule_slider(
         }
     }
     ctx.painter.stroke_rounded_rect(
-        rect,
+        track_r,
         rad,
         if t.is_high_contrast {
             t.border_strong
         } else if light {
-            Color::BLACK.with_alpha(0.10)
+            Color::rgba(15, 23, 42, 0.09)
         } else {
             Color::WHITE.with_alpha(0.09)
         },
@@ -127,19 +130,14 @@ fn draw_calm_capsule_slider(
     } else {
         t.text_primary
     };
-    let val_ink = if fill_w >= rect.w - 38.0 {
-        pick_readable_ink_color(fill_col)
-    } else {
-        t.text_secondary
-    };
     ctx.painter
-        .draw_icon(icon, rect.x + rad, rect.center_y(), 13.5, icon_ink);
+        .draw_icon(icon, track_r.x + rad, track_r.center_y(), 13.0, icon_ink);
     let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
     ctx.painter.draw_text_role(
         &format!("{pct}%"),
-        rf(rect.right() - 48.0, rect.y, 38.0, rect.h),
+        readout_r,
         R::ControlNumeric,
-        val_ink,
+        t.text_primary,
         TextAlign::Right,
         true,
         false,
@@ -148,7 +146,7 @@ fn draw_calm_capsule_slider(
     );
     ctx.frame.push_node(LayoutNode {
         id: slider_id,
-        bounds: rect,
+        bounds: track_r,
         clip: ctx.clip,
         z_index: ctx.z_index,
         interactive: true,
@@ -427,10 +425,27 @@ pub(crate) fn render_style_aurora_glass(
     let top_h = 140.0;
     let left_w = (body.w * 0.56).floor();
     let conn = rf(body.x, body.y, left_w, top_h);
-    ctx.painter
-        .fill_rounded_rect(conn, 20.0, t.surface_elevated.with_alpha(0.68));
-    ctx.painter
-        .stroke_rounded_rect(conn, 20.0, t.border_subtle, 1.0, false);
+    let light = t.color_mode == ColorMode::Light;
+    ctx.painter.fill_rounded_rect(
+        conn,
+        20.0,
+        if light && !t.is_high_contrast {
+            Color::WHITE.with_alpha(0.84)
+        } else {
+            t.surface_elevated.with_alpha(0.68)
+        },
+    );
+    ctx.painter.stroke_rounded_rect(
+        conn,
+        20.0,
+        if light && !t.is_high_contrast {
+            Color::rgba(15, 23, 42, 0.075)
+        } else {
+            t.border_subtle
+        },
+        1.0,
+        false,
+    );
 
     let qc = &vm.quick_controls;
     let wifi_sub = wifi_subtitle(vm);
@@ -576,9 +591,10 @@ pub(crate) fn render_style_aurora_glass(
             } else {
                 t.text_secondary
             };
+            let short_dev = crate::control_center_tabs::shorten_audio_device_name(&dev.name);
             let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
             ctx.painter.draw_text_role(
-                &dev.name,
+                &short_dev,
                 sr.inset(6.0, 0.0),
                 R::ChipSecondary,
                 ink,
@@ -633,13 +649,27 @@ pub(crate) fn render_style_windows_fluent(
     let t = ctx.theme;
     let deck_h = 152.0;
     let deck = rf(body.x, body.y, body.w, deck_h);
+    let light = t.color_mode == ColorMode::Light;
     ctx.painter.fill_rounded_rect(
         deck,
         16.0,
-        t.surface_recessed.lerp(t.surface_elevated, 0.35),
+        if light && !t.is_high_contrast {
+            Color::WHITE.with_alpha(0.76)
+        } else {
+            t.surface_recessed.lerp(t.surface_elevated, 0.35)
+        },
     );
-    ctx.painter
-        .stroke_rounded_rect(deck, 16.0, t.border_subtle, 1.0, false);
+    ctx.painter.stroke_rounded_rect(
+        deck,
+        16.0,
+        if light && !t.is_high_contrast {
+            Color::rgba(15, 23, 42, 0.075)
+        } else {
+            t.border_subtle
+        },
+        1.0,
+        false,
+    );
     draw_notif_preview_strip(ctx, deck.inset(10.0, 9.0), vm, 2, 50.0, false);
 
     let qc_top = deck.bottom() + 12.0;
@@ -798,10 +828,27 @@ pub(crate) fn render_style_macos_bento(
     let mid_w = (body.w - left_w - right_w - gap * 2.0).max(96.0);
 
     let conn = rf(body.x, body.y, left_w, top_h);
-    ctx.painter
-        .fill_rounded_rect(conn, 18.0, t.surface_elevated.with_alpha(0.76));
-    ctx.painter
-        .stroke_rounded_rect(conn, 18.0, t.border_subtle, 1.0, false);
+    let light = t.color_mode == ColorMode::Light;
+    ctx.painter.fill_rounded_rect(
+        conn,
+        18.0,
+        if light && !t.is_high_contrast {
+            Color::WHITE.with_alpha(0.84)
+        } else {
+            t.surface_elevated.with_alpha(0.76)
+        },
+    );
+    ctx.painter.stroke_rounded_rect(
+        conn,
+        18.0,
+        if light && !t.is_high_contrast {
+            Color::rgba(15, 23, 42, 0.075)
+        } else {
+            t.border_subtle
+        },
+        1.0,
+        false,
+    );
     let qc = &vm.quick_controls;
     let wifi_sub = wifi_subtitle(vm);
     let bt_sub = bt_subtitle(vm);

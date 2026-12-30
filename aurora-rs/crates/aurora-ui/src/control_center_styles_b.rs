@@ -4,6 +4,7 @@
 //! - Style 5 (`CompactCommand`): **Kokpit HUD** — cyber blueprint chassis, triple circular arc
 //!   telemetry gauges, glowing 6-key command strip, liquid faders, and tactical notification feed.
 
+use aurora_core::{Color, ColorMode};
 use aurora_design::{pick_readable_ink_color, InteractionState, TypeRole as R};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutNode, NodeId, RectF, TextAlign,
@@ -91,11 +92,21 @@ pub(crate) fn render_style_atelier_matte(
         });
     }
 
+    let light = t.color_mode == ColorMode::Light;
+    let section_bg = if light && !t.is_high_contrast {
+        Color::WHITE.with_alpha(0.72)
+    } else {
+        t.surface_recessed.lerp(t.surface_elevated, 0.45)
+    };
+    let section_rim = if light && !t.is_high_contrast {
+        Color::rgba(15, 23, 42, 0.08)
+    } else {
+        t.border_subtle
+    };
     let c1 = rf(body.x, body.y + 32.0, body.w, 198.0);
+    ctx.painter.fill_rounded_rect(c1, 14.0, section_bg);
     ctx.painter
-        .fill_rounded_rect(c1, 14.0, t.surface_recessed.lerp(t.surface_elevated, 0.45));
-    ctx.painter
-        .stroke_rounded_rect(c1, 14.0, t.border_subtle, 1.0, false);
+        .stroke_rounded_rect(c1, 14.0, section_rim, 1.0, false);
     let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
     ctx.painter.draw_text_role(
         "BAĞLANTI VE KONTROL",
@@ -191,10 +202,9 @@ pub(crate) fn render_style_atelier_matte(
     }
 
     let c2 = rf(body.x, c1.bottom() + 8.0, body.w, 94.0);
+    ctx.painter.fill_rounded_rect(c2, 14.0, section_bg);
     ctx.painter
-        .fill_rounded_rect(c2, 14.0, t.surface_recessed.lerp(t.surface_elevated, 0.45));
-    ctx.painter
-        .stroke_rounded_rect(c2, 14.0, t.border_subtle, 1.0, false);
+        .stroke_rounded_rect(c2, 14.0, section_rim, 1.0, false);
     let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
     ctx.painter.draw_text_role(
         "HASSAS SES VE EKRAN SÜRGÜLERİ",
@@ -235,10 +245,9 @@ pub(crate) fn render_style_atelier_matte(
 
     let c3_y = c2.bottom() + 8.0;
     let c3 = rf(body.x, c3_y, body.w, (body.bottom() - c3_y).max(142.0));
+    ctx.painter.fill_rounded_rect(c3, 14.0, section_bg);
     ctx.painter
-        .fill_rounded_rect(c3, 14.0, t.surface_recessed.lerp(t.surface_elevated, 0.45));
-    ctx.painter
-        .stroke_rounded_rect(c3, 14.0, t.border_subtle, 1.0, false);
+        .stroke_rounded_rect(c3, 14.0, section_rim, 1.0, false);
     draw_notif_preview_strip(ctx, c3.inset(10.0, 8.0), vm, 2, 48.0, false);
 }
 

@@ -1,7 +1,7 @@
 //! Adaptive outer shell chrome, floating tab bar, app-monogram notification cards,
 //! and battery progress-ring footer for `FlyoutKind::ControlCenter`.
 
-use aurora_core::Color;
+use aurora_core::{Color, ColorMode};
 use aurora_design::{InteractionState, MaterialKind, SurfaceRadii, TypeRole as R};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutNode, NodeId, RectF, TextAlign,
@@ -40,21 +40,56 @@ pub(crate) fn render_control_center_ctx(
         ControlCenterStyle::AtelierMatte => 16.0,
         ControlCenterStyle::CompactCommand => 12.0,
     };
+    let light = t.color_mode == ColorMode::Light;
+    let lift_light_mat = |mut mat: aurora_design::MaterialSpec| {
+        if light && !t.is_high_contrast {
+            let lifted = mat.tint_color.lerp(Color::WHITE, 0.48);
+            let alpha = mat.tint_opacity.max(0.92);
+            mat.tint_color = lifted.with_alpha(alpha);
+            mat.tint_opacity = alpha;
+        }
+        mat
+    };
     ctx.frame.push_opaque_shell(r);
     match style {
         ControlCenterStyle::AtelierMatte => {
-            ctx.painter.fill_rounded_rect(r, outer_r, t.surface1);
+            let shell_bg = if light && !t.is_high_contrast {
+                t.surface1.lerp(Color::WHITE, 0.48)
+            } else {
+                t.surface1
+            };
+            ctx.painter.fill_rounded_rect(r, outer_r, shell_bg);
             let clipped_bg = ctx.painter.push_rounded_clip(r, outer_r);
-            ctx.painter
-                .draw_dot_matrix(r, 10.0, t.border_subtle.with_alpha(0.24));
+            ctx.painter.draw_dot_matrix(
+                r,
+                10.0,
+                if light && !t.is_high_contrast {
+                    Color::rgba(15, 23, 42, 0.045)
+                } else {
+                    t.border_subtle.with_alpha(0.24)
+                },
+            );
             if clipped_bg {
                 ctx.painter.pop_rounded_clip();
             }
-            ctx.painter
-                .stroke_rounded_rect(r, outer_r, t.border_subtle, 1.0, false);
+            ctx.painter.stroke_rounded_rect(
+                r,
+                outer_r,
+                if light && !t.is_high_contrast {
+                    Color::rgba(15, 23, 42, 0.09)
+                } else {
+                    t.border_subtle
+                },
+                1.0,
+                false,
+            );
         }
         ControlCenterStyle::CompactCommand => {
-            let mat = resolve_surface_material(MaterialKind::FrostedMica, t, &vm.preferences);
+            let mat = lift_light_mat(resolve_surface_material(
+                MaterialKind::FrostedMica,
+                t,
+                &vm.preferences,
+            ));
             ctx.painter.draw_crystal_surface(r, outer_r, t, &mat, true);
             let clipped_bg = ctx.painter.push_rounded_clip(r, outer_r);
             ctx.painter.draw_cyber_blueprint(
@@ -75,36 +110,60 @@ pub(crate) fn render_control_center_ctx(
             }
         }
         ControlCenterStyle::AuroraGlass | ControlCenterStyle::MacosBento => {
-            let mat = resolve_surface_material(MaterialKind::LiquidGlass, t, &vm.preferences);
+            let mat = lift_light_mat(resolve_surface_material(
+                MaterialKind::LiquidGlass,
+                t,
+                &vm.preferences,
+            ));
             ctx.painter.draw_crystal_surface(r, outer_r, t, &mat, true);
             let clipped_bg = ctx.painter.push_rounded_clip(r, outer_r);
+            let (g1_a, g2_a) = if light && !t.is_high_contrast {
+                (0.055, 0.04)
+            } else {
+                (0.14, 0.12)
+            };
             ctx.painter.fill_radial_glow(
                 r.x + r.w * 0.16,
                 r.y + 42.0,
                 r.w * 0.52,
                 140.0,
-                t.accent_primary.with_alpha(0.14),
+                t.accent_primary.with_alpha(g1_a),
             );
             ctx.painter.fill_radial_glow(
                 r.right() - r.w * 0.18,
                 r.y + 72.0,
                 r.w * 0.45,
                 120.0,
-                t.accent_secondary.with_alpha(0.12),
+                t.accent_secondary.with_alpha(g2_a),
             );
+            if light && !t.is_high_contrast {
+                ctx.painter.draw_line(
+                    r.x + outer_r,
+                    r.y + 0.85,
+                    r.right() - outer_r,
+                    r.y + 0.85,
+                    Color::WHITE.with_alpha(0.92),
+                    1.0,
+                    false,
+                );
+            }
             if clipped_bg {
                 ctx.painter.pop_rounded_clip();
             }
             ctx.painter.draw_snell_prism_rim(r, outer_r, t, &mat);
         }
         ControlCenterStyle::WindowsFluent => {
-            let mat = resolve_surface_material(MaterialKind::FrostedMica, t, &vm.preferences);
+            let mat = lift_light_mat(resolve_surface_material(
+                MaterialKind::FrostedMica,
+                t,
+                &vm.preferences,
+            ));
             ctx.painter.draw_crystal_surface(r, outer_r, t, &mat, true);
             ctx.painter.fill_linear_gradient_rounded(
                 rf(r.x + 24.0, r.y + 1.0, r.w - 48.0, 1.5),
                 1.0,
-                Color::WHITE.with_alpha(0.24),
-                t.accent_primary.with_alpha(0.22),
+                Color::WHITE.with_alpha(if light { 0.88 } else { 0.24 }),
+                t.accent_primary.with_alpha(if light { 0.14 } else { 0.22 }),
                 false,
             );
         }

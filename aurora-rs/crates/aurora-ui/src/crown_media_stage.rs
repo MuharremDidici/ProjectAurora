@@ -407,14 +407,14 @@ fn draw_live_media_art(
     t: &ThemeSnapshot,
     media_atlas: Option<&mut (&mut IconAtlas, u64)>,
 ) -> bool {
-    let (Some(raw_key), Some(pair)) = (vm.media_artwork_key.as_deref(), media_atlas) else {
+    let (Some(key_str), Some(pair)) = (
+        crate::crown_paint::resolve_media_artwork_key(vm),
+        media_atlas,
+    ) else {
         return false;
     };
-    let key_str = raw_key.trim();
-    if key_str.is_empty() {
-        return false;
-    }
     let (atlas, dev_gen) = &mut *pair;
+    let neutral_ctx = crate::crown_paint::neutral_media_art_ctx();
     let primary_ctx = IconBakeContext::from_theme(t);
     let opposite_ctx = IconBakeContext {
         color_mode: match t.color_mode {
@@ -424,10 +424,12 @@ fn draw_live_media_art(
         high_contrast: t.is_high_contrast,
         ..primary_ctx
     };
+    let k_neutral = IconAtlasKey::new(key_str, IconLook::Original, &neutral_ctx);
     let k_primary = IconAtlasKey::new(key_str, IconLook::Original, &primary_ctx);
     let k_alt = IconAtlasKey::new(key_str, IconLook::Original, &opposite_ctx);
     let bmp = atlas
-        .get_or_upload(pen.0.dc, *dev_gen, &k_primary)
+        .get_or_upload(pen.0.dc, *dev_gen, &k_neutral)
+        .or_else(|| atlas.get_or_upload(pen.0.dc, *dev_gen, &k_primary))
         .or_else(|| atlas.get_or_upload(pen.0.dc, *dev_gen, &k_alt));
     let Some(bmp) = bmp else {
         return false;
@@ -836,17 +838,17 @@ fn draw_transport(
         }
         let top = t
             .accent_primary
-            .lerp(Color::WHITE, if hov { 0.24 } else { 0.14 });
-        pen.0.fill_linear_gradient_rounded(
-            vis,
-            rad,
-            top,
-            t.accent_primary.lerp(t.accent_secondary, 0.22),
-            true,
-        );
+            .lerp(Color::WHITE, if hov { 0.14 } else { 0.08 });
+        let bot = t.accent_primary.lerp(t.accent_secondary, 0.22);
+        pen.0.fill_linear_gradient_rounded(vis, rad, top, bot, true);
         pen.ring(c, rad, Color::WHITE.with_alpha(pa(light, 0.46, 0.32)), 0.85);
-        pen.0
-            .draw_icon(ico, c.0, c.1, 13.5, pick_readable_ink_color(top));
+        pen.0.draw_icon(
+            ico,
+            c.0,
+            c.1,
+            13.5,
+            pick_readable_ink_color(t.accent_primary),
+        );
     } else {
         if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
             pen.dot(c, rad, t.control_hover.with_alpha(0.85));
@@ -883,7 +885,7 @@ fn draw_transport(
     );
 }
 
-/// Sleek `5.0 DIP` rounded slider with pure white borderless elevated circular thumb (`6.0 DIP`).
+/// Sleek `5.5 DIP` rounded pill slider with pure white borderless elevated circular thumb (`6.2 DIP`).
 // Explicit rendering parameters avoid constructing an intermediate descriptor struct per frame.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_refined_slider(
@@ -908,15 +910,15 @@ pub(crate) fn draw_refined_slider(
         if disabled { 0.42 } else { 1.0 },
     );
     let tr = match st {
-        InteractionState::Pressed => 6.8,
-        InteractionState::Hover => 6.4,
-        _ => 6.0,
+        InteractionState::Pressed => 7.0,
+        InteractionState::Hover => 6.6,
+        _ => 6.2,
     };
     let (cy, x0, usable, th) = (
         rect.center_y(),
         rect.x + 6.5,
         (rect.w - 13.0).max(2.0),
-        5.0_f32,
+        5.5_f32,
     );
     let track_bg = if t.is_high_contrast {
         t.border_strong

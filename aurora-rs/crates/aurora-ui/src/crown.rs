@@ -364,6 +364,7 @@ pub fn render_crown(
     )
 }
 
+// Frame render entrypoint wires viewport, DPI, revision, state, theme, focus, text cache, and optional media atlas.
 #[allow(clippy::too_many_arguments)]
 pub fn render_crown_with_atlas(
     painter: &Painter<'_>,

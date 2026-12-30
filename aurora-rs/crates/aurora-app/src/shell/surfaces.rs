@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
+use aurora_core::{Color, ColorMode};
 use aurora_design::{
     BgraSurface, IconBakeContext, IconLook, ThemeSnapshot, ThemeTransition, WindowsSystemPalette,
 };
@@ -267,12 +268,14 @@ impl ShellSurfaces {
         let _ = self.atlas.insert_with_look(key, surface, look, &ctx);
     }
 
-    /// Uploads decoded live GSMTC album artwork under `"__media_art__"` using `IconLook::Original`.
+    /// Uploads decoded live GSMTC album artwork under `"__media_art__"` using `IconLook::Original`
+    /// and a theme-independent context, preserving raw pixels so theme transitions never drop art.
     pub fn insert_media_artwork_bgra(&mut self, surface: &BgraSurface) {
         if !surface.is_valid() {
             return;
         }
-        let ctx = IconBakeContext::from_theme(&self.theme);
+        self.cache_raw_icon(MEDIA_ARTWORK_ATLAS_KEY, surface);
+        let ctx = neutral_media_art_ctx();
         let _ =
             self.atlas
                 .insert_with_look(MEDIA_ARTWORK_ATLAS_KEY, surface, IconLook::Original, &ctx);
@@ -291,11 +294,19 @@ impl ShellSurfaces {
     }
 
     /// Clears `IconAtlas` and re-bakes every cached raw BGRA icon instantaneously (`< 2 ms`)
-    /// whenever `icon_look` or theme polarity changes.
+    /// whenever `icon_look` or theme polarity changes. Live `"__media_art__"` always re-inserts
+    /// with `IconLook::Original` and the theme-independent context so theme switches keep art.
     pub fn rebake_all_icons(&mut self, state: &AppState) {
         self.atlas.clear();
         let ctx = IconBakeContext::from_theme(&self.theme);
+        let media_ctx = neutral_media_art_ctx();
         for (key, raw) in &self.raw_icons {
+            if key == MEDIA_ARTWORK_ATLAS_KEY {
+                let _ =
+                    self.atlas
+                        .insert_with_look(key.as_str(), raw, IconLook::Original, &media_ctx);
+                continue;
+            }
             let look = state
                 .shell
                 .icon_look_overrides
@@ -485,6 +496,18 @@ fn create_dock_entries(
         }
     }
     out
+}
+
+/// Theme-independent bake context used for `IconLook::Original` live media artwork so
+/// `"__media_art__"` survives theme polarity and accent switches cleanly.
+fn neutral_media_art_ctx() -> IconBakeContext {
+    IconBakeContext {
+        color_mode: ColorMode::Dark,
+        foreground_ink: Color::WHITE,
+        surface_tint: Color::BLACK,
+        accent_color: Color::WHITE,
+        high_contrast: false,
+    }
 }
 
 /// Explicitly registers `DragAcceptFiles` + UIPI allowlist for Explorer drag-and-drop.

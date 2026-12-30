@@ -366,6 +366,32 @@ pub(crate) fn draw_collapsed_ambient_content(
     );
 }
 
+pub(crate) const FALLBACK_MEDIA_ARTWORK_KEY: &str = "__media_art__";
+
+/// Theme-independent bake context matching `ShellSurfaces::insert_media_artwork_bgra` so live
+/// `IconLook::Original` album art stays cached across theme polarity and accent switches.
+pub(crate) fn neutral_media_art_ctx() -> IconBakeContext {
+    IconBakeContext {
+        color_mode: ColorMode::Dark,
+        foreground_ink: Color::WHITE,
+        surface_tint: Color::BLACK,
+        accent_color: Color::WHITE,
+        high_contrast: false,
+    }
+}
+
+/// Resolves the live GSMTC artwork atlas key, falling back to `"__media_art__"` when a track
+/// title is active even if `media_artwork_key` was momentarily cleared across updates.
+pub(crate) fn resolve_media_artwork_key(vm: &ShellViewModel) -> Option<&str> {
+    if let Some(raw) = vm.media_artwork_key.as_deref() {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed);
+        }
+    }
+    (!vm.media.title.trim().is_empty()).then_some(FALLBACK_MEDIA_ARTWORK_KEY)
+}
+
 fn draw_collapsed_media_art(
     p: &Painter<'_>,
     r: RectF,
@@ -374,14 +400,11 @@ fn draw_collapsed_media_art(
     theme: &ThemeSnapshot,
     media_atlas: Option<(&mut IconAtlas, u64)>,
 ) -> bool {
-    let (Some(raw_key), Some((atlas, dev_gen))) = (vm.media_artwork_key.as_deref(), media_atlas)
+    let (Some(key_str), Some((atlas, dev_gen))) = (resolve_media_artwork_key(vm), media_atlas)
     else {
         return false;
     };
-    let key_str = raw_key.trim();
-    if key_str.is_empty() {
-        return false;
-    }
+    let neutral_ctx = neutral_media_art_ctx();
     let primary_ctx = IconBakeContext::from_theme(theme);
     let opposite_ctx = IconBakeContext {
         color_mode: match theme.color_mode {
@@ -391,9 +414,11 @@ fn draw_collapsed_media_art(
         high_contrast: theme.is_high_contrast,
         ..primary_ctx
     };
+    let k_neutral = IconAtlasKey::new(key_str, IconLook::Original, &neutral_ctx);
     let k_primary = IconAtlasKey::new(key_str, IconLook::Original, &primary_ctx);
     let k_alt = IconAtlasKey::new(key_str, IconLook::Original, &opposite_ctx);
-    let drawn = p.draw_atlas_icon(atlas, dev_gen, &k_primary, r, radius)
+    let drawn = p.draw_atlas_icon(atlas, dev_gen, &k_neutral, r, radius)
+        || p.draw_atlas_icon(atlas, dev_gen, &k_primary, r, radius)
         || p.draw_atlas_icon(atlas, dev_gen, &k_alt, r, radius);
     if drawn {
         let rim = if theme.color_mode == ColorMode::Light {
