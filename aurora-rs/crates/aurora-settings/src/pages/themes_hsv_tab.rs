@@ -50,9 +50,11 @@ pub(crate) fn render_independent_color_workbench_in(
         inner_w
     };
 
+    let wrap_sub = inner_w < 350.0;
+    let sub_h = if wrap_sub { 30.0 } else { 16.0 };
     let sv_h = if two_col { 78.0 } else { 86.0 };
     let picker_h = 18.0 + 62.0 + sv_h + 8.0 + 13.0 + 9.0 + 28.0;
-    let body_y = y + 51.0;
+    let body_y = y + 35.0 + sub_h;
     let meter_y = if two_col {
         body_y + ROLES_COL_H_DIP.max(picker_h) + 10.0
     } else {
@@ -88,12 +90,12 @@ pub(crate) fn render_independent_color_workbench_in(
         ctx.text_cache,
     );
     ctx.painter.draw_text_role(
-        "Temanın üstüne istediğin rengi giydir — boyanacak alanı seç, rengini belirle.",
-        RectF::new(inner_x, y + 34.0, inner_w, 16.0),
+        "Boyanacak alanı seç ve tema üstüne istediğin rengi uygula.",
+        RectF::new(inner_x, y + 33.0, inner_w, sub_h),
         TypeRole::Caption,
         pal.text_secondary,
         TextAlign::Left,
-        true,
+        !wrap_sub,
         false,
         ctx.dpi_scale,
         ctx.text_cache,

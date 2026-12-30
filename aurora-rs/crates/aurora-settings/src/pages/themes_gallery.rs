@@ -142,13 +142,13 @@ fn layout_filter_chips(x: f32, y: f32, w: f32) -> (Vec<(ThemeGalleryFilter, Rect
     let mut items = Vec::with_capacity(DISPLAY_THEME_FILTERS.len());
     let (mut fx, mut fy, max_x) = (x, y, x + w);
     for &filter in &DISPLAY_THEME_FILTERS {
-        let fw = (filter.label_tr().chars().count() as f32 * 6.8 + 24.0).clamp(60.0, 146.0);
+        let fw = (filter.label_tr().chars().count() as f32 * 6.5 + 20.0).clamp(54.0, 140.0);
         if fx + fw > max_x + 0.5 && fx > x {
             fx = x;
             fy += 32.0;
         }
         items.push((filter, RectF::new(fx, fy, fw, 26.0)));
-        fx += fw + 7.0;
+        fx += fw + 5.0;
     }
     (items, fy + 26.0)
 }
@@ -161,7 +161,7 @@ fn layout_wallpaper_bar(
     status_msg: Option<&str>,
 ) -> WallpaperBarLayout {
     // Sit action pills directly on the clean card canvas with zero nested toolbar box.
-    let (pad_x, pad_y, pill_h, gap_x, gap_y) = (0.0_f32, 3.0_f32, 28.0_f32, 8.0_f32, 7.0_f32);
+    let (pad_x, pad_y, pill_h, gap_x, gap_y) = (0.0_f32, 3.0_f32, 28.0_f32, 6.0_f32, 7.0_f32);
     let inner_x = x + pad_x;
     let inner_w = (w - pad_x * 2.0).max(160.0);
     let max_x = inner_x + inner_w;
@@ -178,13 +178,13 @@ fn layout_wallpaper_bar(
         r
     };
 
-    let apply_r = place(162.0);
-    let restore_r = show_restore.then(|| place(126.0));
-    let sync_r = place(154.0);
-    let widget_sync_r = place(166.0);
+    let apply_r = place(147.0);
+    let restore_r = show_restore.then(|| place(107.0));
+    let sync_r = place(143.0);
+    let widget_sync_r = place(162.0);
     let status_r = status_msg.map(|msg| {
-        let sw = (msg.chars().count() as f32 * 6.0 + 26.0)
-            .clamp(112.0, 198.0)
+        let sw = (msg.chars().count() as f32 * 4.9 + 26.0)
+            .clamp(104.0, 168.0)
             .min(inner_w);
         if cx + sw <= max_x + 0.5 {
             RectF::new((max_x - sw).max(cx), cy, sw, pill_h)
@@ -393,16 +393,18 @@ fn draw_sync_toggle_chip(ctx: &mut PageCtx<'_, '_>, rect: RectF, pref: PrefToggl
 
 #[cfg(test)]
 mod tests {
-    use aurora_design::SIGNATURE_THEME_IDS;
+    use aurora_design::built_in_theme_packs;
     use aurora_render::{render_offscreen_rgba, FontFamily, GpuContext};
 
     use crate::layout::StudioLayout;
     use crate::pages::turkish_copy::theme_vibe_tr;
 
     #[test]
-    fn signature_subtitles_never_truncate_at_1024_1280_1440() {
+    fn all_25_theme_subtitles_and_filter_chips_fit_without_truncation() {
         let gpu = GpuContext::new().expect("gpu context");
-        let widths = [1024.0_f32, 1280.0, 1440.0];
+        let widths = [1024.0_f32, 1280.0, 1440.0, 1600.0];
+        let packs = built_in_theme_packs();
+        assert_eq!(packs.len(), 25);
         let mut failures = Vec::new();
         let _ = render_offscreen_rgba(&gpu, 64, 64, 96.0, |p, _, _| {
             for &vw in &widths {
@@ -417,12 +419,46 @@ mod tests {
                 let cols = super::theme_grid_cols(inner_w);
                 let card_w = (inner_w - 10.0 * (cols as f32 - 1.0)) / cols as f32;
                 let avail_w = (card_w - 20.0).max(48.0);
-                for id in SIGNATURE_THEME_IDS {
-                    let sub = theme_vibe_tr(id);
+                for pack in &packs {
+                    let sub = theme_vibe_tr(&pack.id);
                     let measured = p.measure_text_width(sub, 11.5, 400, FontFamily::Ui);
                     if measured > avail_w {
                         failures.push(format!(
-                            "vw={vw:.0} cols={cols} avail={avail_w:.1} measured={measured:.1} id={id} sub='{sub}'"
+                            "vw={vw:.0} cols={cols} avail={avail_w:.1} measured={measured:.1} id={} sub='{sub}'",
+                            pack.id
+                        ));
+                    }
+                }
+                let (chips, _) = super::layout_filter_chips(0.0, 0.0, inner_w);
+                let last_row_y = chips.last().map(|(_, r)| r.y).unwrap_or(0.0);
+                if last_row_y > 0.5 {
+                    failures.push(format!(
+                        "vw={vw:.0} inner_w={inner_w:.1}: filter chips wrapped onto row y={last_row_y:.1}"
+                    ));
+                }
+                for (filter, r) in &chips {
+                    let measured = p.measure_text_width(filter.label_tr(), 13.0, 600, FontFamily::Ui);
+                    if measured + 8.0 > r.w {
+                        failures.push(format!(
+                            "vw={vw:.0} chip='{}' measured={measured:.1} pill_w={:.1}",
+                            filter.label_tr(),
+                            r.w
+                        ));
+                    }
+                }
+                let wl = super::layout_wallpaper_bar(0.0, 0.0, inner_w, true, Some("Duvar kağıdı uygulandı"));
+                for (label, r, pad, sz, wt) in [
+                    ("Duvar Kağıdı Uygula", wl.apply_r, 29.0_f32, 12.5, 500),
+                    ("Orijinale Dön", wl.restore_r.expect("restore"), 29.0, 12.5, 500),
+                    ("Duvar Kağıdını Eşle", wl.sync_r, 29.5, 12.5, 500),
+                    ("Widget'lara Tema Yedir", wl.widget_sync_r, 29.5, 12.5, 500),
+                    ("Duvar kağıdı uygulandı", wl.status_r.expect("status"), 28.0, 9.5, 700),
+                ] {
+                    let measured = p.measure_text_width(label, sz, wt, FontFamily::Ui);
+                    if measured + pad > r.w {
+                        failures.push(format!(
+                            "vw={vw:.0} bar_pill='{label}' measured={measured:.1} avail={:.1}",
+                            r.w - pad
                         ));
                     }
                 }
@@ -431,7 +467,7 @@ mod tests {
         .expect("offscreen measure");
         assert!(
             failures.is_empty(),
-            "truncating theme subtitles:\n{}",
+            "truncating theme subtitles or toolbar pills:\n{}",
             failures.join("\n")
         );
     }
