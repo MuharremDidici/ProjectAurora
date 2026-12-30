@@ -2,7 +2,7 @@
 //! `storage-desk`). Part B (`network-desk` & `habits-desk`) lives in
 //! [`crate::desktop::widgets_flagship_styles_b`].
 
-use aurora_core::Color;
+use aurora_core::{Color, ColorMode};
 use aurora_design::TypeRole;
 use aurora_render::{IconKind, Painter, RectF, TextAlign, TextLayoutCache};
 
@@ -73,6 +73,21 @@ pub(crate) fn paint_world_clock_day_night_band(
         p.fill_circle(px, band.center_y(), 3.6, col);
     }
 
+    let is_light = ctx.theme.color_mode == ColorMode::Light;
+    let tile_bg = if ctx.theme.is_high_contrast {
+        ctx.theme.control_rest
+    } else if is_light {
+        Color::rgba(15, 23, 42, 0.035)
+    } else {
+        Color::WHITE.with_alpha(0.05)
+    };
+    let tile_border = if ctx.theme.is_high_contrast {
+        ctx.theme.border_strong
+    } else if is_light {
+        Color::rgba(15, 23, 42, 0.065)
+    } else {
+        Color::WHITE.with_alpha(0.08)
+    };
     let grid_y = band.bottom() + 8.0;
     let gap = 6.0;
     let cw = (body.w - gap) / 2.0;
@@ -83,26 +98,23 @@ pub(crate) fn paint_world_clock_day_night_band(
         let tile = RectF::new(body.x + c * (cw + gap), grid_y + r * (rh + gap), cw, rh);
         let (h, _) = parse_hhmm_pair(time_str, d.hour, d.minute);
         let is_day = (6..19).contains(&h);
-        p.fill_rounded_rect(tile, 8.0, ctx.theme.control_rest);
-        p.stroke_rounded_rect(tile, 8.0, ctx.theme.border_subtle, 0.85, false);
-        p.draw_icon(
-            if is_day {
-                IconKind::Sun
-            } else {
-                IconKind::Moon
-            },
-            tile.x + 12.0,
+        let dot_col = if is_day {
+            Color::from_hex("#F59E0B")
+        } else {
+            Color::from_hex("#818CF8")
+        };
+        p.fill_rounded_rect(tile, 8.0, tile_bg);
+        p.stroke_rounded_rect(tile, 8.0, tile_border, 0.85, false);
+        p.fill_circle(
+            tile.x + 11.0,
             tile.center_y(),
-            11.0,
-            if is_day {
-                Color::from_hex("#F59E0B")
-            } else {
-                Color::from_hex("#818CF8")
-            },
+            4.2,
+            dot_col.with_alpha(0.20),
         );
+        p.fill_circle(tile.x + 11.0, tile.center_y(), 2.4, dot_col);
         p.draw_text_role(
             city,
-            RectF::new(tile.x + 22.0, tile.y + 3.0, tile.w - 72.0, 15.0),
+            RectF::new(tile.x + 21.0, tile.y + 3.0, tile.w - 71.0, 15.0),
             TypeRole::ChipPrimary,
             ctx.theme.text_primary,
             TextAlign::Left,
@@ -113,7 +125,7 @@ pub(crate) fn paint_world_clock_day_night_band(
         );
         p.draw_text_role(
             utc,
-            RectF::new(tile.x + 22.0, tile.bottom() - 16.0, tile.w - 72.0, 13.0),
+            RectF::new(tile.x + 21.0, tile.bottom() - 16.0, tile.w - 71.0, 13.0),
             TypeRole::MicroBadge,
             ctx.theme.text_muted,
             TextAlign::Left,
@@ -143,33 +155,71 @@ pub(crate) fn paint_world_clock_hero_dual(
     d: &WidgetDataSnapshot,
     entries: &[(&str, String, &str)],
     body: RectF,
-    accent: Color,
+    _accent: Color,
 ) {
-    let gap = 10.0;
+    let is_light = ctx.theme.color_mode == ColorMode::Light;
+    let card_bg = if ctx.theme.is_high_contrast {
+        ctx.theme.control_rest
+    } else if is_light {
+        Color::rgba(255, 255, 255, 0.48)
+    } else {
+        Color::WHITE.with_alpha(0.06)
+    };
+    let card_border = if ctx.theme.is_high_contrast {
+        ctx.theme.border_strong
+    } else if is_light {
+        Color::rgba(15, 23, 42, 0.065)
+    } else {
+        Color::WHITE.with_alpha(0.085)
+    };
+    let utc_bg = if is_light {
+        Color::rgba(15, 23, 42, 0.045)
+    } else {
+        Color::WHITE.with_alpha(0.075)
+    };
+    let gap = 8.0;
     let cw = (body.w - gap) / 2.0;
     for (i, (city, time_str, utc)) in entries.iter().take(2).enumerate() {
         let card = RectF::new(
             body.x + i as f32 * (cw + gap),
-            body.y + 4.0,
+            body.y + 2.0,
             cw,
-            (body.h - 8.0).max(84.0),
+            (body.h - 4.0).max(84.0),
         );
         let (h, _) = parse_hhmm_pair(time_str, d.hour, d.minute);
         let is_day = (6..19).contains(&h);
-        let col = if i == 0 {
-            accent
-        } else if is_day {
+        let phase_col = if is_day {
             Color::from_hex("#F59E0B")
         } else {
             Color::from_hex("#818CF8")
         };
-        p.fill_rounded_rect(card, 11.0, ctx.theme.control_rest);
-        p.stroke_rounded_rect(card, 11.0, col.with_alpha(0.45), 1.0, false);
+        p.fill_rounded_rect(card, 12.0, card_bg);
+        p.stroke_rounded_rect(card, 12.0, card_border, 0.9, false);
+        if is_light && !ctx.theme.is_high_contrast {
+            p.draw_line(
+                card.x + 12.0,
+                card.y + 0.8,
+                card.right() - 12.0,
+                card.y + 0.8,
+                Color::rgba(255, 255, 255, 0.78),
+                0.8,
+                false,
+            );
+        }
+
+        // Subtle day/night indicator dot + preserved-case city label
+        p.fill_circle(
+            card.x + 14.0,
+            card.y + 15.0,
+            5.0,
+            phase_col.with_alpha(0.18),
+        );
+        p.fill_circle(card.x + 14.0, card.y + 15.0, 2.7, phase_col);
         p.draw_text_role(
-            &city.to_uppercase(),
-            RectF::new(card.x + 10.0, card.y + 8.0, card.w - 32.0, 15.0),
-            TypeRole::SectionKicker,
-            col,
+            city,
+            RectF::new(card.x + 24.0, card.y + 7.5, card.w - 48.0, 15.0),
+            TypeRole::ChipPrimary,
+            ctx.theme.text_secondary,
             TextAlign::Left,
             true,
             false,
@@ -182,14 +232,14 @@ pub(crate) fn paint_world_clock_hero_dual(
             } else {
                 IconKind::Moon
             },
-            card.right() - 16.0,
+            card.right() - 15.0,
             card.y + 15.0,
-            12.0,
-            col,
+            10.5,
+            phase_col.with_alpha(0.88),
         );
         p.draw_text_role(
             time_str,
-            RectF::new(card.x + 8.0, card.center_y() - 18.0, card.w - 16.0, 38.0),
+            RectF::new(card.x + 8.0, card.center_y() - 19.0, card.w - 16.0, 38.0),
             TypeRole::WidgetHero,
             ctx.theme.text_primary,
             TextAlign::Center,
@@ -198,9 +248,17 @@ pub(crate) fn paint_world_clock_hero_dual(
             ctx.dpi_scale,
             tc,
         );
+        let pill_w = 50.0_f32.min(card.w - 20.0);
+        let utc_pill = RectF::new(
+            card.center_x() - pill_w * 0.5,
+            card.bottom() - 22.0,
+            pill_w,
+            15.0,
+        );
+        p.fill_rounded_rect(utc_pill, 7.5, utc_bg);
         p.draw_text_role(
             utc,
-            RectF::new(card.x + 8.0, card.bottom() - 20.0, card.w - 16.0, 15.0),
+            utc_pill,
             TypeRole::MicroBadge,
             ctx.theme.text_muted,
             TextAlign::Center,

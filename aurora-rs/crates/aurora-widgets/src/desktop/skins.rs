@@ -63,9 +63,48 @@ pub fn paint_skin_surface(p: &Painter<'_>, ctx: &DesktopRenderContext<'_>) -> Re
     r.inset(14.0, 12.0)
 }
 
+/// Lifts Light Mode widget glass toward crisp macOS Sonoma/Sequoia luminous frost while
+/// preserving whisper-delicate hairlines and soft diffused elevation shadows.
+fn calibrate_skin_material(
+    mat: &mut MaterialSpec,
+    ctx: &DesktopRenderContext<'_>,
+    light_mix_surface: f32,
+    light_alpha: f32,
+) {
+    let theme = ctx.theme;
+    if theme.is_high_contrast {
+        return;
+    }
+    let is_light = theme.color_mode == ColorMode::Light;
+    let has_user_op = ctx.instance.opacity.is_some();
+    if is_light {
+        let base = Color::WHITE.lerp(theme.surface1, light_mix_surface);
+        let alpha = if has_user_op {
+            mat.tint_color.a
+        } else {
+            light_alpha
+        };
+        mat.tint_color = base.with_alpha(alpha);
+        mat.atmospheric_hue_alpha = mat.atmospheric_hue_alpha.min(0.02);
+        mat.rim.key_light_color = Color::rgba(255, 255, 255, 0.90);
+        mat.rim.exit_light_color = Color::rgba(15, 23, 42, 0.06);
+        mat.rim.stroke_dip = 1.0;
+        mat.border_width_dip = 1.0;
+        mat.lift_shadow.color = Color::rgba(15, 23, 42, 0.13);
+        mat.contact_shadow.color = Color::rgba(15, 23, 42, 0.07);
+    } else {
+        mat.atmospheric_hue_alpha = mat.atmospheric_hue_alpha.min(0.055);
+        mat.rim.key_light_color = Color::WHITE.with_alpha(0.20);
+        mat.rim.exit_light_color = Color::WHITE.with_alpha(0.05);
+        mat.rim.stroke_dip = 1.0;
+        mat.border_width_dip = 1.0;
+    }
+}
+
 /// 1. `clear-crystal` (*Kristal Cam*): crisp frosted optical glass with directional Snell rim.
 fn paint_clear_crystal(p: &Painter<'_>, ctx: &DesktopRenderContext<'_>, r: RectF, radius: f32) {
     let theme = ctx.theme;
+    let is_light = theme.color_mode == ColorMode::Light;
     let mut mat = MaterialSpec::resolve(
         MaterialKind::ClearCrystal,
         theme.color_mode,
@@ -77,23 +116,52 @@ fn paint_clear_crystal(p: &Painter<'_>, ctx: &DesktopRenderContext<'_>, r: RectF
     if let Some(op) = ctx.instance.opacity {
         mat = mat.with_user_opacity(op);
     }
+    calibrate_skin_material(&mut mat, ctx, 0.14, 0.76);
     p.draw_crystal_surface(r, radius, theme, &mat, true);
     if !theme.is_high_contrast {
+        let clipped = p.push_rounded_clip(r.inset(1.0, 1.0), (radius - 1.0).max(4.0));
+        let sheen_h = (r.h * 0.34).clamp(20.0, 64.0);
+        let sheen_top = Color::rgba(255, 255, 255, if is_light { 0.42 } else { 0.09 });
+        p.fill_linear_gradient_rounded(
+            RectF::new(r.x, r.y, r.w, sheen_h),
+            0.0,
+            sheen_top,
+            sheen_top.with_alpha(0.0),
+            true,
+        );
+        if clipped {
+            p.pop_rounded_clip();
+        }
         // Subtle crisp frost rim catchlight along the top edge
-        let top_col = if theme.color_mode == ColorMode::Light {
-            Color::rgba(255, 255, 255, 0.72)
+        let top_col = if is_light {
+            Color::rgba(255, 255, 255, 0.90)
         } else {
-            Color::rgba(226, 238, 255, 0.24)
+            Color::WHITE.with_alpha(0.22)
         };
         p.draw_line(
-            r.x + radius * 0.75,
+            r.x + radius * 0.72,
             r.y + 1.0,
-            r.right() - radius * 0.75,
+            r.right() - radius * 0.72,
             r.y + 1.0,
             top_col,
             1.0,
             false,
         );
+        let hairline = if is_light {
+            Color::rgba(15, 23, 42, 0.08)
+        } else {
+            Color::WHITE.with_alpha(0.11)
+        };
+        p.stroke_rounded_rect(r, radius, hairline, 1.0, false);
+        if is_light {
+            p.stroke_rounded_rect(
+                r.inset(1.0, 1.0),
+                (radius - 1.0).max(2.0),
+                Color::rgba(255, 255, 255, 0.62),
+                0.75,
+                false,
+            );
+        }
     }
 }
 
@@ -101,6 +169,7 @@ fn paint_clear_crystal(p: &Painter<'_>, ctx: &DesktopRenderContext<'_>, r: RectF
 fn paint_liquid_glass(p: &Painter<'_>, ctx: &DesktopRenderContext<'_>, r: RectF, radius: f32) {
     let theme = ctx.theme;
     let accent = widget_accent_color(ctx);
+    let is_light = theme.color_mode == ColorMode::Light;
     let mut mat = MaterialSpec::resolve(
         MaterialKind::LiquidGlass,
         theme.color_mode,
@@ -112,20 +181,20 @@ fn paint_liquid_glass(p: &Painter<'_>, ctx: &DesktopRenderContext<'_>, r: RectF,
     if let Some(op) = ctx.instance.opacity {
         mat = mat.with_user_opacity(op);
     }
+    calibrate_skin_material(&mut mat, ctx, 0.12, 0.70);
     p.draw_crystal_surface(r, radius, theme, &mat, true);
 
     if theme.is_high_contrast {
         return;
     }
 
-    let is_light = theme.color_mode == ColorMode::Light;
     let clipped = p.push_rounded_clip(r.inset(1.0, 1.0), (radius - 1.0).max(4.0));
     // Deep curved specular gloss band across the upper 42% of the card
     let gloss_h = (r.h * 0.42).clamp(24.0, 82.0);
     let gloss_top = if is_light {
-        Color::rgba(255, 255, 255, 0.48)
+        Color::rgba(255, 255, 255, 0.56)
     } else {
-        Color::rgba(255, 255, 255, 0.19)
+        Color::rgba(255, 255, 255, 0.18)
     };
     p.fill_linear_gradient_rounded(
         RectF::new(r.x, r.y, r.w, gloss_h),
@@ -140,44 +209,54 @@ fn paint_liquid_glass(p: &Painter<'_>, ctx: &DesktopRenderContext<'_>, r: RectF,
         r.bottom() - 4.0,
         r.w * 0.52,
         r.h * 0.28,
-        accent.with_alpha(if is_light { 0.11 } else { 0.17 }),
+        accent.with_alpha(if is_light { 0.055 } else { 0.12 }),
     );
     if clipped {
         p.pop_rounded_clip();
     }
 
-    // Thicker refractive specular top lip + inner caustic rim
+    // Refined refractive specular top lip + whisper hairline rim
     let lip_col = if is_light {
-        Color::rgba(255, 255, 255, 0.92)
+        Color::rgba(255, 255, 255, 0.94)
     } else {
-        Color::rgba(240, 248, 255, 0.52)
+        Color::rgba(240, 248, 255, 0.42)
     };
     p.draw_line(
         r.x + radius * 0.65,
-        r.y + 1.5,
+        r.y + 1.25,
         r.right() - radius * 0.65,
-        r.y + 1.5,
+        r.y + 1.25,
         lip_col,
-        2.2,
+        1.8,
         false,
     );
+    let outer_hairline = if is_light {
+        Color::rgba(15, 23, 42, 0.08)
+    } else {
+        Color::WHITE.with_alpha(0.11)
+    };
+    p.stroke_rounded_rect(r, radius, outer_hairline, 1.0, false);
     p.stroke_rounded_rect(
-        r.inset(2.0, 2.0),
-        (radius - 2.0).max(4.0),
-        accent.with_alpha(if is_light { 0.22 } else { 0.28 }),
-        1.0,
+        r.inset(1.0, 1.0),
+        (radius - 1.0).max(4.0),
+        if is_light {
+            Color::rgba(255, 255, 255, 0.68)
+        } else {
+            accent.with_alpha(0.14)
+        },
+        0.85,
         false,
     );
 }
 
-/// 3. `porcelain-matte` (*Porselen Mat*): clean warm matte ceramic card with soft elevation shadow.
+/// 3. `porcelain-matte` (*Porselen Mat*): clean airy alabaster-ceramic card with soft elevation shadow.
 fn paint_porcelain_matte(p: &Painter<'_>, ctx: &DesktopRenderContext<'_>, r: RectF, radius: f32) {
     let theme = ctx.theme;
     let is_light = theme.color_mode == ColorMode::Light;
     let ceramic_tint = if is_light {
-        Color::from_hex("#F8F5EE")
+        Color::from_hex("#FAFBFD")
     } else {
-        Color::from_hex("#2A2827")
+        Color::from_hex("#23242A")
     };
     let mut mat = MaterialSpec::resolve(
         MaterialKind::PorcelainMatte,
@@ -188,32 +267,60 @@ fn paint_porcelain_matte(p: &Painter<'_>, ctx: &DesktopRenderContext<'_>, r: Rec
         false,
     );
     if let Some(op) = ctx.instance.opacity {
-        mat = mat.with_user_opacity(op.max(0.86));
+        mat = mat.with_user_opacity(op.max(0.84));
+    }
+    if !theme.is_high_contrast && is_light {
+        let alpha = if ctx.instance.opacity.is_some() {
+            mat.tint_color.a
+        } else {
+            0.90
+        };
+        mat.tint_color = ceramic_tint.with_alpha(alpha);
+        mat.lift_shadow.color = Color::rgba(15, 23, 42, 0.13);
+        mat.contact_shadow.color = Color::rgba(15, 23, 42, 0.07);
+        mat.rim.key_light_color = Color::rgba(255, 255, 255, 0.92);
+        mat.rim.exit_light_color = Color::rgba(15, 23, 42, 0.06);
+        mat.rim.stroke_dip = 1.0;
+        mat.border_width_dip = 1.0;
     }
     p.draw_crystal_surface(r, radius, theme, &mat, true);
 
     if theme.is_high_contrast {
         return;
     }
-    // Warm subtle ceramic inner bevel & matte edge (zero glass sheen)
+    if is_light {
+        let clipped = p.push_rounded_clip(r.inset(1.0, 1.0), (radius - 1.0).max(4.0));
+        let sheen_h = (r.h * 0.28).clamp(18.0, 56.0);
+        p.fill_linear_gradient_rounded(
+            RectF::new(r.x, r.y, r.w, sheen_h),
+            0.0,
+            Color::rgba(255, 255, 255, 0.58),
+            Color::rgba(255, 255, 255, 0.0),
+            true,
+        );
+        if clipped {
+            p.pop_rounded_clip();
+        }
+    }
+    // Crisp luminous alabaster bevel + whisper hairline edge
     let rim_top = if is_light {
-        Color::rgba(255, 255, 255, 0.95)
+        Color::rgba(255, 255, 255, 0.96)
     } else {
-        Color::rgba(245, 236, 224, 0.16)
+        Color::WHITE.with_alpha(0.14)
     };
     let border_col = if is_light {
-        Color::rgba(168, 156, 138, 0.42)
+        Color::rgba(15, 23, 42, 0.08)
     } else {
-        Color::rgba(222, 210, 194, 0.22)
+        Color::WHITE.with_alpha(0.11)
     };
-    p.stroke_rounded_rect(r, radius, border_col, 1.2, false);
+    p.stroke_rounded_rect(r, radius, border_col, 1.0, false);
     p.draw_line(
         r.x + radius,
-        r.y + 1.2,
+        r.y + 1.0,
         r.right() - radius,
-        r.y + 1.2,
+        r.y + 1.0,
         rim_top,
-        1.2,
+        1.0,
         false,
     );
 }

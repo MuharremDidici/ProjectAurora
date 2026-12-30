@@ -1,6 +1,7 @@
 //! Distinct Direct2D per-variant Dock widget painters (Sliders, Clock, Media)
 //! consumed by [`crate::dock_slot_render`].
 
+use aurora_core::{Color, ColorMode};
 use aurora_design::TypeRole;
 use aurora_render::{IconAtlas, IconKind, Painter, RectF, TextAlign, TextLayoutCache};
 
@@ -151,30 +152,49 @@ fn paint_slider_variant(
         }
         "pill" => {
             paint_chip_backing(p, ctx);
+            let is_light = ctx.theme.color_mode == ColorMode::Light;
             let pill = r.inset(3.0, 5.5);
             let rad = pill.h * 0.5;
-            p.fill_rounded_rect(pill, rad, ctx.theme.surface3.with_alpha(0.68));
+            let base_fill = if ctx.theme.is_high_contrast {
+                ctx.theme.surface_elevated
+            } else if is_light {
+                ctx.theme.surface_elevated.with_alpha(0.76)
+            } else {
+                ctx.theme.surface_elevated.with_alpha(0.62)
+            };
+            let border_col = if ctx.theme.is_high_contrast {
+                ctx.theme.border_strong
+            } else if is_light {
+                Color::rgba(15, 23, 42, 0.09)
+            } else {
+                Color::WHITE.with_alpha(0.12)
+            };
+            // Sleek translucent frosted pill with subtle tinted progress wash (no loud neon block).
+            p.fill_rounded_rect(pill, rad, base_fill);
             let clipped = p.push_rounded_clip(pill, rad);
-            let fw = (pill.w * fill_0_1.clamp(0.0, 1.0)).max(6.0);
-            p.fill_rect(
-                RectF::new(pill.x, pill.y, fw, pill.h),
-                bar_color.with_alpha(0.34),
-            );
-            p.fill_rounded_rect(
-                RectF::new(
-                    (pill.x + fw - 3.0).max(pill.x),
-                    pill.y + 3.0,
-                    3.0,
-                    (pill.h - 6.0).max(4.0),
-                ),
-                1.5,
-                bar_color,
-            );
+            let fw = (pill.w * fill_0_1.clamp(0.0, 1.0)).max(0.0);
+            if fw > 1.0 {
+                p.fill_rounded_rect(
+                    RectF::new(pill.x, pill.y, fw, pill.h),
+                    rad.min(fw * 0.5),
+                    bar_color.with_alpha(if is_light { 0.12 } else { 0.16 }),
+                );
+                p.fill_rounded_rect(
+                    RectF::new(pill.x, pill.bottom() - 2.2, fw, 2.2),
+                    1.1,
+                    bar_color.with_alpha(if is_light { 0.50 } else { 0.62 }),
+                );
+            }
             if clipped {
                 p.pop_rounded_clip();
             }
-            p.stroke_rounded_rect(pill, rad, bar_color.with_alpha(0.50), 1.0, false);
-            p.draw_icon(icon, pill.x + 14.0, pill.center_y(), 13.0, bar_color);
+            p.stroke_rounded_rect(pill, rad, border_col, 0.9, false);
+            let ico_col = if matches!(icon, IconKind::Mute) {
+                ctx.theme.state_warning
+            } else {
+                ctx.theme.text_primary
+            };
+            p.draw_icon(icon, pill.x + 14.0, pill.center_y(), 13.0, ico_col);
             p.draw_text_role(
                 value,
                 RectF::new(pill.x + 26.0, pill.y, (pill.w - 34.0).max(20.0), pill.h),

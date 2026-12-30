@@ -44,8 +44,41 @@ pub(crate) fn paint_theme_synced_surface(
     };
 
     let mut mat = theme.material;
+    let has_user_opacity = ctx.instance.opacity.is_some();
     if let Some(op) = ctx.instance.opacity {
         mat = mat.with_user_opacity(op);
+    }
+    let high_contrast_border = !theme.is_high_contrast && theme.material.border_width_dip > 1.12;
+    if !theme.is_high_contrast && !high_contrast_border {
+        if is_light {
+            // Lift Light Mode surfaces toward macOS Sonoma/Sequoia luminous frosted glass
+            // while preserving subtle theme warmth without flat lavender/beige plastic fills.
+            let lifted_rgb = Color::WHITE.lerp(theme.surface1, 0.18);
+            let alpha = if has_user_opacity {
+                mat.tint_color.a
+            } else {
+                match mat.kind {
+                    MaterialKind::PorcelainMatte => 0.90,
+                    MaterialKind::LiquidGlass => 0.72,
+                    MaterialKind::FrostedMica => 0.80,
+                    _ => 0.76,
+                }
+            };
+            mat.tint_color = lifted_rgb.with_alpha(alpha);
+            mat.atmospheric_hue_alpha = mat.atmospheric_hue_alpha.min(0.025);
+            mat.rim.key_light_color = Color::rgba(255, 255, 255, 0.88);
+            mat.rim.exit_light_color = Color::rgba(15, 23, 42, 0.06);
+            mat.rim.stroke_dip = 1.0;
+            mat.border_width_dip = 1.0;
+            mat.lift_shadow.color = Color::rgba(15, 23, 42, 0.13);
+            mat.contact_shadow.color = Color::rgba(15, 23, 42, 0.07);
+        } else {
+            mat.atmospheric_hue_alpha = mat.atmospheric_hue_alpha.min(0.055);
+            mat.rim.key_light_color = Color::WHITE.with_alpha(0.20);
+            mat.rim.exit_light_color = Color::WHITE.with_alpha(0.05);
+            mat.rim.stroke_dip = 1.0;
+            mat.border_width_dip = 1.0;
+        }
     }
     p.draw_crystal_surface(r, radius, theme, &mat, true);
 
@@ -56,8 +89,8 @@ pub(crate) fn paint_theme_synced_surface(
     match mat.kind {
         MaterialKind::LiquidGlass => {
             let clipped = p.push_rounded_clip(r.inset(1.0, 1.0), (radius - 1.0).max(4.0));
-            let gloss_h = (r.h * 0.36).clamp(20.0, 72.0);
-            let gloss_top = Color::rgba(255, 255, 255, if is_light { 0.38 } else { 0.14 });
+            let gloss_h = (r.h * 0.38).clamp(22.0, 76.0);
+            let gloss_top = Color::rgba(255, 255, 255, if is_light { 0.48 } else { 0.14 });
             p.fill_linear_gradient_rounded(
                 RectF::new(r.x, r.y, r.w, gloss_h),
                 0.0,
@@ -72,34 +105,61 @@ pub(crate) fn paint_theme_synced_surface(
                 r.h * 0.24,
                 theme
                     .accent_primary
-                    .with_alpha(if is_light { 0.08 } else { 0.13 }),
+                    .with_alpha(if is_light { 0.04 } else { 0.10 }),
             );
             if clipped {
                 p.pop_rounded_clip();
             }
         }
         MaterialKind::PorcelainMatte => {
-            let top_bevel = Color::rgba(255, 255, 255, if is_light { 0.92 } else { 0.14 });
+            if is_light {
+                let clipped = p.push_rounded_clip(r.inset(1.0, 1.0), (radius - 1.0).max(4.0));
+                let sheen_h = (r.h * 0.28).clamp(18.0, 56.0);
+                p.fill_linear_gradient_rounded(
+                    RectF::new(r.x, r.y, r.w, sheen_h),
+                    0.0,
+                    Color::rgba(255, 255, 255, 0.55),
+                    Color::rgba(255, 255, 255, 0.0),
+                    true,
+                );
+                if clipped {
+                    p.pop_rounded_clip();
+                }
+            }
+            let top_bevel = Color::rgba(255, 255, 255, if is_light { 0.94 } else { 0.14 });
             p.draw_line(
                 r.x + radius,
-                r.y + 1.1,
+                r.y + 1.0,
                 r.right() - radius,
-                r.y + 1.1,
+                r.y + 1.0,
                 top_bevel,
-                1.1,
+                1.0,
                 false,
             );
         }
         MaterialKind::ClearCrystal | MaterialKind::FrostedMica => {
+            let clipped = p.push_rounded_clip(r.inset(1.0, 1.0), (radius - 1.0).max(4.0));
+            let sheen_h = (r.h * 0.34).clamp(20.0, 64.0);
+            let sheen_top = Color::rgba(255, 255, 255, if is_light { 0.38 } else { 0.08 });
+            p.fill_linear_gradient_rounded(
+                RectF::new(r.x, r.y, r.w, sheen_h),
+                0.0,
+                sheen_top,
+                sheen_top.with_alpha(0.0),
+                true,
+            );
+            if clipped {
+                p.pop_rounded_clip();
+            }
             let top_col = if is_light {
-                Color::rgba(255, 255, 255, 0.72)
+                Color::rgba(255, 255, 255, 0.86)
             } else {
-                theme.rim_key_light.with_alpha(0.24)
+                Color::WHITE.with_alpha(0.20)
             };
             p.draw_line(
-                r.x + radius * 0.75,
+                r.x + radius * 0.72,
                 r.y + 1.0,
-                r.right() - radius * 0.75,
+                r.right() - radius * 0.72,
                 r.y + 1.0,
                 top_col,
                 1.0,
@@ -109,16 +169,34 @@ pub(crate) fn paint_theme_synced_surface(
         MaterialKind::OledInk | MaterialKind::ForcedHighContrast => {}
     }
 
-    // Crisp outer border directly bound to `theme.border_strong` so contrast_boost scales cleanly
-    p.stroke_rounded_rect(
-        r,
-        radius,
-        theme
-            .border_strong
-            .with_alpha(if is_light { 0.78 } else { 0.84 }),
-        1.0,
-        false,
-    );
+    // Whisper-delicate specular hairline by default; reserve `border_strong` for high `contrast_boost`.
+    if high_contrast_border {
+        p.stroke_rounded_rect(
+            r,
+            radius,
+            theme
+                .border_strong
+                .with_alpha(if is_light { 0.72 } else { 0.80 }),
+            theme.material.border_width_dip.max(1.0),
+            false,
+        );
+    } else {
+        let hairline = if is_light {
+            Color::rgba(15, 23, 42, 0.08)
+        } else {
+            Color::WHITE.with_alpha(0.11)
+        };
+        p.stroke_rounded_rect(r, radius, hairline, 1.0, false);
+        if is_light {
+            p.stroke_rounded_rect(
+                r.inset(1.0, 1.0),
+                (radius - 1.0).max(2.0),
+                Color::rgba(255, 255, 255, 0.56),
+                0.75,
+                false,
+            );
+        }
+    }
     radius
 }
 
@@ -127,7 +205,7 @@ pub fn paint_desktop_skin_frame(p: &Painter<'_>, ctx: &DesktopRenderContext<'_>)
     paint_skin_surface(p, ctx)
 }
 
-/// Draws a quiet, sentence-case widget header kicker + optional right-aligned status tag.
+/// Draws a quiet, sentence-case widget header kicker + optional muted status pill badge.
 pub fn draw_card_header(
     p: &Painter<'_>,
     tc: &mut TextLayoutCache,
@@ -136,10 +214,52 @@ pub fn draw_card_header(
     kicker: &str,
     right_tag: Option<&str>,
 ) -> RectF {
-    let accent = widget_accent_color(ctx);
+    let is_light = ctx.theme.color_mode == ColorMode::Light;
+    let kicker_w = if let Some(tag) = right_tag {
+        let est_w =
+            (tag.chars().count() as f32 * 6.4 + 14.0).clamp(32.0, (inner.w * 0.46).max(40.0));
+        let pill_h = 17.0;
+        let pill_r = RectF::new(inner.right() - est_w, inner.y - 0.5, est_w, pill_h);
+        let (pill_bg, pill_border, pill_ink) = if ctx.theme.is_high_contrast {
+            (
+                ctx.theme.control_rest,
+                ctx.theme.border_strong,
+                ctx.theme.text_primary,
+            )
+        } else if is_light {
+            (
+                Color::rgba(15, 23, 42, 0.055),
+                Color::rgba(15, 23, 42, 0.06),
+                ctx.theme.text_secondary,
+            )
+        } else {
+            (
+                Color::WHITE.with_alpha(0.08),
+                Color::WHITE.with_alpha(0.08),
+                ctx.theme.text_secondary,
+            )
+        };
+        p.fill_rounded_rect(pill_r, pill_h * 0.5, pill_bg);
+        p.stroke_rounded_rect(pill_r, pill_h * 0.5, pill_border, 0.85, false);
+        p.draw_text_role(
+            tag,
+            pill_r.inset(4.0, 0.0),
+            TypeRole::MicroBadge,
+            pill_ink,
+            TextAlign::Center,
+            true,
+            false,
+            ctx.dpi_scale,
+            tc,
+        );
+        (pill_r.x - inner.x - 8.0).max(40.0)
+    } else {
+        inner.w
+    };
+
     p.draw_text_role(
         kicker,
-        RectF::new(inner.x, inner.y, inner.w * 0.65, 16.0),
+        RectF::new(inner.x, inner.y, kicker_w, 16.0),
         TypeRole::SectionKicker,
         ctx.theme.text_secondary,
         TextAlign::Left,
@@ -148,19 +268,6 @@ pub fn draw_card_header(
         ctx.dpi_scale,
         tc,
     );
-    if let Some(tag) = right_tag {
-        p.draw_text_role(
-            tag,
-            RectF::new(inner.x + inner.w * 0.55, inner.y, inner.w * 0.45, 16.0),
-            TypeRole::ControlNumeric,
-            accent,
-            TextAlign::Right,
-            true,
-            false,
-            ctx.dpi_scale,
-            tc,
-        );
-    }
     RectF::new(inner.x, inner.y + 22.0, inner.w, (inner.h - 22.0).max(8.0))
 }
 

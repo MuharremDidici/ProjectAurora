@@ -3,6 +3,7 @@
 //! `notes` (interactive inline Turkish UTF-8 typing with live `|` caret),
 //! `todo` (inline `+ Yeni görev ekle...` input + clickable checkboxes + `×` delete).
 
+use aurora_core::{Color, ColorMode};
 use aurora_design::TypeRole;
 use aurora_render::{IconKind, LayoutFrameBuilder, Painter, RectF, TextAlign, TextLayoutCache};
 
@@ -177,24 +178,74 @@ impl DesktopWidget for TodoDesktopWidget {
         let accent = widget_accent_color(ctx);
         let max_rows = todo_max_visible_rows(body);
 
+        let is_light = ctx.theme.color_mode == ColorMode::Light;
+        let input_r = todo_input_rect(body);
         let todo_variant = normalize_desktop_widget_variant("todo", &ctx.instance.variant);
         if d.todos.is_empty() {
-            let empty_msg = if ctx.locale_tr {
-                "Henüz görev yok — aşağıdan yeni görev ekleyin"
+            let empty_h = (input_r.y - body.y - 4.0).max(28.0);
+            let show_sub = empty_h >= 56.0;
+            let icon_cy = if show_sub {
+                body.y + empty_h * 0.34
             } else {
-                "No tasks yet — add one below"
+                body.y + empty_h * 0.38
+            };
+            let badge_fill = if ctx.theme.is_high_contrast {
+                ctx.theme.control_rest
+            } else if is_light {
+                Color::rgba(15, 23, 42, 0.045)
+            } else {
+                Color::WHITE.with_alpha(0.065)
+            };
+            let badge_border = if ctx.theme.is_high_contrast {
+                ctx.theme.border_strong
+            } else if is_light {
+                Color::rgba(15, 23, 42, 0.07)
+            } else {
+                Color::WHITE.with_alpha(0.09)
+            };
+            p.fill_circle(body.center_x(), icon_cy, 13.0, badge_fill);
+            p.stroke_circle(body.center_x(), icon_cy, 13.0, badge_border, 0.9, false);
+            p.draw_icon(
+                IconKind::Check,
+                body.center_x(),
+                icon_cy,
+                11.5,
+                ctx.theme.text_muted,
+            );
+            let empty_title = if ctx.locale_tr {
+                "Henüz görev yok"
+            } else {
+                "No tasks yet"
             };
             p.draw_text_role(
-                empty_msg,
-                RectF::new(body.x, body.y + 8.0, body.w, 22.0),
+                empty_title,
+                RectF::new(body.x, icon_cy + 16.0, body.w, 16.0),
                 TypeRole::Caption,
-                ctx.theme.text_muted,
-                TextAlign::Left,
+                ctx.theme.text_secondary,
+                TextAlign::Center,
                 true,
                 false,
                 ctx.dpi_scale,
                 tc,
             );
+            if show_sub {
+                let empty_sub = if ctx.locale_tr {
+                    "Aşağıdan yeni bir görev ekleyin"
+                } else {
+                    "Add a new task below"
+                };
+                p.draw_text_role(
+                    empty_sub,
+                    RectF::new(body.x, icon_cy + 31.0, body.w, 14.0),
+                    TypeRole::MicroBadge,
+                    ctx.theme.text_muted,
+                    TextAlign::Center,
+                    true,
+                    false,
+                    ctx.dpi_scale,
+                    tc,
+                );
+            }
         } else if !paint_todo_variant_rows(p, tc, ctx, d, body, todo_variant, accent) {
             for (i, item) in d.todos.iter().take(max_rows).enumerate() {
                 let row_r = todo_row_rect(body, i);
@@ -204,7 +255,7 @@ impl DesktopWidget for TodoDesktopWidget {
                     p.fill_circle(cx, cy, 6.5, accent);
                     p.draw_icon(IconKind::Check, cx, cy, 8.5, ctx.theme.accent_ink);
                 } else {
-                    p.stroke_circle(cx, cy, 6.5, ctx.theme.border_strong, 1.4, false);
+                    p.stroke_circle(cx, cy, 6.5, ctx.theme.border_strong, 1.3, false);
                 }
                 let del_r = todo_delete_rect(row_r);
                 let text_w = (del_r.x - (row_r.x + 22.0) - 4.0).max(20.0);
@@ -223,39 +274,82 @@ impl DesktopWidget for TodoDesktopWidget {
                     ctx.dpi_scale,
                     tc,
                 );
-                // Crisp inline `×` delete pill
-                p.fill_rounded_rect(del_r, 6.0, ctx.theme.control_rest);
+                // Subtle pill `×` delete button
+                let del_bg = if ctx.theme.is_high_contrast {
+                    ctx.theme.control_rest
+                } else if is_light {
+                    Color::rgba(15, 23, 42, 0.045)
+                } else {
+                    Color::WHITE.with_alpha(0.06)
+                };
+                p.fill_rounded_rect(del_r, del_r.h * 0.5, del_bg);
                 p.draw_icon(
                     IconKind::Close,
                     del_r.center_x(),
                     del_r.center_y(),
-                    9.5,
+                    9.0,
                     ctx.theme.text_secondary,
                 );
             }
         }
 
-        // Always-visible inline `+ Yeni görev ekle...` input row
-        let input_r = todo_input_rect(body);
+        // Calm clean recessed pill input with subtle vector `+` icon
         let input_focused = ctx.focused_field == Some(DesktopTextField::NewTodoDraft);
-        p.fill_rounded_rect(
-            input_r,
-            8.0,
-            if input_focused {
-                ctx.theme.surface_recessed.with_alpha(0.56)
+        let pill_rad = input_r.h * 0.5;
+        let pill_fill = if ctx.theme.is_high_contrast {
+            ctx.theme.surface_recessed
+        } else if input_focused {
+            if is_light {
+                Color::rgba(255, 255, 255, 0.86)
             } else {
-                ctx.theme.control_rest
-            },
-        );
+                Color::WHITE.with_alpha(0.10)
+            }
+        } else if is_light {
+            Color::rgba(15, 23, 42, 0.045)
+        } else {
+            Color::rgba(0, 0, 0, 0.24)
+        };
+        let pill_border = if input_focused {
+            accent.with_alpha(0.88)
+        } else if ctx.theme.is_high_contrast {
+            ctx.theme.border_strong
+        } else if is_light {
+            Color::rgba(15, 23, 42, 0.08)
+        } else {
+            Color::WHITE.with_alpha(0.09)
+        };
+        p.fill_rounded_rect(input_r, pill_rad, pill_fill);
         p.stroke_rounded_rect(
             input_r,
-            8.0,
-            if input_focused {
-                accent
-            } else {
-                ctx.theme.border_subtle
-            },
-            if input_focused { 1.6 } else { 1.0 },
+            pill_rad,
+            pill_border,
+            if input_focused { 1.4 } else { 0.9 },
+            false,
+        );
+        // Subtle crisp vector `+` icon inside the left end of the pill
+        let plus_cx = input_r.x + 13.0;
+        let plus_cy = input_r.center_y();
+        let plus_col = if input_focused {
+            accent
+        } else {
+            ctx.theme.text_muted
+        };
+        p.draw_line(
+            plus_cx - 4.0,
+            plus_cy,
+            plus_cx + 4.0,
+            plus_cy,
+            plus_col,
+            1.35,
+            false,
+        );
+        p.draw_line(
+            plus_cx,
+            plus_cy - 4.0,
+            plus_cx,
+            plus_cy + 4.0,
+            plus_col,
+            1.35,
             false,
         );
         let input_text = if input_focused {
@@ -263,9 +357,9 @@ impl DesktopWidget for TodoDesktopWidget {
         } else if !ctx.todo_draft.is_empty() {
             ctx.todo_draft.to_string()
         } else if ctx.locale_tr {
-            "+ Yeni görev ekle...".into()
+            "Yeni görev ekle...".into()
         } else {
-            "+ Add new task...".into()
+            "Add new task...".into()
         };
         let text_col = if input_focused || !ctx.todo_draft.is_empty() {
             ctx.theme.text_primary
@@ -275,9 +369,9 @@ impl DesktopWidget for TodoDesktopWidget {
         p.draw_text_role(
             &input_text,
             RectF::new(
-                input_r.x + 8.0,
+                input_r.x + 24.0,
                 input_r.y,
-                (input_r.w - 30.0).max(20.0),
+                (input_r.w - 46.0).max(20.0),
                 input_r.h,
             ),
             TypeRole::Control,

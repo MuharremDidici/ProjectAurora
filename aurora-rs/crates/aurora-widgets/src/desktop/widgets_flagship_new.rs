@@ -8,7 +8,7 @@
 //! - `habits-desk` (*Alışkanlık & Su Takibi*): Tactile dot-grid & `+1` counter pills
 //!   (*Su*, *Derin Odak*, *Hareket*) emitting `HabitIncrement(String)`!
 
-use aurora_core::Color;
+use aurora_core::{Color, ColorMode};
 use aurora_design::TypeRole;
 use aurora_render::{IconKind, LayoutFrameBuilder, Painter, RectF, TextAlign, TextLayoutCache};
 
@@ -73,18 +73,9 @@ impl DesktopWidget for WorldClockDeskWidget {
         _fb: &mut LayoutFrameBuilder,
     ) {
         let inner = paint_desktop_skin_frame(p, ctx);
-        let body = draw_card_header(
-            p,
-            tc,
-            ctx,
-            inner,
-            if ctx.locale_tr {
-                "Dünya Saatleri"
-            } else {
-                "World Clock"
-            },
-            Some("4 şehir"),
-        );
+        let is_light = ctx.theme.color_mode == ColorMode::Light;
+        let wc_variant =
+            normalize_desktop_widget_variant("world-clock-desk", &ctx.instance.variant);
 
         let fallback_cities: [(&str, String, &str); 4] = [
             (
@@ -132,8 +123,30 @@ impl DesktopWidget for WorldClockDeskWidget {
             }
         }
 
-        let wc_variant =
-            normalize_desktop_widget_variant("world-clock-desk", &ctx.instance.variant);
+        // Keep header city count strictly matched to the number of rendered city cards.
+        let displayed_count = if wc_variant == "hero-dual" {
+            entries.len().min(2)
+        } else {
+            entries.len().min(4)
+        };
+        let count_tag = if ctx.locale_tr {
+            format!("{displayed_count} şehir")
+        } else {
+            format!("{displayed_count} cities")
+        };
+        let body = draw_card_header(
+            p,
+            tc,
+            ctx,
+            inner,
+            if ctx.locale_tr {
+                "Dünya Saatleri"
+            } else {
+                "World Clock"
+            },
+            Some(&count_tag),
+        );
+
         if wc_variant == "day-night-band" {
             paint_world_clock_day_night_band(p, tc, ctx, d, &entries, body);
             return;
@@ -151,24 +164,21 @@ impl DesktopWidget for WorldClockDeskWidget {
                 if i > 0 {
                     p.draw_hairline_divider(body.x, ry, body.right(), ry, ctx.theme, ctx.dpi_scale);
                 }
-                p.draw_icon(
-                    if is_day {
-                        IconKind::Sun
-                    } else {
-                        IconKind::Moon
-                    },
-                    body.x + 9.0,
+                let dot_col = if is_day {
+                    Color::from_hex("#F59E0B")
+                } else {
+                    Color::from_hex("#818CF8")
+                };
+                p.fill_circle(
+                    body.x + 8.0,
                     ry + row_h * 0.5,
-                    12.0,
-                    if is_day {
-                        Color::from_hex("#F59E0B")
-                    } else {
-                        Color::from_hex("#818CF8")
-                    },
+                    4.5,
+                    dot_col.with_alpha(0.18),
                 );
+                p.fill_circle(body.x + 8.0, ry + row_h * 0.5, 2.5, dot_col);
                 p.draw_text_role(
                     city,
-                    RectF::new(body.x + 24.0, ry, body.w * 0.42, row_h),
+                    RectF::new(body.x + 20.0, ry, body.w * 0.44, row_h),
                     TypeRole::RowTitle,
                     ctx.theme.text_primary,
                     TextAlign::Left,
@@ -209,6 +219,25 @@ impl DesktopWidget for WorldClockDeskWidget {
         let cw = (body.w - gap * (cols as f32 - 1.0)) / cols as f32;
         let dial_r = (cw * 0.36).clamp(19.0, 26.0);
         let dial_cy = body.y + dial_r + 6.0;
+        let tile_bg = if ctx.theme.is_high_contrast {
+            ctx.theme.control_rest
+        } else if is_light {
+            Color::rgba(15, 23, 42, 0.035)
+        } else {
+            Color::WHITE.with_alpha(0.05)
+        };
+        let tile_border = if ctx.theme.is_high_contrast {
+            ctx.theme.border_strong
+        } else if is_light {
+            Color::rgba(15, 23, 42, 0.06)
+        } else {
+            Color::WHITE.with_alpha(0.07)
+        };
+        let utc_bg = if is_light {
+            Color::rgba(15, 23, 42, 0.05)
+        } else {
+            Color::WHITE.with_alpha(0.08)
+        };
 
         for (i, (city, time_str, utc)) in entries.iter().take(4).enumerate() {
             let x = body.x + i as f32 * (cw + gap);
@@ -216,10 +245,10 @@ impl DesktopWidget for WorldClockDeskWidget {
             let (h, m) = parse_hhmm(time_str, d.hour, d.minute);
             let is_day = (6..19).contains(&h);
 
-            // Subtle frosted tile per city (clean tonal backing, zero opaque slab)
+            // Subtle frosted tile per city (whisper inner border, zero opaque slab)
             let col_r = RectF::new(x, body.y, cw, body.h);
-            p.fill_rounded_rect(col_r, 10.0, ctx.theme.control_rest);
-            p.stroke_rounded_rect(col_r, 10.0, ctx.theme.border_subtle, 0.85, false);
+            p.fill_rounded_rect(col_r, 10.0, tile_bg);
+            p.stroke_rounded_rect(col_r, 10.0, tile_border, 0.85, false);
             draw_braun_analog_dial(p, cx, dial_cy, dial_r, h, m, d.second, is_day, false, true);
             // Tiny sun/moon day/night badge perched top-right of the dial
             let bx = cx + dial_r - 3.0;
@@ -273,7 +302,7 @@ impl DesktopWidget for WorldClockDeskWidget {
                 tc,
             );
             let utc_pill = RectF::new(cx - 24.0, body.bottom() - 18.0, 48.0, 15.0);
-            p.fill_rounded_rect(utc_pill, 7.5, ctx.theme.surface3.with_alpha(0.75));
+            p.fill_rounded_rect(utc_pill, 7.5, utc_bg);
             p.draw_text_role(
                 utc,
                 utc_pill,

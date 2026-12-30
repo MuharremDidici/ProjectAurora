@@ -49,30 +49,63 @@ pub fn draw_album_artwork(
     theme: &ThemeSnapshot,
 ) -> bool {
     if let Some(ref mut atl) = atlas {
-        let key_str = data
+        let requested_key = data
             .media_artwork_key
             .as_deref()
-            .filter(|s| !s.trim().is_empty())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
             .unwrap_or("__media_art__");
         let primary_ctx = IconBakeContext::from_theme(theme);
-        let opposite_ctx = IconBakeContext {
-            color_mode: match theme.color_mode {
-                ColorMode::Dark => ColorMode::Light,
-                ColorMode::Light => ColorMode::Dark,
+        let opposite_mode = match theme.color_mode {
+            ColorMode::Dark => ColorMode::Light,
+            ColorMode::Light => ColorMode::Dark,
+        };
+        // `IconAtlasKey` hashes `(id, look, color_mode, high_contrast)`, so probe all four
+        // `(ColorMode, high_contrast)` slots (starting with current/non-HC) plus `"__media_art__"`
+        // fallback so real GSMTC cover art stays rock-solid across every theme transition.
+        let contexts = [
+            IconBakeContext {
+                color_mode: theme.color_mode,
+                high_contrast: theme.is_high_contrast,
+                ..primary_ctx
             },
-            high_contrast: false,
-            ..primary_ctx
+            IconBakeContext {
+                color_mode: theme.color_mode,
+                high_contrast: false,
+                ..primary_ctx
+            },
+            IconBakeContext {
+                color_mode: opposite_mode,
+                high_contrast: false,
+                ..primary_ctx
+            },
+            IconBakeContext {
+                color_mode: opposite_mode,
+                high_contrast: true,
+                ..primary_ctx
+            },
+            IconBakeContext {
+                color_mode: theme.color_mode,
+                high_contrast: true,
+                ..primary_ctx
+            },
+        ];
+        let keys: [&str; 2] = [requested_key, "__media_art__"];
+        let art_rim = if theme.color_mode == ColorMode::Light {
+            Color::rgba(15, 23, 42, 0.09)
+        } else {
+            Color::WHITE.with_alpha(0.18)
         };
-        let dark_ctx = IconBakeContext {
-            color_mode: ColorMode::Dark,
-            high_contrast: false,
-            ..primary_ctx
-        };
-        for bctx in [&primary_ctx, &opposite_ctx, &dark_ctx] {
-            let key = IconAtlasKey::new(key_str, IconLook::Original, bctx);
-            if p.draw_atlas_icon(atl, dev_gen, &key, r, radius) {
-                p.stroke_rounded_rect(r, radius, Color::rgba(255, 255, 255, 0.22), 1.0, false);
-                return true;
+        for key_str in keys {
+            for bctx in &contexts {
+                let key = IconAtlasKey::new(key_str, IconLook::Original, bctx);
+                if p.draw_atlas_icon(atl, dev_gen, &key, r, radius) {
+                    p.stroke_rounded_rect(r, radius, art_rim, 1.0, false);
+                    return true;
+                }
+            }
+            if requested_key == "__media_art__" {
+                break;
             }
         }
     }

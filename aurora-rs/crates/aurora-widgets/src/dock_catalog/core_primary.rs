@@ -1,10 +1,12 @@
 //! Core Aurora Migrated Dock Widgets (1–4 of 16):
 //! `clock` [7], `media` [5], `quick-tools` [2], `volume-slider` [2].
 
-use aurora_render::{IconKind, Painter, TextLayoutCache};
+use aurora_core::{Color, ColorMode};
+use aurora_design::TypeRole;
+use aurora_render::{IconKind, Painter, RectF, TextAlign, TextLayoutCache};
 
 use crate::data::WidgetDataSnapshot;
-use crate::dock_catalog::chip_style::{paint_bar_chip, paint_chip_backing, paint_two_line_chip};
+use crate::dock_catalog::chip_style::{paint_chip_backing, paint_two_line_chip};
 use crate::traits::{
     ChipRenderContext, DockWidget, DockWidgetMeta, FlyoutRow, FlyoutSpec, ShrinkPriority,
     VisibilityCondition, WidgetAction, WidgetCategory, WidgetDemand,
@@ -317,20 +319,66 @@ impl DockWidget for VolumeSliderDockWidget {
             IconKind::Volume
         };
         let pct = data.audio.master_volume_percent;
-        let col = if muted {
+        let fill_0_1 = (f32::from(pct) / 100.0).clamp(0.0, 1.0);
+        let is_light = ctx.theme.color_mode == ColorMode::Light;
+        paint_chip_backing(p, ctx);
+        let r = ctx.bounds;
+        let pill = r.inset(3.0, 5.5);
+        let rad = pill.h * 0.5;
+        let base_fill = if ctx.theme.is_high_contrast {
+            ctx.theme.surface_elevated
+        } else if is_light {
+            ctx.theme.surface_elevated.with_alpha(0.76)
+        } else {
+            ctx.theme.surface_elevated.with_alpha(0.62)
+        };
+        let tint_col = if muted {
             ctx.theme.state_warning
         } else {
             ctx.theme.accent_primary
         };
-        paint_bar_chip(
-            p,
-            tc,
-            ctx,
-            ico,
-            f32::from(pct) / 100.0,
-            col,
-            if ctx.locale_tr { "Ses" } else { "Vol" },
+        let border_col = if ctx.theme.is_high_contrast {
+            ctx.theme.border_strong
+        } else if is_light {
+            Color::rgba(15, 23, 42, 0.09)
+        } else {
+            Color::WHITE.with_alpha(0.12)
+        };
+        p.fill_rounded_rect(pill, rad, base_fill);
+        let clipped = p.push_rounded_clip(pill, rad);
+        let fw = (pill.w * fill_0_1).max(0.0);
+        if fw > 1.0 {
+            p.fill_rounded_rect(
+                RectF::new(pill.x, pill.y, fw, pill.h),
+                rad.min(fw * 0.5),
+                tint_col.with_alpha(if is_light { 0.12 } else { 0.16 }),
+            );
+            p.fill_rounded_rect(
+                RectF::new(pill.x, pill.bottom() - 2.2, fw, 2.2),
+                1.1,
+                tint_col.with_alpha(if is_light { 0.50 } else { 0.62 }),
+            );
+        }
+        if clipped {
+            p.pop_rounded_clip();
+        }
+        p.stroke_rounded_rect(pill, rad, border_col, 0.9, false);
+        let ico_col = if muted {
+            ctx.theme.state_warning
+        } else {
+            ctx.theme.text_primary
+        };
+        p.draw_icon(ico, pill.x + 14.0, pill.center_y(), 13.0, ico_col);
+        p.draw_text_role(
             &format!("{pct}%"),
+            RectF::new(pill.x + 26.0, pill.y, (pill.w - 34.0).max(20.0), pill.h),
+            TypeRole::ChipNumeric,
+            ctx.theme.text_primary,
+            TextAlign::Right,
+            true,
+            false,
+            ctx.dpi_scale,
+            tc,
         );
     }
 
