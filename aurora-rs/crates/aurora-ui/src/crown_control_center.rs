@@ -134,6 +134,7 @@ pub(crate) fn draw_active_tab_capsule(
 }
 
 /// Paints a RustBar `island.png`-inspired semantic tonal quick-control card (zero neon outlines).
+// Immediate-mode card renderer taking layout, icon, copy, semantic tone, state, and focus order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_semantic_tonal_card(
     ctx: &mut ControlCtx<'_, '_>,
@@ -519,6 +520,7 @@ pub(crate) fn txt_r(
     draw_txt(ctx, r, text, role, col, TextAlign::Right, true);
 }
 
+// Top-level Dynamic Island composition entrypoint wiring surface chrome, state, and layout builder.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_expanded_control_center(
     painter: &Painter<'_>,

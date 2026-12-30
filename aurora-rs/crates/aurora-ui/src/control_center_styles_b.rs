@@ -4,9 +4,9 @@
 //! - Style 5 (`CompactCommand`): **Kokpit HUD** — cyber blueprint chassis, triple circular arc
 //!   telemetry gauges, glowing 6-key command strip, liquid faders, and tactical notification feed.
 
-use aurora_design::{pick_readable_ink_color, TypeRole as R};
+use aurora_design::{pick_readable_ink_color, InteractionState, TypeRole as R};
 use aurora_render::{
-    A11yNode, A11yRole, HitAction, IconKind, LayoutNode, NodeId, RectF, TextAlign,
+    A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutNode, NodeId, RectF, TextAlign,
 };
 
 use crate::control_center::{
@@ -21,7 +21,8 @@ use crate::control_center_widgets::{
     draw_cockpit_arc_gauge, draw_hardware_led_tile, draw_liquid_capsule_slider,
     draw_stepped_fader_row,
 };
-use crate::controls::{Button, ControlCtx};
+use crate::controls::{accessible_hit_rect, ControlCtx};
+use crate::crown_control_center::{draw_active_tab_capsule, draw_recessed_trough_shell};
 use crate::snapshot::ShellViewModel;
 use crate::tray_popover::rf;
 
@@ -35,13 +36,59 @@ pub(crate) fn render_style_atelier_matte(
     let t = ctx.theme;
     let active_style =
         ControlCenterStyle::from_pref(vm.preferences.effective_control_center_style());
-    let sw = (body.w - 16.0) / 5.0;
+    let sw_bar = rf(body.x, body.y, body.w, 26.0);
+    draw_recessed_trough_shell(ctx.painter, sw_bar, 10.0, t);
+    let inner_s = sw_bar.inset(2.5, 2.5);
+    let sw = (inner_s.w - 12.0) / 5.0;
     for (idx, st) in ControlCenterStyle::ALL.iter().enumerate() {
         let nid = NodeId(NODE_CC_STYLE_BASE + idx as u64);
         let sel = *st == active_style;
-        let mut b = Button::new(nid, st.short_label_tr(), HitAction::Toggle(nid.0));
-        (b.selected, b.is_primary, b.radius) = (sel, sel, 7.0);
-        b.draw(ctx, rf(body.x + idx as f32 * (sw + 4.0), body.y, sw, 24.0));
+        let sr = rf(
+            inner_s.x + idx as f32 * (sw + 3.0),
+            inner_s.y,
+            sw,
+            inner_s.h,
+        );
+        let state = ctx.state_for(nid, sel, false, false);
+        let ink = if sel {
+            draw_active_tab_capsule(ctx.painter, sr, 7.5, t)
+        } else {
+            if matches!(state, InteractionState::Hover | InteractionState::Pressed) {
+                ctx.painter.fill_rounded_rect(sr, 7.5, t.control_hover);
+            }
+            if state == InteractionState::Hover {
+                t.text_primary
+            } else {
+                t.text_secondary
+            }
+        };
+        let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
+        ctx.painter.draw_text_role(
+            st.short_label_tr(),
+            sr.inset(4.0, 0.0),
+            R::ChipSecondary,
+            ink,
+            TextAlign::Center,
+            true,
+            false,
+            dpi,
+            tc,
+        );
+        ctx.frame.push_node(LayoutNode {
+            id: nid,
+            bounds: accessible_hit_rect(sr),
+            clip: ctx.clip,
+            z_index: ctx.z_index,
+            interactive: true,
+            focusable: true,
+            focus_order: None,
+            action: HitAction::Toggle(nid.0),
+            a11y: A11yNode::new(A11yRole::TabItem, st.short_label_tr(), 0).with_state(A11yState {
+                selected: sel,
+                ..Default::default()
+            }),
+            tooltip: None,
+        });
     }
 
     let c1 = rf(body.x, body.y + 32.0, body.w, 198.0);
@@ -364,6 +411,7 @@ pub(crate) fn render_style_compact_command(
         "Ana Ses",
         vol_pct,
         vm.audio.is_master_muted,
+        true,
     );
     y += 31.0;
     let mic_ico = if vm.audio.is_mic_muted {
@@ -380,6 +428,7 @@ pub(crate) fn render_style_compact_command(
         "Mikrofon",
         vm.audio.mic_volume_percent,
         vm.audio.is_mic_muted,
+        false,
     );
     y += 31.0;
     draw_liquid_capsule_slider(
@@ -390,6 +439,7 @@ pub(crate) fn render_style_compact_command(
         IconKind::Sun,
         "Parlaklık",
         br_pct,
+        false,
         false,
     );
     y += 36.0;

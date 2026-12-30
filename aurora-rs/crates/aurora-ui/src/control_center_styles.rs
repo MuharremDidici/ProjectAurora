@@ -24,7 +24,9 @@ use crate::control_center_widgets::{
     draw_wifi_signal_bars,
 };
 use crate::controls::{accessible_hit_rect, Button, ControlCtx};
-use crate::crown_control_center::{draw_semantic_tonal_card, SemanticTone};
+use crate::crown_control_center::{
+    draw_active_tab_capsule, draw_recessed_trough_shell, draw_semantic_tonal_card, SemanticTone,
+};
 use crate::snapshot::ShellViewModel;
 use crate::tray_popover::rf;
 
@@ -61,6 +63,7 @@ pub(crate) fn bt_subtitle(vm: &ShellViewModel) -> String {
     }
 }
 
+// Calm secondary slider primitive passes bounds, slider id, icon, label, and percentage directly.
 #[allow(clippy::too_many_arguments)]
 fn draw_calm_capsule_slider(
     ctx: &mut ControlCtx<'_, '_>,
@@ -157,6 +160,7 @@ fn draw_calm_capsule_slider(
     });
 }
 
+// Calm vertical pill slider primitive passes bounds, slider id, icon, label, and percentage directly.
 #[allow(clippy::too_many_arguments)]
 fn draw_calm_vertical_pill(
     ctx: &mut ControlCtx<'_, '_>,
@@ -252,6 +256,7 @@ fn draw_calm_vertical_pill(
     });
 }
 
+// Medallion connectivity row helper takes geometry, ids, copy, state, tone, and live signal meters.
 #[allow(clippy::too_many_arguments)]
 fn draw_medallion_conn_row(
     ctx: &mut ControlCtx<'_, '_>,
@@ -541,6 +546,7 @@ pub(crate) fn render_style_aurora_glass(
         "Ana Ses",
         vm.audio.master_volume_percent,
         vm.audio.is_master_muted,
+        true,
     );
     let mut db = Button::new(
         NODE_CC_AUDIO_DRAWER,
@@ -558,14 +564,44 @@ pub(crate) fn render_style_aurora_glass(
     y += 42.0;
 
     if state.audio_devices_expanded && !vm.audio.outputs.is_empty() {
-        let cw = (body.w - 6.0) * 0.5;
+        let trough = rf(body.x, y, body.w, 28.0);
+        draw_recessed_trough_shell(ctx.painter, trough, 14.0, t);
+        let inner = trough.inset(3.0, 3.0);
+        let cw = (inner.w - 3.0) * 0.5;
         for (oi, dev) in vm.audio.outputs.iter().take(2).enumerate() {
             let nid = NodeId(NODE_CC_AUDIO_OUT_BASE + oi as u64);
-            let mut b = Button::new(nid, &dev.name, HitAction::Toggle(nid.0));
-            (b.selected, b.is_primary, b.radius) = (dev.is_default, dev.is_default, 12.0);
-            b.draw(ctx, rf(body.x + oi as f32 * (cw + 6.0), y, cw, 25.0));
+            let sr = rf(inner.x + oi as f32 * (cw + 3.0), inner.y, cw, inner.h);
+            let ink = if dev.is_default {
+                draw_active_tab_capsule(ctx.painter, sr, sr.h * 0.5, t)
+            } else {
+                t.text_secondary
+            };
+            let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
+            ctx.painter.draw_text_role(
+                &dev.name,
+                sr.inset(6.0, 0.0),
+                R::ChipSecondary,
+                ink,
+                TextAlign::Center,
+                true,
+                false,
+                dpi,
+                tc,
+            );
+            ctx.frame.push_node(LayoutNode {
+                id: nid,
+                bounds: accessible_hit_rect(sr),
+                clip: ctx.clip,
+                z_index: ctx.z_index,
+                interactive: true,
+                focusable: true,
+                focus_order: None,
+                action: HitAction::Toggle(nid.0),
+                a11y: A11yNode::new(A11yRole::ToggleButton, &dev.name, 0),
+                tooltip: None,
+            });
         }
-        y += 32.0;
+        y += 35.0;
     }
 
     draw_calm_capsule_slider(
@@ -743,6 +779,7 @@ pub(crate) fn render_style_windows_fluent(
         "Ana Ses",
         vm.audio.master_volume_percent,
         vm.audio.is_master_muted,
+        true,
     );
 }
 
@@ -961,7 +998,10 @@ pub(crate) fn render_style_macos_bento(
             b.draw(ctx, rf(med.right() + dx - 4.0, med.y + 22.0, 28.0, 28.0));
         }
     } else {
-        let pw = (med.w - 30.0) / 3.0;
+        let trough = rf(med.x + 10.0, med.y + 20.0, med.w - 20.0, 32.0);
+        draw_recessed_trough_shell(ctx.painter, trough, 16.0, t);
+        let inner = trough.inset(3.0, 3.0);
+        let pw = (inner.w - 6.0) / 3.0;
         for (pi, (id, lbl)) in [
             ("efficiency", "Verimlilik"),
             ("balanced", "Dengeli"),
@@ -972,17 +1012,36 @@ pub(crate) fn render_style_macos_bento(
         {
             let nid = NodeId(NODE_CC_POWER_BASE + pi as u64);
             let sel = vm.power_mode.eq_ignore_ascii_case(id);
-            let mut b = Button::new(nid, lbl, HitAction::Toggle(nid.0));
-            (b.selected, b.is_primary, b.radius) = (sel, sel, 14.0);
-            b.draw(
-                ctx,
-                rf(
-                    med.x + 10.0 + pi as f32 * (pw + 5.0),
-                    med.y + 20.0,
-                    pw,
-                    32.0,
-                ),
+            let sr = rf(inner.x + pi as f32 * (pw + 3.0), inner.y, pw, inner.h);
+            let ink = if sel {
+                draw_active_tab_capsule(ctx.painter, sr, sr.h * 0.5, t)
+            } else {
+                t.text_secondary
+            };
+            let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
+            ctx.painter.draw_text_role(
+                lbl,
+                sr.inset(6.0, 0.0),
+                R::ChipSecondary,
+                ink,
+                TextAlign::Center,
+                true,
+                false,
+                dpi,
+                tc,
             );
+            ctx.frame.push_node(LayoutNode {
+                id: nid,
+                bounds: accessible_hit_rect(sr),
+                clip: ctx.clip,
+                z_index: ctx.z_index,
+                interactive: true,
+                focusable: true,
+                focus_order: None,
+                action: HitAction::Toggle(nid.0),
+                a11y: A11yNode::new(A11yRole::ToggleButton, *lbl, 0),
+                tooltip: None,
+            });
         }
     }
 

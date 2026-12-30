@@ -3,7 +3,7 @@
 //! sliders, vertical glass pill sliders, spatial glowing orbs, Braun LED keycaps, stepped
 //! precision hardware faders, and circular cockpit telemetry gauges.
 
-use aurora_core::Color;
+use aurora_core::{Color, ColorMode};
 use aurora_design::{pick_readable_ink_color, InteractionState, ThemeSnapshot, TypeRole as R};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutNode, NodeId, Painter, RectF,
@@ -125,6 +125,9 @@ pub(crate) fn draw_media_equalizer_bars(
 }
 
 /// Next-gen full-capsule liquid-fill slider with icon & tabular `%` integrated inside the track.
+/// Only the primary slider (`use_accent = true`) uses `accent_primary`; secondary sliders render
+/// in calm frosted slate (Light Mode) or translucent pearl silver (Dark Mode).
+// Immediate-mode slider primitive takes layout, optional mute id, slider id, copy, value, and tone flag.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_liquid_capsule_slider(
     ctx: &mut ControlCtx<'_, '_>,
@@ -135,24 +138,60 @@ pub(crate) fn draw_liquid_capsule_slider(
     label: &str,
     pct: u8,
     muted: bool,
+    use_accent: bool,
 ) {
     let t = ctx.theme;
+    let light = t.color_mode == ColorMode::Light;
     let rad = rect.h * 0.5;
     let ratio = f32::from(pct.min(100)) / 100.0;
-    let trough = t.surface_recessed.lerp(t.surface_elevated, 0.35);
+    let trough = if t.is_high_contrast {
+        t.surface_recessed
+    } else if light {
+        Color::BLACK.with_alpha(0.055)
+    } else {
+        Color::WHITE.with_alpha(0.065)
+    };
     ctx.painter.fill_rounded_rect(rect, rad, trough);
 
     let fill_w = (rect.w * ratio).max(if ratio > 0.01 { rect.h } else { 0.0 });
-    let c1 = if muted {
-        t.text_muted.with_alpha(0.45)
+    let (c1, c2, knob_rim) = if muted {
+        (
+            Color::rgba(100, 116, 139, if light { 0.22 } else { 0.18 }),
+            Color::rgba(100, 116, 139, if light { 0.18 } else { 0.14 }),
+            Color::rgba(100, 116, 139, 0.28),
+        )
+    } else if use_accent || t.is_high_contrast {
+        let a1 = if t.is_high_contrast {
+            t.accent_primary
+        } else {
+            t.accent_primary
+                .lerp(Color::WHITE, if light { 0.14 } else { 0.04 })
+                .with_alpha(if light { 0.88 } else { 0.94 })
+        };
+        let a2 = if t.is_high_contrast {
+            t.accent_primary
+        } else {
+            t.accent_primary
+                .lerp(t.accent_secondary, 0.30)
+                .with_alpha(if light { 0.84 } else { 0.90 })
+        };
+        (a1, a2, t.accent_primary.with_alpha(0.36))
+    } else if light {
+        // Refined frosted slate for secondary Light Mode sliders (zero cobalt overload)
+        (
+            Color::rgba(51, 65, 85, 0.34),
+            Color::rgba(51, 65, 85, 0.58),
+            Color::rgba(51, 65, 85, 0.28),
+        )
     } else {
-        t.accent_primary
+        // Translucent pearl silver for secondary Dark Mode sliders
+        (
+            Color::from_hex("#CBD5E1").with_alpha(0.16),
+            Color::from_hex("#E2E8F0").with_alpha(0.30),
+            Color::WHITE.with_alpha(0.34),
+        )
     };
-    let c2 = if muted {
-        t.text_muted.with_alpha(0.32)
-    } else {
-        t.accent_primary.lerp(t.accent_secondary, 0.38)
-    };
+
     if fill_w > 2.0 {
         let clipped = ctx.painter.push_rounded_clip(rect, rad);
         ctx.painter.fill_linear_gradient_rounded(
@@ -166,43 +205,75 @@ pub(crate) fn draw_liquid_capsule_slider(
             rect.x + 6.0,
             rect.y + 1.5,
             (fill_w - 12.0).max(0.0),
-            rect.h * 0.32,
+            rect.h * 0.28,
         );
-        if sheen.w > 8.0 {
+        if sheen.w > 8.0 && !muted {
             ctx.painter
-                .fill_rounded_rect(sheen, sheen.h * 0.5, Color::WHITE.with_alpha(0.18));
+                .fill_rounded_rect(sheen, sheen.h * 0.5, Color::WHITE.with_alpha(0.22));
         }
-        if !muted && fill_w >= rect.h {
-            let hx = rect.x + fill_w - rad;
+        // Sleek sculpted circular knob nested cleanly inside the right edge of the fill
+        if !muted && fill_w >= rect.h * 0.85 {
+            let hx = (rect.x + fill_w - rad).clamp(rect.x + rad, rect.right() - rad);
+            let kr = (rad - 3.6).clamp(4.5, 11.5);
+            ctx.painter.fill_circle(
+                hx,
+                rect.center_y() + 0.9,
+                kr + 0.6,
+                Color::BLACK.with_alpha(0.18),
+            );
             ctx.painter.fill_circle(
                 hx,
                 rect.center_y(),
-                (rad - 6.0).max(4.0),
-                Color::WHITE.with_alpha(0.28),
+                kr,
+                if light {
+                    Color::WHITE
+                } else {
+                    Color::from_hex("#F8FAFC")
+                },
             );
+            ctx.painter
+                .stroke_circle(hx, rect.center_y(), kr, knob_rim, 0.85, false);
         }
         if clipped {
             ctx.painter.pop_rounded_clip();
         }
     }
-    ctx.painter
-        .stroke_rounded_rect(rect, rad, t.border_subtle, 1.0, false);
+    ctx.painter.stroke_rounded_rect(
+        rect,
+        rad,
+        if t.is_high_contrast {
+            t.border_strong
+        } else if light {
+            Color::BLACK.with_alpha(0.085)
+        } else {
+            Color::WHITE.with_alpha(0.10)
+        },
+        0.85,
+        false,
+    );
 
+    let bg_ref = if light {
+        Color::from_hex("#F4F5F7")
+    } else {
+        Color::from_hex("#141B29")
+    };
+    let eff_c1 = bg_ref.lerp(c1, c1.a);
+    let eff_c2 = bg_ref.lerp(c2, c2.a);
     let left_over_fill = !muted && fill_w >= 28.0;
     let right_over_fill = !muted && fill_w >= rect.w - 38.0;
     let icon_ink = if left_over_fill {
-        pick_readable_ink_color(c1)
+        pick_readable_ink_color(eff_c1)
     } else {
         t.text_primary
     };
     let val_ink = if right_over_fill {
-        pick_readable_ink_color(c2)
+        pick_readable_ink_color(eff_c2)
     } else {
         t.text_secondary
     };
     let left_cx = rect.x + rad;
     ctx.painter
-        .draw_icon(icon, left_cx, rect.center_y(), 14.0, icon_ink);
+        .draw_icon(icon, left_cx, rect.center_y(), 13.5, icon_ink);
     let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
     ctx.painter.draw_text_role(
         &format!("{pct}%"),
@@ -319,7 +390,8 @@ pub(crate) fn draw_vertical_pill_slider(
     });
 }
 
-/// Braun / Teenage Engineering matte hardware keycap tile with glowing corner LED indicator.
+/// Braun / Teenage Engineering matte hardware keycap tile with tactile corner LED jewel.
+// Immediate-mode keycap renderer taking bounds, ids, icon, title, subtitle, active flag, and optional settings id.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_hardware_led_tile(
     ctx: &mut ControlCtx<'_, '_>,
@@ -332,49 +404,127 @@ pub(crate) fn draw_hardware_led_tile(
     ext_id: Option<NodeId>,
 ) {
     let t = ctx.theme;
+    let light = t.color_mode == ColorMode::Light;
     let st = ctx.state_for(id, active, false, false);
-    let bg = if st == InteractionState::Hover {
+    let bg = if t.is_high_contrast {
+        if active {
+            t.accent_primary
+        } else {
+            t.surface_elevated
+        }
+    } else if st == InteractionState::Hover {
         t.control_hover
     } else if active {
-        t.surface_elevated.lerp(t.accent_primary, 0.14)
+        if light {
+            Color::WHITE.with_alpha(0.94)
+        } else {
+            Color::from_hex("#1B2230").with_alpha(0.92)
+        }
+    } else if light {
+        Color::WHITE.with_alpha(0.56)
     } else {
-        t.surface_elevated
+        t.surface_elevated.with_alpha(0.76)
     };
     let border = if active {
-        t.accent_primary.with_alpha(0.55)
+        if t.is_high_contrast {
+            t.focus_indicator
+        } else if light {
+            Color::BLACK.with_alpha(0.14)
+        } else {
+            Color::WHITE.with_alpha(0.18)
+        }
+    } else if light {
+        Color::BLACK.with_alpha(0.075)
     } else {
         t.border_subtle
     };
+    if active && !t.is_high_contrast {
+        ctx.painter.fill_rounded_rect(
+            rf(rect.x, rect.y + 1.5, rect.w, rect.h),
+            10.0,
+            Color::BLACK.with_alpha(if light { 0.06 } else { 0.24 }),
+        );
+    }
     ctx.painter.fill_rounded_rect(rect, 10.0, bg);
     ctx.painter
-        .stroke_rounded_rect(rect, 10.0, border, 1.0, false);
-
-    // Physical corner LED indicator
-    let lx = rect.right() - 12.0;
-    let ly = rect.y + 11.0;
-    if active {
-        ctx.painter
-            .fill_radial_glow(lx, ly, 7.5, 7.5, t.accent_primary.with_alpha(0.45));
-        ctx.painter.fill_circle(lx, ly, 3.3, t.accent_primary);
-    } else {
-        ctx.painter
-            .stroke_circle(lx, ly, 3.1, t.text_muted.with_alpha(0.55), 1.0, false);
+        .stroke_rounded_rect(rect, 10.0, border, 0.9, false);
+    if active && !t.is_high_contrast {
+        ctx.painter.draw_line(
+            rect.x + 10.0,
+            rect.y + 0.75,
+            rect.right() - 10.0,
+            rect.y + 0.75,
+            Color::WHITE.with_alpha(if light { 0.95 } else { 0.16 }),
+            0.8,
+            false,
+        );
     }
 
-    let ico_col = if active {
+    // Physical recessed bezel LED jewel (restrained Braun indicator instead of cobalt wash)
+    let lx = rect.right() - 12.0;
+    let ly = rect.y + 11.5;
+    let led_col = if light {
+        t.accent_primary.lerp(Color::from_hex("#0F766E"), 0.28)
+    } else {
         t.accent_primary
+    };
+    ctx.painter.stroke_circle(
+        lx,
+        ly,
+        4.2,
+        if light {
+            Color::BLACK.with_alpha(0.14)
+        } else {
+            Color::WHITE.with_alpha(0.16)
+        },
+        0.75,
+        false,
+    );
+    if active {
+        ctx.painter
+            .fill_radial_glow(lx, ly, 6.8, 6.8, led_col.with_alpha(0.32));
+        ctx.painter.fill_circle(lx, ly, 2.6, led_col);
+    } else {
+        ctx.painter.fill_circle(
+            lx,
+            ly,
+            2.1,
+            if light {
+                Color::BLACK.with_alpha(0.10)
+            } else {
+                Color::WHITE.with_alpha(0.08)
+            },
+        );
+    }
+
+    let ico_col = if t.is_high_contrast && active {
+        pick_readable_ink_color(t.accent_primary)
+    } else if active {
+        t.text_primary
     } else {
         t.text_secondary
     };
+    let title_col = if t.is_high_contrast && active {
+        pick_readable_ink_color(t.accent_primary)
+    } else {
+        t.text_primary
+    };
+    let sub_col = if t.is_high_contrast && active {
+        pick_readable_ink_color(t.accent_primary)
+    } else if active {
+        t.text_secondary
+    } else {
+        t.text_muted
+    };
     ctx.painter
-        .draw_icon(icon, rect.x + 15.0, rect.y + 12.0, 13.0, ico_col);
+        .draw_icon(icon, rect.x + 15.0, rect.y + 12.5, 13.0, ico_col);
     let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
     let tw = (rect.w - 34.0).max(40.0);
     ctx.painter.draw_text_role(
         title,
         rf(rect.x + 10.0, rect.bottom() - 28.0, tw, 14.0),
         R::ChipPrimary,
-        t.text_primary,
+        title_col,
         TextAlign::Left,
         true,
         false,
@@ -385,11 +535,7 @@ pub(crate) fn draw_hardware_led_tile(
         sub,
         rf(rect.x + 10.0, rect.bottom() - 14.0, tw, 12.5),
         R::ControlNumeric,
-        if active {
-            t.text_primary
-        } else {
-            t.text_secondary
-        },
+        sub_col,
         TextAlign::Left,
         true,
         false,
@@ -445,6 +591,7 @@ pub(crate) fn draw_hardware_led_tile(
 }
 
 /// Industrial Braun graduated stepped fader row with 14 tick marks and machined thumb cap.
+// Stepped fader helper passes bounds, optional mute button, slider id, label, and live value.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_stepped_fader_row(
     ctx: &mut ControlCtx<'_, '_>,
@@ -501,11 +648,16 @@ pub(crate) fn draw_stepped_fader_row(
     let ticks = 14usize;
     let active_ticks = ((f32::from(pct.min(100)) / 100.0) * ticks as f32).round() as usize;
     let step = track.w / ticks as f32;
+    let tick_active = if t.color_mode == ColorMode::Light {
+        Color::rgba(51, 65, 85, 0.72)
+    } else {
+        t.accent_primary.with_alpha(0.84)
+    };
     for i in 0..ticks {
         let tx = track.x + i as f32 * step + step * 0.5;
         let th = if i % 2 == 0 { 11.0 } else { 7.0 };
         let col = if i < active_ticks && !muted {
-            t.accent_primary
+            tick_active
         } else {
             t.border_strong.with_alpha(0.45)
         };
@@ -546,6 +698,7 @@ pub(crate) fn draw_stepped_fader_row(
 }
 
 /// Precision circular arc telemetry gauge for the **Kokpit HUD** style.
+// Circular gauge helper encapsulates card bounds, optional toggle id, icon, formatted text, and color.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_cockpit_arc_gauge(
     ctx: &mut ControlCtx<'_, '_>,

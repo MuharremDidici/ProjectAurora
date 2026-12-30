@@ -63,6 +63,7 @@ fn txt(ctx: &mut ControlCtx<'_, '_>, r: RectF, s: &str, role: TypeRole, c: Color
         .draw_text_role(s, r, role, c, al, true, false, dpi, tc);
 }
 
+// LayoutNode construction helper carrying node identity, bounds, z-order, focus, and a11y metadata.
 #[allow(clippy::too_many_arguments)]
 fn push(
     ctx: &mut ControlCtx<'_, '_>,
@@ -462,49 +463,98 @@ fn draw_radial_art(
     } else {
         0.0
     };
+    let ph = (vm.media.position_secs as f32 * 0.7).sin();
+    let ring_r = 21.8_f32;
+    let head_a = -PI * 0.5 + ratio * TAU;
+    let (hx_p, hy_p) = (c.0 + head_a.cos() * ring_r, c.1 + head_a.sin() * ring_r);
+
     if dial {
-        for i in 0..36usize {
-            let a = -PI * 0.5 + (i as f32 / 36.0) * TAU;
-            let (r0, r1) = (24.5, 24.5 + if i % 6 == 0 { 4.2 } else { 2.2 });
-            let tc = Color::WHITE.with_alpha(pa(light, 0.45, 0.30));
+        // Horizon: 48 calibrated radial instrument ticks + progress arc + glowing playhead dot
+        pen.glow(
+            c,
+            (37.0, 37.0),
+            t.accent_secondary.with_alpha(pa(light, 0.12, 0.20)),
+        );
+        for i in 0..48usize {
+            let f = i as f32 / 48.0;
+            let a = -PI * 0.5 + f * TAU;
+            let major = i % 6 == 0;
+            let mid = i % 3 == 0;
+            let r0 = 24.4;
+            let r1 = r0
+                + if major {
+                    5.4
+                } else if mid {
+                    3.6
+                } else {
+                    2.0
+                };
+            let tc = if f <= ratio {
+                t.accent_primary
+                    .lerp(t.accent_secondary, f)
+                    .with_alpha(if major { 0.96 } else { 0.76 })
+            } else {
+                Color::WHITE.with_alpha(if major {
+                    pa(light, 0.42, 0.34)
+                } else {
+                    pa(light, 0.24, 0.16)
+                })
+            };
             pen.ln(
                 (c.0 + a.cos() * r0, c.1 + a.sin() * r0),
                 (c.0 + a.cos() * r1, c.1 + a.sin() * r1),
                 tc,
-                0.9,
+                if major { 1.15 } else { 0.8 },
             );
         }
-        let trk = t.text_secondary.with_alpha(0.20);
+        let trk = Color::WHITE.with_alpha(pa(light, 0.28, 0.14));
         pen.0
-            .draw_progress_ring(c.0, c.1, 22.0, 1.8, ratio, trk, t.accent_secondary);
-        return draw_artwork(pen, rf(c.0 - 18.5, c.1 - 18.5, 37.0, 37.0), 18.5, t, true);
+            .draw_progress_ring(c.0, c.1, ring_r, 1.8, ratio, trk, t.accent_secondary);
+        pen.glow(
+            (hx_p, hy_p),
+            (5.2, 5.2),
+            t.accent_secondary.with_alpha(0.55),
+        );
+        pen.dot((hx_p, hy_p), 2.1, Color::WHITE);
+        pen.ring((hx_p, hy_p), 2.1, t.accent_secondary.with_alpha(0.75), 0.75);
+        return draw_artwork(pen, rf(c.0 - 18.2, c.1 - 18.2, 36.4, 36.4), 18.2, t, true);
     }
-    let ph = (vm.media.position_secs as f32 * 0.7).sin();
-    let gw = t.accent_secondary.with_alpha(pa(light, 0.14, 0.22));
-    pen.glow(c, (35.0, 35.0), gw);
-    for i in 0..32usize {
-        let (f, a) = (i as f32 / 32.0, -PI * 0.5 + (i as f32 / 32.0) * TAU);
-        let gain = if vm.media.is_playing { 1.0 } else { 0.45 };
-        let amp = ((i as f32 * 0.9 + ph * 3.0).sin().abs() * 0.65
-            + (i as f32 * 0.45).cos().abs() * 0.35)
+
+    // Halo: 64-bar radial spectrum ring + ambient bloom + circular progress arc + glowing playhead dot
+    pen.glow(
+        c,
+        (39.0, 39.0),
+        t.accent_primary.with_alpha(pa(light, 0.14, 0.24)),
+    );
+    for i in 0..64usize {
+        let f = i as f32 / 64.0;
+        let a = -PI * 0.5 + f * TAU;
+        let gain = if vm.media.is_playing { 1.0 } else { 0.50 };
+        let wave = ((i as f32 * 0.72 + ph * 2.8).sin().abs() * 0.58
+            + (i as f32 * 0.34 - ph * 1.4).cos().abs() * 0.42)
             * gain;
-        let r1 = 26.8 + amp * 6.5;
+        let r1 = 25.0 + wave * 9.2;
         let col = if f <= ratio {
-            t.accent_primary.lerp(t.accent_secondary, f).with_alpha(0.9)
+            t.accent_primary
+                .lerp(t.accent_secondary, f)
+                .with_alpha(0.92)
         } else {
-            t.text_secondary.with_alpha(0.24)
+            t.text_secondary.with_alpha(pa(light, 0.24, 0.22))
         };
         pen.ln(
-            (c.0 + a.cos() * 24.0, c.1 + a.sin() * 24.0),
+            (c.0 + a.cos() * 23.8, c.1 + a.sin() * 23.8),
             (c.0 + a.cos() * r1, c.1 + a.sin() * r1),
             col,
-            1.4,
+            0.95,
         );
     }
-    let trk = Color::WHITE.with_alpha(pa(light, 0.26, 0.14));
+    let trk = Color::WHITE.with_alpha(pa(light, 0.28, 0.14));
     pen.0
-        .draw_progress_ring(c.0, c.1, 22.0, 1.6, ratio, trk, t.accent_primary);
-    draw_artwork(pen, rf(c.0 - 19.0, c.1 - 19.0, 38.0, 38.0), 19.0, t, true);
+        .draw_progress_ring(c.0, c.1, ring_r, 1.8, ratio, trk, t.accent_primary);
+    pen.glow((hx_p, hy_p), (5.2, 5.2), t.accent_primary.with_alpha(0.55));
+    pen.dot((hx_p, hy_p), 2.1, Color::WHITE);
+    pen.ring((hx_p, hy_p), 2.1, t.accent_primary.with_alpha(0.8), 0.75);
+    draw_artwork(pen, rf(c.0 - 18.6, c.1 - 18.6, 37.2, 37.2), 18.6, t, true);
 }
 
 fn draw_horizon_waves(
@@ -514,17 +564,32 @@ fn draw_horizon_waves(
     t: &ThemeSnapshot,
     light: bool,
 ) {
-    let col = t.accent_secondary.with_alpha(pa(light, 0.14, 0.16));
-    let (cy, ph) = (r.y + 60.0, vm.media.position_secs as f32 * 0.5);
+    // Mirrored twin waveform ribbons spanning left & right flanks behind the Horizon stage
+    let (cy, ph) = (r.y + 60.0, vm.media.position_secs as f32 * 0.55);
+    let ribbon_a = t.accent_primary.with_alpha(pa(light, 0.14, 0.16));
+    let ribbon_b = t.accent_secondary.with_alpha(pa(light, 0.10, 0.12));
     for side in [-1.0f32, 1.0] {
-        for i in 0..10 {
-            let amp = (3.5 + (i as f32 * 0.8 + ph).sin().abs() * 8.5) * (1.0 - i as f32 * 0.06);
+        let mut prev_top: Option<(f32, f32)> = None;
+        let mut prev_bot: Option<(f32, f32)> = None;
+        for i in 0..16usize {
+            let frac = i as f32 / 15.0;
+            let env = (1.0 - frac * 0.65).max(0.25);
+            let amp = (3.5 + (i as f32 * 0.74 + ph * side).sin().abs() * 14.0) * env;
+            let amp2 = (2.5 + (i as f32 * 0.52 - ph).cos().abs() * 10.0) * env;
             let x = if side < 0.0 {
-                r.x + 12.0 + i as f32 * 3.8
+                r.x + 8.0 + i as f32 * 5.2
             } else {
-                r.right() - 12.0 - i as f32 * 3.8
+                r.right() - 8.0 - i as f32 * 5.2
             };
-            pen.ln((x, cy - amp), (x, cy + amp), col, 1.2);
+            pen.ln((x, cy - amp), (x, cy + amp), ribbon_a, 1.15);
+            let pt_top = (x, cy - amp2 - 3.0);
+            let pt_bot = (x, cy + amp2 + 3.0);
+            if let (Some(a), Some(b)) = (prev_top, prev_bot) {
+                pen.ln(a, pt_top, ribbon_b, 0.85);
+                pen.ln(b, pt_bot, ribbon_b, 0.85);
+            }
+            prev_top = Some(pt_top);
+            prev_bot = Some(pt_bot);
         }
     }
 }
@@ -558,6 +623,7 @@ fn draw_eq_strip(pen: &Pen<'_, '_>, r: RectF, vm: &ShellViewModel, t: &ThemeSnap
     }
 }
 
+// Circular transport button helper encapsulating geometry, focus ring, icon, and hit node.
 #[allow(clippy::too_many_arguments)]
 fn draw_transport(
     ctx: &mut ControlCtx<'_, '_>,
@@ -637,6 +703,7 @@ fn draw_transport(
 }
 
 /// Refined slider: primary uses `accent_primary`; secondary uses calm frosted pearl/silver.
+// Explicit rendering parameters avoid constructing an intermediate descriptor struct per frame.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_refined_slider(
     ctx: &mut ControlCtx<'_, '_>,

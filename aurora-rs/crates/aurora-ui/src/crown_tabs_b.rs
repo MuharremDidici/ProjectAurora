@@ -1,14 +1,15 @@
 //! Expanded Dynamic Island Tab 4 (`Telemetri` — live sparklines, Top Processes, and
 //! Notification History with Clear All & per-app Mute) plus canonical [`crown_node_action`].
 
-use aurora_core::SnipMode;
+use aurora_core::{Color, ColorMode, SnipMode};
 use aurora_design::{InteractionState, SurfaceRadii, TypeRole};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutNode, NodeId, RectF, TextAlign,
 };
 
 use crate::actions::{FlyoutTarget, QuickControlKind, UiAction};
-use crate::controls::{Button, ControlCtx};
+use crate::control_center_widgets::app_monogram_color;
+use crate::controls::{accessible_hit_rect, ControlCtx};
 use crate::crown::{CrownState, CrownTab};
 use crate::crown_hit::crown_drop_node_action;
 use crate::crown_tabs::{
@@ -28,16 +29,18 @@ pub const NODE_CROWN_NOTIF_OPEN_BASE: u64 = 5_610;
 pub const NODE_CROWN_NOTIF_MUTE_BASE: u64 = 5_620;
 pub const NODE_CROWN_NOTIF_DISMISS_BASE: u64 = 5_630;
 
-/// Renders Tab 4 (`Telemetri`): Live CPU/RAM/GPU/Network sparklines + Top Processes on left,
-/// and actionable Notification History (Clear All & per-app Mute) on right.
+/// Renders Tab 4 (`Telemetri`): Swiss-instrument sparkline tiles with radial corner glows,
+/// micro grid dots, glowing live endpoint dots, proportional Top Processes bars, and elevated
+/// Notification History cards on right.
 pub(crate) fn render_crown_telemetry_tab(
     ctx: &mut ControlCtx<'_, '_>,
     body_r: RectF,
-    radii: SurfaceRadii,
+    _radii: SurfaceRadii,
     vm: &ShellViewModel,
     state: &CrownState,
 ) {
     let theme = ctx.theme;
+    let light = theme.color_mode == ColorMode::Light;
     let dpi = ctx.dpi_scale;
     let mid_x = body_r.center_x();
     ctx.painter.draw_hairline_divider(
@@ -49,7 +52,7 @@ pub(crate) fn render_crown_telemetry_tab(
         dpi,
     );
 
-    // ── Left Column: Live CPU / RAM / Pil-GPU / Ağ Sparklines + Top Processes ──────────────
+    // ── Left Column: Swiss-Instrument Sparklines + Proportional Top Processes ──────────────
     let lx = body_r.x + 2.0;
     let lw = (mid_x - lx - 14.0).max(160.0);
     ctx.painter.draw_text_role(
@@ -72,18 +75,18 @@ pub(crate) fn render_crown_telemetry_tab(
     let gpu_est = (m.cpu_percent * 0.65).clamp(4.0, 100.0);
     let gpu_s = spark_series(&[], gpu_est, 0.78);
 
+    let c_sky = Color::from_hex(if light { "#0284C7" } else { "#38BDF8" });
+    let c_emerald = Color::from_hex(if light { "#059669" } else { "#34D399" });
+    let c_violet = Color::from_hex(if light { "#7C3AED" } else { "#A78BFA" });
+    let c_amber = Color::from_hex(if light { "#D97706" } else { "#FBBF24" });
+
     let cards = [
-        (
-            "CPU",
-            format!("{:.0}%", m.cpu_percent),
-            &cpu_s,
-            theme.accent_primary,
-        ),
+        ("CPU", format!("{:.0}%", m.cpu_percent), &cpu_s, c_sky),
         (
             "RAM",
             format!("{:.0}% · {:.1}G", m.ram_percent, m.ram_used_gb),
             &ram_s,
-            theme.state_success,
+            c_emerald,
         ),
         (
             if m.battery_present { "PİL" } else { "GPU" },
@@ -93,32 +96,107 @@ pub(crate) fn render_crown_telemetry_tab(
                 format!("{gpu_est:.0}%")
             },
             &gpu_s,
-            theme.state_warning,
+            c_violet,
         ),
         (
             "AĞ",
             format!("↓{:.1} ↑{:.1}", m.net_down_mbps, m.net_up_mbps),
             &net_s,
-            theme.accent_primary,
+            c_amber,
         ),
     ];
 
     let cw = (lw - 8.0) * 0.5;
-    let ch = 60.0;
+    let ch = 64.0;
     for (idx, (kicker, val, series, col)) in cards.iter().enumerate() {
         let col_i = idx % 2;
         let row_i = idx / 2;
         let cr = RectF::new(
             lx + col_i as f32 * (cw + 8.0),
-            body_r.y + 22.0 + row_i as f32 * (ch + 6.0),
+            body_r.y + 22.0 + row_i as f32 * (ch + 8.0),
             cw,
             ch,
         );
-        ctx.painter
-            .fill_rounded_rect(cr, radii.control, theme.surface_elevated.with_alpha(0.55));
+        let card_bg = if light {
+            Color::WHITE.with_alpha(0.72)
+        } else {
+            Color::from_hex("#0D1525").with_alpha(0.72)
+        };
+        ctx.painter.fill_rounded_rect(cr, 12.0, card_bg);
+        let clipped = ctx.painter.push_rounded_clip(cr, 12.0);
+        if !theme.is_high_contrast {
+            // Subtle semantic radial corner glow + micro instrument grid dots
+            ctx.painter.fill_radial_glow(
+                cr.x + 18.0,
+                cr.y + 12.0,
+                cr.w * 0.65,
+                cr.h * 0.78,
+                col.with_alpha(if light { 0.14 } else { 0.16 }),
+            );
+            ctx.painter.fill_radial_glow(
+                cr.right() - 10.0,
+                cr.bottom() - 12.0,
+                38.0,
+                28.0,
+                col.with_alpha(if light { 0.08 } else { 0.10 }),
+            );
+        }
+        let sp_r = RectF::new(cr.x + 6.0, cr.y + 24.0, cr.w - 14.0, cr.h - 29.0);
+        let dot_col = if light {
+            Color::BLACK.with_alpha(0.08)
+        } else {
+            Color::WHITE.with_alpha(0.09)
+        };
+        for gy in 0..3 {
+            for gx in 0..7 {
+                let dx = sp_r.x + (gx as f32 / 6.0) * sp_r.w;
+                let dy = sp_r.y + (gy as f32 / 2.0) * (sp_r.h - 4.0) + 2.0;
+                ctx.painter.fill_circle(dx, dy, 0.85, dot_col);
+            }
+        }
+        ctx.painter.draw_sparkline(series, sp_r, *col, 0.30);
+        // Luminous live endpoint dot at the rightmost data sample
+        if let Some(&last_v) = series.last() {
+            let max_v = series.iter().copied().fold(10.0f32, f32::max).max(1.0);
+            let norm = (last_v / max_v).clamp(0.0, 1.0);
+            let ex = sp_r.right();
+            let ey = sp_r.bottom() - norm * (sp_r.h - 4.0) - 2.0;
+            ctx.painter
+                .fill_radial_glow(ex, ey, 6.5, 6.5, col.with_alpha(0.45));
+            ctx.painter
+                .fill_circle(ex, ey, 2.5, col.lerp(Color::WHITE, 0.45));
+            ctx.painter.fill_circle(ex, ey, 1.1, Color::WHITE);
+        }
+        if clipped {
+            ctx.painter.pop_rounded_clip();
+        }
+        ctx.painter.stroke_rounded_rect(
+            cr,
+            12.0,
+            if light {
+                Color::BLACK.with_alpha(0.07)
+            } else {
+                col.with_alpha(0.18)
+            },
+            0.8,
+            false,
+        );
+        if !theme.is_high_contrast {
+            ctx.painter.draw_line(
+                cr.x + 12.0,
+                cr.y + 0.75,
+                cr.right() - 12.0,
+                cr.y + 0.75,
+                Color::WHITE.with_alpha(if light { 0.78 } else { 0.14 }),
+                0.75,
+                false,
+            );
+        }
+
+        ctx.painter.fill_circle(cr.x + 11.0, cr.y + 12.0, 2.3, *col);
         ctx.painter.draw_text_role(
             kicker,
-            RectF::new(cr.x + 8.0, cr.y + 4.0, 36.0, 15.0),
+            RectF::new(cr.x + 18.0, cr.y + 5.0, 34.0, 15.0),
             TypeRole::SectionKicker,
             theme.text_secondary,
             TextAlign::Left,
@@ -129,7 +207,7 @@ pub(crate) fn render_crown_telemetry_tab(
         );
         ctx.painter.draw_text_role(
             val,
-            RectF::new(cr.x + 36.0, cr.y + 3.0, (cr.w - 44.0).max(40.0), 16.0),
+            RectF::new(cr.x + 42.0, cr.y + 4.0, (cr.w - 50.0).max(40.0), 16.0),
             TypeRole::ControlNumeric,
             theme.text_primary,
             TextAlign::Right,
@@ -138,16 +216,14 @@ pub(crate) fn render_crown_telemetry_tab(
             dpi,
             ctx.text_cache,
         );
-        let sp_r = RectF::new(cr.x + 6.0, cr.y + 22.0, cr.w - 12.0, cr.h - 26.0);
-        ctx.painter.draw_sparkline(series, sp_r, *col, 0.28);
     }
 
-    let proc_div_y = body_r.y + 154.0;
+    let proc_div_y = body_r.y + 168.0;
     ctx.painter
         .draw_hairline_divider(lx, proc_div_y, lx + lw, proc_div_y, theme, dpi);
     ctx.painter.draw_text_role(
         "En Çok Bellek Kullananlar",
-        RectF::new(lx, proc_div_y + 6.0, lw, 15.0),
+        RectF::new(lx, proc_div_y + 7.0, lw, 15.0),
         TypeRole::SectionKicker,
         theme.text_secondary,
         TextAlign::Left,
@@ -170,11 +246,46 @@ pub(crate) fn render_crown_telemetry_tab(
             ctx.text_cache,
         );
     } else {
+        let max_mb = m
+            .top_processes
+            .iter()
+            .take(3)
+            .map(|p| p.memory_mb)
+            .max()
+            .unwrap_or(1024);
+        let scale_mb = (max_mb as f32 * 1.38).max(1024.0);
         for (i, proc_info) in m.top_processes.iter().take(3).enumerate() {
-            let py = proc_div_y + 24.0 + i as f32 * 22.0;
+            let py = proc_div_y + 26.0 + i as f32 * 27.0;
+            let row = RectF::new(lx, py, lw, 23.0);
+            ctx.painter.fill_rounded_rect(
+                row,
+                7.0,
+                if light {
+                    Color::BLACK.with_alpha(0.035)
+                } else {
+                    Color::WHITE.with_alpha(0.04)
+                },
+            );
+            let frac = (proc_info.memory_mb as f32 / scale_mb).clamp(0.10, 1.0);
+            let bar_w = (row.w - 4.0) * frac;
+            let bar_r = RectF::new(row.x + 2.0, row.y + 2.0, bar_w, row.h - 4.0);
+            ctx.painter.fill_linear_gradient_rounded(
+                bar_r,
+                5.5,
+                c_emerald.with_alpha(if light { 0.16 } else { 0.18 }),
+                c_sky.with_alpha(if light { 0.22 } else { 0.26 }),
+                false,
+            );
+            ctx.painter.fill_rounded_rect(
+                RectF::new(row.x + 3.0, row.bottom() - 2.4, bar_w.max(8.0), 1.8),
+                0.9,
+                c_emerald.lerp(c_sky, 0.5).with_alpha(0.75),
+            );
+            ctx.painter
+                .fill_circle(row.x + 11.0, row.center_y(), 2.5, c_emerald);
             ctx.painter.draw_text_role(
                 &proc_info.name,
-                RectF::new(lx, py, lw - 70.0, 18.0),
+                RectF::new(row.x + 20.0, row.y + 3.0, lw - 96.0, 17.0),
                 TypeRole::Control,
                 theme.text_primary,
                 TextAlign::Left,
@@ -185,9 +296,9 @@ pub(crate) fn render_crown_telemetry_tab(
             );
             ctx.painter.draw_text_role(
                 &format!("{} MB", proc_info.memory_mb),
-                RectF::new(lx + lw - 68.0, py, 68.0, 18.0),
+                RectF::new(row.right() - 74.0, row.y + 3.0, 66.0, 17.0),
                 TypeRole::ControlNumeric,
-                theme.text_secondary,
+                theme.text_primary,
                 TextAlign::Right,
                 true,
                 false,
@@ -197,7 +308,7 @@ pub(crate) fn render_crown_telemetry_tab(
         }
     }
 
-    // ── Right Column: Bildirim Geçmişi (Clear All & Per-App Mute) ──────────────────────────
+    // ── Right Column: Elevated Notification Cards + Quiet Ghost Micro-Pills ────────────────
     let rx = mid_x + 14.0;
     let rw = (body_r.right() - 2.0 - rx).max(160.0);
     let hdr = format!("Bildirimler ({})", vm.notifications.len());
@@ -212,14 +323,17 @@ pub(crate) fn render_crown_telemetry_tab(
         dpi,
         ctx.text_cache,
     );
-    let mut clr_btn = Button::new(
+    draw_quiet_ghost_pill(
+        ctx,
         NODE_CROWN_NOTIF_CLEAR,
         "Temizle",
-        HitAction::Invoke(NODE_CROWN_NOTIF_CLEAR.0),
+        None,
+        false,
+        false,
+        RectF::new(rx + rw - 68.0, body_r.y, 68.0, 22.0),
+        30,
+        "Tüm bildirimleri temizle",
     );
-    clr_btn.radius = 6.0;
-    clr_btn.focus_order = Some(30);
-    clr_btn.draw(ctx, RectF::new(rx + rw - 72.0, body_r.y, 72.0, 22.0));
 
     let list_y = body_r.y + 28.0;
     if vm.notifications.is_empty() {
@@ -256,28 +370,64 @@ pub(crate) fn render_crown_telemetry_tab(
     }
 
     for (i, n) in vm.notifications.iter().take(4).enumerate() {
-        let y = list_y + i as f32 * 56.0;
-        let row_r = RectF::new(rx, y, rw - 52.0, 50.0);
+        let y = list_y + i as f32 * 58.0;
+        let card = RectF::new(rx, y, rw, 52.0);
         let open_id = NodeId(NODE_CROWN_NOTIF_OPEN_BASE + i as u64);
         let st = ctx
             .focus
             .resolve_state(open_id, ctx.hovered, ctx.pressed, false, false, false);
-        let style = if st == InteractionState::Default {
-            aurora_design::InteractionStyle::resolve(st, false, theme)
+        let hov = matches!(st, InteractionState::Hover | InteractionState::Pressed);
+        let app_col = app_monogram_color(&n.app_name, theme);
+        let cbg = if hov {
+            theme.control_hover
+        } else if light {
+            Color::WHITE.with_alpha(0.72)
         } else {
-            ctx.painter
-                .draw_interaction_frame(row_r, radii.control, st, false, theme)
+            Color::from_hex("#11192A").with_alpha(0.66)
         };
+        ctx.painter.fill_rounded_rect(card, 12.0, cbg);
+        ctx.painter.stroke_rounded_rect(
+            card,
+            12.0,
+            if light {
+                Color::BLACK.with_alpha(0.07)
+            } else {
+                Color::WHITE.with_alpha(0.08)
+            },
+            0.8,
+            false,
+        );
+        if !theme.is_high_contrast {
+            ctx.painter.draw_line(
+                card.x + 12.0,
+                card.y + 0.75,
+                card.right() - 12.0,
+                card.y + 0.75,
+                Color::WHITE.with_alpha(if light { 0.76 } else { 0.12 }),
+                0.75,
+                false,
+            );
+        }
+        ctx.painter.fill_rounded_rect(
+            RectF::new(card.x + 6.0, card.y + 10.0, 2.6, card.h - 20.0),
+            1.3,
+            app_col.with_alpha(0.85),
+        );
+        if st.shows_focus_ring() {
+            ctx.painter.draw_focus_ring(card, 12.0, theme);
+        }
+
         let app_hdr = if n.title.trim().is_empty() {
             n.app_name.clone()
         } else {
             format!("{} · {}", n.app_name.trim(), n.title.trim())
         };
+        let tw = (card.w - 76.0).max(60.0);
         ctx.painter.draw_text_role(
             &app_hdr,
-            RectF::new(row_r.x + 6.0, row_r.y + 4.0, row_r.w - 10.0, 17.0),
-            TypeRole::Control,
-            style.ink,
+            RectF::new(card.x + 15.0, card.y + 7.0, tw, 17.0),
+            TypeRole::RowTitle,
+            theme.text_primary,
             TextAlign::Left,
             true,
             false,
@@ -291,7 +441,7 @@ pub(crate) fn render_crown_telemetry_tab(
         };
         ctx.painter.draw_text_role(
             body_txt,
-            RectF::new(row_r.x + 6.0, row_r.y + 22.0, row_r.w - 10.0, 22.0),
+            RectF::new(card.x + 15.0, card.y + 26.0, tw, 19.0),
             TypeRole::Caption,
             theme.text_secondary,
             TextAlign::Left,
@@ -302,7 +452,7 @@ pub(crate) fn render_crown_telemetry_tab(
         );
         ctx.frame.push_node(LayoutNode {
             id: open_id,
-            bounds: row_r,
+            bounds: RectF::new(card.x, card.y, (card.w - 56.0).max(40.0), card.h),
             clip: ctx.clip,
             z_index: ctx.z_index,
             interactive: true,
@@ -318,24 +468,134 @@ pub(crate) fn render_crown_telemetry_tab(
 
         let muted = vm.is_notification_app_muted(&n.app_name);
         let mute_id = NodeId(NODE_CROWN_NOTIF_MUTE_BASE + i as u64);
-        let mut mute_btn = Button::new(mute_id, "", HitAction::Toggle(mute_id.0));
-        mute_btn.icon = Some(if muted {
-            IconKind::Mute
-        } else {
-            IconKind::Bell
-        });
-        mute_btn.selected = muted;
-        mute_btn.radius = 6.0;
-        mute_btn.focus_order = Some(33 + i as u32 * 3);
-        mute_btn.draw(ctx, RectF::new(rx + rw - 48.0, y + 12.0, 22.0, 24.0));
+        draw_quiet_ghost_pill(
+            ctx,
+            mute_id,
+            "",
+            Some(if muted {
+                IconKind::Mute
+            } else {
+                IconKind::Bell
+            }),
+            muted,
+            false,
+            RectF::new(card.right() - 51.0, card.center_y() - 11.0, 22.0, 22.0),
+            33 + i as u32 * 3,
+            "Uygulama bildirimlerini sessize al",
+        );
 
         let dis_id = NodeId(NODE_CROWN_NOTIF_DISMISS_BASE + i as u64);
-        let mut dis_btn = Button::new(dis_id, "", HitAction::Invoke(dis_id.0));
-        dis_btn.icon = Some(IconKind::Close);
-        dis_btn.radius = 6.0;
-        dis_btn.focus_order = Some(34 + i as u32 * 3);
-        dis_btn.draw(ctx, RectF::new(rx + rw - 23.0, y + 12.0, 22.0, 24.0));
+        draw_quiet_ghost_pill(
+            ctx,
+            dis_id,
+            "",
+            Some(IconKind::Close),
+            false,
+            true,
+            RectF::new(card.right() - 26.0, card.center_y() - 11.0, 22.0, 22.0),
+            34 + i as u32 * 3,
+            "Bildirimi kapat",
+        );
     }
+}
+
+// Draws compact ghost pill actions inside Telemetry notification rows with hover/focus states.
+#[allow(clippy::too_many_arguments)]
+fn draw_quiet_ghost_pill(
+    ctx: &mut ControlCtx<'_, '_>,
+    id: NodeId,
+    lbl: &str,
+    ico: Option<IconKind>,
+    selected: bool,
+    danger_hover: bool,
+    r: RectF,
+    ord: u32,
+    tip: &str,
+) {
+    let t = ctx.theme;
+    let light = t.color_mode == ColorMode::Light;
+    let st = ctx
+        .focus
+        .resolve_state(id, ctx.hovered, ctx.pressed, selected, false, false);
+    let hov = matches!(st, InteractionState::Hover | InteractionState::Pressed);
+    let rad = r.h * 0.5;
+    let fill = if selected {
+        t.accent_primary.with_alpha(if light { 0.16 } else { 0.24 })
+    } else if hov && danger_hover {
+        Color::from_hex("#F43F5E").with_alpha(0.18)
+    } else if hov {
+        if light {
+            Color::BLACK.with_alpha(0.08)
+        } else {
+            Color::WHITE.with_alpha(0.11)
+        }
+    } else if light {
+        Color::BLACK.with_alpha(0.035)
+    } else {
+        Color::WHITE.with_alpha(0.05)
+    };
+    ctx.painter.fill_rounded_rect(r, rad, fill);
+    ctx.painter.stroke_rounded_rect(
+        r,
+        rad,
+        if selected {
+            t.accent_primary.with_alpha(0.36)
+        } else if light {
+            Color::BLACK.with_alpha(0.08)
+        } else {
+            Color::WHITE.with_alpha(0.09)
+        },
+        0.7,
+        false,
+    );
+    let ink = if selected {
+        t.accent_primary
+    } else if hov && danger_hover {
+        Color::from_hex("#FDA4AF")
+    } else if hov {
+        t.text_primary
+    } else {
+        t.text_secondary
+    };
+    if let Some(icon) = ico {
+        ctx.painter
+            .draw_icon(icon, r.center_x(), r.center_y(), 12.0, ink);
+    } else {
+        let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
+        ctx.painter.draw_text_role(
+            lbl,
+            r.inset(4.0, 0.0),
+            TypeRole::ChipSecondary,
+            ink,
+            TextAlign::Center,
+            true,
+            false,
+            dpi,
+            tc,
+        );
+    }
+    let act = if selected {
+        HitAction::Toggle(id.0)
+    } else {
+        HitAction::Invoke(id.0)
+    };
+    ctx.frame.push_node(LayoutNode {
+        id,
+        bounds: accessible_hit_rect(r),
+        clip: ctx.clip,
+        z_index: ctx.z_index,
+        interactive: true,
+        focusable: true,
+        focus_order: Some(ord),
+        action: act,
+        a11y: A11yNode::new(A11yRole::Button, if lbl.is_empty() { tip } else { lbl }, 0)
+            .with_state(A11yState {
+                selected,
+                focused: ctx.focus.focused() == Some(id),
+                ..Default::default()
+            }),
+        tooltip: Some(tip.into()),
+    });
 }
 
 fn spark_series(hist: &[f32], current: f32, floor_ratio: f32) -> Vec<f32> {
@@ -579,11 +839,8 @@ mod tests {
         vm.qr_share_active = true;
         vm.qr_share_file_name = "Sunum_v9.pdf".into();
         vm.qr_share_url = "http://192.168.1.42:8421/dl".into();
-        vm.qr_share_size = 5;
-        vm.qr_share_matrix = vec![
-            true, true, true, false, true, true, false, true, true, false, true, true, true, false,
-            true, false, true, false, true, true, true, false, true, true, true,
-        ];
+        vm.qr_share_size = 21;
+        vm.qr_share_matrix = crate::crown_tabs::build_v1_qr_matrix(&vm.qr_share_url);
         vm.scratchpad_text = "Toplantı notu: v9.0 saf yerel kabuk testi".into();
         vm.pomodoro_label = "Odak 24:15".into();
         vm.pomodoro_running = true;
@@ -639,6 +896,29 @@ mod tests {
                     .any(|n| n.id == NodeId(NODE_CROWN_TAB_BASE + ti)));
             }
         }
+
+        crown.set_active_tab(CrownTab::LiveStage);
+        for mode in 0u8..3 {
+            crown.media_stage_mode = mode;
+            let mut mode_frame = None;
+            render_offscreen_to_png(&gpu, 660, 360, 96.0, &tmp, |p, w, h| {
+                mode_frame = Some(render_crown(
+                    p,
+                    RectF::new(0.0, 0.0, w, h),
+                    1.0,
+                    50 + u64::from(mode),
+                    50,
+                    &vm,
+                    &mut crown,
+                    &theme,
+                    &focus,
+                    &mut cache,
+                ));
+            })?;
+            let mf = mode_frame.ok_or_else(|| anyhow::anyhow!("missing media mode frame"))?;
+            assert!(mf.nodes().iter().any(|n| n.id == NodeId(5_102)));
+        }
+        crown.media_stage_mode = 0;
 
         // Verify true textless stealth-horizon hairline invariants
         vm.preferences.island_style = "stealth-horizon".into();
@@ -832,8 +1112,8 @@ mod tests {
         vm.qr_share_active = true;
         vm.qr_share_file_name = "Sunum_v9.pdf".into();
         vm.qr_share_url = "http://192.168.1.42:8421/dl".into();
-        vm.qr_share_size = 7;
-        vm.qr_share_matrix = (0..49).map(|i| (i % 2 == 0) ^ ((i / 7) % 3 == 0)).collect();
+        vm.qr_share_size = 21;
+        vm.qr_share_matrix = crate::crown_tabs::build_v1_qr_matrix(&vm.qr_share_url);
         vm.scratchpad_text = "Toplantı notu: Türkçe UTF-8 (ÇĞİÖŞÜ) kontrolü tamamlandı.".into();
         vm.pomodoro_label = "Odak 24:15".into();
         vm.pomodoro_running = true;

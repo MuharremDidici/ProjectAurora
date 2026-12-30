@@ -1,7 +1,10 @@
 //! Upgraded Notifications and Liquid-Capsule Audio Mixer tabs for `FlyoutKind::ControlCenter`.
 
-use aurora_design::TypeRole as R;
-use aurora_render::{HitAction, IconKind, NodeId, RectF, TextAlign};
+use aurora_core::{Color, ColorMode};
+use aurora_design::{InteractionState, TypeRole as R};
+use aurora_render::{
+    A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutNode, NodeId, RectF, TextAlign,
+};
 
 use crate::control_center::{
     ControlCenterState, NODE_CC_APP_MUTE_BASE, NODE_CC_AUDIO_IN_BASE, NODE_CC_AUDIO_OUT_BASE,
@@ -12,7 +15,8 @@ use crate::control_center::{
 };
 use crate::control_center_paint::draw_notif_card_row;
 use crate::control_center_widgets::{draw_app_monogram_badge, draw_liquid_capsule_slider};
-use crate::controls::{Button, ControlCtx};
+use crate::controls::{accessible_hit_rect, Button, ControlCtx};
+use crate::crown_control_center::{draw_active_tab_capsule, draw_recessed_trough_shell};
 use crate::snapshot::ShellViewModel;
 use crate::tray_popover::{rf, PanelUi};
 
@@ -43,13 +47,14 @@ pub(crate) fn render_cc_notifications_tab(
     let apps = ControlCenterState::top_notification_apps(vm);
     let (mut fx, fy, pill_h) = (body.x, sr.bottom() + 9.0, 25.0);
     let all_sel = state.notif_app_filter.is_none();
-    let mut all_b = Button::new(
+    draw_frosted_pill_btn(
+        ctx,
         NODE_CC_NOTIF_FILTER_ALL,
         "Tümü",
-        HitAction::Toggle(NODE_CC_NOTIF_FILTER_ALL.0),
+        rf(fx, fy, 54.0, pill_h),
+        all_sel,
+        false,
     );
-    (all_b.selected, all_b.is_primary, all_b.radius) = (all_sel, all_sel, 12.5);
-    all_b.draw(ctx, rf(fx, fy, 54.0, pill_h));
     fx += 59.0;
     for (idx, app) in apps.iter().enumerate() {
         let pw = (app.chars().count() as f32 * 7.8 + 26.0).clamp(60.0, 122.0);
@@ -61,9 +66,7 @@ pub(crate) fn render_cc_notifications_tab(
             .notif_app_filter
             .as_deref()
             .is_some_and(|a| a.eq_ignore_ascii_case(app));
-        let mut pb = Button::new(pid, app, HitAction::Toggle(pid.0));
-        (pb.selected, pb.is_primary, pb.radius) = (sel, sel, 12.5);
-        pb.draw(ctx, rf(fx, fy, pw, pill_h));
+        draw_frosted_pill_btn(ctx, pid, app, rf(fx, fy, pw, pill_h), sel, false);
         fx += pw + 5.0;
     }
 
@@ -160,6 +163,7 @@ pub(crate) fn render_cc_mixer_tab(
         "Ana Ses",
         vm.audio.master_volume_percent,
         vm.audio.is_master_muted,
+        true,
     );
     y = draw_device_chips(
         ctx,
@@ -202,6 +206,7 @@ pub(crate) fn render_cc_mixer_tab(
         "Mikrofon",
         vm.audio.mic_volume_percent,
         vm.audio.is_mic_muted,
+        false,
     );
     y = draw_device_chips(
         ctx,
@@ -231,6 +236,7 @@ pub(crate) fn render_cc_mixer_tab(
             "Parlaklık",
             80,
             false,
+            false,
         );
         y += 38.0;
     } else {
@@ -249,6 +255,7 @@ pub(crate) fn render_cc_mixer_tab(
                 &mon.name,
                 mon.brightness_percent,
                 false,
+                false,
             );
             y += 36.0;
         }
@@ -261,7 +268,10 @@ pub(crate) fn render_cc_mixer_tab(
         t.text_secondary,
     );
     y += 18.0;
-    let pw = (body.w - 10.0) / 3.0;
+    let power_bar = rf(body.x, y, body.w, 28.0);
+    draw_recessed_trough_shell(ctx.painter, power_bar, 14.0, t);
+    let inner_p = power_bar.inset(3.0, 3.0);
+    let pw = (inner_p.w - 6.0) / 3.0;
     for (pi, (id, lbl)) in [
         ("efficiency", "Verimlilik"),
         ("balanced", "Dengeli"),
@@ -272,11 +282,16 @@ pub(crate) fn render_cc_mixer_tab(
     {
         let nid = NodeId(NODE_CC_POWER_BASE + pi as u64);
         let sel = vm.power_mode.eq_ignore_ascii_case(id);
-        let mut pb = Button::new(nid, lbl, HitAction::Toggle(nid.0));
-        (pb.selected, pb.is_primary, pb.radius) = (sel, sel, 13.0);
-        pb.draw(ctx, rf(body.x + pi as f32 * (pw + 5.0), y, pw, 26.0));
+        draw_frosted_pill_btn(
+            ctx,
+            nid,
+            lbl,
+            rf(inner_p.x + pi as f32 * (pw + 3.0), inner_p.y, pw, inner_p.h),
+            sel,
+            true,
+        );
     }
-    y += 34.0;
+    y += 36.0;
     if y + 34.0 > body.bottom() {
         return;
     }
@@ -320,12 +335,92 @@ pub(crate) fn render_cc_mixer_tab(
             &sess.display_name,
             sess.volume_percent,
             sess.is_muted,
+            false,
         );
         y += 42.0;
     }
 }
 
-fn kicker(ctx: &mut ControlCtx<'_, '_>, r: RectF, text: &str, col: aurora_core::Color) {
+fn draw_frosted_pill_btn(
+    ctx: &mut ControlCtx<'_, '_>,
+    id: NodeId,
+    label: &str,
+    r: RectF,
+    selected: bool,
+    in_trough: bool,
+) {
+    let t = ctx.theme;
+    let light = t.color_mode == ColorMode::Light;
+    let rad = r.h * 0.5;
+    let st = ctx.state_for(id, selected, false, false);
+    let ink = if selected {
+        draw_active_tab_capsule(ctx.painter, r, rad, t)
+    } else {
+        let hov = matches!(st, InteractionState::Hover | InteractionState::Pressed);
+        if !in_trough {
+            let fill = if hov {
+                t.control_hover
+            } else if light {
+                Color::BLACK.with_alpha(0.04)
+            } else {
+                Color::WHITE.with_alpha(0.05)
+            };
+            ctx.painter.fill_rounded_rect(r, rad, fill);
+            ctx.painter.stroke_rounded_rect(
+                r,
+                rad,
+                if light {
+                    Color::BLACK.with_alpha(0.08)
+                } else {
+                    Color::WHITE.with_alpha(0.09)
+                },
+                0.75,
+                false,
+            );
+        } else if hov {
+            ctx.painter.fill_rounded_rect(r, rad, t.control_hover);
+        }
+        if hov {
+            t.text_primary
+        } else {
+            t.text_secondary
+        }
+    };
+    if st.shows_focus_ring() {
+        ctx.painter.draw_focus_ring(r, rad, t);
+    }
+    let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
+    ctx.painter.draw_text_role(
+        label,
+        r.inset(8.0, 0.0),
+        R::ChipSecondary,
+        ink,
+        TextAlign::Center,
+        true,
+        false,
+        dpi,
+        tc,
+    );
+    ctx.frame.push_node(LayoutNode {
+        id,
+        bounds: accessible_hit_rect(r),
+        clip: ctx.clip,
+        z_index: ctx.z_index,
+        interactive: true,
+        focusable: true,
+        focus_order: None,
+        action: HitAction::Toggle(id.0),
+        a11y: A11yNode::new(A11yRole::ToggleButton, label, 0).with_state(A11yState {
+            selected,
+            checked: selected,
+            focused: ctx.focus.focused() == Some(id),
+            ..Default::default()
+        }),
+        tooltip: None,
+    });
+}
+
+fn kicker(ctx: &mut ControlCtx<'_, '_>, r: RectF, text: &str, col: Color) {
     let (dpi, tc) = (ctx.dpi_scale, &mut *ctx.text_cache);
     ctx.painter.draw_text_role(
         text,
@@ -340,6 +435,7 @@ fn kicker(ctx: &mut ControlCtx<'_, '_>, r: RectF, text: &str, col: aurora_core::
     );
 }
 
+// Audio device selector helper passes layout origin/width, node id base, slice, active id, and cap.
 #[allow(clippy::too_many_arguments)]
 fn draw_device_chips(
     ctx: &mut ControlCtx<'_, '_>,
@@ -354,19 +450,44 @@ fn draw_device_chips(
     if devices.is_empty() {
         return y;
     }
-    let cols = 2usize.min(devices.len()).max(1);
-    let cw = (w - 6.0 * (cols.saturating_sub(1)) as f32) / cols as f32;
-    let mut cur_y = y;
+    let shown = devices.len().min(max_items);
+    if shown == 1 {
+        let dev = &devices[0];
+        let nid = NodeId(base_id);
+        let sel = dev.is_default || (!default_id.is_empty() && dev.id == default_id);
+        let r = rf(x, y, w, 26.0);
+        draw_frosted_pill_btn(ctx, nid, &dev.name, r, sel, false);
+        if sel {
+            ctx.painter
+                .fill_circle(r.x + 14.0, r.center_y(), 3.0, ctx.theme.accent_primary);
+        }
+        return y + 34.0;
+    }
+    let cols = 2usize.min(shown).max(1);
+    let rows = shown.div_ceil(cols);
+    let trough_h = rows as f32 * 26.0 + rows.saturating_sub(1) as f32 * 3.0 + 6.0;
+    let trough = rf(x, y, w, trough_h);
+    draw_recessed_trough_shell(ctx.painter, trough, 14.0, ctx.theme);
+    let inner = trough.inset(3.0, 3.0);
+    let cw = (inner.w - 3.0 * (cols.saturating_sub(1)) as f32) / cols as f32;
     for (idx, dev) in devices.iter().take(max_items).enumerate() {
         let col = idx % cols;
-        if idx > 0 && col == 0 {
-            cur_y += 28.0;
-        }
+        let row = idx / cols;
         let nid = NodeId(base_id + idx as u64);
         let sel = dev.is_default || (!default_id.is_empty() && dev.id == default_id);
-        let mut b = Button::new(nid, &dev.name, HitAction::Toggle(nid.0));
-        (b.selected, b.is_primary, b.radius) = (sel, sel, 11.0);
-        b.draw(ctx, rf(x + col as f32 * (cw + 6.0), cur_y, cw, 24.0));
+        draw_frosted_pill_btn(
+            ctx,
+            nid,
+            &dev.name,
+            rf(
+                inner.x + col as f32 * (cw + 3.0),
+                inner.y + row as f32 * 29.0,
+                cw,
+                26.0,
+            ),
+            sel,
+            true,
+        );
     }
-    cur_y + 32.0
+    y + trough_h + 7.0
 }
