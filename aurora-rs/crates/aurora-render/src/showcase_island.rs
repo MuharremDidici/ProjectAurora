@@ -9,7 +9,7 @@ use aurora_design::{
 
 use crate::capture::render_offscreen_to_png;
 use crate::showcase::{draw_atmospheric_wallpaper, synth_app_icon_bgra};
-use crate::{GpuContext, IconAtlas, IconKind, RectF, TextAlign, TextLayoutCache};
+use crate::{GpuContext, IconAtlas, IconKind, RectF, SemanticTileTone, TextAlign, TextLayoutCache};
 
 /// Renders the collapsed Dynamic Island Liquid Pill and 4-Tab Expanded Aurora Crown Control Deck
 /// (`Canlı Sahne` · `Süper Raf` · `Araçlar` · `Telemetri`) into a high-DPI PNG showcase.
@@ -143,71 +143,44 @@ pub(crate) fn render_dynamic_island_showcase(
         let cc_radii = SurfaceRadii::for_dynamic_island(true);
         p.draw_crystal_surface(cc_r, cc_radii.outer, &theme, &panel_mat, true);
 
-        // 4-Tab Bar (`Canlı Sahne` active · `Süper Raf` · `Araçlar` · `Telemetri`)
         let tabs = [
-            (IconKind::Headphones, "Canlı Sahne", true),
-            (IconKind::Clip, "Süper Raf", false),
-            (IconKind::Bolt, "Araçlar", false),
-            (IconKind::Activity, "Telemetri", false),
+            (IconKind::Headphones, "Canlı Sahne"),
+            (IconKind::Clip, "Süper Raf"),
+            (IconKind::Bolt, "Araçlar"),
+            (IconKind::Activity, "Telemetri"),
         ];
-        let tab_x = cc_r.x + 22.0;
-        let tab_y = cc_r.y + 11.0;
-        let tab_gap = 8.0;
-        let tab_w = ((cc_r.w - 44.0) - tab_gap * 3.0) / 4.0;
-        let tab_rad = (cc_radii.control - 1.0).max(7.0);
-        for (i, (ico, label, active)) in tabs.iter().enumerate() {
-            let tr = RectF::new(tab_x + i as f32 * (tab_w + tab_gap), tab_y, tab_w, 28.0);
-            let style =
-                p.draw_interaction_frame(tr, tab_rad, InteractionState::Default, *active, &theme);
-            let ink = if *active { theme.accent_ink } else { style.ink };
-            p.draw_icon(*ico, tr.x + 18.0, tr.center_y(), 13.0, ink);
-            p.draw_text_role(
-                label,
-                RectF::new(tr.x + 32.0, tr.y, tr.w - 38.0, tr.h),
-                TypeRole::Control,
-                ink,
-                TextAlign::Left,
-                true,
-                false,
-                scale,
-                &mut text_cache,
-            );
-        }
+        let tab_bar = RectF::new(cc_r.x + 22.0, cc_r.y + 12.0, cc_r.w - 44.0, 34.0);
+        p.draw_recessed_tab_strip(tab_bar, &tabs, 0, &theme, scale, &mut text_cache);
 
-        let by = cc_r.y + 52.0;
-        p.draw_hairline_divider(
-            cc_r.x + 22.0,
-            by - 6.0,
-            cc_r.right() - 22.0,
-            by - 6.0,
-            &theme,
-            scale,
-        );
-
-        let mid_x = cc_r.center_x();
-        p.draw_hairline_divider(mid_x, by + 2.0, mid_x, cc_r.bottom() - 16.0, &theme, scale);
-
-        // Left column: Media Stage + Quick Toggles + Privacy/BT Status
+        let by = cc_r.y + 58.0;
         let lx = cc_r.x + 22.0;
-        let lw = mid_x - lx - 20.0;
-        p.draw_text_role(
-            "Medya ve Hızlı Kontroller",
-            RectF::new(lx, by, lw, 16.0),
-            TypeRole::SectionKicker,
-            theme.text_secondary,
-            TextAlign::Left,
-            true,
-            false,
-            scale,
-            &mut text_cache,
+        let gutter = 18.0;
+        let col_w = (cc_r.w - 44.0 - gutter) * 0.5;
+        let rx = lx + col_w + gutter;
+        let card_fill = theme.surface_elevated.with_alpha(0.46);
+        let card_border = theme.border_subtle.with_alpha(0.38);
+
+        // Left column: Sculptural Vinyl Now Playing Card
+        let media_card = RectF::new(lx, by, col_w, 122.0);
+        p.fill_rounded_rect(media_card, cc_radii.card, card_fill);
+        p.stroke_rounded_rect(media_card, cc_radii.card, card_border, 0.9, false);
+
+        let stage_r = RectF::new(media_card.x + 6.0, media_card.y + 8.0, 152.0, 106.0);
+        p.draw_vinyl_media_stage(
+            stage_r,
+            None,
+            theme.accent_primary,
+            theme.accent_secondary,
+            &theme,
+            0,
+            0.65,
         );
-        let big_art = RectF::new(lx, by + 22.0, 56.0, 56.0);
-        if let Some(ref key) = art_key {
-            let _ = p.draw_atlas_icon(&mut atlas, dev_gen, key, big_art, 11.0);
-        }
+
+        let mx = stage_r.right() + 10.0;
+        let mw = (media_card.right() - 12.0 - mx).max(60.0);
         p.draw_text_role(
             "Aurora Nocturne",
-            RectF::new(big_art.right() + 14.0, big_art.y + 1.0, lw - 74.0, 20.0),
+            RectF::new(mx, media_card.y + 12.0, mw, 20.0),
             TypeRole::SectionTitle,
             theme.text_primary,
             TextAlign::Left,
@@ -217,8 +190,8 @@ pub(crate) fn render_dynamic_island_showcase(
             &mut text_cache,
         );
         p.draw_text_role(
-            "Hans Zimmer · Live Spatial Mix",
-            RectF::new(big_art.right() + 14.0, big_art.y + 21.0, lw - 74.0, 15.0),
+            "Hans Zimmer · Spatial",
+            RectF::new(mx, media_card.y + 32.0, mw, 15.0),
             TypeRole::Caption,
             theme.text_secondary,
             TextAlign::Left,
@@ -227,15 +200,16 @@ pub(crate) fn render_dynamic_island_showcase(
             scale,
             &mut text_cache,
         );
-        let prev_r = RectF::new(big_art.right() + 14.0, big_art.y + 39.0, 28.0, 24.0);
-        let play_r = RectF::new(prev_r.right() + 6.0, big_art.y + 39.0, 30.0, 24.0);
-        let next_r = RectF::new(play_r.right() + 6.0, big_art.y + 39.0, 28.0, 24.0);
+
+        let prev_r = RectF::new(mx, media_card.y + 53.0, 30.0, 26.0);
+        let play_r = RectF::new(prev_r.right() + 8.0, media_card.y + 53.0, 36.0, 26.0);
+        let next_r = RectF::new(play_r.right() + 8.0, media_card.y + 53.0, 30.0, 26.0);
         for (r, ico, pri) in [
             (prev_r, IconKind::Prev, false),
             (play_r, IconKind::Pause, true),
             (next_r, IconKind::Next, false),
         ] {
-            p.draw_interaction_frame(r, 7.0, InteractionState::Default, pri, &theme);
+            p.draw_interaction_frame(r, 8.0, InteractionState::Default, pri, &theme);
             let col = if pri {
                 theme.accent_ink
             } else {
@@ -244,15 +218,16 @@ pub(crate) fn render_dynamic_island_showcase(
             p.draw_icon(ico, r.center_x(), r.center_y(), 12.5, col);
         }
 
-        p.draw_slider(
-            RectF::new(lx, by + 92.0, lw, 16.0),
+        p.draw_slider_toned(
+            RectF::new(mx, media_card.y + 86.0, mw, 14.0),
             0.42,
             InteractionState::Default,
             &theme,
+            true,
         );
         p.draw_text_role(
             "1:42",
-            RectF::new(lx, by + 109.0, 60.0, 15.0),
+            RectF::new(mx, media_card.y + 100.0, 50.0, 14.0),
             TypeRole::ControlNumeric,
             theme.text_secondary,
             TextAlign::Left,
@@ -263,7 +238,7 @@ pub(crate) fn render_dynamic_island_showcase(
         );
         p.draw_text_role(
             "4:18",
-            RectF::new(lx + lw - 60.0, by + 109.0, 60.0, 15.0),
+            RectF::new(mx + mw - 50.0, media_card.y + 100.0, 50.0, 14.0),
             TypeRole::ControlNumeric,
             theme.text_secondary,
             TextAlign::Right,
@@ -273,55 +248,71 @@ pub(crate) fn render_dynamic_island_showcase(
             &mut text_cache,
         );
 
-        p.draw_hairline_divider(lx, by + 132.0, lx + lw, by + 132.0, &theme, scale);
-
-        let toggles = [
-            (IconKind::Wifi, "Wi-Fi", InteractionState::Selected),
-            (IconKind::Bluetooth, "Bluetooth", InteractionState::Selected),
-            (IconKind::Moon, "Odak", InteractionState::Default),
-            (IconKind::Coffee, "Uyanık", InteractionState::FocusVisible),
-        ];
-        let btn_w = (lw - 24.0) / 4.0;
-        for (i, (ico, lbl, st)) in toggles.iter().enumerate() {
-            let br = RectF::new(lx + i as f32 * (btn_w + 8.0), by + 144.0, btn_w, 52.0);
-            let style = p.draw_interaction_frame(br, cc_radii.control, *st, false, &theme);
-            p.draw_icon(*ico, br.center_x(), br.y + 18.0, 15.0, style.ink);
-            p.draw_text_role(
-                lbl,
-                RectF::new(br.x + 2.0, br.y + 33.0, br.w - 4.0, 15.0),
-                TypeRole::ChipSecondary,
-                style.ink,
-                TextAlign::Center,
+        // Left column: 4 Semantic Tonal Quick-Control Cards (2x2 grid)
+        let tiles = [
+            (
+                IconKind::Wifi,
+                "Wi-Fi",
+                "Fiber 5G",
+                SemanticTileTone::Emerald,
                 true,
-                false,
+            ),
+            (
+                IconKind::Bluetooth,
+                "Bluetooth",
+                "XM5 · %82",
+                SemanticTileTone::Sapphire,
+                true,
+            ),
+            (
+                IconKind::Moon,
+                "Odak",
+                "Çalışma",
+                SemanticTileTone::Amethyst,
+                true,
+            ),
+            (
+                IconKind::Coffee,
+                "Uyanık",
+                "Aktif",
+                SemanticTileTone::Amber,
+                true,
+            ),
+        ];
+        let tile_gap = 10.0;
+        let tile_w = (col_w - tile_gap) * 0.5;
+        let tile_h = 58.0;
+        let tile_y0 = media_card.bottom() + 10.0;
+        for (i, &(ico, label, kicker, tone, active)) in tiles.iter().enumerate() {
+            let col_i = (i % 2) as f32;
+            let row_i = (i / 2) as f32;
+            let tr = RectF::new(
+                lx + col_i * (tile_w + tile_gap),
+                tile_y0 + row_i * (tile_h + tile_gap),
+                tile_w,
+                tile_h,
+            );
+            p.draw_semantic_quick_tile(
+                tr,
+                cc_radii.card - 2.0,
+                ico,
+                label,
+                Some(kicker),
+                tone,
+                active,
+                InteractionState::Default,
+                &theme,
                 scale,
                 &mut text_cache,
             );
         }
 
-        p.draw_hairline_divider(lx, by + 208.0, lx + lw, by + 208.0, &theme, scale);
-        p.fill_circle(lx + 7.0, by + 229.0, 4.2, theme.state_success);
+        // Calm Privacy & Device Footer
+        let fy = tile_y0 + tile_h * 2.0 + tile_gap + 10.0;
+        p.fill_circle(lx + 6.0, fy + 8.0, 3.8, theme.state_success);
         p.draw_text_role(
-            "Kamera ve Mikrofon Kapalı · Gizlilik Koruması Aktif",
-            RectF::new(lx + 20.0, by + 220.0, lw - 20.0, 18.0),
-            TypeRole::Caption,
-            theme.text_primary,
-            TextAlign::Left,
-            true,
-            false,
-            scale,
-            &mut text_cache,
-        );
-        p.draw_icon(
-            IconKind::Headphones,
-            lx + 7.0,
-            by + 254.0,
-            14.0,
-            theme.text_secondary,
-        );
-        p.draw_text_role(
-            "Sony WH-1000XM5 · Stereo · %82",
-            RectF::new(lx + 22.0, by + 245.0, lw - 22.0, 18.0),
+            "Gizlilik Koruması Aktif · Kamera ve Mikrofon Kapalı",
+            RectF::new(lx + 16.0, fy, col_w - 16.0, 16.0),
             TypeRole::Caption,
             theme.text_secondary,
             TextAlign::Left,
@@ -331,12 +322,18 @@ pub(crate) fn render_dynamic_island_showcase(
             &mut text_cache,
         );
 
-        // Right column: Master/Mic/DDC-CI Sliders + Per-App Audio Mixer
-        let rx = mid_x + 22.0;
-        let rw = cc_r.right() - 22.0 - rx;
+        // Right column: Grouped Tonal Card 1 — System Sliders (single focal accent)
+        let sys_card = RectF::new(rx, by, col_w, 134.0);
+        p.fill_rounded_rect(sys_card, cc_radii.card, card_fill);
+        p.stroke_rounded_rect(sys_card, cc_radii.card, card_border, 0.9, false);
         p.draw_text_role(
-            "Ses, DDC/CI Parlaklık ve Mikser",
-            RectF::new(rx, by, rw, 16.0),
+            "SİSTEM VE EKRAN",
+            RectF::new(
+                sys_card.x + 14.0,
+                sys_card.y + 10.0,
+                sys_card.w - 28.0,
+                14.0,
+            ),
             TypeRole::SectionKicker,
             theme.text_secondary,
             TextAlign::Left,
@@ -346,19 +343,19 @@ pub(crate) fn render_dynamic_island_showcase(
             &mut text_cache,
         );
 
-        for (i, (ico, label, val, pct)) in [
-            (IconKind::Volume, "Ana Ses", 0.74f32, "74%"),
-            (IconKind::Mic, "Mikrofon", 0.60, "60%"),
-            (IconKind::Sun, "Dell U2723QE (DDC/CI)", 0.82, "82%"),
+        for (i, (ico, label, val, pct, accented)) in [
+            (IconKind::Volume, "Ana Ses", 0.74f32, "74%", true),
+            (IconKind::Mic, "Mikrofon", 0.60, "60%", false),
+            (IconKind::Sun, "Dell U2723QE (DDC/CI)", 0.82, "82%", false),
         ]
         .iter()
         .enumerate()
         {
-            let y = by + 22.0 + i as f32 * 40.0;
-            p.draw_icon(*ico, rx + 8.0, y + 8.0, 14.0, theme.text_primary);
+            let y = sys_card.y + 28.0 + i as f32 * 34.0;
+            p.draw_icon(*ico, sys_card.x + 21.0, y + 7.5, 13.0, theme.text_primary);
             p.draw_text_role(
                 label,
-                RectF::new(rx + 24.0, y, rw - 72.0, 17.0),
+                RectF::new(sys_card.x + 36.0, y, sys_card.w - 94.0, 15.0),
                 TypeRole::RowTitle,
                 theme.text_primary,
                 TextAlign::Left,
@@ -369,7 +366,7 @@ pub(crate) fn render_dynamic_island_showcase(
             );
             p.draw_text_role(
                 pct,
-                RectF::new(rx + rw - 46.0, y, 46.0, 17.0),
+                RectF::new(sys_card.right() - 56.0, y, 42.0, 15.0),
                 TypeRole::ControlNumeric,
                 theme.text_secondary,
                 TextAlign::Right,
@@ -378,15 +375,35 @@ pub(crate) fn render_dynamic_island_showcase(
                 scale,
                 &mut text_cache,
             );
-            p.draw_slider(
-                RectF::new(rx, y + 18.0, rw, 15.0),
+            p.draw_slider_toned(
+                RectF::new(sys_card.x + 14.0, y + 16.0, sys_card.w - 28.0, 14.0),
                 *val,
                 InteractionState::Default,
                 &theme,
+                *accented,
             );
         }
 
-        p.draw_hairline_divider(rx, by + 146.0, rx + rw, by + 146.0, &theme, scale);
+        // Right column: Grouped Tonal Card 2 — Calm App Mixer (toned sliders & switches)
+        let mix_card = RectF::new(rx, sys_card.bottom() + 12.0, col_w, 136.0);
+        p.fill_rounded_rect(mix_card, cc_radii.card, card_fill);
+        p.stroke_rounded_rect(mix_card, cc_radii.card, card_border, 0.9, false);
+        p.draw_text_role(
+            "UYGULAMA MİKSERİ",
+            RectF::new(
+                mix_card.x + 14.0,
+                mix_card.y + 10.0,
+                mix_card.w - 28.0,
+                14.0,
+            ),
+            TypeRole::SectionKicker,
+            theme.text_secondary,
+            TextAlign::Left,
+            true,
+            false,
+            scale,
+            &mut text_cache,
+        );
 
         for (i, (name, val, pct, active)) in [
             ("Spotify", 0.88f32, "88%", true),
@@ -396,12 +413,16 @@ pub(crate) fn render_dynamic_island_showcase(
         .iter()
         .enumerate()
         {
-            let y = by + 156.0 + i as f32 * 38.0;
+            let y = mix_card.y + 28.0 + i as f32 * 35.0;
             p.draw_text_role(
                 name,
-                RectF::new(rx, y, 100.0, 16.0),
+                RectF::new(mix_card.x + 14.0, y, 120.0, 15.0),
                 TypeRole::Control,
-                theme.text_primary,
+                if *active {
+                    theme.text_primary
+                } else {
+                    theme.text_secondary
+                },
                 TextAlign::Left,
                 true,
                 false,
@@ -410,7 +431,7 @@ pub(crate) fn render_dynamic_island_showcase(
             );
             p.draw_text_role(
                 pct,
-                RectF::new(rx + rw - 92.0, y, 42.0, 16.0),
+                RectF::new(mix_card.right() - 102.0, y, 42.0, 15.0),
                 TypeRole::ControlNumeric,
                 theme.text_secondary,
                 TextAlign::Right,
@@ -419,14 +440,15 @@ pub(crate) fn render_dynamic_island_showcase(
                 scale,
                 &mut text_cache,
             );
-            p.draw_toggle_switch(
-                RectF::new(rx + rw - 40.0, y - 1.0, 38.0, 18.0),
+            p.draw_toggle_switch_toned(
+                RectF::new(mix_card.right() - 50.0, y - 0.5, 36.0, 18.0),
                 *active,
                 InteractionState::Default,
                 &theme,
+                false,
             );
-            p.draw_slider(
-                RectF::new(rx, y + 18.0, rw - 52.0, 14.0),
+            p.draw_slider_toned(
+                RectF::new(mix_card.x + 14.0, y + 16.0, mix_card.w - 72.0, 14.0),
                 *val,
                 if *active {
                     InteractionState::Default
@@ -434,6 +456,7 @@ pub(crate) fn render_dynamic_island_showcase(
                     InteractionState::Disabled
                 },
                 &theme,
+                false,
             );
         }
     })

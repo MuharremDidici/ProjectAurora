@@ -92,6 +92,19 @@ impl Painter<'_> {
         state: InteractionState,
         theme: &ThemeSnapshot,
     ) {
+        self.draw_slider_toned(r, value_0_1, state, theme, true);
+    }
+
+    /// Draws an Aurora Crystal v9 horizontal slider with optional quiet pearl/silver styling
+    /// when `use_accent` is `false` so multi-slider mixers avoid competing neon tracks.
+    pub fn draw_slider_toned(
+        &self,
+        r: RectF,
+        value_0_1: f32,
+        state: InteractionState,
+        theme: &ThemeSnapshot,
+        use_accent: bool,
+    ) {
         let v = value_0_1.clamp(0.0, 1.0);
         let disabled = state == InteractionState::Disabled;
         let alpha_mul = if disabled { 0.42 } else { 1.0 };
@@ -105,6 +118,15 @@ impl Painter<'_> {
         let x0 = r.x + thumb_r;
         let usable_w = (r.w - thumb_r * 2.0).max(2.0);
         let track = RectF::new(x0, cy - track_h * 0.5, usable_w, track_h);
+        let is_light = theme.color_mode == aurora_core::ColorMode::Light;
+        let use_pearl = !use_accent
+            && !theme.is_high_contrast
+            && !matches!(
+                state,
+                InteractionState::Hover
+                    | InteractionState::Pressed
+                    | InteractionState::FocusVisible
+            );
 
         let track_col = if theme.is_high_contrast {
             theme.border_strong
@@ -113,18 +135,20 @@ impl Painter<'_> {
         };
         self.fill_rounded_rect(track, track_h * 0.5, track_col);
 
+        let active_col = if use_pearl {
+            let a = if is_light { 0.62 } else { 0.76 };
+            theme.text_primary.with_alpha(a * alpha_mul)
+        } else {
+            theme.accent_primary.with_alpha(alpha_mul)
+        };
         let fill_w = (usable_w * v).max(0.0);
         if fill_w > 0.5 {
             let active = RectF::new(x0, cy - track_h * 0.5, fill_w, track_h);
-            self.fill_rounded_rect(
-                active,
-                track_h * 0.5,
-                theme.accent_primary.with_alpha(alpha_mul),
-            );
+            self.fill_rounded_rect(active, track_h * 0.5, active_col);
         }
 
         let thumb_x = x0 + usable_w * v;
-        let thumb_face = if theme.color_mode == aurora_core::ColorMode::Light {
+        let thumb_face = if is_light {
             Color::WHITE.with_alpha(alpha_mul)
         } else {
             theme.text_primary.with_alpha(alpha_mul)
@@ -132,20 +156,18 @@ impl Painter<'_> {
         if !theme.is_high_contrast {
             self.fill_circle(
                 thumb_x,
-                cy + 1.0,
-                thumb_r + 1.0,
-                Color::BLACK.with_alpha(0.22),
+                cy + 1.1,
+                thumb_r + 1.1,
+                Color::BLACK.with_alpha(0.22 * alpha_mul),
             );
         }
         self.fill_circle(thumb_x, cy, thumb_r, thumb_face);
-        self.stroke_circle(
-            thumb_x,
-            cy,
-            thumb_r,
-            theme.accent_primary.with_alpha(alpha_mul),
-            1.6,
-            false,
-        );
+        let (thumb_stroke, stroke_w) = if use_pearl {
+            (theme.border_strong.with_alpha(0.45 * alpha_mul), 1.0)
+        } else {
+            (theme.accent_primary.with_alpha(alpha_mul), 1.6)
+        };
+        self.stroke_circle(thumb_x, cy, thumb_r, thumb_stroke, stroke_w, false);
 
         if state.shows_focus_ring() {
             self.stroke_circle(
@@ -167,6 +189,19 @@ impl Painter<'_> {
         state: InteractionState,
         theme: &ThemeSnapshot,
     ) {
+        self.draw_toggle_switch_toned(r, checked, state, theme, true);
+    }
+
+    /// Draws an Aurora Crystal v9 toggle switch with a soft-tinted active track when `use_accent`
+    /// is `false`, keeping dense mixer and settings lists calm while preserving thumb elevation.
+    pub fn draw_toggle_switch_toned(
+        &self,
+        r: RectF,
+        checked: bool,
+        state: InteractionState,
+        theme: &ThemeSnapshot,
+        use_accent: bool,
+    ) {
         let disabled = state == InteractionState::Disabled;
         let alpha = if disabled { 0.42 } else { 1.0 };
         let h = r.h.clamp(16.0, 26.0);
@@ -174,19 +209,25 @@ impl Painter<'_> {
         let pill = RectF::new(r.x, r.center_y() - h * 0.5, w, h);
         let rad = h * 0.5;
 
-        let track_col = if checked {
-            theme.accent_primary.with_alpha(alpha)
+        let track_base = if checked {
+            if use_accent || theme.is_high_contrast {
+                theme.accent_primary
+            } else {
+                theme.accent_primary.lerp(theme.surface3, 0.32)
+            }
         } else if state == InteractionState::Hover {
-            theme.control_hover.with_alpha(alpha)
+            theme.control_hover
         } else {
-            theme.surface3.with_alpha(0.9 * alpha)
+            theme.surface3.with_alpha(0.9)
         };
+        let track_col = track_base.with_alpha(track_base.a * alpha);
         self.fill_rounded_rect(pill, rad, track_col);
         if !checked || theme.is_high_contrast {
+            let border_a = if theme.is_high_contrast { 1.0 } else { 0.55 };
             self.stroke_rounded_rect(
                 pill,
                 rad,
-                theme.border_strong.with_alpha(alpha),
+                theme.border_strong.with_alpha(border_a * alpha),
                 theme.material.border_width_dip,
                 false,
             );
@@ -198,12 +239,31 @@ impl Painter<'_> {
         } else {
             pill.x + rad
         };
+        let thumb_y = pill.center_y();
+        if !theme.is_high_contrast {
+            self.fill_circle(
+                thumb_x,
+                thumb_y + 1.0,
+                thumb_r + 0.6,
+                Color::BLACK.with_alpha(0.22 * alpha),
+            );
+            self.fill_circle(
+                thumb_x,
+                thumb_y + 0.4,
+                thumb_r + 1.2,
+                Color::BLACK.with_alpha(0.08 * alpha),
+            );
+        }
         let thumb_col = if checked {
-            theme.accent_ink.with_alpha(alpha)
+            if use_accent || theme.is_high_contrast {
+                theme.accent_ink.with_alpha(alpha)
+            } else {
+                aurora_design::pick_readable_ink_color(track_base).with_alpha(alpha)
+            }
         } else {
             theme.text_secondary.with_alpha(alpha)
         };
-        self.fill_circle(thumb_x, pill.center_y(), thumb_r, thumb_col);
+        self.fill_circle(thumb_x, thumb_y, thumb_r, thumb_col);
 
         if state.shows_focus_ring() {
             self.draw_focus_ring(pill, rad, theme);

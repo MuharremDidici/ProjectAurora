@@ -124,10 +124,16 @@ pub(crate) fn synth_app_icon_bgra(
             g = (g + hl).min(1.0);
             b = (b + hl).min(1.0);
 
-            if is_glyph_pixel(nx, ny, glyph_kind) {
-                r = 0.97;
-                g = 0.98;
-                b = 1.0;
+            let ga = glyph_coverage(nx, ny, glyph_kind, 2.2 / fdim);
+            if ga > 0.0 {
+                let tint = if glyph_kind == 3 && ny < -0.14 {
+                    0.88
+                } else {
+                    1.0
+                };
+                r = r + (0.97 * tint - r) * ga;
+                g = g + (0.98 * tint - g) * ga;
+                b = b + (1.0 * tint - b) * ga;
             }
 
             let idx = ((y as usize) * (dim as usize) + (x as usize)) * 4;
@@ -144,42 +150,90 @@ pub(crate) fn synth_app_icon_bgra(
     }
 }
 
-fn is_glyph_pixel(nx: f32, ny: f32, glyph_kind: u8) -> bool {
-    match glyph_kind {
+fn sd_segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
+    let (pax, pay) = (px - ax, py - ay);
+    let (bax, bay) = (bx - ax, by - ay);
+    let denom = (bax * bax + bay * bay).max(1e-6);
+    let h = ((pax * bax + pay * bay) / denom).clamp(0.0, 1.0);
+    let (dx, dy) = (pax - bax * h, pay - bay * h);
+    (dx * dx + dy * dy).sqrt()
+}
+
+fn sd_round_box(px: f32, py: f32, hw: f32, hh: f32, r: f32) -> f32 {
+    let qx = px.abs() - hw + r;
+    let qy = py.abs() - hh + r;
+    let out = ((qx.max(0.0)).powi(2) + (qy.max(0.0)).powi(2)).sqrt();
+    out + qx.max(qy).min(0.0) - r
+}
+
+fn glyph_coverage(nx: f32, ny: f32, glyph_kind: u8, aa: f32) -> f32 {
+    let d = match glyph_kind {
+        // 0: Terminal prompt (`>_`)
         0 => {
-            let vx = -0.06_f32;
-            let arm = (vx - nx).max(0.0);
-            let chev = nx >= -0.38
-                && nx <= vx + 0.03
-                && ((ny - arm).abs() < 0.085 || (ny + arm).abs() < 0.085)
-                && ny.abs() < 0.34;
-            let under = nx > 0.06 && nx < 0.44 && (ny - 0.24).abs() < 0.065;
-            chev || under
+            let c1 = sd_segment(nx, ny, -0.40, -0.24, -0.10, 0.0) - 0.075;
+            let c2 = sd_segment(nx, ny, -0.40, 0.24, -0.10, 0.0) - 0.075;
+            let under = sd_segment(nx, ny, 0.04, 0.24, 0.42, 0.24) - 0.070;
+            c1.min(c2).min(under)
         }
+        // 1: Code brackets (`</>`)
         1 => {
-            let left = (ny.abs() - (nx + 0.42).abs()).abs() < 0.09 && nx > -0.46 && nx < -0.10;
-            let right = (ny.abs() - (0.42 - nx).abs()).abs() < 0.09 && nx > 0.10 && nx < 0.46;
-            let slash = ((nx * 2.2 + ny).abs() < 0.12) && ny.abs() < 0.34;
-            left || right || slash
+            let l1 = sd_segment(nx, ny, -0.24, -0.26, -0.50, 0.0) - 0.068;
+            let l2 = sd_segment(nx, ny, -0.24, 0.26, -0.50, 0.0) - 0.068;
+            let r1 = sd_segment(nx, ny, 0.24, -0.26, 0.50, 0.0) - 0.068;
+            let r2 = sd_segment(nx, ny, 0.24, 0.26, 0.50, 0.0) - 0.068;
+            let sl = sd_segment(nx, ny, 0.10, -0.34, -0.10, 0.34) - 0.060;
+            l1.min(l2).min(r1).min(r2).min(sl)
         }
+        // 2: Browser globe & tilted orbital ring
         2 => {
             let rad = (nx * nx + ny * ny).sqrt();
-            (rad - 0.42).abs() < 0.085 || rad < 0.16
+            let outer = (rad - 0.36).abs() - 0.056;
+            let eq = (sd_segment(nx, ny, -0.34, 0.0, 0.34, 0.0) - 0.036).max(rad - 0.35);
+            let tilt_x = nx * 0.88 + ny * 0.47;
+            let tilt_y = -nx * 0.47 + ny * 0.88;
+            let ring = (((tilt_x / 0.60).powi(2) + (tilt_y / 0.21).powi(2)).sqrt() - 1.0).abs()
+                * 0.24
+                - 0.044;
+            outer.min(eq).min(ring)
         }
+        // 3: Folder tab
         3 => {
-            (nx.abs() < 0.46 && ny > -0.20 && ny < 0.36)
-                || (nx > -0.46 && nx < -0.02 && ny > -0.36 && ny <= -0.18)
+            let body = sd_round_box(nx, ny - 0.08, 0.50, 0.34, 0.09);
+            let tab = sd_round_box(nx + 0.22, ny + 0.24, 0.24, 0.14, 0.07);
+            let crease = (ny + 0.10).abs() - 0.025;
+            body.min(tab)
+                .max(if nx.abs() < 0.42 && ny > -0.14 && ny < -0.06 {
+                    -crease
+                } else {
+                    -1.0
+                })
         }
+        // 4: Calendar grid
         4 => {
-            let rad = (nx * nx + (ny + 0.04) * (ny + 0.04)).sqrt();
-            rad < 0.38 || (nx > -0.10 && nx < 0.18 && ny > 0.22 && ny < 0.44)
+            let frame = sd_round_box(nx, ny - 0.05, 0.46, 0.40, 0.10);
+            let hdr = sd_round_box(nx, ny + 0.23, 0.46, 0.12, 0.06);
+            let ring_l = sd_segment(nx, ny, -0.22, -0.46, -0.22, -0.26) - 0.055;
+            let ring_r = sd_segment(nx, ny, 0.22, -0.46, 0.22, -0.26) - 0.055;
+            let mut dot = 1.0_f32;
+            for gy in [0.02_f32, 0.24] {
+                for gx in [-0.24_f32, 0.0, 0.24] {
+                    dot = dot.min(sd_round_box(nx - gx, ny - gy, 0.068, 0.068, 0.025));
+                }
+            }
+            let body_shell = frame.abs() - 0.045;
+            body_shell.min(hdr).min(ring_l).min(ring_r).min(dot)
         }
+        // 5: Media note (beamed double eighth note)
         _ => {
-            ((nx + 0.28).abs() < 0.07 && ny.abs() < 0.24)
-                || (nx.abs() < 0.07 && ny.abs() < 0.42)
-                || ((nx - 0.28).abs() < 0.07 && ny.abs() < 0.30)
+            let h1 = ((nx + 0.24).powi(2) * 0.72 + (ny - 0.26).powi(2) * 1.15).sqrt() - 0.16;
+            let h2 = ((nx - 0.22).powi(2) * 0.72 + (ny - 0.18).powi(2) * 1.15).sqrt() - 0.16;
+            let s1 = sd_segment(nx, ny, -0.10, 0.24, -0.10, -0.34) - 0.048;
+            let s2 = sd_segment(nx, ny, 0.36, 0.16, 0.36, -0.42) - 0.048;
+            let beam = sd_segment(nx, ny, -0.10, -0.34, 0.36, -0.42) - 0.068;
+            h1.min(h2).min(s1).min(s2).min(beam)
         }
-    }
+    };
+    (0.5 - d / aa.max(0.01)).clamp(0.0, 1.0)
 }
 
 fn render_floating_dock_showcase(gpu: &GpuContext, out_path: &Path, dpi: f32) -> Result<()> {

@@ -396,6 +396,35 @@ impl Painter<'_> {
         let fill = style.fill.with_alpha(style.fill.a * style.opacity);
         let border = style.border.with_alpha(style.border.a * style.opacity);
         self.fill_rounded_rect(draw_r, radius, fill);
+        if is_primary_accent
+            && !theme.is_high_contrast
+            && matches!(state, InteractionState::Default | InteractionState::Hover)
+            && draw_r.w > 4.0
+            && draw_r.h > 4.0
+        {
+            let clipped = self.push_rounded_clip(draw_r, radius);
+            let spec_a = if theme.color_mode == aurora_core::ColorMode::Light {
+                0.32
+            } else {
+                0.18
+            };
+            let hi = Color::WHITE.with_alpha(spec_a);
+            let edge = Color::WHITE.with_alpha(spec_a * 0.25);
+            if let Some(brush) = self.linear_gradient(
+                (draw_r.x, draw_r.y + 0.5),
+                (draw_r.right(), draw_r.y + 0.5),
+                &[(0.0, edge), (0.20, hi), (0.80, hi), (1.0, edge)],
+            ) {
+                let line_r = RectF::new(draw_r.x, draw_r.y + 0.5, draw_r.w, 1.0);
+                // SAFETY: `dc` and cached linear gradient `brush` are valid Direct2D COM objects.
+                unsafe {
+                    self.dc.FillRectangle(&line_r.to_d2d(), &brush);
+                }
+            }
+            if clipped {
+                self.pop_rounded_clip();
+            }
+        }
         if border.a > 0.002 && style.border_width_dip > 0.0 {
             self.stroke_rounded_rect(draw_r, radius, border, style.border_width_dip, false);
         }

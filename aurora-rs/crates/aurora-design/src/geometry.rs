@@ -335,9 +335,20 @@ impl InteractionStyle {
             theme.text_primary
         };
         let base_border = if is_primary_accent {
-            Color::TRANSPARENT
+            if theme.is_high_contrast {
+                theme.border_strong
+            } else {
+                Color::TRANSPARENT
+            }
+        } else if theme.is_high_contrast {
+            theme.border_strong
         } else {
-            theme.border_subtle
+            theme.border_subtle.with_alpha(theme.border_subtle.a * 0.55)
+        };
+        let hc_bw = if theme.is_high_contrast {
+            bw.max(1.5)
+        } else {
+            bw
         };
 
         match state {
@@ -348,7 +359,7 @@ impl InteractionStyle {
                     theme.control_rest
                 },
                 base_border,
-                bw,
+                hc_bw,
                 base_ink,
             ),
             InteractionState::Hover => Self::solid(
@@ -358,11 +369,15 @@ impl InteractionStyle {
                     theme.control_hover
                 },
                 if is_primary_accent {
-                    Color::TRANSPARENT
+                    if theme.is_high_contrast {
+                        theme.border_strong
+                    } else {
+                        Color::TRANSPARENT
+                    }
                 } else {
                     theme.border_strong
                 },
-                bw,
+                hc_bw,
                 base_ink,
             ),
             InteractionState::Pressed => {
@@ -373,30 +388,39 @@ impl InteractionStyle {
                         theme.control_pressed
                     },
                     if is_primary_accent {
-                        Color::TRANSPARENT
+                        if theme.is_high_contrast {
+                            theme.border_strong
+                        } else {
+                            Color::TRANSPARENT
+                        }
                     } else {
                         theme.border_strong
                     },
-                    bw,
+                    hc_bw,
                     base_ink.with_alpha(0.86),
                 );
                 s.scale = 0.97;
                 s
             }
-            InteractionState::Selected => Self::solid(
-                if is_primary_accent {
-                    theme.accent_primary
+            InteractionState::Selected => {
+                let (sel_border, sel_w) = if theme.is_high_contrast {
+                    (theme.border_strong, 1.5_f32.max(bw))
+                } else if is_primary_accent {
+                    (theme.accent_primary, bw)
                 } else {
-                    theme.selection_fill
-                },
-                theme.accent_primary,
-                if is_primary_accent {
-                    bw
-                } else {
-                    1.5_f32.max(bw)
-                },
-                base_ink,
-            ),
+                    (theme.accent_primary.with_alpha(0.42), 1.0_f32)
+                };
+                Self::solid(
+                    if is_primary_accent {
+                        theme.accent_primary
+                    } else {
+                        theme.selection_fill
+                    },
+                    sel_border,
+                    sel_w,
+                    base_ink,
+                )
+            }
             InteractionState::FocusVisible => {
                 let mut s = Self::resolve(InteractionState::Default, is_primary_accent, theme);
                 s.focus_ring_color = Some(theme.focus_indicator);
@@ -407,8 +431,12 @@ impl InteractionStyle {
             InteractionState::Disabled => {
                 let mut s = Self::solid(
                     theme.control_rest,
-                    theme.border_subtle,
-                    bw,
+                    if theme.is_high_contrast {
+                        theme.border_strong
+                    } else {
+                        theme.border_subtle.with_alpha(theme.border_subtle.a * 0.55)
+                    },
+                    hc_bw,
                     theme.text_disabled,
                 );
                 s.opacity = 0.42;
@@ -479,5 +507,23 @@ mod tests {
             InteractionStyle::resolve(InteractionState::Loading, false, &theme)
                 .show_loading_hairline
         );
+        let def = InteractionStyle::resolve(InteractionState::Default, false, &theme);
+        assert!((def.border.a - theme.border_subtle.a * 0.55).abs() < 1e-4);
+        let sel = InteractionStyle::resolve(InteractionState::Selected, false, &theme);
+        assert!((sel.border.a - 0.42).abs() < 1e-4 && (sel.border_width_dip - 1.0).abs() < 1e-4);
+        let hc_theme = crate::theme::resolve_theme_by_id(
+            "aurora-glass-dark",
+            &crate::theme::WindowsSystemPalette {
+                forced_high_contrast: true,
+                ..Default::default()
+            },
+            None,
+        );
+        let hc_def = InteractionStyle::resolve(InteractionState::Default, false, &hc_theme);
+        assert_eq!(hc_def.border, hc_theme.border_strong);
+        assert!(hc_def.border_width_dip >= 1.5);
+        let hc_sel = InteractionStyle::resolve(InteractionState::Selected, false, &hc_theme);
+        assert_eq!(hc_sel.border, hc_theme.border_strong);
+        assert!(hc_sel.border_width_dip >= 1.5);
     }
 }
