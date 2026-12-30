@@ -845,6 +845,11 @@ fn read_memory_status() -> (f32, f32, f32) {
     }
 }
 
+/// Queries the live OS battery/AC status directly (`(battery_present, percent, is_charging)`).
+pub fn query_system_power_status() -> (bool, u8, bool) {
+    read_battery_status()
+}
+
 fn read_battery_status() -> (bool, u8, bool) {
     let mut pwr = SYSTEM_POWER_STATUS::default();
     // SAFETY: `&mut pwr` points to a valid zero-initialized `SYSTEM_POWER_STATUS` struct.

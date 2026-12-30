@@ -92,51 +92,51 @@ pub(crate) fn paint_battery_variant(
     data: &WidgetDataSnapshot,
 ) {
     let pct = data.metrics.battery_percent;
-    let col = if pct < 20 {
-        ctx.theme.state_danger
-    } else if pct < 40 {
-        ctx.theme.state_warning
-    } else {
+    let chg = data.metrics.is_charging;
+    let col = if chg || pct >= 40 {
         ctx.theme.state_success
+    } else if pct < 20 {
+        ctx.theme.state_danger
+    } else {
+        ctx.theme.state_warning
+    };
+    let ico = if chg {
+        IconKind::Bolt
+    } else {
+        IconKind::Battery
     };
     let pct_str = format!("{pct}%");
     match variant {
         "compact" => {
-            paint_two_line_chip(
-                p,
-                tc,
-                ctx,
-                Some(IconKind::Battery),
-                col,
-                &pct_str,
-                None,
-                true,
-            );
+            paint_two_line_chip(p, tc, ctx, Some(ico), col, &pct_str, None, true);
         }
         "bar" => {
             paint_bar_chip(
                 p,
                 tc,
                 ctx,
-                IconKind::Battery,
+                ico,
                 f32::from(pct) / 100.0,
                 col,
-                if ctx.locale_tr { "Pil" } else { "Bat" },
+                if chg {
+                    "Şarj"
+                } else if ctx.locale_tr {
+                    "Pil"
+                } else {
+                    "Bat"
+                },
                 &pct_str,
             );
         }
         _ => {
-            let sec = data
-                .bluetooth_devices
-                .first()
-                .map(|bt| format!("BT {}%", bt.battery_percent))
-                .unwrap_or_else(|| {
-                    if data.metrics.is_charging {
-                        "Şarj".into()
-                    } else {
-                        "Pil".into()
-                    }
-                });
+            let sec = if chg {
+                "⚡ Şarj".into()
+            } else {
+                data.bluetooth_devices
+                    .first()
+                    .map(|bt| format!("BT {}%", bt.battery_percent))
+                    .unwrap_or_else(|| "Pil".into())
+            };
             paint_ring_chip(
                 p,
                 tc,

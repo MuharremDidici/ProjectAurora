@@ -1191,40 +1191,21 @@ pub fn should_apply_refit_for_live_work_area(
 pub const DOCK_WORK_AREA_BREATHING_PX: i32 = 2;
 
 /// Returns the exact logical DIP painted Dock shell thickness matching
-/// `aurora_design::DockStyleSpec::height_for_density` and
-/// `aurora_ui::dock_layout::compute_dock_layout` (`(base * scale_mul).clamp(36.0, 88.0)`).
+/// `aurora_core::dock_resolved_dimensions_dip` and `aurora_ui::dock_layout::compute_dock_layout`.
 pub fn dock_painted_thickness_dip(
     shell_architecture: &str,
     dock_density: &str,
     dock_scale_percent: i32,
 ) -> f64 {
-    let base_heights: [f64; 3] = match shell_architecture.trim().to_ascii_lowercase().as_str() {
-        "linear-studio" | "swiss-editorial" | "cockpit-hud" => [36.0, 40.0, 46.0],
-        "peninsula-tab" | "horizon-ribbon" | "horizon-strip" => [42.0, 48.0, 56.0],
-        "tri-island" | "keycap-deck" | "mechanical-keycap" | "command-rail" => [50.0, 56.0, 62.0],
-        "shelf-pedestal" | "podium-shelf" => [50.0, 58.0, 66.0],
-        "magnetic-beads" | "origami-prism" | "vinyl-deck" | "vinyl-turntable" | "aurora-halo"
-        | "bento-bricks" | "leica-dial" | "kinetic-wave" => [50.0, 56.0, 64.0],
-        "floating-cards" | "neon-monorail" => [52.0, 58.0, 66.0],
-        _ => [44.0, 52.0, 60.0],
-    };
-    let base = if dock_density.eq_ignore_ascii_case("Compact") {
-        base_heights[0]
-    } else if dock_density.eq_ignore_ascii_case("Cozy")
-        || dock_density.eq_ignore_ascii_case("Relaxed")
-    {
-        base_heights[2]
-    } else {
-        base_heights[1]
-    };
-    let mul = (if dock_scale_percent <= 0 {
-        100
-    } else {
-        dock_scale_percent
-    })
-    .clamp(75, 135) as f64
-        / 100.0;
-    (base * mul).clamp(36.0, 88.0)
+    f64::from(
+        aurora_core::dock_resolved_dimensions_dip(
+            shell_architecture,
+            dock_density,
+            dock_scale_percent,
+            0,
+        )
+        .0,
+    )
 }
 
 /// Returns the logical DIP floating outer margin between the monitor physical edge and the Dock

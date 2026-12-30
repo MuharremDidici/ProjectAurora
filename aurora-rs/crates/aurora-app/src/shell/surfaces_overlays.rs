@@ -42,9 +42,13 @@ impl ShellSurfaces {
         );
 
         let style = DockStyleSpec::by_id(state.shell.prefs.effective_shell_architecture());
-        let dock_h = style.height_for_density(state.shell.prefs.effective_dock_density())
-            * (state.shell.prefs.dock_scale_percent.clamp(75, 135) as f32 / 100.0);
-        let dock_r = style.radii_for_height(dock_h.clamp(36.0, 88.0)).outer;
+        let (dock_h, _) = aurora_core::dock_resolved_dimensions_dip(
+            style.id,
+            state.shell.prefs.effective_dock_density(),
+            state.shell.prefs.dock_scale_percent,
+            0,
+        );
+        let dock_r = style.radii_for_height(dock_h).outer;
         let dock_mat = resolve_effective_material(
             style.default_material,
             &self.theme,

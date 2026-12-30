@@ -528,6 +528,12 @@ fn default_dock_hub_style() -> String {
 fn default_control_center_style() -> String {
     "aurora-glass".into()
 }
+fn default_dock_status_style() -> String {
+    "glass-capsule".into()
+}
+fn default_notification_toast_style() -> String {
+    "aurora-island".into()
+}
 fn default_dock_hover_style() -> String {
     "lift".into()
 }
@@ -1301,6 +1307,8 @@ pub struct ShellRuntimePreferences {
     #[serde(default = "default_dock_scale")]
     pub dock_scale_percent: i32,
     #[serde(default)]
+    pub dock_icon_size_percent: i32,
+    #[serde(default)]
     pub dock_offset_percent: i32,
     #[serde(default)]
     pub clipboard_auto_paste_enabled: bool,
@@ -1319,6 +1327,10 @@ pub struct ShellRuntimePreferences {
     pub dock_hub_style: String,
     #[serde(default = "default_control_center_style")]
     pub control_center_style: String,
+    #[serde(default = "default_dock_status_style")]
+    pub dock_status_style: String,
+    #[serde(default = "default_notification_toast_style")]
+    pub notification_toast_style: String,
     #[serde(default = "default_dock_hover_style")]
     pub dock_hover_style: String,
     #[serde(default = "default_corner_radius_preset")]
@@ -1436,6 +1448,7 @@ impl Default for ShellRuntimePreferences {
             hardware_osd_enabled: true,
             alt_drag_enabled: true,
             dock_scale_percent: 100,
+            dock_icon_size_percent: DOCK_ICON_SIZE_AUTO,
             dock_offset_percent: 0,
             clipboard_auto_paste_enabled: false,
             reserve_dock_work_area: Some(true),
@@ -1445,6 +1458,8 @@ impl Default for ShellRuntimePreferences {
             show_dock_status_cluster: Some(true),
             dock_hub_style: "dendritic".into(),
             control_center_style: default_control_center_style(),
+            dock_status_style: default_dock_status_style(),
+            notification_toast_style: default_notification_toast_style(),
             dock_hover_style: "lift".into(),
             corner_radius_preset: "modern".into(),
             auto_day_night_theme: false,
@@ -1491,15 +1506,35 @@ impl Default for ShellRuntimePreferences {
 }
 
 impl ShellRuntimePreferences {
+    /// Returns the explicit Dock icon size percentage inside the existing bar (`44..=92`), or `None` for Auto.
+    pub fn effective_dock_icon_size_percent(&self) -> Option<i32> {
+        if self.dock_icon_size_percent <= 0 {
+            None
+        } else {
+            Some(
+                self.dock_icon_size_percent
+                    .clamp(DOCK_ICON_SIZE_MIN_PERCENT, DOCK_ICON_SIZE_MAX_PERCENT),
+            )
+        }
+    }
+
     pub fn normalize(&mut self) {
         self.dock_magnification_percent = self.dock_magnification_percent.clamp(0, 80);
         if self.dock_scale_percent <= 0 {
             self.dock_scale_percent = 100;
         }
         self.dock_scale_percent = self.dock_scale_percent.clamp(75, 135);
+        self.dock_icon_size_percent = if self.dock_icon_size_percent <= 0 {
+            DOCK_ICON_SIZE_AUTO
+        } else {
+            self.dock_icon_size_percent
+                .clamp(DOCK_ICON_SIZE_MIN_PERCENT, DOCK_ICON_SIZE_MAX_PERCENT)
+        };
         self.dock_offset_percent = self.dock_offset_percent.clamp(-100, 100);
         self.dock_indicator_style = self.effective_dock_indicator_style().into();
         self.control_center_style = self.effective_control_center_style().into();
+        self.dock_status_style = self.effective_dock_status_style().into();
+        self.notification_toast_style = self.effective_notification_toast_style().into();
         self.widgets_monitor_id = self.widgets_monitor_id.trim().to_string();
         self.shell_architecture = match self.shell_architecture.trim().to_ascii_lowercase().as_str()
         {
@@ -1737,6 +1772,31 @@ impl ShellRuntimePreferences {
             "atelier-matte" | "atelier" | "matte" | "ceramic" => "atelier-matte",
             "compact-command" | "compact" | "command" | "tactical" => "compact-command",
             _ => "aurora-glass",
+        }
+    }
+
+    pub fn effective_dock_status_style(&self) -> &'static str {
+        match self.dock_status_style.trim().to_ascii_lowercase().as_str() {
+            "minimal-glyph" | "minimal" | "glyph" | "clean" => "minimal-glyph",
+            "segmented-bento" | "bento" | "segmented" | "tiles" => "segmented-bento",
+            "braun-telemetry" | "braun" | "telemetry" | "dial" => "braun-telemetry",
+            "aurora-pill" | "aurora" | "pill" | "glow" => "aurora-pill",
+            _ => "glass-capsule",
+        }
+    }
+
+    pub fn effective_notification_toast_style(&self) -> &'static str {
+        match self
+            .notification_toast_style
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "porcelain-card" | "porcelain" | "editorial" | "card" => "porcelain-card",
+            "minimal-ticker" | "minimal" | "ticker" | "strip" => "minimal-ticker",
+            "braun-signal" | "braun" | "signal" | "industrial" => "braun-signal",
+            "neon-prism" | "neon" | "prism" | "glow" => "neon-prism",
+            _ => "aurora-island",
         }
     }
 
@@ -2114,6 +2174,67 @@ pub fn compute_appbar_strip_rect_for_arch(
     }
 }
 
+/// Sentinel value indicating Dock icon size follows the architecture, density, and scale automatically.
+pub const DOCK_ICON_SIZE_AUTO: i32 = 0;
+/// Minimum explicit Dock icon size as a percentage of the current Dock thickness (`44%`).
+pub const DOCK_ICON_SIZE_MIN_PERCENT: i32 = 44;
+/// Maximum explicit Dock icon size as a percentage of the current Dock thickness (`92%`).
+pub const DOCK_ICON_SIZE_MAX_PERCENT: i32 = 92;
+
+/// Single-source-of-truth resolver returning `(dock_thickness_dip, icon_size_dip)` for any
+/// architecture, density, scale percentage, and optional explicit icon percentage (`0` = Auto).
+/// `dock_icon_size_percent` NEVER modifies `dock_thickness_dip`.
+pub fn dock_resolved_dimensions_dip(
+    shell_architecture: &str,
+    dock_density: &str,
+    dock_scale_percent: i32,
+    dock_icon_size_percent: i32,
+) -> (f32, f32) {
+    let (heights, pad): ([f32; 3], f32) =
+        match shell_architecture.trim().to_ascii_lowercase().as_str() {
+            "linear-studio" | "swiss-editorial" | "cockpit-hud" => ([36.0, 40.0, 46.0], 4.0),
+            "peninsula-tab" | "horizon-ribbon" | "horizon-strip" => ([42.0, 48.0, 56.0], 6.0),
+            "tri-island" | "keycap-deck" | "mechanical-keycap" | "command-rail" => {
+                ([50.0, 56.0, 62.0], 6.0)
+            }
+            "shelf-pedestal" | "podium-shelf" => ([50.0, 58.0, 66.0], 6.0),
+            "magnetic-beads" | "origami-prism" | "vinyl-deck" | "vinyl-turntable"
+            | "aurora-halo" | "bento-bricks" | "leica-dial" | "kinetic-wave" => {
+                ([50.0, 56.0, 64.0], 6.0)
+            }
+            "floating-cards" | "neon-monorail" => ([52.0, 58.0, 66.0], 6.0),
+            _ => ([44.0, 52.0, 60.0], 6.0),
+        };
+    let is_compact = dock_density.eq_ignore_ascii_case("Compact");
+    let is_cozy =
+        dock_density.eq_ignore_ascii_case("Cozy") || dock_density.eq_ignore_ascii_case("Relaxed");
+    let base = if is_compact {
+        heights[0]
+    } else if is_cozy {
+        heights[2]
+    } else {
+        heights[1]
+    };
+    let sm = (if dock_scale_percent <= 0 {
+        100
+    } else {
+        dock_scale_percent
+    })
+    .clamp(75, 135) as f32
+        / 100.0;
+    let thick = (base * sm).clamp(36.0, 88.0);
+    let ico = if dock_icon_size_percent <= 0 {
+        (thick - pad * 2.0 - 4.0).clamp(24.0, 56.0)
+    } else {
+        let pct = dock_icon_size_percent
+            .clamp(DOCK_ICON_SIZE_MIN_PERCENT, DOCK_ICON_SIZE_MAX_PERCENT) as f32
+            / 100.0;
+        let max_inside = (thick - 4.0).max(20.0);
+        (thick * pct).round().clamp(16.0, max_inside)
+    };
+    (thick, ico)
+}
+
 /// A single Windows Jump List action, pinned item, recent item, or separator.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2167,6 +2288,8 @@ mod tests {
         assert!(prefs.effective_reserve_pref());
         assert!(prefs.effective_reserve_dock_work_area());
         assert_eq!(prefs.dock_scale_percent, 135);
+        assert_eq!(prefs.dock_icon_size_percent, DOCK_ICON_SIZE_AUTO);
+        assert_eq!(prefs.effective_dock_icon_size_percent(), None);
         assert_eq!(prefs.dock_offset_percent, -100);
         assert_eq!(prefs.effective_shell_architecture(), "tahoe-glass");
         assert_eq!(prefs.effective_island_style(), "liquid-pill");
@@ -2180,6 +2303,53 @@ mod tests {
         legacy.island_style = "compact-notch".into();
         assert_eq!(legacy.effective_shell_architecture(), "fluent-mica");
         assert_eq!(legacy.effective_island_style(), "mac-notch");
+    }
+
+    #[test]
+    fn dock_icon_size_normalization_and_dimensions_are_monotonic() {
+        let (thick_auto, ico_auto) =
+            dock_resolved_dimensions_dip("tahoe-glass", "Standard", 100, 0);
+        assert!((thick_auto - 52.0).abs() < 0.01);
+        assert!((ico_auto - 36.0).abs() < 0.01);
+
+        let mut prev_ico = 0.0_f32;
+        for pct in [44, 50, 66, 78, 90, 92] {
+            let (t, i) = dock_resolved_dimensions_dip("tahoe-glass", "Standard", 100, pct);
+            assert!(
+                (t - thick_auto).abs() < 0.01,
+                "thickness must stay invariant for pct={pct}: {t} != {thick_auto}"
+            );
+            assert!(
+                i > prev_ico,
+                "expected monotonic icon for pct={pct}: {i} <= {prev_ico}"
+            );
+            assert!((16.0..=(t - 4.0)).contains(&i));
+            prev_ico = i;
+        }
+
+        let mut hi = ShellRuntimePreferences {
+            dock_icon_size_percent: 999,
+            ..Default::default()
+        };
+        hi.normalize();
+        assert_eq!(hi.dock_icon_size_percent, DOCK_ICON_SIZE_MAX_PERCENT);
+        assert_eq!(hi.effective_dock_icon_size_percent(), Some(92));
+
+        let mut lo = ShellRuntimePreferences {
+            dock_icon_size_percent: 5,
+            ..Default::default()
+        };
+        lo.normalize();
+        assert_eq!(lo.dock_icon_size_percent, DOCK_ICON_SIZE_MIN_PERCENT);
+        assert_eq!(lo.effective_dock_icon_size_percent(), Some(44));
+
+        let mut neg = ShellRuntimePreferences {
+            dock_icon_size_percent: -12,
+            ..Default::default()
+        };
+        neg.normalize();
+        assert_eq!(neg.dock_icon_size_percent, DOCK_ICON_SIZE_AUTO);
+        assert_eq!(neg.effective_dock_icon_size_percent(), None);
     }
 
     #[test]
@@ -3335,6 +3505,60 @@ mod tests {
             };
             prefs.normalize();
             assert_eq!(prefs.control_center_style, expected, "alias `{raw}`");
+        }
+    }
+
+    #[test]
+    fn dock_status_and_toast_styles_defaults_serde_fallback_and_aliases_normalize() {
+        let def = ShellRuntimePreferences::default();
+        assert_eq!(def.effective_dock_status_style(), "glass-capsule");
+        assert_eq!(def.effective_notification_toast_style(), "aurora-island");
+
+        let from_empty: ShellRuntimePreferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(from_empty.dock_status_style, "glass-capsule");
+        assert_eq!(from_empty.notification_toast_style, "aurora-island");
+
+        for (raw, expected) in [
+            ("glass-capsule", "glass-capsule"),
+            ("minimal-glyph", "minimal-glyph"),
+            ("minimal", "minimal-glyph"),
+            ("segmented-bento", "segmented-bento"),
+            ("BENTO", "segmented-bento"),
+            ("braun-telemetry", "braun-telemetry"),
+            ("dial", "braun-telemetry"),
+            ("aurora-pill", "aurora-pill"),
+            ("glow", "aurora-pill"),
+            ("unknown", "glass-capsule"),
+        ] {
+            let mut prefs = ShellRuntimePreferences {
+                dock_status_style: raw.into(),
+                ..Default::default()
+            };
+            prefs.normalize();
+            assert_eq!(prefs.dock_status_style, expected, "status alias `{raw}`");
+        }
+
+        for (raw, expected) in [
+            ("aurora-island", "aurora-island"),
+            ("porcelain-card", "porcelain-card"),
+            ("editorial", "porcelain-card"),
+            ("minimal-ticker", "minimal-ticker"),
+            ("strip", "minimal-ticker"),
+            ("braun-signal", "braun-signal"),
+            ("industrial", "braun-signal"),
+            ("neon-prism", "neon-prism"),
+            ("PRISM", "neon-prism"),
+            ("invalid", "aurora-island"),
+        ] {
+            let mut prefs = ShellRuntimePreferences {
+                notification_toast_style: raw.into(),
+                ..Default::default()
+            };
+            prefs.normalize();
+            assert_eq!(
+                prefs.notification_toast_style, expected,
+                "toast alias `{raw}`"
+            );
         }
     }
 }

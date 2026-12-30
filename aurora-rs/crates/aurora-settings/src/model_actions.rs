@@ -242,6 +242,31 @@ impl StudioState {
                 self.pending_commands
                     .push(StudioCommand::SetDockScale(self.prefs.dock_scale_percent));
             }
+            StudioHitTarget::DockIconSizeSlider => {
+                let pct = (44.0 + slider_frac(node_bounds, pointer_x) * 48.0).round() as i32;
+                self.prefs.dock_icon_size_percent = pct.clamp(
+                    aurora_core::DOCK_ICON_SIZE_MIN_PERCENT,
+                    aurora_core::DOCK_ICON_SIZE_MAX_PERCENT,
+                );
+                self.mark_live_applied();
+                self.pending_commands.push(StudioCommand::SetDockIconSize(
+                    self.prefs.dock_icon_size_percent,
+                ));
+            }
+            StudioHitTarget::SetDockIconSizePreset(v) => {
+                let pct = match v {
+                    1 => 50,
+                    2 => 66,
+                    3 => 78,
+                    4 => 90,
+                    _ => aurora_core::DOCK_ICON_SIZE_AUTO,
+                };
+                self.prefs.dock_icon_size_percent = pct;
+                self.mark_live_applied();
+                self.pending_commands.push(StudioCommand::SetDockIconSize(
+                    self.prefs.dock_icon_size_percent,
+                ));
+            }
             StudioHitTarget::DockMagSlider => {
                 let mag = (slider_frac(node_bounds, pointer_x) * 80.0).round() as i32;
                 self.prefs.dock_magnification_percent = mag.clamp(0, 80);
@@ -253,6 +278,10 @@ impl StudioState {
             }
             StudioHitTarget::SetHubStyle(v) => self.set_hub_style_idx(v),
             StudioHitTarget::SetControlCenterStyle(v) => self.set_control_center_style_idx(v),
+            StudioHitTarget::SetDockStatusStyle(v) => self.set_dock_status_style_idx(v),
+            StudioHitTarget::SetNotificationToastStyle(v) => {
+                self.set_notification_toast_style_idx(v)
+            }
             StudioHitTarget::SetDockIndicatorStyle(v) => self.set_dock_indicator_idx(v),
             StudioHitTarget::SetDockHoverStyle(v) => self.set_dock_hover_idx(v),
             StudioHitTarget::SetIslandVisibility(v) => self.set_island_visibility_idx(v),

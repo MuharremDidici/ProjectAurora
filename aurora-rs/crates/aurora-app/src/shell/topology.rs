@@ -502,4 +502,82 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn dock_painted_shell_matches_reserved_work_area_flush_across_all_icon_sizes() {
+        use aurora_core::ShellRuntimePreferences;
+        use aurora_design::DockStyleSpec;
+        use aurora_render::RectF;
+        use aurora_ui::{compute_dock_layout, DockState, ShellViewModel};
+        use aurora_win32::{compute_effective_dock_work_area, DOCK_WORK_AREA_BREATHING_PX};
+
+        for dpi in [96u32, 120, 144] {
+            let mon = mk_mon(r"\\.\DISPLAY1", 2560, 1440, dpi);
+            let scale = mon.descriptor.scale_factor();
+            for style in DockStyleSpec::all() {
+                let expected_h = style.height_for_density("Standard");
+                for bar_layout in ["FullWidth", "Unified", "Split3Zone"] {
+                    let wa = compute_effective_dock_work_area(
+                        mon.descriptor.bounds,
+                        scale,
+                        "Bottom",
+                        100,
+                        true,
+                        "Standard",
+                        style.id,
+                        bar_layout,
+                    );
+                    let dock_win = compute_dock_bounds_tight(&mon, "Bottom", true, 100, false);
+                    let vp = RectF::new(
+                        0.0,
+                        0.0,
+                        dock_win.width as f32 / scale as f32,
+                        dock_win.height as f32 / scale as f32,
+                    );
+                    for icon_pct in [0, 44, 50, 66, 78, 90, 92] {
+                        let vm = ShellViewModel {
+                            preferences: ShellRuntimePreferences {
+                                shell_architecture: style.id.into(),
+                                dock_density: "Standard".into(),
+                                dock_scale_percent: 100,
+                                dock_icon_size_percent: icon_pct,
+                                dock_bar_layout: bar_layout.into(),
+                                dock_edge: "Bottom".into(),
+                                ..Default::default()
+                            },
+                            ..ShellViewModel::default()
+                        };
+                        let lay = compute_dock_layout(vp, &vm, &DockState::new());
+                        assert!(
+                            (lay.shell_rect.h - expected_h).abs() < 0.01,
+                            "shell height drifted for arch={} icon_pct={icon_pct}: {} != {expected_h}",
+                            style.id,
+                            lay.shell_rect.h
+                        );
+                        assert!(
+                            lay.start_rect.w <= lay.shell_rect.h - 4.0 + 0.01,
+                            "icon overflowed bar for arch={} icon_pct={icon_pct}: {} > {}",
+                            style.id,
+                            lay.start_rect.w,
+                            lay.shell_rect.h - 4.0
+                        );
+                        let dock_shell_top_px =
+                            dock_win.y + (lay.shell_rect.y * scale as f32).round() as i32;
+                        let expected_gap = if bar_layout == "FullWidth" {
+                            0
+                        } else {
+                            DOCK_WORK_AREA_BREATHING_PX
+                        };
+                        let actual_gap = dock_shell_top_px - wa.bottom();
+                        assert!(
+                            actual_gap >= expected_gap && actual_gap <= expected_gap + 1,
+                            "Icon-size WorkArea flush parity failed for arch={} icon_pct={icon_pct} layout={bar_layout} dpi={dpi}: dock_shell_top_px={dock_shell_top_px} wa.bottom()={} expected_gap={expected_gap} actual_gap={actual_gap}",
+                            style.id,
+                            wa.bottom(),
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

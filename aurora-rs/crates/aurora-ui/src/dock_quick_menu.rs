@@ -28,9 +28,14 @@ pub const NODE_DOCK_QM_RESTORE_TASKBAR: NodeId = NodeId(6_805);
 pub const NODE_DOCK_QM_EXIT: NodeId = NodeId(6_806);
 pub const NODE_DOCK_QM_WIDGET_PICKER: NodeId = NodeId(6_807);
 pub const NODE_DOCK_QM_ADD_FOLDER: NodeId = NodeId(6_808);
+pub const NODE_DOCK_QM_ICON_AUTO: NodeId = NodeId(6_810);
+pub const NODE_DOCK_QM_ICON_S: NodeId = NodeId(6_811);
+pub const NODE_DOCK_QM_ICON_M: NodeId = NodeId(6_812);
+pub const NODE_DOCK_QM_ICON_L: NodeId = NodeId(6_813);
+pub const NODE_DOCK_QM_ICON_XL: NodeId = NodeId(6_814);
 
 /// Preferred logical DIP dimensions for `FlyoutKind::DockQuickMenu`.
-pub const DOCK_QUICK_MENU_SIZE_DIP: (f32, f32) = (284.0, 304.0);
+pub const DOCK_QUICK_MENU_SIZE_DIP: (f32, f32) = (284.0, 360.0);
 
 struct QuickMenuEntry {
     id: NodeId,
@@ -186,6 +191,119 @@ pub(crate) fn render_dock_quick_menu_with_prefs(
     ];
 
     let mut y = rect.y + 34.0;
+    let (_, eff_ico) = aurora_core::dock_resolved_dimensions_dip(
+        prefs.effective_shell_architecture(),
+        prefs.effective_dock_density(),
+        prefs.dock_scale_percent,
+        prefs.dock_icon_size_percent,
+    );
+    let size_readout = if prefs.dock_icon_size_percent <= 0 {
+        format!("Oto ({:.0} px)", eff_ico)
+    } else {
+        format!(
+            "{:.0} px (%{})",
+            eff_ico,
+            prefs.dock_icon_size_percent.clamp(44, 92)
+        )
+    };
+    painter.draw_text_role(
+        "Simge Boyutu",
+        RectF::new(rect.x + 14.0, y, 120.0, 16.0),
+        TypeRole::Caption,
+        theme.text_secondary,
+        TextAlign::Left,
+        true,
+        false,
+        dpi_scale,
+        text_cache,
+    );
+    painter.draw_text_role(
+        &size_readout,
+        RectF::new(rect.right() - 124.0, y, 110.0, 16.0),
+        TypeRole::ControlNumeric,
+        theme.accent_primary,
+        TextAlign::Right,
+        true,
+        false,
+        dpi_scale,
+        text_cache,
+    );
+    let icon_presets = [
+        ("Oto", 0, NODE_DOCK_QM_ICON_AUTO, "Otomatik simge boyutu"),
+        ("S", 50, NODE_DOCK_QM_ICON_S, "Küçük (%50)"),
+        ("M", 66, NODE_DOCK_QM_ICON_M, "Normal (%66)"),
+        ("L", 78, NODE_DOCK_QM_ICON_L, "Büyük (%78)"),
+        ("XL", 90, NODE_DOCK_QM_ICON_XL, "Tam (%90)"),
+    ];
+    let pill_gap = 4.0;
+    let total_pill_w = (rect.w - 20.0).max(120.0);
+    let pill_w = (total_pill_w - pill_gap * 4.0) / 5.0;
+    let active_ink = aurora_design::pick_readable_ink_color(theme.accent_primary);
+    for (pidx, (lbl, target_pct, nid, tip)) in icon_presets.iter().enumerate() {
+        let pr = RectF::new(
+            rect.x + 10.0 + pidx as f32 * (pill_w + pill_gap),
+            y + 20.0,
+            pill_w,
+            24.0,
+        );
+        let selected = prefs.dock_icon_size_percent == *target_pct;
+        let st = focus.resolve_state(*nid, hovered, pressed, selected, false, false);
+        let ink = if selected {
+            painter.fill_rounded_rect(pr, 7.0, theme.accent_primary);
+            if st == InteractionState::FocusVisible {
+                painter.draw_focus_ring(pr, 7.0, theme);
+            }
+            active_ink
+        } else if matches!(st, InteractionState::Default) {
+            painter.fill_rounded_rect(pr, 7.0, theme.surface2.with_alpha(0.65));
+            painter.stroke_rounded_rect(pr, 7.0, theme.border_subtle, 1.0, false);
+            theme.text_primary
+        } else {
+            painter
+                .draw_interaction_frame(pr, 7.0, st, false, theme)
+                .ink
+        };
+        painter.draw_text_role(
+            lbl,
+            pr,
+            if selected {
+                TypeRole::RowTitle
+            } else {
+                TypeRole::Control
+            },
+            ink,
+            TextAlign::Center,
+            true,
+            false,
+            dpi_scale,
+            text_cache,
+        );
+        builder.push_node(LayoutNode {
+            id: *nid,
+            bounds: pr,
+            clip: Some(rect),
+            z_index: 7,
+            interactive: true,
+            focusable: true,
+            focus_order: Some(1 + pidx as u32),
+            action: HitAction::Invoke(nid.0),
+            a11y: A11yNode::new(A11yRole::ToggleButton, *tip, 0).with_state(A11yState {
+                checked: selected,
+                focused: focus.focused() == Some(*nid),
+                ..Default::default()
+            }),
+            tooltip: Some((*tip).into()),
+        });
+    }
+    painter.draw_hairline_divider(
+        rect.x + 10.0,
+        y + 50.0,
+        rect.right() - 10.0,
+        y + 50.0,
+        theme,
+        dpi_scale,
+    );
+    y += 56.0;
     let row_h = 30.0;
     for (idx, item) in entries.iter().enumerate() {
         if item.divider_before {
@@ -253,7 +371,7 @@ pub(crate) fn render_dock_quick_menu_with_prefs(
             z_index: 7,
             interactive: true,
             focusable: true,
-            focus_order: Some(1 + idx as u32),
+            focus_order: Some(6 + idx as u32),
             action: HitAction::Invoke(item.id.0),
             a11y: A11yNode::new(A11yRole::MenuItem, item.label, 0).with_state(A11yState {
                 checked: item.checked,
@@ -277,6 +395,11 @@ pub fn dock_quick_menu_action_anchored(node_id: NodeId, anchor: AnchorRectPx) ->
         }),
         NODE_DOCK_QM_EDIT_WIDGETS => Some(UiAction::ToggleDesktopWidgetsEdit),
         NODE_DOCK_QM_AUTO_HIDE => Some(UiAction::ToggleDockAutoHide),
+        NODE_DOCK_QM_ICON_AUTO => Some(UiAction::SetDockIconSize(0)),
+        NODE_DOCK_QM_ICON_S => Some(UiAction::SetDockIconSize(50)),
+        NODE_DOCK_QM_ICON_M => Some(UiAction::SetDockIconSize(66)),
+        NODE_DOCK_QM_ICON_L => Some(UiAction::SetDockIconSize(78)),
+        NODE_DOCK_QM_ICON_XL => Some(UiAction::SetDockIconSize(90)),
         NODE_DOCK_QM_SELF_HEAL => Some(UiAction::SelfHealShell),
         NODE_DOCK_QM_RESTORE_TASKBAR => Some(UiAction::RestoreNativeTaskbar),
         NODE_DOCK_QM_EXIT => Some(UiAction::ExitAurora),
@@ -407,5 +530,17 @@ mod tests {
                 initial_section: None
             })
         );
+        for (nid, expected) in [
+            (NODE_DOCK_QM_ICON_AUTO, 0),
+            (NODE_DOCK_QM_ICON_S, 50),
+            (NODE_DOCK_QM_ICON_M, 66),
+            (NODE_DOCK_QM_ICON_L, 78),
+            (NODE_DOCK_QM_ICON_XL, 90),
+        ] {
+            assert_eq!(
+                dock_quick_menu_action(nid),
+                Some(UiAction::SetDockIconSize(expected))
+            );
+        }
     }
 }

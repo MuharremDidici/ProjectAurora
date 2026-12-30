@@ -330,14 +330,21 @@ where
         let ink = if bespoke && ist == InteractionState::Default {
             t.text_primary
         } else {
-            p.draw_interaction_frame(r, 10.0, ist, false, t).ink
+            p.draw_interaction_frame(r, (r.w * 0.28).clamp(8.0, 14.0), ist, false, t)
+                .ink
         };
         let col = if nid == NodeId(100) {
             t.accent_primary
         } else {
             ink
         };
-        p.draw_icon(ico, r.center_x(), r.center_y(), 16.0, col);
+        p.draw_icon(
+            ico,
+            r.center_x(),
+            r.center_y(),
+            (r.w * 0.46).clamp(13.0, 26.0),
+            col,
+        );
         push_btn(
             &mut b,
             nid,
@@ -698,8 +705,8 @@ mod tests {
         assert!(lay_with.clock_rect.is_empty());
         assert!(!lay_with.tray_chevron_rect.is_empty());
         assert!(!lay_with.control_center_rect.is_empty());
-        assert!(lay_with.status_rect.w <= 106.0);
-        assert!(lay_with.status_rect.w >= 90.0);
+        assert!(lay_with.status_rect.w <= 140.0);
+        assert!(lay_with.status_rect.w >= 126.0);
     }
 
     #[test]

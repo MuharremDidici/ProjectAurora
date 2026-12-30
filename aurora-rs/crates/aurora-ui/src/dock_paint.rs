@@ -17,9 +17,7 @@ use crate::dock::{DockAppSlot, DockComputedLayout, DockEdge, DockState};
 pub use crate::dock_events::{
     resolve_empty_dock_double_click, resolve_empty_dock_middle_click, resolve_empty_dock_wheel,
 };
-use crate::dock_layout::{
-    DockFolderSlot, NODE_DOCK_CLOCK, NODE_DOCK_CONTROL_CENTER, NODE_DOCK_TRAY_CHEVRON,
-};
+use crate::dock_layout::DockFolderSlot;
 use crate::focus::FocusManager;
 use crate::icon_draw::{draw_atlas_icon_with_fallback, draw_icon_monogram_fallback};
 use crate::snapshot::{DockAppView, DockWidgetSlotView, ShellViewModel};
@@ -29,7 +27,7 @@ pub use dock_architectures::{
 };
 
 #[inline]
-fn sel<T>(c: bool, a: T, b: T) -> T {
+pub(crate) fn sel<T>(c: bool, a: T, b: T) -> T {
     if c {
         a
     } else {
@@ -75,11 +73,12 @@ pub(crate) fn draw_dock_app_item(
         InteractionState::Hover => Some(t.control_hover),
         _ => None,
     };
+    let plate_r = (vr.w * 0.26).clamp(8.0, 14.0);
     if let Some(fill) = plate {
-        p.fill_rounded_rect(vr.outset(3.0, 3.0), 10.0, fill);
+        p.fill_rounded_rect(vr.outset(3.0, 3.0), plate_r, fill);
     }
     if st.shows_focus_ring() {
-        p.draw_focus_ring(vr.outset(2.0, 2.0), 10.0, t);
+        p.draw_focus_ring(vr.outset(2.0, 2.0), plate_r, t);
     }
     let look = app.effective_icon_look(vm.global_icon_look);
     let g = &app.group;
@@ -92,7 +91,7 @@ pub(crate) fn draw_dock_app_item(
         draw_icon_monogram_fallback(
             p,
             vr,
-            9.0,
+            (vr.w * 0.24).clamp(7.0, 14.0),
             &g.display_name,
             "A",
             TypeRole::RowTitle,
@@ -133,9 +132,13 @@ fn draw_hover_fx(p: &Painter<'_>, vr: RectF, base: RectF, style: &str, t: &Theme
             vr.h * 0.78,
             acc.with_alpha(0.36),
         ),
-        "scale" => {
-            p.stroke_rounded_rect(vr.outset(2.5, 2.5), 11.0, acc.with_alpha(0.45), 1.2, false)
-        }
+        "scale" => p.stroke_rounded_rect(
+            vr.outset(2.5, 2.5),
+            (vr.w * 0.28).clamp(8.0, 15.0),
+            acc.with_alpha(0.45),
+            1.2,
+            false,
+        ),
         "wave" | "lift" => p.fill_radial_glow(
             vr.center_x(),
             base.bottom() + 2.0,
@@ -212,22 +215,32 @@ pub(crate) fn draw_dock_folder_item(
     let hov = matches!(st, InteractionState::Hover | InteractionState::Pressed);
     let bespoke = arch_has_bespoke_item_frame(lay.style.id);
     draw_architecture_item_chrome(p, lay.style.id, r, hov, false, t);
+    let plate_r = (r.w * 0.28).clamp(8.0, 14.0);
     let ink = if bespoke && st == InteractionState::Default {
         t.text_primary
     } else {
-        p.draw_interaction_frame(r, 10.0, st, false, t).ink
+        p.draw_interaction_frame(r, plate_r, st, false, t).ink
     };
     if !bespoke {
-        p.fill_rounded_rect(r.inset(2.0, 2.0), 8.0, t.accent_primary.with_alpha(0.16));
+        p.fill_rounded_rect(
+            r.inset(2.0, 2.0),
+            (plate_r - 2.0).max(6.0),
+            t.accent_primary.with_alpha(0.16),
+        );
     }
     p.draw_icon(
         IconKind::Folder,
         r.center_x(),
         r.center_y(),
-        (r.w * 0.50).clamp(14.0, 22.0),
+        (r.w * 0.50).clamp(14.0, 28.0),
         sel(hov, t.accent_primary, ink),
     );
-    p.fill_circle(r.right() - 5.0, r.y + 5.0, 2.2, t.accent_primary);
+    p.fill_circle(
+        r.right() - 5.0,
+        r.y + 5.0,
+        (r.w * 0.065).clamp(2.0, 3.5),
+        t.accent_primary,
+    );
     let a11y = A11yNode::new(A11yRole::Button, fld.label.clone(), tok).with_state(A11yState {
         focused: focus.focused() == Some(fld.node_id),
         pressed: st == InteractionState::Pressed,
@@ -338,11 +351,18 @@ fn draw_running_indicator(
     };
     let col = sel(active, accent, t.text_secondary.with_alpha(0.75));
     let sr = lay.shell_rect;
+    let snug = match lay.edge {
+        DockEdge::Bottom => sr.bottom() - slot.base_rect.bottom() < 5.5,
+        DockEdge::Top => slot.base_rect.y - sr.y < 5.5,
+        DockEdge::Left => slot.base_rect.x - sr.x < 5.5,
+        DockEdge::Right => sr.right() - slot.base_rect.right() < 5.5,
+    };
+    let edge_inset = if snug { 2.0 } else { 4.5 };
     let (cx, cy) = match lay.edge {
-        DockEdge::Bottom => (slot.base_rect.center_x(), sr.bottom() - 4.5),
-        DockEdge::Top => (slot.base_rect.center_x(), sr.y + 4.5),
-        DockEdge::Left => (sr.x + 4.5, slot.base_rect.center_y()),
-        DockEdge::Right => (sr.right() - 4.5, slot.base_rect.center_y()),
+        DockEdge::Bottom => (slot.base_rect.center_x(), sr.bottom() - edge_inset),
+        DockEdge::Top => (slot.base_rect.center_x(), sr.y + edge_inset),
+        DockEdge::Left => (sr.x + edge_inset, slot.base_rect.center_y()),
+        DockEdge::Right => (sr.right() - edge_inset, slot.base_rect.center_y()),
     };
     let orient = |w: f32, h: f32, yo: f32| {
         sel(
@@ -396,8 +416,10 @@ fn draw_running_indicator(
     }
 }
 
+pub(crate) use crate::dock_status::draw_dock_status_cluster;
+
 #[allow(clippy::too_many_arguments)]
-fn push_dock_node(
+pub(crate) fn push_dock_node(
     b: &mut LayoutFrameBuilder,
     id: NodeId,
     bounds: RectF,
@@ -418,117 +440,6 @@ fn push_dock_node(
         a11y,
         tooltip: Some(tip),
     });
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_dock_status_cluster(
-    p: &Painter<'_>,
-    lay: &DockComputedLayout,
-    vm: &ShellViewModel,
-    state: &DockState,
-    t: &ThemeSnapshot,
-    focus: &FocusManager,
-    dpi: f32,
-    tc: &mut TextLayoutCache,
-    b: &mut LayoutFrameBuilder,
-) {
-    let (h, pr) = (state.hovered_node, state.pressed_node);
-    if !lay.tray_chevron_rect.is_empty() {
-        let r = lay.tray_chevron_rect;
-        let st = focus.resolve_state(NODE_DOCK_TRAY_CHEVRON, h, pr, false, false, false);
-        let ink = if st == InteractionState::Default {
-            t.text_primary
-        } else {
-            p.draw_interaction_frame(r, 9.0, st, false, t).ink
-        };
-        p.draw_icon(IconKind::ChevronUp, r.center_x(), r.center_y(), 14.0, ink);
-        let a11y = A11yNode::new(A11yRole::Button, "Sistem Tepsisi", 0);
-        push_dock_node(
-            b,
-            NODE_DOCK_TRAY_CHEVRON,
-            r,
-            2,
-            900,
-            a11y,
-            "Sistem Tepsisi".into(),
-        );
-    }
-    if !lay.control_center_rect.is_empty() {
-        let r = lay.control_center_rect;
-        let st = focus.resolve_state(NODE_DOCK_CONTROL_CENTER, h, pr, false, false, false);
-        let ink = if st == InteractionState::Default {
-            t.text_primary
-        } else {
-            p.draw_interaction_frame(r, 9.0, st, false, t).ink
-        };
-        let qc = &vm.quick_controls;
-        let wifi_col = if qc.wifi_connected || qc.wifi_enabled {
-            ink
-        } else {
-            t.text_disabled
-        };
-        let vol_ico = if vm.audio.is_master_muted {
-            IconKind::Mute
-        } else {
-            IconKind::Volume
-        };
-        let vol_col = if vm.audio.is_master_muted {
-            t.state_warning
-        } else {
-            ink
-        };
-        let unread = vm.notifications.len();
-        let cy = r.center_y();
-        if r.w >= 54.0 {
-            let step = (r.w - 8.0) / 3.0;
-            let cx0 = r.x + 4.0 + step * 0.5;
-            let cx1 = r.x + 4.0 + step * 1.5;
-            let cx2 = r.x + 4.0 + step * 2.5;
-            p.draw_icon(IconKind::Wifi, cx0, cy, 12.5, wifi_col);
-            p.draw_icon(vol_ico, cx1, cy, 12.5, vol_col);
-            let bell_col = if unread > 0 { t.accent_primary } else { ink };
-            p.draw_icon(IconKind::Bell, cx2, cy, 12.5, bell_col);
-            if unread > 0 {
-                p.fill_circle(cx2 + 5.2, cy - 5.0, 2.8, t.state_danger);
-            }
-        } else {
-            let cx0 = r.center_x() - 8.0;
-            let cx1 = r.center_x() + 8.0;
-            p.draw_icon(IconKind::Wifi, cx0, cy, 11.5, wifi_col);
-            p.draw_icon(vol_ico, cx1, cy, 11.5, vol_col);
-            if unread > 0 {
-                p.fill_circle(r.right() - 5.0, r.y + 5.0, 2.8, t.state_danger);
-            }
-        }
-        let tip = if unread > 0 {
-            format!("Kontrol Merkezi · {unread} bildirim")
-        } else {
-            "Kontrol Merkezi ve Bildirimler".into()
-        };
-        let a11y = A11yNode::new(A11yRole::Button, "Kontrol Merkezi ve Bildirimler", 0);
-        push_dock_node(b, NODE_DOCK_CONTROL_CENTER, r, 2, 901, a11y, tip);
-    }
-    if !lay.status_tray_only && !lay.clock_rect.is_empty() {
-        let r = lay.clock_rect;
-        let st = focus.resolve_state(NODE_DOCK_CLOCK, h, pr, false, false, false);
-        let clk = if vm.preferences.show_clock_seconds && !vm.clock_hhmmss.is_empty() {
-            vm.clock_hhmmss.as_str()
-        } else {
-            sel(vm.clock_hhmm.is_empty(), "14:28", vm.clock_hhmm.as_str())
-        };
-        let date = (!vm.date_short.is_empty()).then_some(vm.date_short.as_str());
-        p.draw_dock_chip_2line(r, None, clk, date, true, st, t, dpi, tc);
-        let a11y = A11yNode::new(A11yRole::Button, format!("Saat {clk}"), 0);
-        push_dock_node(
-            b,
-            NODE_DOCK_CLOCK,
-            r,
-            2,
-            902,
-            a11y,
-            "Takvim ve Ajanda".into(),
-        );
-    }
 }
 
 pub fn subtle_indicator_color(theme: &ThemeSnapshot) -> Color {

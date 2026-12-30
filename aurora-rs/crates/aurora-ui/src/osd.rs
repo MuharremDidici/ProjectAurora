@@ -8,7 +8,7 @@ use aurora_render::{
     TextAlign, TextLayoutCache,
 };
 
-/// All 8 canonical Hardware OSD HUD kinds.
+/// All 10 canonical Hardware OSD HUD kinds (including AC charger plug-in / battery mode).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OsdKind {
     Volume,
@@ -19,10 +19,12 @@ pub enum OsdKind {
     NumLock,
     Bluetooth,
     BluetoothLow,
+    PowerCharging,
+    PowerBattery,
 }
 
 impl OsdKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Volume,
         Self::Mute,
         Self::Brightness,
@@ -31,6 +33,8 @@ impl OsdKind {
         Self::NumLock,
         Self::Bluetooth,
         Self::BluetoothLow,
+        Self::PowerCharging,
+        Self::PowerBattery,
     ];
 
     pub fn from_event_kind(s: &str) -> Self {
@@ -42,6 +46,8 @@ impl OsdKind {
             "numlock" | "num" => Self::NumLock,
             "bluetooth" | "bt" => Self::Bluetooth,
             "bluetoothlow" | "btlow" | "bluetooth-low" => Self::BluetoothLow,
+            "powercharging" | "charging" | "power-charging" => Self::PowerCharging,
+            "powerbattery" | "battery" | "power-battery" => Self::PowerBattery,
             _ => Self::Volume,
         }
     }
@@ -56,6 +62,8 @@ impl OsdKind {
             Self::NumLock => "numlock",
             Self::Bluetooth => "bluetooth",
             Self::BluetoothLow => "bluetoothLow",
+            Self::PowerCharging => "powerCharging",
+            Self::PowerBattery => "powerBattery",
         }
     }
 
@@ -73,13 +81,21 @@ impl OsdKind {
             }
             Self::CapsLock | Self::NumLock => IconKind::Keyboard,
             Self::Bluetooth | Self::BluetoothLow => IconKind::Bluetooth,
+            Self::PowerCharging => IconKind::Bolt,
+            Self::PowerBattery => IconKind::Battery,
         }
     }
 
     pub const fn uses_progress_bar(self) -> bool {
         matches!(
             self,
-            Self::Volume | Self::Mute | Self::Brightness | Self::Bluetooth | Self::BluetoothLow
+            Self::Volume
+                | Self::Mute
+                | Self::Brightness
+                | Self::Bluetooth
+                | Self::BluetoothLow
+                | Self::PowerCharging
+                | Self::PowerBattery
         )
     }
 }
@@ -186,6 +202,8 @@ pub fn draw_osd_pill(
     painter.draw_crystal_surface(rect, rad, theme, &mat, true);
 
     let accent = match kind {
+        OsdKind::PowerCharging => theme.state_success,
+        OsdKind::PowerBattery if !active => theme.state_warning,
         OsdKind::Mute | OsdKind::BluetoothLow => theme.state_danger,
         OsdKind::Mic if !active => theme.state_danger,
         OsdKind::CapsLock | OsdKind::NumLock if active => theme.state_warning,
@@ -326,8 +344,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_eight_osd_kinds_trigger_animate_and_auto_dismiss() {
-        assert_eq!(OsdKind::ALL.len(), 8);
+    fn all_ten_osd_kinds_trigger_animate_and_auto_dismiss() {
+        assert_eq!(OsdKind::ALL.len(), 10);
         for kind in OsdKind::ALL {
             assert_eq!(OsdKind::from_event_kind(kind.as_str()), kind);
         }

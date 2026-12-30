@@ -337,7 +337,11 @@ mod tests {
         let tf = toast_frame.ok_or_else(|| anyhow::anyhow!("toast frame"))?;
         assert_eq!(tf.opaque_shells().len(), 1);
         assert!(tf.opaque_shells()[0].y >= 8.0);
-        assert!((tf.opaque_shells()[0].h - 62.0).abs() < 0.5);
+        assert!(
+            (tf.opaque_shells()[0].h - crate::NotificationToastStyle::AuroraIsland.size_dip().1)
+                .abs()
+                < 0.5
+        );
 
         // 2. Mid-morph expand (sh < 130 then sh >= 130) renders cleanly with clipped shell bounds.
         vm.active_island_toast = None;

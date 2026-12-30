@@ -18,7 +18,7 @@ use crate::state::AppState;
 use crate::workers::{BgCommand, BgSender};
 
 /// Default extracted icon pixel dimension for crisp Dock icons across 100%–200% DPI.
-pub const DOCK_ICON_EXTRACT_PX: u32 = 64;
+pub const DOCK_ICON_EXTRACT_PX: u32 = 96;
 /// Default extracted icon pixel dimension for crisp System Tray icons across 100%–200% DPI.
 pub const TRAY_ICON_EXTRACT_PX: u32 = 32;
 /// Maximum synchronous startup prime budget so cold launch stays well under `< 250 ms`.

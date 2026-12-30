@@ -1232,18 +1232,18 @@ pub fn extract_dropped_files(hdrop: HDROP) -> Vec<String> {
     out
 }
 
-/// Hardware-composited DWM Live Thumbnail preview popup (`DwmRegisterThumbnail`) for hovering
-/// over Dock icons — ZERO CPU capture, 60fps real-time GPU window reflection!
-pub struct DwmLivePreviewWindow {
+const MAX_DWM_LIVE_SLOTS: usize = 6;
+
+struct DwmSlotHost {
     hwnd: HWND,
     thumb: isize,
     source_hwnd: isize,
 }
 
-impl DwmLivePreviewWindow {
-    pub fn create() -> Option<Self> {
-        // SAFETY: Registers the preview window class, creates a non-activating popup window, and
-        // applies rounded DWM corner preference; the HWND is destroyed in `Drop`.
+impl DwmSlotHost {
+    fn create() -> Option<Self> {
+        // SAFETY: Registers the preview window class once, creates a non-activating click-through
+        // rounded popup window, and destroys the owned `HWND` in `Drop`.
         unsafe {
             let hinst = GetModuleHandleW(None).ok()?;
             let cls = w!("AuroraDwmLivePreviewV3");
@@ -1276,8 +1276,7 @@ impl DwmLivePreviewWindow {
 
             // SAFETY: `hwnd` is a newly created `WS_EX_LAYERED | WS_EX_TRANSPARENT` popup; setting
             // `LWA_ALPHA = 255` preserves full DWM thumbnail clarity while making the window 100%
-            // click-through at the Win32/DWM input router level so `WindowHub` cards underneath
-            // receive clicks directly.
+            // click-through so `WindowHub` cards underneath receive clicks directly.
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
 
             let corner = DWMWCP_ROUND;
@@ -1295,8 +1294,8 @@ impl DwmLivePreviewWindow {
         }
     }
 
-    pub fn show(&mut self, source_hwnd: isize, target_rect: PhysicalRect) {
-        if source_hwnd == 0 {
+    fn show(&mut self, source_hwnd: isize, target_rect: PhysicalRect) {
+        if source_hwnd == 0 || target_rect.width <= 0 || target_rect.height <= 0 {
             self.hide();
             return;
         }
@@ -1320,7 +1319,7 @@ impl DwmLivePreviewWindow {
                 cx: target_rect.width,
                 cy: target_rect.height,
             });
-            let pad = 6;
+            let pad = 2;
             let inner_w = (target_rect.width - pad * 2).max(32);
             let inner_h = (target_rect.height - pad * 2).max(24);
             let (dst_w, dst_h) = if src_sz.cx > 0 && src_sz.cy > 0 {
@@ -1344,7 +1343,7 @@ impl DwmLivePreviewWindow {
                     bottom: oy + dst_h,
                 },
                 rcSource: RECT::default(),
-                opacity: 245,
+                opacity: 250,
                 fVisible: BOOL(1),
                 fSourceClientAreaOnly: BOOL(0),
             };
@@ -1361,7 +1360,7 @@ impl DwmLivePreviewWindow {
         }
     }
 
-    pub fn hide(&mut self) {
+    fn hide(&mut self) {
         // SAFETY: Unregisters any active owned DWM thumbnail handle and hides `self.hwnd`.
         unsafe {
             if self.thumb != 0 {
@@ -1374,13 +1373,67 @@ impl DwmLivePreviewWindow {
     }
 }
 
-impl Drop for DwmLivePreviewWindow {
+impl Drop for DwmSlotHost {
     fn drop(&mut self) {
         self.hide();
-        // SAFETY: Destroys the popup `HWND` exclusively owned by this `DwmLivePreviewWindow`.
+        // SAFETY: Destroys the popup `HWND` exclusively owned by this `DwmSlotHost`.
         unsafe {
             let _ = DestroyWindow(self.hwnd);
         }
+    }
+}
+
+/// Hardware-composited DWM Live Thumbnail preview pool (`DwmRegisterThumbnail`) for hovering
+/// over Dock icons — mounts up to 6 simultaneous real-time GPU window reflections at ZERO CPU cost!
+pub struct DwmLivePreviewWindow {
+    slots: Vec<DwmSlotHost>,
+}
+
+impl DwmLivePreviewWindow {
+    pub fn create() -> Option<Self> {
+        let first = DwmSlotHost::create()?;
+        Some(Self { slots: vec![first] })
+    }
+
+    pub fn show(&mut self, source_hwnd: isize, target_rect: PhysicalRect) {
+        self.show_many(&[(source_hwnd, target_rect)]);
+    }
+
+    /// Mounts live hardware DWM thumbnails for every `(source_hwnd, target_rect)` slot
+    /// simultaneously (up to [`MAX_DWM_LIVE_SLOTS`]), hiding any unused pool entries.
+    pub fn show_many(&mut self, targets: &[(isize, PhysicalRect)]) {
+        let valid_count = targets.len().min(MAX_DWM_LIVE_SLOTS);
+        while self.slots.len() < valid_count {
+            let Some(host) = DwmSlotHost::create() else {
+                break;
+            };
+            self.slots.push(host);
+        }
+        let mut active = 0usize;
+        for &(source_hwnd, target_rect) in targets.iter().take(self.slots.len()) {
+            if let Some(slot) = self.slots.get_mut(active) {
+                if source_hwnd != 0 && target_rect.width > 0 && target_rect.height > 0 {
+                    slot.show(source_hwnd, target_rect);
+                    active += 1;
+                }
+            }
+        }
+        for slot in &mut self.slots[active..] {
+            slot.hide();
+        }
+    }
+
+    pub fn hide(&mut self) {
+        for slot in &mut self.slots {
+            slot.hide();
+        }
+    }
+}
+
+impl Drop for DwmLivePreviewWindow {
+    fn drop(&mut self) {
+        self.hide();
+        self.slots.clear();
     }
 }
 

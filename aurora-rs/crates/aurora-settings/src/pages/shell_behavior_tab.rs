@@ -143,6 +143,35 @@ pub(crate) fn render_dock_layout_tab(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
     let p = &ctx.state.prefs;
     let scale_pct = p.dock_scale_percent.clamp(75, 135);
     let mag_pct = p.dock_magnification_percent.clamp(0, 80);
+    let (eff_thick, eff_ico) = aurora_core::dock_resolved_dimensions_dip(
+        p.effective_shell_architecture(),
+        p.effective_dock_density(),
+        scale_pct,
+        p.dock_icon_size_percent,
+    );
+    let icon_preset_idx = match p.dock_icon_size_percent {
+        0 => 0,
+        50 => 1,
+        66 => 2,
+        78 => 3,
+        90 => 4,
+        _ => usize::MAX,
+    };
+    let eff_pct = if p.dock_icon_size_percent <= 0 {
+        (eff_ico / eff_thick.max(1.0) * 100.0).clamp(44.0, 92.0)
+    } else {
+        p.dock_icon_size_percent.clamp(44, 92) as f32
+    };
+    let icon_frac = ((eff_pct - 44.0) / 48.0).clamp(0.0, 1.0);
+    let icon_readout = if p.dock_icon_size_percent <= 0 {
+        format!("Oto ({:.0} px)", eff_ico)
+    } else {
+        format!(
+            "{:.0} px (%{})",
+            eff_ico,
+            p.dock_icon_size_percent.clamp(44, 92)
+        )
+    };
     let edge_idx = idx_of(p.effective_dock_edge(), &["Bottom", "Left", "Right"], 0);
     let dens_idx = idx_of(
         p.effective_dock_density(),
@@ -167,6 +196,17 @@ pub(crate) fn render_dock_layout_tab(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
             "macos-bento",
             "atelier-matte",
             "compact-command",
+        ],
+        0,
+    );
+    let dock_status_idx = idx_of(
+        &ctx.state.dock_status_style,
+        &[
+            "glass-capsule",
+            "minimal-glyph",
+            "segmented-bento",
+            "braun-telemetry",
+            "aurora-pill",
         ],
         0,
     );
@@ -200,6 +240,22 @@ pub(crate) fn render_dock_layout_tab(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
             &["İnce", "Normal", "Geniş"],
             T::SetDockDensity,
             dens_idx,
+        ),
+        RowItem::Pills(
+            "dock-icon-size-preset",
+            "Simge Boyutu",
+            "Dock yüksekliğini değiştirmeden mevcut şerit içinde simge boyutunu seçin.",
+            &["Otomatik", "Küçük", "Normal", "Büyük", "Tam"],
+            T::SetDockIconSizePreset,
+            icon_preset_idx,
+        ),
+        RowItem::Slider(
+            "dock-icon-size",
+            "İnce Simge Boyutu",
+            "Mevcut Dock yüksekliği sabit kalırken simgeleri %44–%92 aralığında hassas ayarlayın.",
+            icon_frac,
+            icon_readout,
+            T::DockIconSizeSlider,
         ),
         RowItem::Slider(
             "dock-scale",
@@ -268,6 +324,20 @@ pub(crate) fn render_dock_layout_tab(ctx: &mut PageCtx<'_, '_>, start_y: f32) ->
             ],
             T::SetControlCenterStyle,
             cc_idx,
+        ),
+        RowItem::Pills(
+            "dock-status-style",
+            "Dock Durum Alanı Stili",
+            "Dock sağ köşesindeki Wi-Fi, ses, pil ve bildirim alanının görsel stilini seçin.",
+            &[
+                "Kristal Kapsül",
+                "Yalın İkonlar",
+                "Bento Bölümler",
+                "Braun Kadran",
+                "Aurora Işıltı",
+            ],
+            T::SetDockStatusStyle,
+            dock_status_idx,
         ),
         RowItem::Pills(
             "dock-indicator-style",

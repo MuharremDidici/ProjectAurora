@@ -472,6 +472,21 @@ pub fn tick_one_hz_maintenance(
     if display_awake && cur_sec % 2 == 0 {
         let _ = ctx.workers.bg_tx.try_send(BgCommand::CheckClipboard);
     }
+    if display_awake && cur_sec % 30 == 0 && ctx.state.telemetry.metrics.battery_present {
+        let prev = (
+            ctx.state.telemetry.metrics.battery_present,
+            ctx.state.telemetry.metrics.is_charging,
+        );
+        let next = aurora_win32::query_system_power_status();
+        super::replies::apply_live_power_status(
+            ctx.surfaces,
+            ctx.state,
+            ctx.monitors,
+            prev,
+            next,
+            true,
+        );
+    }
     if display_awake {
         let active_app = ctx
             .state

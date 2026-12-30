@@ -472,6 +472,7 @@ fn on_left_button_down(
                 | StudioHitTarget::OpacitySlider
                 | StudioHitTarget::ContrastSlider
                 | StudioHitTarget::DockScaleSlider
+                | StudioHitTarget::DockIconSizeSlider
                 | StudioHitTarget::DockMagSlider
         ) {
             host.active_drag = Some((target, bounds));

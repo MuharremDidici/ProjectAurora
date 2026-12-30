@@ -24,8 +24,8 @@ pub use crate::crown_hover::{
 };
 pub use crate::crown_paint::draw_collapsed_silhouette;
 use crate::crown_paint::{
-    collapsed_shell_radius, draw_bt_popin_content, draw_collapsed_ambient_content,
-    draw_collapsed_silhouette_with_mode, draw_stealth_hairline, draw_toast_morph_content,
+    draw_bt_popin_content, draw_collapsed_ambient_content, draw_collapsed_silhouette_with_mode,
+    draw_stealth_hairline,
 };
 pub use crate::crown_shelf::{
     NODE_CROWN_SHELF_CLEAR, NODE_CROWN_SHELF_ROW_BASE, NODE_CROWN_SHELF_ROW_STRIDE,
@@ -229,6 +229,18 @@ impl CrownState {
     }
 
     pub fn target_size_dip(spec: &IslandStyleSpec, mode: IslandViewMode) -> (f32, f32) {
+        Self::target_size_dip_with_prefs(
+            spec,
+            mode,
+            &aurora_core::ShellRuntimePreferences::default(),
+        )
+    }
+
+    pub fn target_size_dip_with_prefs(
+        spec: &IslandStyleSpec,
+        mode: IslandViewMode,
+        prefs: &aurora_core::ShellRuntimePreferences,
+    ) -> (f32, f32) {
         match mode {
             IslandViewMode::Hidden => (0.0, 0.0),
             IslandViewMode::IdleAmbient if spec.shape == IslandSilhouetteShape::EdgeHairline => (
@@ -241,7 +253,12 @@ impl CrownState {
                 spec.collapsed_height_dip.max(40.0),
             ),
             IslandViewMode::BluetoothPopIn => (392.0, 56.0),
-            IslandViewMode::ToastMorph => (432.0, 62.0),
+            IslandViewMode::ToastMorph => {
+                crate::crown_toast_styles::NotificationToastStyle::from_pref(
+                    prefs.effective_notification_toast_style(),
+                )
+                .size_dip()
+            }
             IslandViewMode::DropAirDrop => (436.0, 62.0),
             IslandViewMode::ExpandedControl => (spec.expanded_width_dip, spec.expanded_height_dip),
             IslandViewMode::MaximizedDetail => (
@@ -268,7 +285,7 @@ impl CrownState {
     pub fn step_springs(&mut self, dt_sec: f32, vm: &ShellViewModel, reduced_motion: bool) -> bool {
         let spec = IslandStyleSpec::by_id(vm.preferences.effective_island_style());
         let mode = self.resolve_view_mode(vm);
-        let (tw, th) = Self::target_size_dip(spec, mode);
+        let (tw, th) = Self::target_size_dip_with_prefs(spec, mode, &vm.preferences);
         self.size_spring.set_target(tw, th);
         self.size_spring.step_with_motion(dt_sec, reduced_motion)
     }
@@ -324,7 +341,7 @@ pub fn render_crown(
         return builder.build();
     }
 
-    let (tw, th) = CrownState::target_size_dip(spec, mode);
+    let (tw, th) = CrownState::target_size_dip_with_prefs(spec, mode, &vm.preferences);
     let (sw, sh) = if state.size_spring.is_settled() {
         (tw, th)
     } else {
@@ -402,7 +419,8 @@ pub fn render_crown(
         theme,
         &mut builder,
     );
-    let clip_rad = collapsed_shell_radius(shell_r, spec, mode);
+    let clip_rad =
+        crate::crown_paint::collapsed_shell_radius_with_prefs(shell_r, spec, mode, &vm.preferences);
     let clipped = painter.push_rounded_clip(shell_r, clip_rad);
     match mode {
         IslandViewMode::BluetoothPopIn => {
@@ -412,7 +430,15 @@ pub fn render_crown(
         }
         IslandViewMode::ToastMorph => {
             if let Some(ref toast) = vm.active_island_toast {
-                draw_toast_morph_content(painter, shell_r, toast, theme, dpi_scale, text_cache);
+                crate::crown_toast_styles::draw_toast_content_styled(
+                    painter,
+                    shell_r,
+                    toast,
+                    &vm.preferences,
+                    theme,
+                    dpi_scale,
+                    text_cache,
+                );
             }
         }
         IslandViewMode::DropAirDrop => {

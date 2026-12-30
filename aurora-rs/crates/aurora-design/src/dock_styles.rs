@@ -339,11 +339,36 @@ mod tests {
             assert!(ids.insert(spec.id), "duplicate dock style id {}", spec.id);
             assert_eq!(DockStyleSpec::by_id(spec.id).id, spec.id);
             for density in ["Compact", "Standard", "Cozy"] {
-                let expected = spec.height_for_density(density) as i32;
+                let expected = spec.height_for_density(density);
                 let wa = compute_dock_reserved_work_area_for_arch(
                     mon, 1.0, "Bottom", 100, true, density, spec.id,
                 );
-                assert_eq!(mon.bottom() - wa.bottom(), expected);
+                assert_eq!(mon.bottom() - wa.bottom(), expected as i32);
+
+                let (auto_thick, auto_ico) =
+                    aurora_core::dock_resolved_dimensions_dip(spec.id, density, 100, 0);
+                assert!((auto_thick - expected).abs() < 0.01);
+                let expected_ico =
+                    (expected - spec.inner_padding_dip * 2.0 - 4.0).clamp(24.0, 56.0);
+                assert!((auto_ico - expected_ico).abs() < 0.01);
+
+                for pct in [0, 44, 50, 66, 78, 90, 92] {
+                    let (t, i) =
+                        aurora_core::dock_resolved_dimensions_dip(spec.id, density, 100, pct);
+                    assert!(
+                        (t - expected).abs() < 0.01,
+                        "style={} density={} pct={pct}: thick={t} must remain {expected}",
+                        spec.id,
+                        density
+                    );
+                    let max_inside = (t - 4.0).max(20.0);
+                    assert!(
+                        (16.0..=max_inside).contains(&i),
+                        "style={} density={} pct={pct}: ico={i} outside 16..={max_inside}",
+                        spec.id,
+                        density
+                    );
+                }
             }
         }
         for (legacy, canonical) in [

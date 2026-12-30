@@ -165,6 +165,7 @@ pub enum UiAction {
     },
     ToggleDesktopWidgetsEdit,
     ToggleDockAutoHide,
+    SetDockIconSize(i32),
     SelfHealShell,
     RestoreNativeTaskbar,
     ExitAurora,

@@ -223,8 +223,19 @@ pub fn preferred_size_for_kind(kind: &FlyoutKind, vm: &ShellViewModel) -> (f32, 
             } else {
                 vm.tray_apps.len()
             };
-            let rows = count.clamp(1, 7) as f32;
-            (310.0, 52.0 + rows * 40.0)
+            let grid_rows = count
+                .max(1)
+                .div_ceil(crate::tray_popover::TRAY_GRID_COLS)
+                .clamp(1, 5) as f32;
+            let grid_h = grid_rows * crate::tray_popover::TRAY_GRID_TILE_H_DIP
+                + (grid_rows - 1.0).max(0.0) * crate::tray_popover::TRAY_GRID_GAP_DIP;
+            (
+                crate::tray_popover::TRAY_POPOVER_WIDTH_DIP,
+                crate::tray_popover::TRAY_HEADER_H_DIP
+                    + crate::tray_popover::TRAY_BODY_PAD_Y_DIP * 2.0
+                    + grid_h
+                    + crate::tray_popover::TRAY_FOOTER_H_DIP,
+            )
         }
         FlyoutKind::TrayContextMenu { .. } => {
             let rows = vm
@@ -291,30 +302,39 @@ pub(crate) fn fallback_folder(path: &str) -> FolderStackView {
 pub(crate) fn split_status_cluster_rects(
     s: RectF,
     tray_only: bool,
+    has_battery: bool,
     vert: bool,
 ) -> (RectF, RectF, RectF) {
     if s.is_empty() {
         return (RectF::default(), RectF::default(), RectF::default());
     }
     if vert {
-        let tray = RectF::new(s.x, s.y, s.w, 22.0);
+        let tray = RectF::new(s.x, s.y, s.w, 26.0);
         if tray_only {
-            let cc = RectF::new(s.x, tray.bottom() + 2.0, s.w, (s.h - 24.0).max(24.0));
+            let cc = RectF::new(s.x, tray.bottom() + 4.0, s.w, (s.h - 30.0).max(32.0));
             return (tray, cc, RectF::default());
         }
-        let cc = RectF::new(s.x, tray.bottom() + 2.0, s.w, 26.0);
-        let clk = RectF::new(s.x, cc.bottom() + 2.0, s.w, (s.h - 52.0).max(28.0));
+        let cc_h = if has_battery { 44.0 } else { 32.0 };
+        let cc = RectF::new(s.x, tray.bottom() + 4.0, s.w, cc_h);
+        let clk = RectF::new(
+            s.x,
+            cc.bottom() + 4.0,
+            s.w,
+            (s.bottom() - (cc.bottom() + 4.0)).max(28.0),
+        );
         return (tray, cc, clk);
     }
-    let tray = RectF::new(s.x, s.y, 28.0, s.h);
-    let cc = RectF::new(tray.right() + 4.0, s.y, 64.0, s.h);
+    let tray = RectF::new(s.x, s.y, 32.0, s.h);
+    let cc_w = (if has_battery { 156.0_f32 } else { 96.0_f32 }).min((s.w - 38.0).max(56.0));
+    let cc = RectF::new(tray.right() + 6.0, s.y, cc_w, s.h);
     if tray_only {
         return (tray, cc, RectF::default());
     }
+    let clk_x = cc.right() + 6.0;
     (
         tray,
         cc,
-        RectF::new(cc.right() + 4.0, s.y, (s.w - 100.0).max(60.0), s.h),
+        RectF::new(clk_x, s.y, (s.right() - clk_x).max(68.0), s.h),
     )
 }
 

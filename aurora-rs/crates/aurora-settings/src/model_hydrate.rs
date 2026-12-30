@@ -53,6 +53,26 @@ pub(crate) fn canonical_control_center_style(raw: &str) -> &'static str {
         _ => "aurora-glass",
     }
 }
+/// Canonicalizes Dock right-hand Status / Control Center trigger style into one of 5 canonical IDs.
+pub(crate) fn canonical_dock_status_style(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "minimal-glyph" | "minimal" | "glyph" | "clean" => "minimal-glyph",
+        "segmented-bento" | "bento" | "segmented" | "tiles" => "segmented-bento",
+        "braun-telemetry" | "braun" | "telemetry" | "dial" => "braun-telemetry",
+        "aurora-pill" | "aurora" | "pill" | "glow" => "aurora-pill",
+        _ => "glass-capsule",
+    }
+}
+/// Canonicalizes top notification toast style into one of 5 canonical IDs.
+pub(crate) fn canonical_notification_toast_style(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "porcelain-card" | "porcelain" | "editorial" | "card" => "porcelain-card",
+        "minimal-ticker" | "minimal" | "ticker" | "strip" => "minimal-ticker",
+        "braun-signal" | "braun" | "signal" | "industrial" => "braun-signal",
+        "neon-prism" | "neon" | "prism" | "glow" => "neon-prism",
+        _ => "aurora-island",
+    }
+}
 /// Canonicalizes running-app indicator style into `"glow"` | `"dot"` | `"pill"` | `"line"`.
 pub(crate) fn canonical_dock_indicator_style(raw: &str) -> &'static str {
     match raw.trim().to_ascii_lowercase().as_str() {
@@ -136,6 +156,10 @@ impl StudioState {
         let dock_hub_style = canonical_dock_hub_style(&source_prefs.dock_hub_style).to_string();
         let control_center_style =
             canonical_control_center_style(&source_prefs.control_center_style).to_string();
+        let dock_status_style =
+            canonical_dock_status_style(&source_prefs.dock_status_style).to_string();
+        let notification_toast_style =
+            canonical_notification_toast_style(&source_prefs.notification_toast_style).to_string();
         let dock_indicator_style =
             canonical_dock_indicator_style(&source_prefs.dock_indicator_style).to_string();
         let dock_hover_style =
@@ -152,6 +176,8 @@ impl StudioState {
         prefs.dock_bar_layout = dock_bar_layout.clone();
         prefs.dock_hub_style = dock_hub_style.clone();
         prefs.control_center_style = control_center_style.clone();
+        prefs.dock_status_style = dock_status_style.clone();
+        prefs.notification_toast_style = notification_toast_style.clone();
         prefs.dock_indicator_style = dock_indicator_style.clone();
         prefs.dock_hover_style = dock_hover_style.clone();
         prefs.dock_folder_paths = (!dock_folders.is_empty()).then(|| dock_folders.clone());
@@ -233,6 +259,8 @@ impl StudioState {
             dock_bar_layout,
             dock_hub_style,
             control_center_style,
+            dock_status_style,
+            notification_toast_style,
             dock_indicator_style,
             dock_hover_style,
             dock_folders,

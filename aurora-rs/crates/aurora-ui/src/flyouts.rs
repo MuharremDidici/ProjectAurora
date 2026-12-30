@@ -37,7 +37,10 @@ use crate::{
     jump_list_menu::render_app_context_jumplist_menu_with_prefs,
     menus::{render_tray_context_menu_with_prefs, MenuNavigationState, TrayRowHit},
     snapshot::ShellViewModel,
-    tray_popover::{cursor_click_anchor_px, pick, render_system_tray_popover_with_prefs},
+    tray_popover::{
+        cursor_click_anchor_px, pick, render_system_tray_popover_stateful, NODE_TRAY_VIEW_GRID,
+        NODE_TRAY_VIEW_LIST,
+    },
     widget_detail_panel::{render_widget_detail_ctx, widget_detail_action},
 };
 
@@ -104,6 +107,9 @@ pub struct FlyoutSurface {
     pub pressed_node: Option<NodeId>,
     pub last_window_hub: Option<WindowHubLayout>,
     pub tray_row_hits: Vec<TrayRowHit>,
+    pub tray_list_mode: bool,
+    pub tray_scroll_y: f32,
+    pub tray_max_scroll_dip: f32,
 }
 
 impl FlyoutSurface {
@@ -127,6 +133,8 @@ impl FlyoutSurface {
         self.menu_nav = MenuNavigationState::default();
         (self.hovered_node, self.pressed_node, self.last_window_hub) = (None, None, None);
         self.tray_row_hits.clear();
+        self.tray_scroll_y = 0.0;
+        self.tray_max_scroll_dip = 0.0;
         if self.notif_search.placeholder.is_empty() {
             self.notif_search.placeholder = "Bildirimlerde ara...".into();
         }
@@ -251,7 +259,17 @@ impl FlyoutSurface {
         }
     }
     pub fn handle_wheel(&mut self, delta: i32) -> bool {
-        matches!(self.kind, FlyoutKind::ControlCenter) && self.control_center.handle_wheel(delta)
+        match self.kind {
+            FlyoutKind::ControlCenter => self.control_center.handle_wheel(delta),
+            FlyoutKind::SystemTray if self.tray_max_scroll_dip > 0.5 => {
+                let next = (self.tray_scroll_y - (delta as f32 / 120.0) * 48.0)
+                    .clamp(0.0, self.tray_max_scroll_dip);
+                let changed = (next - self.tray_scroll_y).abs() > 0.25;
+                self.tray_scroll_y = next;
+                changed
+            }
+            _ => false,
+        }
     }
     pub fn handle_char(&mut self, ch: char) -> bool {
         self.focused_input_mut().is_some_and(|i| i.on_char(ch))
@@ -383,6 +401,16 @@ impl FlyoutSurface {
                 }
                 None
             }
+            FlyoutKind::SystemTray => {
+                if nid == NODE_TRAY_VIEW_GRID {
+                    self.tray_list_mode = false;
+                    self.tray_scroll_y = 0.0;
+                } else if nid == NODE_TRAY_VIEW_LIST {
+                    self.tray_list_mode = true;
+                    self.tray_scroll_y = 0.0;
+                }
+                None
+            }
             FlyoutKind::WidgetDetail { kind } => widget_detail_action(nid, kind, vm),
             _ => None,
         }
@@ -462,9 +490,26 @@ impl FlyoutSurface {
             FlyoutKind::Closed | FlyoutKind::WindowHub { .. } => {}
             FlyoutKind::SystemTray => {
                 let it = vm.effective_tray_items();
-                self.tray_row_hits = render_system_tray_popover_with_prefs(
-                    p, r, &it, lk, pr, h, s, t, f, ag.0, ag.1, dpi, tc, b,
+                let res = render_system_tray_popover_stateful(
+                    p,
+                    r,
+                    &it,
+                    lk,
+                    pr,
+                    !self.tray_list_mode,
+                    self.tray_scroll_y,
+                    h,
+                    s,
+                    t,
+                    f,
+                    ag.0,
+                    ag.1,
+                    dpi,
+                    tc,
+                    b,
                 );
+                self.tray_row_hits = res.hits;
+                self.tray_max_scroll_dip = res.max_scroll_dip;
             }
             FlyoutKind::TrayContextMenu { .. } => {
                 if let Some(ref m) = vm.active_tray_menu {

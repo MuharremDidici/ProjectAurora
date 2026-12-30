@@ -264,6 +264,11 @@ pub fn apply_studio_command(ctx: &mut StudioPersistCtx, cmd: &StudioCommand) -> 
             ctx.prefs.dock_scale_percent = (*scale).clamp(75, 135);
             ctx.save_prefs();
         }
+        StudioCommand::SetDockIconSize(pct) => {
+            ctx.prefs.dock_icon_size_percent = *pct;
+            ctx.prefs.normalize();
+            ctx.save_prefs();
+        }
         StudioCommand::SetDockMagnification(mag) => {
             ctx.prefs.dock_magnification_percent = (*mag).clamp(0, 80);
             ctx.save_prefs();
@@ -278,6 +283,16 @@ pub fn apply_studio_command(ctx: &mut StudioPersistCtx, cmd: &StudioCommand) -> 
         }
         StudioCommand::SetControlCenterStyle(style) => {
             ctx.prefs.control_center_style = style.clone();
+            ctx.prefs.normalize();
+            ctx.save_prefs();
+        }
+        StudioCommand::SetDockStatusStyle(style) => {
+            ctx.prefs.dock_status_style = style.clone();
+            ctx.prefs.normalize();
+            ctx.save_prefs();
+        }
+        StudioCommand::SetNotificationToastStyle(style) => {
+            ctx.prefs.notification_toast_style = style.clone();
             ctx.prefs.normalize();
             ctx.save_prefs();
         }

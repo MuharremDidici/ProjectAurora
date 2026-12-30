@@ -241,6 +241,10 @@ pub fn run_shell_host(force_safe_mode: bool, smoke_exit_secs: Option<u64>) -> Re
     if let Some(m) = MetricsSampler::new_lazy().sample_with_demand(initial_demand) {
         state.telemetry.record_metrics(m);
     }
+    let (bp, bpct, bchg) = aurora_win32::query_system_power_status();
+    state.telemetry.metrics.battery_present = bp;
+    state.telemetry.metrics.battery_percent = bpct;
+    state.telemetry.metrics.is_charging = bchg;
 
     // Event-driven OS services: CoreAudio, Global Hotkeys, WinEvent/Mouse hooks, Low-Level Keyboard hook
     let (hook_tx, hook_rx) = bounded::<ShellHookEvent>(192);

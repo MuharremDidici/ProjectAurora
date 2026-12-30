@@ -32,6 +32,7 @@ pub(super) fn reset_section_defaults(ctx: &mut StudioPersistCtx, sec: StudioSect
             ctx.prefs.dock_bar_layout = def.dock_bar_layout;
             ctx.prefs.dock_hub_style = def.dock_hub_style;
             ctx.prefs.control_center_style = def.control_center_style;
+            ctx.prefs.dock_status_style = def.dock_status_style;
             ctx.prefs.dock_indicator_style = def.dock_indicator_style;
             ctx.prefs.dock_hover_style = def.dock_hover_style;
             ctx.prefs.dock_edge = def.dock_edge;
@@ -39,6 +40,7 @@ pub(super) fn reset_section_defaults(ctx: &mut StudioPersistCtx, sec: StudioSect
             ctx.prefs.dock_visibility_mode = def.dock_visibility_mode;
             ctx.prefs.dock_auto_hide = def.dock_auto_hide;
             ctx.prefs.dock_scale_percent = def.dock_scale_percent;
+            ctx.prefs.dock_icon_size_percent = def.dock_icon_size_percent;
             ctx.prefs.dock_magnification_percent = def.dock_magnification_percent;
             ctx.prefs.reserve_dock_work_area = def.reserve_dock_work_area;
             ctx.prefs.per_monitor_window_filter = def.per_monitor_window_filter;
@@ -57,6 +59,7 @@ pub(super) fn reset_section_defaults(ctx: &mut StudioPersistCtx, sec: StudioSect
             ctx.prefs.island_bt_popin = def.island_bt_popin;
             ctx.prefs.island_privacy_guard = def.island_privacy_guard;
             ctx.prefs.hardware_osd_enabled = def.hardware_osd_enabled;
+            ctx.prefs.notification_toast_style = def.notification_toast_style;
         }
         _ => ctx.prefs = def,
     }

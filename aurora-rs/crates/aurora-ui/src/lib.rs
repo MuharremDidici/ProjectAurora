@@ -34,6 +34,7 @@ pub mod crown_paint;
 pub mod crown_shelf;
 pub mod crown_tabs;
 pub mod crown_tabs_b;
+pub mod crown_toast_styles;
 pub mod display_power;
 pub mod dock;
 mod dock_drag;
@@ -42,6 +43,7 @@ pub mod dock_hubs;
 pub mod dock_layout;
 pub mod dock_paint;
 pub mod dock_quick_menu;
+pub mod dock_status;
 pub mod dock_widget_menu;
 pub mod dock_widget_picker;
 pub mod flyout_extras;
@@ -64,6 +66,7 @@ pub mod osd;
 pub mod snapshot;
 pub mod surface_material;
 pub mod tray_popover;
+mod tray_popover_views;
 pub mod widget_detail_panel;
 pub mod widget_detail_panels_b;
 pub mod widget_detail_panels_c;
@@ -103,6 +106,7 @@ pub use crown::{
     STEALTH_HAIRLINE_HEIGHT_DIP, STEALTH_HAIRLINE_WIDTH_DIP, STEALTH_HOVER_HEIGHT_DIP,
     STEALTH_HOVER_WIDTH_DIP,
 };
+pub use crown_toast_styles::NotificationToastStyle;
 pub use display_power::{
     is_display_power_wake, is_power_resume_wparam, is_session_resume_event, DisplayPowerTracker,
     DisplayPowerTransition, HrgnGuard, PowerNotifyGuard, DISPLAY_POWER_GUIDS,
@@ -125,9 +129,11 @@ pub use dock_hubs::{
 pub use dock_quick_menu::{
     dock_quick_menu_action, dock_quick_menu_action_anchored, render_dock_quick_menu,
     DOCK_QUICK_MENU_SIZE_DIP, NODE_DOCK_QM_ADD_FOLDER, NODE_DOCK_QM_AUTO_HIDE,
-    NODE_DOCK_QM_EDIT_WIDGETS, NODE_DOCK_QM_EXIT, NODE_DOCK_QM_RESTORE_TASKBAR,
+    NODE_DOCK_QM_EDIT_WIDGETS, NODE_DOCK_QM_EXIT, NODE_DOCK_QM_ICON_AUTO, NODE_DOCK_QM_ICON_L,
+    NODE_DOCK_QM_ICON_M, NODE_DOCK_QM_ICON_S, NODE_DOCK_QM_ICON_XL, NODE_DOCK_QM_RESTORE_TASKBAR,
     NODE_DOCK_QM_SELF_HEAL, NODE_DOCK_QM_SETTINGS, NODE_DOCK_QM_WIDGET_PICKER,
 };
+pub use dock_status::DockStatusStyle;
 pub use dock_widget_menu::{
     dock_widget_display_title, dock_widget_menu_action, dock_widget_variant_options,
     measure_dock_widget_menu_size, render_dock_widget_menu, DOCK_WIDGET_MENU_WIDE_WIDTH_DIP,
@@ -168,6 +174,7 @@ pub use snapshot::{
     UnreadBadgeLayer,
 };
 pub use surface_material::resolve_surface_material;
+pub use tray_popover::{NODE_TRAY_VIEW_GRID, NODE_TRAY_VIEW_LIST};
 pub use widget_detail_panel::{widget_detail_action, widget_detail_size_dip};
 pub use window_host::{
     OverlayEvent, OverlayWindowConfig, OverlayZOrder, ShellOverlayWindow, WindowEvent,

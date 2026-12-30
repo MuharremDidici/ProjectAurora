@@ -36,6 +36,14 @@ const QUICK_DOCK_SHAPES: [(&str, &str); 6] = [
     ("braun-atelier", "Braun Kadran"),
 ];
 
+const ICON_SIZE_PRESETS: [(&str, i32, u8); 5] = [
+    ("Oto", 0, 0),
+    ("Küçük", 50, 1),
+    ("Normal", 66, 2),
+    ("Büyük", 78, 3),
+    ("Tam", 90, 4),
+];
+
 /// Renders the elevated **Dock Şekli & Düzeni** card within `(x, y, w)` and returns next Y.
 pub(crate) fn render_dock_shape_strip_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f32, w: f32) -> f32 {
     let pal = ctx.palette();
@@ -77,7 +85,34 @@ pub(crate) fn render_dock_shape_strip_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f
         sx += pw + gap_x;
     }
 
-    let card_h = (sy + pill_h + pad - y).max(132.0);
+    let row3_y = sy + pill_h + 10.0;
+    let (_, eff_ico) = aurora_core::dock_resolved_dimensions_dip(
+        active_arch,
+        ctx.state.prefs.effective_dock_density(),
+        ctx.state.prefs.dock_scale_percent,
+        ctx.state.prefs.dock_icon_size_percent,
+    );
+    let ico_badge_w = 52.0_f32;
+    let ico_max_x = (ctrl_x + ctrl_w - ico_badge_w - 8.0).max(ctrl_x + 120.0);
+    let mut ico_items: Vec<(&str, u8, bool, RectF)> = Vec::with_capacity(ICON_SIZE_PRESETS.len());
+    let mut ix = ctrl_x;
+    let mut iy = row3_y;
+    for &(label, target_pct, pidx) in &ICON_SIZE_PRESETS {
+        let pw = (label.chars().count() as f32 * 6.5 + 24.0).clamp(48.0, 82.0);
+        if ix + pw > ico_max_x + 0.5 && ix > ctrl_x {
+            ix = ctrl_x;
+            iy += pill_h + gap_y;
+        }
+        ico_items.push((
+            label,
+            pidx,
+            ctx.state.prefs.dock_icon_size_percent == target_pct,
+            RectF::new(ix, iy, pw, pill_h),
+        ));
+        ix += pw + gap_x;
+    }
+
+    let card_h = (iy + pill_h + pad - y).max(168.0);
     let card = RectF::new(x, y, w, card_h);
     draw_elevated_card(ctx.painter, card, StudioRadii::CARD_OUTER, &pal, false);
 
@@ -250,6 +285,58 @@ pub(crate) fn render_dock_shape_strip_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f
         );
         ctx.push_node(target, pr, A11yRole::TabItem, label, None, selected);
     }
+
+    // Row 3: Quick Dock Icon Size full-pill presets + live px readout badge
+    if label_w > 0.0 {
+        ctx.painter.draw_text_role(
+            "Simge",
+            RectF::new(inner_x, row3_y, label_w - 6.0, pill_h),
+            TypeRole::Control,
+            pal.text_secondary,
+            TextAlign::Left,
+            true,
+            false,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+    }
+    for (label, pidx, selected, pr) in ico_items {
+        let target = StudioHitTarget::SetDockIconSizePreset(pidx);
+        let st = ctx.interaction(target, selected);
+        draw_pill_chip(
+            ctx.painter,
+            pr,
+            label,
+            selected,
+            st,
+            &pal,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+        ctx.push_node(target, pr, A11yRole::TabItem, label, None, selected);
+    }
+    let badge_r = RectF::new(
+        ctrl_x + ctrl_w - ico_badge_w,
+        row3_y + 2.0,
+        ico_badge_w,
+        pill_h - 4.0,
+    );
+    ctx.painter
+        .fill_rounded_rect(badge_r, badge_r.h * 0.5, pal.surface_card_inset);
+    ctx.painter
+        .stroke_rounded_rect(badge_r, badge_r.h * 0.5, pal.outline_variant, 1.0, false);
+    let badge_text = format!("{:.0} px", eff_ico);
+    ctx.painter.draw_text_role(
+        &badge_text,
+        badge_r,
+        TypeRole::ControlNumeric,
+        pal.primary,
+        TextAlign::Center,
+        true,
+        false,
+        ctx.dpi_scale,
+        ctx.text_cache,
+    );
 
     card.bottom() + 16.0
 }

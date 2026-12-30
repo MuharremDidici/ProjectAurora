@@ -248,12 +248,17 @@ fn draw_mini_dock(
     mat: &MaterialSpec,
 ) {
     let pal = ctx.palette();
+    let p = &ctx.state.prefs;
     let bar_layout = ctx.state.dock_bar_layout.clone();
-    let dock_h = if spec.id == "linear-studio" {
-        40.0
-    } else {
-        46.0
-    };
+    let (real_thick, real_ico) = aurora_core::dock_resolved_dimensions_dip(
+        spec.id,
+        p.effective_dock_density(),
+        p.dock_scale_percent,
+        p.dock_icon_size_percent,
+    );
+    let dock_h = (real_thick * 0.84).clamp(36.0, 56.0);
+    let fill_ratio = (real_ico / real_thick.max(1.0)).clamp(0.42, 0.92);
+    let base_ico = (dock_h * fill_ratio).clamp(16.0, dock_h - 6.0);
     let is_flush = bar_layout == "FullWidth"
         || matches!(
             spec.silhouette,
@@ -276,11 +281,23 @@ fn draw_mini_dock(
     paint_preview_dock_body(ctx, dock_r, radii.outer, spec, mat, &bar_layout);
 
     let rad = radii.control.min(StudioRadii::CONTROL);
-    let start_r = RectF::new(dock_r.x + 12.0, dock_r.center_y() - 14.0, 28.0, 28.0);
-    let search_r = RectF::new(start_r.right() + 6.0, start_r.y, 28.0, 28.0);
+    let btn_sz = base_ico.clamp(16.0, dock_h - 8.0);
+    let glyph_sz = (btn_sz * 0.46).clamp(10.0, 16.5);
+    let start_r = RectF::new(
+        dock_r.x + 12.0,
+        dock_r.center_y() - btn_sz * 0.5,
+        btn_sz,
+        btn_sz,
+    );
+    let search_r = RectF::new(start_r.right() + 6.0, start_r.y, btn_sz, btn_sz);
     for (rect, icon, col, sz) in [
-        (start_r, IconKind::Grid, pal.primary, 13.0),
-        (search_r, IconKind::Search, pal.text_primary, 12.5),
+        (start_r, IconKind::Grid, pal.primary, glyph_sz),
+        (
+            search_r,
+            IconKind::Search,
+            pal.text_primary,
+            glyph_sz * 0.96,
+        ),
     ] {
         ctx.painter
             .draw_interaction_frame(rect, rad, InteractionState::Default, false, ctx.theme);
@@ -290,11 +307,7 @@ fn draw_mini_dock(
 
     let is_split = bar_layout == "Split3Zone"
         || matches!(spec.id, "tri-island" | "bento-bricks" | "floating-cards");
-    let div1 = if is_split {
-        dock_r.x + 112.0
-    } else {
-        search_r.right() + 12.0
-    };
+    let div1 = (search_r.right() + 12.0).max(if is_split { dock_r.x + 112.0 } else { 0.0 });
     if !is_split {
         ctx.painter.draw_hairline_divider(
             div1,
@@ -313,30 +326,39 @@ fn draw_mini_dock(
     );
     let hover_style = ctx.state.dock_hover_style.clone();
     let indicator_style = ctx.state.dock_indicator_style.clone();
+    let mag_boost = 1.0 + (p.dock_magnification_percent.clamp(0, 80) as f32 / 240.0);
+    let right_limit = dock_r.right() - 196.0;
+    let max_apps_w = (right_limit - (div1 + 12.0)).max(110.0);
+    let step = (base_ico + 9.0).min(max_apps_w / keys.len().max(1) as f32);
     let mut ix = div1 + 12.0;
     for (idx, key) in keys.iter().enumerate() {
         let hovered = idx == 1;
         let adjacent = idx == 0 || idx == 2;
         let sz = if hovered && hover_style == "scale" {
-            34.0
+            (base_ico * (mag_boost * 1.06)).min(dock_h - 4.0)
         } else if hovered {
-            31.5
+            (base_ico * mag_boost).min(dock_h - 6.0)
         } else {
-            28.5
+            base_ico.min(dock_h - 6.0)
         };
+        let max_lift = ((dock_h - sz) * 0.25).clamp(0.0, 3.0);
         let hover_lift = match (hovered, adjacent, hover_style.as_str()) {
-            (true, _, "lift") => 4.0,
-            (true, _, "wave") => 3.6,
-            (false, true, "wave") => 1.6,
-            (true, _, _) => 2.2,
-            _ => 0.5,
+            (true, _, "lift") => max_lift,
+            (true, _, "wave") => max_lift * 0.9,
+            (false, true, "wave") => max_lift * 0.4,
+            (true, _, _) => max_lift * 0.55,
+            _ => 0.0,
         };
         let shelf_lift = if spec.silhouette == DockSilhouetteKind::PedestalShelf {
-            4.5
+            3.5
         } else {
             0.0
         };
-        let iy = dock_r.center_y() - sz * 0.5 - hover_lift - shelf_lift;
+        let raw_iy = dock_r.center_y() - sz * 0.5 - hover_lift - shelf_lift;
+        let iy = raw_iy.clamp(
+            dock_r.y + 2.0,
+            (dock_r.bottom() - sz - 5.0).max(dock_r.y + 2.0),
+        );
         let ir = RectF::new(ix, iy, sz, sz);
 
         if spec.id == "keycap-deck" {
@@ -406,10 +428,15 @@ fn draw_mini_dock(
             } else {
                 pal.text_secondary
             };
+            let ind_y = if dock_r.bottom() - ir.bottom() < 5.5 {
+                dock_r.bottom() - 2.5
+            } else {
+                dock_r.bottom() - 4.5
+            };
             draw_preview_indicator(
                 ctx,
                 ir.center_x(),
-                dock_r.bottom() - 4.5,
+                ind_y,
                 hovered,
                 ind_col,
                 &indicator_style,
@@ -431,10 +458,10 @@ fn draw_mini_dock(
                 ctx.text_cache,
             );
         }
-        ix += 38.0;
+        ix += step;
     }
 
-    let right_x = (dock_r.right() - 184.0).max(ix + 10.0);
+    let right_x = (dock_r.right() - 184.0).max(ix + 6.0);
     if right_x + 170.0 <= dock_r.right() {
         if !is_split {
             ctx.painter.draw_hairline_divider(
@@ -446,30 +473,89 @@ fn draw_mini_dock(
                 ctx.dpi_scale,
             );
         }
-        let weather_r = RectF::new(right_x, dock_r.y + 4.0, 82.0, dock_h - 8.0);
-        ctx.painter.fill_rounded_rect(
-            weather_r,
-            StudioRadii::CONTROL,
-            pal.secondary.with_alpha(0.16),
+        let status_style = ctx.state.prefs.effective_dock_status_style();
+        let pill_r = RectF::new(right_x, dock_r.y + 6.0, 82.0, dock_h - 12.0);
+        let cy = pill_r.center_y();
+        match status_style {
+            "minimal-glyph" => {
+                ctx.painter.draw_hairline_divider(
+                    pill_r.x + 16.0,
+                    pill_r.y + 4.0,
+                    pill_r.x + 16.0,
+                    pill_r.bottom() - 4.0,
+                    ctx.theme,
+                    ctx.dpi_scale,
+                );
+            }
+            "segmented-bento" => {
+                let tw = (pill_r.w - 6.0) / 3.0;
+                for i in 0..3 {
+                    let tr = RectF::new(pill_r.x + i as f32 * (tw + 3.0), pill_r.y, tw, pill_r.h);
+                    let bg = if i == 2 {
+                        pal.primary.with_alpha(0.18)
+                    } else {
+                        ctx.theme.surface2.with_alpha(0.75)
+                    };
+                    ctx.painter.fill_rounded_rect(tr, 5.0, bg);
+                    ctx.painter
+                        .stroke_rounded_rect(tr, 5.0, pal.outline_variant, 0.8, false);
+                }
+            }
+            "braun-telemetry" => {
+                ctx.painter
+                    .fill_rounded_rect(pill_r, 4.0, ctx.theme.surface2.with_alpha(0.78));
+                ctx.painter
+                    .stroke_rounded_rect(pill_r, 4.0, pal.outline_strong, 1.0, false);
+                ctx.painter
+                    .fill_circle(pill_r.x + 6.0, cy, 2.0, pal.success);
+            }
+            "aurora-pill" => {
+                let rad = pill_r.h * 0.5;
+                ctx.painter
+                    .fill_rounded_rect(pill_r, rad, ctx.theme.surface2.with_alpha(0.70));
+                ctx.painter.stroke_rounded_rect(
+                    pill_r,
+                    rad,
+                    pal.primary.with_alpha(0.55),
+                    1.0,
+                    false,
+                );
+            }
+            _ => {
+                ctx.painter.fill_rounded_rect(
+                    pill_r,
+                    StudioRadii::CONTROL,
+                    ctx.theme.surface2.with_alpha(0.62),
+                );
+                ctx.painter.stroke_rounded_rect(
+                    pill_r,
+                    StudioRadii::CONTROL,
+                    pal.outline_variant,
+                    0.9,
+                    false,
+                );
+            }
+        }
+        ctx.painter
+            .draw_icon(IconKind::Wifi, pill_r.x + 19.0, cy, 10.5, pal.text_primary);
+        ctx.painter.draw_icon(
+            IconKind::Volume,
+            pill_r.x + 41.0,
+            cy,
+            10.5,
+            pal.text_primary,
         );
-        ctx.painter.draw_dock_chip_2line(
-            weather_r,
-            None,
-            &ctx.state.preview.weather_temp,
-            Some(&ctx.state.preview.weather_city),
-            true,
-            InteractionState::Default,
-            ctx.theme,
-            ctx.dpi_scale,
-            ctx.text_cache,
-        );
-        ctx.painter.fill_circle(
-            weather_r.right() - 8.5,
-            weather_r.y + 9.5,
-            2.8,
-            pal.secondary,
-        );
-        let clk_r = RectF::new(weather_r.right() + 4.0, dock_r.y + 4.0, 92.0, dock_h - 8.0);
+        ctx.painter
+            .draw_icon(IconKind::Bell, pill_r.x + 64.0, cy, 10.5, pal.primary);
+        if matches!(status_style, "braun-telemetry" | "aurora-pill") {
+            let br = RectF::new(pill_r.x + 67.0, cy - 8.0, 9.0, 9.0);
+            ctx.painter
+                .fill_rounded_rect(br, 4.5, ctx.theme.state_danger);
+        } else {
+            ctx.painter
+                .fill_circle(pill_r.x + 69.0, cy - 4.0, 2.2, ctx.theme.state_danger);
+        }
+        let clk_r = RectF::new(pill_r.right() + 4.0, dock_r.y + 4.0, 92.0, dock_h - 8.0);
         ctx.painter.draw_dock_chip_2line(
             clk_r,
             None,

@@ -17,6 +17,58 @@ use crate::workers::{BgReply, BgSender};
 use super::surfaces::ShellSurfaces;
 use super::sync_timers::{request_missing_dock_icons, request_missing_tray_icons};
 
+/// Applies live AC/battery state transitions, updates eco policy, and flashes a
+/// crisp Power OSD HUD whenever a laptop is plugged in or unplugged.
+pub(crate) fn apply_live_power_status(
+    surfaces: &mut ShellSurfaces,
+    state: &mut AppState,
+    monitors: &[LiveMonitorHandle],
+    prev: (bool, bool),
+    next: (bool, u8, bool),
+    trigger_osd_on_change: bool,
+) {
+    let (prev_present, prev_charging) = prev;
+    let (present, pct, charging) = next;
+    let prev_pct = state.telemetry.metrics.battery_percent;
+    state.telemetry.metrics.battery_present = present;
+    state.telemetry.metrics.battery_percent = pct;
+    state.telemetry.metrics.is_charging = charging;
+    surfaces.glass_policy.set_eco_mode(state.eco_mode_active());
+
+    if trigger_osd_on_change
+        && present
+        && prev_present
+        && prev_charging != charging
+        && state.shell.prefs.hardware_osd_enabled
+    {
+        if let Some(primary) = monitors.first() {
+            let ev = if charging {
+                aurora_core::HardwareOsdEvent {
+                    kind: "powerCharging".into(),
+                    label: "Şarj Oluyor".into(),
+                    value_text: format!("{pct}%"),
+                    percent: Some(pct),
+                    active: true,
+                    duration_ms: 2600,
+                }
+            } else {
+                aurora_core::HardwareOsdEvent {
+                    kind: "powerBattery".into(),
+                    label: "Pil Modu".into(),
+                    value_text: format!("{pct}%"),
+                    percent: Some(pct),
+                    active: pct > 20,
+                    duration_ms: 2200,
+                }
+            };
+            surfaces.trigger_osd(&ev, primary);
+        }
+    }
+    if (present, pct, charging) != (prev_present, prev_pct, prev_charging) {
+        state.bump_all();
+    }
+}
+
 /// Applies a single typed [`BgReply`] cleanly into `state` and GPU `surfaces`.
 /// Returns `true` when `shell_settings.json` was written so `ConfigMtimeTracker` stays synced.
 #[allow(clippy::too_many_arguments)]
@@ -122,10 +174,29 @@ pub fn handle_bg_reply(
             state.media_audio.monitors_brightness = mons;
             state.bump_all();
         }
-        BgReply::Metrics(m) => {
+        BgReply::Metrics(mut m) => {
+            let (prev_bp, prev_chg) = (
+                state.telemetry.metrics.battery_present,
+                state.telemetry.metrics.is_charging,
+            );
+            if !m.battery_present && prev_bp {
+                let (bp, pct, chg) = aurora_win32::query_system_power_status();
+                m.battery_present = bp;
+                m.battery_percent = pct;
+                m.is_charging = chg;
+            }
+            let (next_bp, next_pct, next_chg) =
+                (m.battery_present, m.battery_percent, m.is_charging);
             surfaces.crown.state.record_metrics(&m);
             state.telemetry.record_metrics(m);
-            surfaces.glass_policy.set_eco_mode(state.eco_mode_active());
+            apply_live_power_status(
+                surfaces,
+                state,
+                monitors,
+                (prev_bp, prev_chg),
+                (next_bp, next_pct, next_chg),
+                true,
+            );
             state.bump_all();
         }
         BgReply::TrayApps(mut apps) => {

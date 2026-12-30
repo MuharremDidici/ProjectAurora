@@ -16,11 +16,18 @@ const PILL_PAD_X: f32 = 14.0;
 const CARD_CORNER_RADIUS_DIP: f32 = 20.0;
 
 /// Computes the crisp outer corner radius for a collapsed Dynamic Island silhouette or alert card.
-pub(crate) fn collapsed_shell_radius(
+pub(crate) fn collapsed_shell_radius_with_prefs(
     r: RectF,
     spec: &IslandStyleSpec,
     mode: IslandViewMode,
+    prefs: &ShellRuntimePreferences,
 ) -> f32 {
+    if mode == IslandViewMode::ToastMorph {
+        return crate::crown_toast_styles::NotificationToastStyle::from_pref(
+            prefs.effective_notification_toast_style(),
+        )
+        .corner_radius(r);
+    }
     if mode.is_alert() && mode != IslandViewMode::CompactAlert {
         return CARD_CORNER_RADIUS_DIP.min(r.h * 0.5).max(0.0);
     }
@@ -101,8 +108,12 @@ pub(crate) fn draw_collapsed_silhouette_with_mode(
     t: &ThemeSnapshot,
     b: &mut LayoutFrameBuilder,
 ) {
+    if mode == IslandViewMode::ToastMorph {
+        crate::crown_toast_styles::draw_toast_shell_styled(p, r, spec, prefs, t, b);
+        return;
+    }
     let mat = resolve_surface_material(spec.default_material, t, prefs);
-    let rad = collapsed_shell_radius(r, spec, mode);
+    let rad = collapsed_shell_radius_with_prefs(r, spec, mode, prefs);
     if mode.is_alert() && mode != IslandViewMode::CompactAlert {
         b.push_opaque_shell(r);
         if spec.shape == IslandSilhouetteShape::TopNotch {
@@ -191,6 +202,7 @@ impl PaintTxt<'_, '_, '_, '_> {
         );
     }
 
+    #[allow(dead_code)]
     fn card_lines(&mut self, area: RectF, primary: &str, secondary: &str) {
         if secondary.is_empty() {
             self.primary(primary, area, TypeRole::RowTitle);
@@ -414,6 +426,7 @@ pub(crate) fn draw_bt_popin_content(
     }
 }
 
+#[allow(dead_code)]
 pub(crate) fn draw_toast_morph_content(
     p: &Painter<'_>,
     r: RectF,

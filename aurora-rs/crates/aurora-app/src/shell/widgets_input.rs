@@ -73,7 +73,17 @@ pub fn drain_overlay_and_a11y_events(
                     workers.refresh_media();
                 }
             }
-            WindowEvent::PowerChanged => workers.wake_telemetry(),
+            WindowEvent::PowerChanged => {
+                let prev = (
+                    state.telemetry.metrics.battery_present,
+                    state.telemetry.metrics.is_charging,
+                );
+                let next = aurora_win32::query_system_power_status();
+                super::replies::apply_live_power_status(
+                    surfaces, state, monitors, prev, next, true,
+                );
+                workers.wake_telemetry();
+            }
             other => {
                 let w_out =
                     handle_widgets_window_event(surfaces, state, monitors, stores, audio, &other);

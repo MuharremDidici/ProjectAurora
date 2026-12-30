@@ -69,6 +69,8 @@ impl StudioState {
                 | "dock-density"
                 | "dock-visibility"
                 | "dock-scale"
+                | "dock-icon-size"
+                | "dock-icon-size-preset"
                 | "dock-magnification"
                 | "reserve-workarea"
                 | "per-monitor-filter"
@@ -249,6 +251,42 @@ impl StudioState {
         self.mark_live_applied();
         self.pending_commands
             .push(StudioCommand::SetControlCenterStyle(s.to_string()));
+    }
+
+    pub(crate) fn set_dock_status_style_idx(&mut self, v: u8) {
+        let s = [
+            "glass-capsule",
+            "minimal-glyph",
+            "segmented-bento",
+            "braun-telemetry",
+            "aurora-pill",
+        ]
+        .get(usize::from(v))
+        .copied()
+        .unwrap_or("glass-capsule");
+        self.dock_status_style = s.to_string();
+        self.prefs.dock_status_style = s.to_string();
+        self.mark_live_applied();
+        self.pending_commands
+            .push(StudioCommand::SetDockStatusStyle(s.to_string()));
+    }
+
+    pub(crate) fn set_notification_toast_style_idx(&mut self, v: u8) {
+        let s = [
+            "aurora-island",
+            "porcelain-card",
+            "minimal-ticker",
+            "braun-signal",
+            "neon-prism",
+        ]
+        .get(usize::from(v))
+        .copied()
+        .unwrap_or("aurora-island");
+        self.notification_toast_style = s.to_string();
+        self.prefs.notification_toast_style = s.to_string();
+        self.mark_live_applied();
+        self.pending_commands
+            .push(StudioCommand::SetNotificationToastStyle(s.to_string()));
     }
 
     pub(crate) fn set_dock_indicator_idx(&mut self, v: u8) {
@@ -472,6 +510,8 @@ impl StudioState {
                 self.prefs.dock_hub_style = d.dock_hub_style;
                 self.control_center_style = d.control_center_style.clone();
                 self.prefs.control_center_style = d.control_center_style;
+                self.dock_status_style = d.dock_status_style.clone();
+                self.prefs.dock_status_style = d.dock_status_style;
                 self.dock_indicator_style = d.dock_indicator_style.clone();
                 self.prefs.dock_indicator_style = d.dock_indicator_style;
                 self.dock_hover_style = d.dock_hover_style.clone();
@@ -479,6 +519,7 @@ impl StudioState {
                 self.prefs.dock_edge = d.dock_edge;
                 self.prefs.dock_density = d.dock_density;
                 self.prefs.dock_scale_percent = d.dock_scale_percent;
+                self.prefs.dock_icon_size_percent = d.dock_icon_size_percent;
                 self.prefs.dock_magnification_percent = d.dock_magnification_percent;
                 self.prefs.dock_visibility_mode = d.dock_visibility_mode;
                 self.prefs.reserve_dock_work_area = d.reserve_dock_work_area;
@@ -499,6 +540,8 @@ impl StudioState {
                 self.prefs.island_bt_popin = d.island_bt_popin;
                 self.prefs.island_privacy_guard = d.island_privacy_guard;
                 self.prefs.hardware_osd_enabled = d.hardware_osd_enabled;
+                self.notification_toast_style = d.notification_toast_style.clone();
+                self.prefs.notification_toast_style = d.notification_toast_style;
             }
             _ => {}
         }

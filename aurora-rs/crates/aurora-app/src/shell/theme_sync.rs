@@ -71,6 +71,8 @@ impl ReloadDiff {
             || prev_prefs.dock_bar_layout != next_prefs.dock_bar_layout
             || prev_prefs.dock_hub_style != next_prefs.dock_hub_style
             || prev_prefs.control_center_style != next_prefs.control_center_style
+            || prev_prefs.dock_status_style != next_prefs.dock_status_style
+            || prev_prefs.notification_toast_style != next_prefs.notification_toast_style
             || prev_prefs.dock_indicator_style != next_prefs.dock_indicator_style
             || prev_prefs.dock_hover_style != next_prefs.dock_hover_style
             || prev_prefs.dock_folder_paths != next_prefs.dock_folder_paths
@@ -682,5 +684,23 @@ mod tests {
         assert!(!crown.user_expanded);
 
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn reload_diff_skips_appbar_churn_for_dock_icon_size_change() {
+        let base = ShellRuntimePreferences::default();
+        let next = ShellRuntimePreferences {
+            dock_icon_size_percent: 78,
+            ..base.clone()
+        };
+        let diff = ReloadDiff::from_transitions(
+            &base,
+            &next,
+            "tahoe-dark",
+            "tahoe-dark",
+            IconLook::Original,
+            IconLook::Original,
+        );
+        assert!(!diff.appbar_or_dock_changed);
     }
 }

@@ -1,5 +1,28 @@
 # Project Aurora — Sürüm Notları
 
+## v9.1.4
+> Summary: Sabit Dock yüksekliğinde simge boyutu ayarı (`%44–%92` / `Oto`), eşzamanlı çoklu pencere canlı DWM önizlemeleri, anlık AC şarj / pil OSD geri bildirimi ve zümrüt şarj kapsülü, tüm tepsi uygulamalarını gösteren 4 sütunlu Izgara/Liste + kaydırmalı Sistem Tepsisi, 5 seçilebilir üst bildirim tarzı ve 5 seçilebilir Dock durum alanı stili eklendi.
+
+### Sistem Tepsisi Yeniden Tasarımı (Tüm Uygulamalar + Izgara/Liste + Kaydırma)
+- **`.take(7)` Sınırı Kaldırıldı ([tray_popover.rs](aurora-rs/crates/aurora-ui/src/tray_popover.rs), [tray_popover_views.rs](aurora-rs/crates/aurora-ui/src/tray_popover_views.rs), [anchor.rs](aurora-rs/crates/aurora-ui/src/anchor.rs), [flyouts.rs](aurora-rs/crates/aurora-ui/src/flyouts.rs)):** 17+ ve 100 adede kadar tüm arka plan sistem tepsisi uygulamaları artık eksiksiz gösterilir; varsayılan 4 sütunlu modern **Izgara** görünümü 20 uygulamayı kaydırmadan tek bakışta sunar.
+- **Izgara / Liste Geçişi & Kesilmeyen Sayaç:** Başlıkta `17 uygulama` hap rozeti (kesilme yok), tek tık **Izgara / Liste** değiştiricisi, her iki modda fare tekerleği kaydırma ve ince kaydırma çubuğu eklendi; sağ tık yerel bağlam menüsü ve Dock sabitleme desteği korundu.
+
+### 5 Seçilebilir Üst Bildirim Tarzı (`NotificationToastStyle`)
+- **Dynamic Island Gelen Bildirim Stilleri ([crown_toast_styles.rs](aurora-rs/crates/aurora-ui/src/crown_toast_styles.rs), [crown.rs](aurora-rs/crates/aurora-ui/src/crown.rs), [crown_paint.rs](aurora-rs/crates/aurora-ui/src/crown_paint.rs), [island_page.rs](aurora-rs/crates/aurora-settings/src/pages/island_page.rs)):**
+  - **Dinamik Ada (`aurora-island`):** Akışkan cam kapsül, rozet, `Şimdi` hapı ve alt ilerleme çizgisi.
+  - **Editoryal Kart (`porcelain-card`):** Sol dikey vurgu şeridi, uygulama etiketi ve yükseltilmiş ikon karosu.
+  - **Minimal Şerit (`minimal-ticker`):** Tek satır, kompakt ve dikkat dağıtmayan ince üst şerit.
+  - **Braun Sinyal (`braun-signal`):** LED noktalı, hassas çerçeveli ve ayraçlı endüstriyel tasarım.
+  - **Prizma Vurgu (`neon-prism`):** Çift ton üst ışık çizgisi ve parıltılı ikon halkası.
+
+### 5 Seçilebilir Dock Durum Alanı Stili (`DockStatusStyle`) & Şarj Geri Bildirimi
+- **Modern Kontrol Merkezi Tetikleyicileri ([dock_status.rs](aurora-rs/crates/aurora-ui/src/dock_status.rs), [dock_paint.rs](aurora-rs/crates/aurora-ui/src/dock_paint.rs), [shell_behavior_tab.rs](aurora-rs/crates/aurora-settings/src/pages/shell_behavior_tab.rs), [preview_stage.rs](aurora-rs/crates/aurora-settings/src/pages/preview_stage.rs)):** **Kristal Kapsül**, **Yalın İkonlar**, **Bento Bölümler**, **Braun Kadran** ve **Aurora Işıltı** stilleri eklendi; `Ctrl+F` arama indeksi ve canlı önizleme senkronize edildi.
+- **Anlık Şarj / Pil OSD & Zümrüt Şarj Kapsülü ([osd.rs](aurora-rs/crates/aurora-ui/src/osd.rs), [privacy_and_metrics.rs](aurora-rs/crates/aurora-win32/src/privacy_and_metrics.rs)):** Güç kablosu takıldığında veya çıkarıldığında anlık `PowerCharging` / `PowerBattery` OSD bildirimi ve Dock durum alanında belirgin zümrüt pil + şimşek göstergesi devreye girer.
+
+### Sabit Yükseklikte Dock Simge Boyutu & Çoklu Canlı DWM Önizleme
+- **Sabit Şerit Yüksekliğinde Simge Boyutu ([models.rs](aurora-rs/crates/aurora-core/src/models.rs), [dock_layout.rs](aurora-rs/crates/aurora-ui/src/dock_layout.rs)):** Dock yüksekliğine veya çalışma alanına (AppBar) dokunmadan simge boyutu `%44–%92` aralığında veya `Otomatik` olarak ayarlanabilir.
+- **Eşzamanlı Çoklu DWM Pencere Önizlemeleri ([hooks_and_overlays.rs](aurora-rs/crates/aurora-win32/src/hooks_and_overlays.rs), [dwm_hub.rs](aurora-rs/crates/aurora-app/src/shell/dwm_hub.rs), [dock_hubs.rs](aurora-rs/crates/aurora-ui/src/dock_hubs.rs)):** Aynı uygulamaya ait açık pencereler `WindowHub` üzerinde eşzamanlı canlı DWM önizleme havuzuyla (en fazla 6 pencere) gösterilir; `"Canlı Önizleme"` yer tutucu yazısı kaldırıldı.
+
 ## v9.1.3
 > Summary: %100 saf native Direct3D 11 + Direct2D 1.3 Kontrol Merkezi ve Bildirim Merkezi (`FlyoutKind::ControlCenter`) eklendi; Dock durum hapı, `> kontrol` OmniSearch komutu, 5 özgün görsel stil (Tahoe Sıvı Cam, Mica Vitrini, Bento Vitrin, Braun Atölye, Kokpit HUD), dikey ve sıvı kapsül sürgüler, renkli uygulama monogramlı bildirim merkezi, uygulama bazlı ses mikseri ve Ayarlar Stüdyosu entegrasyonu sunuldu.
 

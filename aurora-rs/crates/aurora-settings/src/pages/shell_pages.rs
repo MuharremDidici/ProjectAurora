@@ -61,11 +61,27 @@ pub fn render_dock_and_shell_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f3
     y = render_config_flow_bar(ctx, y);
 
     let active_arch = DockStyleSpec::canonical_id(&ctx.state.prefs.shell_architecture);
+    let (_, eff_ico) = aurora_core::dock_resolved_dimensions_dip(
+        active_arch,
+        ctx.state.prefs.effective_dock_density(),
+        ctx.state.prefs.dock_scale_percent,
+        ctx.state.prefs.dock_icon_size_percent,
+    );
+    let ico_label = if ctx.state.prefs.dock_icon_size_percent <= 0 {
+        format!("Oto ({:.0} px)", eff_ico)
+    } else {
+        format!(
+            "{:.0} px (%{})",
+            eff_ico,
+            ctx.state.prefs.dock_icon_size_percent.clamp(44, 92)
+        )
+    };
     let summary = format!(
-        "Aktif Stil: {}  ·  Düzen: {}  ·  Konum: {}  ·  Ölçek: %{}",
+        "Aktif Stil: {}  ·  Düzen: {}  ·  Konum: {}  ·  Simge: {}  ·  Ölçek: %{}",
         dock_arch_name_tr(active_arch),
         dock_bar_layout_name_tr(&ctx.state.dock_bar_layout),
         dock_edge_name_tr(ctx.state.prefs.effective_dock_edge()),
+        ico_label,
         ctx.state.prefs.dock_scale_percent.clamp(75, 135),
     );
     y = ctx.draw_status_ribbon(y, &summary);

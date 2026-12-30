@@ -18,7 +18,7 @@ const WINDOW_HUB_LEAVE_GRACE_MS: u64 = 320;
 #[derive(Debug, Default)]
 pub struct HoverHubController {
     close_grace_until_ms: Option<u64>,
-    last_mounted: Option<(isize, aurora_core::PhysicalRect)>,
+    last_mounted: Vec<(isize, aurora_core::PhysicalRect)>,
 }
 
 impl HoverHubController {
@@ -60,7 +60,7 @@ impl HoverHubController {
         //    and close + hide DWM preview cleanly after `320 ms` once cursor leaves both.
         if !matches!(surfaces.flyout.kind, FlyoutKind::WindowHub { .. }) {
             self.close_grace_until_ms = None;
-            if self.last_mounted.is_some() {
+            if !self.last_mounted.is_empty() {
                 self.hide_preview(dwm_preview);
             }
             return;
@@ -106,16 +106,16 @@ impl HoverHubController {
         }
     }
 
-    /// Synchronizes the hardware `DwmLivePreviewWindow` (`DwmRegisterThumbnail`) with the
-    /// hovered (or active/first) window slot of the currently open `WindowHub`.
+    /// Synchronizes the hardware `DwmLivePreviewWindow` pool (`DwmRegisterThumbnail`) with
+    /// ALL open window slots of the currently displayed `WindowHub` simultaneously.
     pub fn sync_live_thumbnail(
         &mut self,
         surfaces: &ShellSurfaces,
         state: &AppState,
         dwm_preview: &mut Option<DwmLivePreviewWindow>,
     ) {
-        let FlyoutKind::WindowHub { ref group_key, .. } = surfaces.flyout.kind else {
-            if self.last_mounted.is_some() {
+        let FlyoutKind::WindowHub { .. } = surfaces.flyout.kind else {
+            if !self.last_mounted.is_empty() {
                 self.hide_preview(dwm_preview);
             }
             return;
@@ -137,24 +137,10 @@ impl HoverHubController {
             return;
         }
 
-        // Priority: hovered card -> active window in group -> first slot
-        let preferred_hwnd = surfaces.flyout.hovered_window_hub_hwnd().or_else(|| {
-            state
-                .shell
-                .dock_groups
-                .iter()
-                .find(|g| g.group_key.eq_ignore_ascii_case(group_key))
-                .and_then(|g| g.windows.iter().find(|w| w.is_active).map(|w| w.hwnd))
-        });
-
-        let target = preferred_hwnd
-            .and_then(|h| slots.iter().find(|&&(sh, _)| sh == h).copied())
-            .unwrap_or(slots[0]);
-
-        if self.last_mounted != Some(target) {
+        if self.last_mounted != slots {
             if let Some(prev) = dwm_preview.as_mut() {
-                prev.show(target.0, target.1);
-                self.last_mounted = Some(target);
+                prev.show_many(&slots);
+                self.last_mounted = slots;
             }
         }
     }
@@ -163,7 +149,7 @@ impl HoverHubController {
         if let Some(prev) = dwm_preview.as_mut() {
             prev.hide();
         }
-        self.last_mounted = None;
+        self.last_mounted.clear();
     }
 
     /// Shortest wake timeout (in ms) across Dock hover-dwell timers and leave-grace expiry.

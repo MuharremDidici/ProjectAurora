@@ -330,6 +330,13 @@ pub fn dispatch_ui_action(ctx: &mut CommandContext<'_>, action: UiAction) {
             ctx.effects.close_overlay = true;
             ctx.state.bump_dock();
         }
+        UiAction::SetDockIconSize(pct) => {
+            ctx.state.shell.prefs.dock_icon_size_percent = pct;
+            ctx.state.shell.prefs.normalize();
+            ctx.save_prefs();
+            ctx.state.bump_dock();
+            ctx.state.bump_flyout();
+        }
         UiAction::SelfHealShell => {
             let _ = std::fs::remove_file(aurora_data_dir().join("boot_sentinel.json"));
             ctx.effects.needs_taskbar_sync = true;

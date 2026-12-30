@@ -356,7 +356,7 @@ impl HubCtx<'_, '_> {
         s: &DwmThumbnailSlot,
         app: &str,
         rad: SurfaceRadii,
-        ico: Option<&mut IconSrc<'_>>,
+        mut ico: Option<&mut IconSrc<'_>>,
     ) {
         let (p, t) = (self.p, self.t);
         let base = WINDOW_HUB_CARD_BASE + i as u64 * WINDOW_HUB_CARD_STRIDE;
@@ -374,7 +374,7 @@ impl HubCtx<'_, '_> {
         let cr = s.card_rect_dip;
         let _ = p.draw_interaction_frame(cr, rad.card, st, false, t);
         let ir = rf(cr.x + 8.0, cr.y + 6.0, 16.0, 16.0);
-        let drew = ico.is_some_and(|(a, lk, atl, g)| {
+        let drew = ico.as_deref_mut().is_some_and(|(a, lk, atl, g)| {
             let ks = [
                 a.icon_key.as_str(),
                 a.group.group_key.as_str(),
@@ -417,11 +417,44 @@ impl HubCtx<'_, '_> {
             t.accent_primary.with_alpha(0.65),
             t.border_subtle,
         );
-        p.fill_rounded_rect(pv, rad.control, Color::from_hex("#0A0F1A").with_alpha(0.92));
+        p.fill_rounded_rect(pv, rad.control, Color::from_hex("#111722").with_alpha(0.86));
         p.stroke_rounded_rect(pv, rad.control, rim, 1.0, false);
-        let lbl = sel(w.is_minimized, "Simge Durumunda", "Canlı Önizleme");
-        let hc = Color::WHITE.with_alpha(0.36);
-        self.txt(lbl, pv, TypeRole::Caption, hc, TextAlign::Center);
+        let fb_sz = 26.0_f32;
+        let fb_r = rf(
+            pv.center_x() - fb_sz * 0.5,
+            pv.center_y() - fb_sz * 0.5,
+            fb_sz,
+            fb_sz,
+        );
+        p.fill_rounded_rect(fb_r.outset(6.0, 6.0), 10.0, Color::WHITE.with_alpha(0.08));
+        let drew_fb = ico.is_some_and(|(a, lk, atl, g)| {
+            let ks = [
+                a.icon_key.as_str(),
+                a.group.group_key.as_str(),
+                a.group.executable_path.as_str(),
+            ];
+            draw_atlas_icon_with_fallback(p, atl, *g, &ks, a.effective_icon_look(*lk), t, fb_r)
+        });
+        if !drew_fb {
+            p.draw_icon(
+                IconKind::Monitor,
+                pv.center_x(),
+                pv.center_y(),
+                18.0,
+                Color::WHITE.with_alpha(0.32),
+            );
+        }
+        if w.is_minimized {
+            let mb = rf(pv.x + 6.0, pv.bottom() - 21.0, 96.0, 15.0);
+            p.fill_rounded_rect(mb, 4.5, Color::BLACK.with_alpha(0.55));
+            self.txt(
+                "Simge Durumunda",
+                mb,
+                TypeRole::MicroBadge,
+                Color::WHITE.with_alpha(0.82),
+                TextAlign::Center,
+            );
+        }
 
         let ca = A11yNode::new(A11yRole::ListItem, title, self.tok).with_state(A11yState {
             selected: w.is_active,
