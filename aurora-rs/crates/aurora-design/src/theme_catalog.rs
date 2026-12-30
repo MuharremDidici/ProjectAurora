@@ -210,8 +210,8 @@ const BUILTIN_SEEDS: &[BuiltInSeed] = &[
         surface_opacity: 0.96,
         shadow_intensity: 0.24,
         palette: [
-            "#ECE9E2", "#F7F5F0", "#ECE8E0", "#E2DDD3", "#FFFFFF",
-            "#14161A", "#4A515E", "#757E8C", "#D6D2C8", "#B5AFA3",
+            "#F4F4F2", "#FAFAF8", "#EFF0EC", "#E5E6E1", "#FFFFFF",
+            "#14161A", "#47505E", "#717A88", "#E1E2DC", "#C5C8C1",
             "#2563EB", "#0369A1", "#059669", "#D97706", "#E11D48", "#2563EB",
         ],
     },
@@ -228,8 +228,8 @@ const BUILTIN_SEEDS: &[BuiltInSeed] = &[
         surface_opacity: 0.96,
         shadow_intensity: 0.20,
         palette: [
-            "#EFE9E0", "#FAF6F0", "#F2EBE1", "#E7DDD0", "#FFFDF9",
-            "#1C1917", "#574C43", "#8C7D70", "#DCD0C0", "#BFA992",
+            "#F6F4F0", "#FAF8F5", "#EFECE6", "#E6E2DA", "#FFFFFF",
+            "#1C1917", "#544E48", "#78716C", "#E4E0D8", "#C7C1B7",
             "#B45309", "#C2410C", "#15803D", "#B45309", "#B91C1C", "#0369A1",
         ],
     },
@@ -480,8 +480,8 @@ const BUILTIN_SEEDS: &[BuiltInSeed] = &[
         surface_opacity: 0.97,
         shadow_intensity: 0.22,
         palette: [
-            "#EFECE4", "#F8F6F0", "#EDE9DF", "#E2DDD1", "#FFFFFF",
-            "#14171F", "#474D59", "#707684", "#D8D3C7", "#B3AC9D",
+            "#F5F3EE", "#FBFAF7", "#F0EDE7", "#E6E2DA", "#FFFFFF",
+            "#14171F", "#454C58", "#6E7482", "#E3DFD7", "#C7C2B8",
             "#1D4ED8", "#B45309", "#047857", "#B45309", "#BE123C", "#1D4ED8",
         ],
     },

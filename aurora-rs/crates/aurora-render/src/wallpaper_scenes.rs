@@ -60,11 +60,15 @@ pub fn draw_aurora_scene(
     painter.push_clip(r);
     // Guarantee an opaque base so subpixel anti-aliased horizon seams never leak alpha < 255.
     let base = if is_light {
-        hex("#F6F2EA")
+        hex("#F6F4F0")
     } else {
         hex("#05080F")
     };
     painter.fill_rect(r, base);
+    if crate::scene_artwork::draw_scene_artwork_cropped(painter, r, 0.0, scene, 1.0) {
+        painter.pop_clip();
+        return;
+    }
     let c = SceneCtx { p: painter, r };
     match scene {
         AuroraSceneId::BosphorusDusk => draw_bosphorus_dusk(&c),
