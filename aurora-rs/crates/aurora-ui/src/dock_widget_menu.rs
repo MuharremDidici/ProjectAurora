@@ -1,23 +1,26 @@
 //! Right-click Context Menu for live 4-zone Dock Widgets (`FlyoutKind::DockWidgetMenu`).
 //!
-//! Offers instant 1-click **Stil / Varyant** selection (matching `aurora-widgets` canonical
-//! variant IDs), 4-zone **Bölge** placement (`En Sol` / `Uyg. Solu` / `Uyg. Sağı` / `En Sağ`),
-//! and **Dock'tan Kaldır**.
+//! Styled to macOS Sequoia / visionOS popover craft: recessed pill troughs for both **Stil /
+//! Varyant** and the 4-zone **Bölge** selector (`En Sol` / `Uyg. Solu` / `Uyg. Sağı` / `En Sağ`),
+//! pure-white elevated active capsules in Light Mode, soft luminous tinted capsules in Dark Mode,
+//! and a calm soft-coral **Dock'tan Kaldır** danger row.
 
 use aurora_core::ShellRuntimePreferences;
-use aurora_design::{InteractionState, MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole};
+use aurora_design::{InteractionState, SurfaceRadii, ThemeSnapshot, TypeRole};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutFrameBuilder, LayoutNode, NodeId,
     Painter, RectF, TextAlign, TextLayoutCache,
 };
 
 use crate::actions::UiAction;
-use crate::controls::{Button, ControlCtx};
 use crate::dock::{DockDragState, DockState, WIDGET_DRAG_THRESHOLD_DIP};
 use crate::dock_layout::{DockComputedLayout, NODE_DOCK_WIDGET_BASE};
 use crate::focus::FocusManager;
 use crate::snapshot::{DockWidgetSlotView, DockWidgetZone};
-use crate::surface_material::resolve_surface_material;
+use crate::surface_material::{
+    draw_active_segment_pill, draw_icon_medallion, draw_menu_row_bg, draw_popover_divider,
+    draw_recessed_trough, paint_popover_shell, popover_danger_ink, popover_hover_fill,
+};
 
 /// Hit-testable live 4-zone Dock widget slot emitted by `compute_dock_layout`.
 #[derive(Debug, Clone, PartialEq)]
@@ -160,6 +163,7 @@ pub fn measure_dock_widget_menu_size(kind: &str) -> (f32, f32) {
 }
 
 /// Renders the right-click Dock Widget customization menu inside `rect`.
+// Public Direct2D entrypoint wires painter, widget metadata, pointer state, theme, and builder.
 #[allow(clippy::too_many_arguments)]
 pub fn render_dock_widget_menu(
     p: &Painter<'_>,
@@ -190,6 +194,7 @@ pub fn render_dock_widget_menu(
     );
 }
 
+// Internal Direct2D entrypoint carries live ShellRuntimePreferences for material overrides.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_dock_widget_menu_with_prefs(
     painter: &Painter<'_>,
@@ -202,38 +207,52 @@ pub(crate) fn render_dock_widget_menu_with_prefs(
     text_cache: &mut TextLayoutCache,
     builder: &mut LayoutFrameBuilder,
 ) {
-    let txt = |tc: &mut TextLayoutCache, s: &str, r: RectF, role: TypeRole, col| {
-        painter.draw_text_role(s, r, role, col, TextAlign::Left, true, false, dpi_scale, tc);
+    let txt = |tc: &mut TextLayoutCache, s: &str, r: RectF, role: TypeRole, col, align| {
+        painter.draw_text_role(s, r, role, col, align, true, false, dpi_scale, tc);
     };
     let radii = SurfaceRadii::for_context_menu();
-    let mat = resolve_surface_material(MaterialKind::FrostedMica, theme, prefs);
-    builder.push_opaque_shell(rect);
-    painter.draw_crystal_surface(rect, radii.outer, theme, &mat, true);
-    painter.draw_icon(
+    paint_popover_shell(painter, rect, radii.outer, theme, prefs, builder);
+
+    draw_icon_medallion(
+        painter,
+        rect.x + 22.0,
+        rect.y + 19.0,
+        22.0,
+        6.5,
         IconKind::Sliders,
-        rect.x + 20.0,
-        rect.y + 18.0,
-        13.5,
+        12.5,
+        true,
+        false,
         theme.accent_primary,
+        theme,
     );
     txt(
         text_cache,
         dock_widget_display_title(kind),
-        RectF::new(rect.x + 34.0, rect.y + 8.0, rect.w - 48.0, 20.0),
+        RectF::new(rect.x + 40.0, rect.y + 9.0, rect.w - 54.0, 20.0),
         TypeRole::RowTitle,
         theme.text_primary,
+        TextAlign::Left,
     );
-    let mut y = rect.y + 32.0;
-    painter.draw_hairline_divider(rect.x + 10.0, y, rect.right() - 10.0, y, theme, dpi_scale);
-    y += 6.0;
+    let mut y = rect.y + 34.0;
+    draw_popover_divider(
+        painter,
+        rect.x + 12.0,
+        y,
+        rect.right() - 12.0,
+        theme,
+        dpi_scale,
+    );
+    y += 5.0;
     txt(
         text_cache,
         "Stil / Varyant",
         RectF::new(rect.x + 14.0, y, rect.w - 28.0, 15.0),
         TypeRole::SectionKicker,
         theme.text_secondary,
+        TextAlign::Left,
     );
-    y += 18.0;
+    y += 17.0;
 
     let variants = dock_widget_variant_options(kind);
     let tv = current_variant.trim();
@@ -243,39 +262,79 @@ pub(crate) fn render_dock_widget_menu_with_prefs(
         "default"
     };
     let two_col = variants.len() > 5;
-    let cell_vw = (rect.w - 16.0 - 6.0) * 0.5;
+    let rows = if two_col {
+        variants.len().div_ceil(2)
+    } else {
+        variants.len()
+    };
+    let v_row_h = 26.0;
+    let v_step = 28.5;
+    let well_h = rows as f32 * v_step + 4.5;
+    let well_r = RectF::new(rect.x + 10.0, y, rect.w - 20.0, well_h);
+    draw_recessed_trough(painter, well_r, 10.0, theme);
+    let v_inner = well_r.inset(3.0, 3.0);
+    let cell_vw = (v_inner.w - 4.0) * 0.5;
+
     for (idx, &(var_id, label)) in variants.iter().enumerate() {
         let row_r = if two_col {
             RectF::new(
-                rect.x + 8.0 + (idx % 2) as f32 * (cell_vw + 6.0),
-                y + (idx / 2) as f32 * 30.0,
+                v_inner.x + (idx % 2) as f32 * (cell_vw + 4.0),
+                v_inner.y + (idx / 2) as f32 * v_step,
                 cell_vw,
-                28.0,
+                v_row_h,
             )
         } else {
-            RectF::new(rect.x + 8.0, y + idx as f32 * 30.0, rect.w - 16.0, 28.0)
+            RectF::new(
+                v_inner.x,
+                v_inner.y + idx as f32 * v_step,
+                v_inner.w,
+                v_row_h,
+            )
         };
         let nid = NodeId(NODE_DW_MENU_VARIANT_BASE + idx as u64);
         let selected = active_var.eq_ignore_ascii_case(var_id);
         let st = focus.resolve_state(nid, hovered, pressed, selected, false, false);
-        let style = if st == InteractionState::Default {
-            aurora_design::InteractionStyle::resolve(st, false, theme)
-        } else {
-            painter.draw_interaction_frame(row_r, radii.card, st, false, theme)
-        };
         let ink = if selected {
-            theme.accent_primary
+            let active_ink = draw_active_segment_pill(painter, row_r, 7.0, theme);
+            if st == InteractionState::FocusVisible {
+                painter.draw_focus_ring(row_r, 7.0, theme);
+            }
+            active_ink
         } else {
-            style.ink
+            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+                painter.fill_rounded_rect(
+                    row_r,
+                    7.0,
+                    popover_hover_fill(theme, st == InteractionState::Pressed),
+                );
+            }
+            if st == InteractionState::FocusVisible {
+                painter.draw_focus_ring(row_r, 7.0, theme);
+            }
+            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+                theme.text_primary
+            } else {
+                theme.text_secondary
+            }
         };
-        let tr = RectF::new(row_r.x + 12.0, row_r.y, row_r.w - 30.0, row_r.h);
-        txt(text_cache, label, tr, TypeRole::Control, ink);
+        let tr = RectF::new(row_r.x + 10.0, row_r.y, (row_r.w - 28.0).max(20.0), row_r.h);
+        txt(
+            text_cache,
+            label,
+            tr,
+            if selected {
+                TypeRole::RowTitle
+            } else {
+                TypeRole::Control
+            },
+            ink,
+            TextAlign::Left,
+        );
         if selected {
-            painter.draw_icon(
-                IconKind::Check,
-                row_r.right() - 12.0,
+            painter.fill_circle(
+                row_r.right() - 11.0,
                 row_r.center_y(),
-                12.0,
+                2.5,
                 theme.accent_primary,
             );
         }
@@ -298,69 +357,155 @@ pub(crate) fn render_dock_widget_menu_with_prefs(
             tooltip: None,
         });
     }
-    let rows = if two_col {
-        variants.len().div_ceil(2)
-    } else {
-        variants.len()
-    };
-    y += rows as f32 * 30.0 + 4.0;
-    painter.draw_hairline_divider(rect.x + 10.0, y, rect.right() - 10.0, y, theme, dpi_scale);
-    y += 8.0;
-    let kr2 = RectF::new(rect.x + 14.0, y, rect.w - 28.0, 15.0);
+
+    y = well_r.bottom() + 6.0;
+    draw_popover_divider(
+        painter,
+        rect.x + 12.0,
+        y,
+        rect.right() - 12.0,
+        theme,
+        dpi_scale,
+    );
+    y += 5.0;
     txt(
         text_cache,
         "Dock Bölgesi",
-        kr2,
+        RectF::new(rect.x + 14.0, y, rect.w - 28.0, 15.0),
         TypeRole::SectionKicker,
         theme.text_secondary,
+        TextAlign::Left,
     );
-    y += 18.0;
+    y += 17.0;
 
     let active_zone = DockWidgetZone::from_str_zone(current_zone);
-    let cell_w = (rect.w - 24.0 - 6.0) * 0.5;
-    let mut ctx = ControlCtx {
-        painter,
-        theme,
-        dpi_scale,
-        text_cache,
-        frame: builder,
-        focus,
-        hovered,
-        pressed,
-        clip: Some(rect),
-        z_index: 8,
-    };
+    let zone_trough = RectF::new(rect.x + 10.0, y, rect.w - 20.0, 58.0);
+    draw_recessed_trough(painter, zone_trough, 10.0, theme);
+    let z_inner = zone_trough.inset(3.0, 3.0);
+    let cell_w = (z_inner.w - 4.0) * 0.5;
+    let cell_h = (z_inner.h - 3.0) * 0.5;
     for (idx, &(zone_id, label)) in DOCK_WIDGET_ZONE_OPTIONS.iter().enumerate() {
         let col = idx % 2;
         let row = idx / 2;
         let br = RectF::new(
-            rect.x + 12.0 + col as f32 * (cell_w + 6.0),
-            y + row as f32 * 30.0,
+            z_inner.x + col as f32 * (cell_w + 4.0),
+            z_inner.y + row as f32 * (cell_h + 3.0),
             cell_w,
-            26.0,
+            cell_h,
         );
         let nid = NodeId(NODE_DW_MENU_ZONE_BASE + idx as u64);
         let selected = DockWidgetZone::from_str_zone(zone_id) == active_zone;
-        let mut btn = Button::new(nid, label, HitAction::Toggle(nid.0));
-        btn.selected = selected;
-        btn.is_primary = selected;
-        btn.radius = 6.0;
-        btn.draw(&mut ctx, br);
+        let st = focus.resolve_state(nid, hovered, pressed, selected, false, false);
+        let ink = if selected {
+            let active_ink = draw_active_segment_pill(painter, br, 7.0, theme);
+            if st == InteractionState::FocusVisible {
+                painter.draw_focus_ring(br, 7.0, theme);
+            }
+            active_ink
+        } else {
+            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+                painter.fill_rounded_rect(
+                    br,
+                    7.0,
+                    popover_hover_fill(theme, st == InteractionState::Pressed),
+                );
+            }
+            if st == InteractionState::FocusVisible {
+                painter.draw_focus_ring(br, 7.0, theme);
+            }
+            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+                theme.text_primary
+            } else {
+                theme.text_secondary
+            }
+        };
+        txt(
+            text_cache,
+            label,
+            br,
+            if selected {
+                TypeRole::RowTitle
+            } else {
+                TypeRole::Control
+            },
+            ink,
+            TextAlign::Center,
+        );
+        builder.push_node(LayoutNode {
+            id: nid,
+            bounds: br,
+            clip: Some(rect),
+            z_index: 8,
+            interactive: true,
+            focusable: true,
+            focus_order: Some(20 + idx as u32),
+            action: HitAction::Toggle(nid.0),
+            a11y: A11yNode::new(A11yRole::ToggleButton, label, 0).with_state(A11yState {
+                checked: selected,
+                selected,
+                focused: focus.focused() == Some(nid),
+                ..Default::default()
+            }),
+            tooltip: None,
+        });
     }
 
-    y += 62.0;
-    ctx.painter
-        .draw_hairline_divider(rect.x + 10.0, y, rect.right() - 10.0, y, theme, dpi_scale);
-    y += 8.0;
-
-    let mut rm_btn = Button::new(
-        NODE_DW_MENU_REMOVE,
-        "Dock'tan Kaldır",
-        HitAction::Invoke(NODE_DW_MENU_REMOVE.0),
+    y = zone_trough.bottom() + 6.0;
+    draw_popover_divider(
+        painter,
+        rect.x + 12.0,
+        y,
+        rect.right() - 12.0,
+        theme,
+        dpi_scale,
     );
-    rm_btn.icon = Some(IconKind::Trash);
-    rm_btn.radius = radii.card;
-    rm_btn.draw(&mut ctx, RectF::new(rect.x + 10.0, y, rect.w - 20.0, 30.0));
+    y += 6.0;
+
+    let rm_r = RectF::new(
+        rect.x + 8.0,
+        y,
+        rect.w - 16.0,
+        (rect.bottom() - y - 6.0).clamp(26.0, 32.0),
+    );
+    let rm_st = focus.resolve_state(NODE_DW_MENU_REMOVE, hovered, pressed, false, false, false);
+    draw_menu_row_bg(painter, rm_r, 8.0, rm_st, true, theme);
+    let danger_ink = popover_danger_ink(theme);
+    draw_icon_medallion(
+        painter,
+        rm_r.x + 16.0,
+        rm_r.center_y(),
+        21.0,
+        6.0,
+        IconKind::Trash,
+        12.0,
+        false,
+        true,
+        danger_ink,
+        theme,
+    );
+    txt(
+        text_cache,
+        "Dock'tan Kaldır",
+        RectF::new(rm_r.x + 34.0, rm_r.y, (rm_r.w - 42.0).max(40.0), rm_r.h),
+        TypeRole::Control,
+        danger_ink,
+        TextAlign::Left,
+    );
+    builder.push_node(LayoutNode {
+        id: NODE_DW_MENU_REMOVE,
+        bounds: rm_r,
+        clip: Some(rect),
+        z_index: 8,
+        interactive: true,
+        focusable: true,
+        focus_order: Some(30),
+        action: HitAction::Invoke(NODE_DW_MENU_REMOVE.0),
+        a11y: A11yNode::new(A11yRole::MenuItem, "Dock'tan Kaldır", 0).with_state(A11yState {
+            focused: focus.focused() == Some(NODE_DW_MENU_REMOVE),
+            ..Default::default()
+        }),
+        tooltip: None,
+    });
 }
 
 /// Maps a clicked [`NodeId`] inside `FlyoutKind::DockWidgetMenu` to its typed [`UiAction`].

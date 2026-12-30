@@ -2,9 +2,7 @@
 //! explicit per-row [`TrayRowHit`] bounds & `HitAction` registration (Bug #3A & Bug #7).
 
 use aurora_core::ShellRuntimePreferences;
-use aurora_design::{
-    IconLook, InteractionState, MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole,
-};
+use aurora_design::{IconLook, InteractionState, SurfaceRadii, ThemeSnapshot, TypeRole};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconAtlas, IconKind, LayoutFrameBuilder, LayoutNode,
     NodeId, Painter, RectF, TextAlign, TextLayoutCache,
@@ -13,7 +11,10 @@ use aurora_render::{
 use crate::anchor::AnchorRectPx;
 use crate::focus::FocusManager;
 use crate::snapshot::TrayItemView;
-use crate::surface_material::resolve_surface_material;
+use crate::surface_material::{
+    draw_active_segment_pill, draw_icon_medallion, draw_popover_divider, draw_recessed_trough,
+    paint_popover_shell, popover_hairline, popover_hover_fill, popover_trough_fill,
+};
 use crate::tray_popover_views::{draw_tray_grid_tile, draw_tray_list_row};
 
 /// Explicit `HitAction::Custom` tag attached to every System Tray row node (`"TRAY"`).
@@ -63,6 +64,7 @@ pub fn cursor_click_anchor_px(
 /// Renders the System Tray Popover displaying background Windows 11 tray apps with real GPU
 /// [`IconAtlas`] bitmaps (monogram fallback ONLY when missing), promote/pin buttons, and explicit
 /// [`TrayRowHit`] records carrying each row's exact `app_key` and local `RectF` bounds.
+// Public Direct2D entrypoint wires painter, tray items, focus, atlas, theme, DPI, cache, and builder.
 #[allow(clippy::too_many_arguments)]
 pub fn render_system_tray_popover(
     painter: &Painter<'_>,
@@ -97,6 +99,7 @@ pub fn render_system_tray_popover(
     )
 }
 
+// Internal Direct2D entrypoint carries live ShellRuntimePreferences for material overrides.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_system_tray_popover_with_prefs(
     painter: &Painter<'_>,
@@ -137,6 +140,7 @@ pub(crate) fn render_system_tray_popover_with_prefs(
 
 /// Renders ALL background Windows 11 tray apps (up to 100) in either a 4-column Icon Grid
 /// (default) or a scrollable detailed List with crisp GPU icons and scrollbar feedback.
+// Stateful tray renderer accepts scroll offset, view toggle, atlas, focus, theme, and builder.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_system_tray_popover_stateful(
     painter: &Painter<'_>,
@@ -157,9 +161,7 @@ pub(crate) fn render_system_tray_popover_stateful(
     builder: &mut LayoutFrameBuilder,
 ) -> TrayPopoverRender {
     let radii = SurfaceRadii::for_flyout();
-    let mat = resolve_surface_material(MaterialKind::FrostedMica, theme, prefs);
-    builder.push_opaque_shell(rect);
-    painter.draw_crystal_surface(rect, radii.outer, theme, &mat, true);
+    paint_popover_shell(painter, rect, radii.outer, theme, prefs, builder);
 
     draw_tray_header(
         painter,
@@ -207,16 +209,22 @@ pub(crate) fn render_system_tray_popover_stateful(
     let mut row_hits = Vec::with_capacity(shown.len());
     painter.push_clip(body_vp);
     if shown.is_empty() {
-        painter.draw_icon(
-            IconKind::Inbox,
+        draw_icon_medallion(
+            painter,
             body_vp.center_x(),
-            body_vp.center_y() - 10.0,
-            20.0,
+            body_vp.center_y() - 14.0,
+            36.0,
+            10.0,
+            IconKind::Inbox,
+            17.0,
+            false,
+            false,
             theme.text_muted,
+            theme,
         );
         painter.draw_text_role(
             "Aktif tepsi uygulaması yok",
-            rf(body_vp.x, body_vp.center_y() + 8.0, body_vp.w, 18.0),
+            rf(body_vp.x, body_vp.center_y() + 12.0, body_vp.w, 18.0),
             TypeRole::Caption,
             theme.text_secondary,
             TextAlign::Center,
@@ -293,16 +301,27 @@ pub(crate) fn render_system_tray_popover_stateful(
             3.5,
             (body_vp.h - 4.0).max(12.0),
         );
-        painter.fill_rounded_rect(track_r, 1.75, theme.border_subtle.with_alpha(0.35));
+        let is_light = theme.color_mode == aurora_core::ColorMode::Light;
+        let sb_track = if theme.is_high_contrast {
+            theme.border_subtle
+        } else if is_light {
+            aurora_core::Color::rgba(15, 23, 42, 0.08)
+        } else {
+            aurora_core::Color::rgba(255, 255, 255, 0.08)
+        };
+        let sb_thumb = if theme.is_high_contrast {
+            theme.border_strong
+        } else if is_light {
+            aurora_core::Color::rgba(15, 23, 42, 0.26)
+        } else {
+            aurora_core::Color::rgba(255, 255, 255, 0.24)
+        };
+        painter.fill_rounded_rect(track_r, 1.75, sb_track);
         let frac = (body_vp.h / content_h.max(1.0)).clamp(0.14, 0.9);
         let thumb_h = (track_r.h * frac).max(18.0);
         let scroll_t = (clamped_scroll / max_scroll.max(1.0)).clamp(0.0, 1.0);
         let thumb_y = track_r.y + (track_r.h - thumb_h) * scroll_t;
-        painter.fill_rounded_rect(
-            rf(track_r.x, thumb_y, track_r.w, thumb_h),
-            1.75,
-            theme.border_strong.with_alpha(0.75),
-        );
+        painter.fill_rounded_rect(rf(track_r.x, thumb_y, track_r.w, thumb_h), 1.75, sb_thumb);
     }
     painter.pop_clip();
 
@@ -313,6 +332,7 @@ pub(crate) fn render_system_tray_popover_stateful(
     }
 }
 
+// Header helper draws title, count pill, view switcher, focus states, and divider in one pass.
 #[allow(clippy::too_many_arguments)]
 fn draw_tray_header(
     painter: &Painter<'_>,
@@ -340,24 +360,11 @@ fn draw_tray_header(
         text_cache,
     );
 
-    let toggle_r = rf(rect.right() - 12.0 - 56.0, rect.y + 10.0, 56.0, 24.0);
-    let is_light = theme.color_mode == aurora_core::ColorMode::Light;
-    let trough_fill = if is_light {
-        aurora_core::Color::BLACK.with_alpha(0.05)
-    } else {
-        aurora_core::Color::BLACK.with_alpha(0.24)
-    };
-    painter.fill_rounded_rect(toggle_r, 12.0, trough_fill);
-    painter.stroke_rounded_rect(
-        toggle_r,
-        12.0,
-        theme.border_subtle.with_alpha(0.32),
-        0.85,
-        false,
-    );
+    let toggle_r = rf(rect.right() - 12.0 - 58.0, rect.y + 10.0, 58.0, 24.0);
+    draw_recessed_trough(painter, toggle_r, 12.0, theme);
 
-    let grid_r = rf(toggle_r.x + 2.5, toggle_r.y + 2.5, 24.5, 19.0);
-    let list_r = rf(grid_r.right() + 2.0, toggle_r.y + 2.5, 24.5, 19.0);
+    let grid_r = rf(toggle_r.x + 2.5, toggle_r.y + 2.5, 25.5, 19.0);
+    let list_r = rf(grid_r.right() + 2.0, toggle_r.y + 2.5, 25.5, 19.0);
     for (id, br, active, is_grid, tip) in [
         (
             NODE_TRAY_VIEW_GRID,
@@ -376,34 +383,20 @@ fn draw_tray_header(
     ] {
         let st = focus.resolve_state(id, hovered, pressed, active, false, false);
         let ico_col = if active {
-            let cap_fill = if theme.is_high_contrast {
-                theme.accent_primary
-            } else if is_light {
-                aurora_core::Color::WHITE.with_alpha(0.90)
-            } else {
-                theme.accent_primary.with_alpha(0.18)
-            };
-            painter.fill_rounded_rect(br, 9.5, cap_fill);
-            if !theme.is_high_contrast {
-                painter.stroke_rounded_rect(
-                    br,
-                    9.5,
-                    theme.accent_primary.with_alpha(0.38),
-                    0.85,
-                    false,
-                );
-            }
-            if theme.is_high_contrast {
-                theme.accent_ink
-            } else {
-                theme.text_primary
-            }
+            draw_active_segment_pill(painter, br, 9.5, theme)
         } else {
             if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
-                painter.fill_rounded_rect(br, 9.5, theme.control_hover);
+                painter.fill_rounded_rect(
+                    br,
+                    9.5,
+                    popover_hover_fill(theme, st == InteractionState::Pressed),
+                );
             }
             theme.text_secondary
         };
+        if st.shows_focus_ring() {
+            painter.draw_focus_ring(br, 9.5, theme);
+        }
         if is_grid {
             painter.draw_icon(IconKind::Grid, br.center_x(), br.center_y(), 12.0, ico_col);
         } else {
@@ -435,14 +428,8 @@ fn draw_tray_header(
     let count_lbl = format!("{count} uygulama");
     let pill_w = (count_lbl.chars().count() as f32 * 6.5 + 18.0).clamp(62.0, 118.0);
     let pill_r = rf(toggle_r.x - 8.0 - pill_w, rect.y + 11.0, pill_w, 22.0);
-    painter.fill_rounded_rect(pill_r, 11.0, theme.surface_recessed.with_alpha(0.55));
-    painter.stroke_rounded_rect(
-        pill_r,
-        11.0,
-        theme.border_subtle.with_alpha(0.32),
-        0.85,
-        false,
-    );
+    painter.fill_rounded_rect(pill_r, 11.0, popover_trough_fill(theme));
+    painter.stroke_rounded_rect(pill_r, 11.0, popover_hairline(theme), 0.75, false);
     painter.draw_text_role(
         &count_lbl,
         pill_r,
@@ -455,11 +442,11 @@ fn draw_tray_header(
         text_cache,
     );
 
-    painter.draw_hairline_divider(
+    draw_popover_divider(
+        painter,
         rect.x + 12.0,
         rect.y + TRAY_HEADER_H_DIP,
         rect.right() - 12.0,
-        rect.y + TRAY_HEADER_H_DIP,
         theme,
         dpi_scale,
     );
@@ -474,7 +461,14 @@ fn draw_tray_footer(
     text_cache: &mut TextLayoutCache,
 ) {
     let fy = rect.bottom() - TRAY_FOOTER_H_DIP;
-    painter.draw_hairline_divider(rect.x + 12.0, fy, rect.right() - 12.0, fy, theme, dpi_scale);
+    draw_popover_divider(
+        painter,
+        rect.x + 12.0,
+        fy,
+        rect.right() - 12.0,
+        theme,
+        dpi_scale,
+    );
     painter.draw_text_role(
         "Sol tık: Aç  ·  Sağ tık: Menü",
         rf(rect.x + 14.0, fy + 4.0, rect.w - 86.0, 18.0),

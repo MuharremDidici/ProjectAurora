@@ -1,14 +1,12 @@
 //! Pure Native Dock App Context Menu combining Windows Jump Lists (`Tasks`/`Pinned`/`Recent`/`Frequent`),
-//! an inline 6-variant `IconLook` picker, and Pin/New Window/Close All actions.
+//! an inline 6-variant `IconLook` picker in a recessed pill trough, and Pin/New Window/Close All actions.
 //!
 //! Uses a single shared geometry model (`measure_app_context_height` / `compute_app_context_layout`)
 //! across both flyout window sizing and Direct2D rendering so `Simge Görünümü` and the bottom
 //! action footer (`Kaldır / + Yeni / × Kapat`) can NEVER overlap regardless of Jump List length.
 
-use aurora_core::{AppJumpListSnapshot, Color, ColorMode, ShellRuntimePreferences};
-use aurora_design::{
-    IconLook, InteractionState, MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole,
-};
+use aurora_core::{AppJumpListSnapshot, ShellRuntimePreferences};
+use aurora_design::{IconLook, InteractionState, SurfaceRadii, ThemeSnapshot, TypeRole};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconAtlas, IconKind, LayoutFrameBuilder, LayoutNode,
     NodeId, Painter, RectF, TextAlign, TextLayoutCache,
@@ -18,7 +16,11 @@ use crate::controls::accessible_hit_rect;
 use crate::focus::FocusManager;
 use crate::icon_draw::{draw_atlas_icon_with_fallback, draw_icon_monogram_fallback};
 use crate::snapshot::DockAppView;
-use crate::surface_material::resolve_surface_material;
+use crate::surface_material::{
+    draw_active_segment_pill, draw_icon_medallion, draw_menu_row_bg, draw_popover_divider,
+    draw_recessed_trough, paint_popover_shell, popover_card_fill, popover_danger_fill,
+    popover_danger_ink, popover_hairline, popover_hover_fill,
+};
 
 /// Canonical logical DIP width for the Dock App Context + Jump List popup.
 pub const APP_CONTEXT_MENU_WIDTH_DIP: f32 = 316.0;
@@ -198,9 +200,7 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
     builder: &mut LayoutFrameBuilder,
 ) {
     let radii = SurfaceRadii::for_context_menu();
-    let mat = resolve_surface_material(MaterialKind::FrostedMica, theme, prefs);
-    builder.push_opaque_shell(rect);
-    painter.draw_crystal_surface(rect, radii.outer, theme, &mat, true);
+    paint_popover_shell(painter, rect, radii.outer, theme, prefs, builder);
 
     let icon_r = RectF::new(rect.x + 12.0, rect.y + 9.0, 20.0, 20.0);
     let look = app.effective_icon_look(global_look);
@@ -256,7 +256,14 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
     );
 
     let mut y = rect.y + 34.0;
-    painter.draw_hairline_divider(rect.x + 10.0, y, rect.right() - 10.0, y, theme, dpi_scale);
+    draw_popover_divider(
+        painter,
+        rect.x + 12.0,
+        y,
+        rect.right() - 12.0,
+        theme,
+        dpi_scale,
+    );
     y += 6.0;
 
     let max_jump_h = (rect.h - HEADER_H - APP_CONTEXT_BOTTOM_RESERVE_DIP).max(0.0);
@@ -288,17 +295,7 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
                 let row_r = RectF::new(rect.x + 7.0, y, rect.w - 14.0, ITEM_H);
                 let nid = NodeId(6_500 + item_seq);
                 let st = focus.resolve_state(nid, hovered, pressed, false, false, false);
-                if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
-                    let hf = if st == InteractionState::Pressed {
-                        theme.accent_primary.with_alpha(0.18)
-                    } else {
-                        theme.control_hover
-                    };
-                    painter.fill_rounded_rect(row_r, 7.5, hf);
-                }
-                if st.shows_focus_ring() {
-                    painter.draw_focus_ring(row_r, 7.5, theme);
-                }
+                draw_menu_row_bg(painter, row_r, 7.5, st, false, theme);
                 let ico = if cat.kind.eq_ignore_ascii_case("tasks") {
                     IconKind::Bolt
                 } else if cat.kind.eq_ignore_ascii_case("pinned") {
@@ -306,16 +303,27 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
                 } else {
                     IconKind::Folder
                 };
-                painter.draw_icon(
-                    ico,
-                    row_r.x + 14.0,
+                let is_task = cat.kind.eq_ignore_ascii_case("tasks");
+                draw_icon_medallion(
+                    painter,
+                    row_r.x + 15.0,
                     row_r.center_y(),
-                    12.5,
-                    theme.accent_primary.lerp(theme.text_secondary, 0.25),
+                    20.0,
+                    6.0,
+                    ico,
+                    11.0,
+                    is_task,
+                    false,
+                    if is_task {
+                        theme.accent_primary
+                    } else {
+                        theme.text_secondary
+                    },
+                    theme,
                 );
                 painter.draw_text_role(
                     &item.title,
-                    RectF::new(row_r.x + 28.0, row_r.y, row_r.w - 36.0, row_r.h),
+                    RectF::new(row_r.x + 31.0, row_r.y, row_r.w - 39.0, row_r.h),
                     TypeRole::Control,
                     theme.text_primary.with_alpha(0.94),
                     TextAlign::Left,
@@ -340,11 +348,11 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
                 y += ITEM_STEP;
             }
             y += 4.0;
-            painter.draw_hairline_divider(
+            draw_popover_divider(
+                painter,
                 rect.x + 12.0,
                 y,
                 rect.right() - 12.0,
-                y,
                 theme,
                 dpi_scale,
             );
@@ -352,7 +360,7 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
         }
     }
 
-    // Inline Per-App IconLook Picker (6 calm frosted pills) strictly above the footer divider
+    // Inline Per-App IconLook Picker inside a calm recessed pill trough strictly above footer
     painter.draw_text_role(
         "Simge Görünümü",
         RectF::new(rect.x + 14.0, metrics.simge_kicker_y, rect.w - 28.0, 15.0),
@@ -366,73 +374,54 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
     );
 
     let active_look = app.effective_icon_look(global_look);
-    let is_light = theme.color_mode == ColorMode::Light;
+    let trough_r = RectF::new(
+        rect.x + 11.0,
+        metrics.simge_chips_y - 2.0,
+        rect.w - 22.0,
+        SIMGE_ROWS_H,
+    );
+    draw_recessed_trough(painter, trough_r, 10.0, theme);
+
+    let inner = trough_r.inset(3.0, 3.0);
     let cols = 3usize;
-    let chip_w = (rect.w - 28.0 - 10.0) / cols as f32;
+    let chip_gap_x = 3.0;
+    let chip_gap_y = 3.0;
+    let chip_w = (inner.w - chip_gap_x * (cols - 1) as f32) / cols as f32;
+    let chip_h = (inner.h - chip_gap_y) * 0.5;
     for (idx, look) in IconLook::ALL.iter().enumerate() {
         let col = idx % cols;
         let row = idx / cols;
         let cr = RectF::new(
-            rect.x + 14.0 + col as f32 * (chip_w + 5.0),
-            metrics.simge_chips_y + row as f32 * SIMGE_ROW_STRIDE,
+            inner.x + col as f32 * (chip_w + chip_gap_x),
+            inner.y + row as f32 * (chip_h + chip_gap_y),
             chip_w,
-            SIMGE_CHIP_H,
+            chip_h,
         );
         let nid = NodeId(6_600 + idx as u64);
         let selected = *look == active_look;
         let st = focus.resolve_state(nid, hovered, pressed, selected, false, false);
-        let chip_rad = 8.0;
-
-        if selected {
-            let fill = if theme.is_high_contrast {
-                theme.accent_primary
-            } else {
-                theme
-                    .accent_primary
-                    .with_alpha(if is_light { 0.14 } else { 0.18 })
-            };
-            painter.fill_rounded_rect(cr, chip_rad, fill);
-            if !theme.is_high_contrast {
-                painter.fill_rect(
-                    RectF::new(cr.x + 8.0, cr.y + 0.6, cr.w - 16.0, 0.8),
-                    Color::WHITE.with_alpha(if is_light { 0.45 } else { 0.13 }),
-                );
-                painter.stroke_rounded_rect(
-                    cr,
-                    chip_rad,
-                    theme.accent_primary.with_alpha(0.42),
-                    0.95,
-                    false,
-                );
-            }
-        } else {
-            let bg = match st {
-                InteractionState::Pressed => theme.control_pressed,
-                InteractionState::Hover => theme.control_hover,
-                _ => theme.surface_recessed.with_alpha(0.44),
-            };
-            painter.fill_rounded_rect(cr, chip_rad, bg);
-            painter.stroke_rounded_rect(
-                cr,
-                chip_rad,
-                theme.border_subtle.with_alpha(0.30),
-                0.8,
-                false,
-            );
-        }
-        if st.shows_focus_ring() {
-            painter.draw_focus_ring(cr, chip_rad, theme);
-        }
         let ink = if selected {
-            if theme.is_high_contrast {
-                theme.accent_ink
-            } else {
-                theme.text_primary
+            let active_ink = draw_active_segment_pill(painter, cr, 7.0, theme);
+            if st.shows_focus_ring() {
+                painter.draw_focus_ring(cr, 7.0, theme);
             }
-        } else if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
-            theme.text_primary
+            active_ink
         } else {
-            theme.text_secondary
+            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+                painter.fill_rounded_rect(
+                    cr,
+                    7.0,
+                    popover_hover_fill(theme, st == InteractionState::Pressed),
+                );
+            }
+            if st.shows_focus_ring() {
+                painter.draw_focus_ring(cr, 7.0, theme);
+            }
+            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+                theme.text_primary
+            } else {
+                theme.text_secondary
+            }
         };
         painter.draw_text_role(
             look.display_name(),
@@ -467,11 +456,11 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
         });
     }
 
-    painter.draw_hairline_divider(
+    draw_popover_divider(
+        painter,
         rect.x + 12.0,
         metrics.footer_divider_y,
         rect.right() - 12.0,
-        metrics.footer_divider_y,
         theme,
         dpi_scale,
     );
@@ -481,7 +470,7 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
         "Sabitle"
     };
     let bw = (rect.w - 36.0) / 3.0;
-    let coral = Color::from_hex("#FB7185");
+    let danger_ink = popover_danger_ink(theme);
     for (i, (nid, ico, lbl, is_quit)) in [
         (NodeId(6_701), IconKind::Pin, pin_label, false),
         (NodeId(6_702), IconKind::Plus, "Yeni", false),
@@ -498,29 +487,27 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
         );
         let st = focus.resolve_state(*nid, hovered, pressed, false, false, false);
         let hot = matches!(st, InteractionState::Hover | InteractionState::Pressed);
-        let (fill, bd, ink) = if *is_quit && hot {
+        let prs = st == InteractionState::Pressed;
+        let (fill, ink) = if *is_quit {
             (
-                coral.with_alpha(if st == InteractionState::Pressed {
-                    0.24
+                if hot {
+                    popover_danger_fill(theme, prs)
                 } else {
-                    0.16
-                }),
-                coral.with_alpha(0.42),
-                coral,
+                    popover_card_fill(theme, false)
+                },
+                if hot {
+                    danger_ink
+                } else {
+                    danger_ink.with_alpha(0.88)
+                },
             )
         } else {
-            let f = if st == InteractionState::Pressed {
-                theme.control_pressed
-            } else if hot {
-                theme.control_hover
-            } else {
-                theme.surface_recessed.with_alpha(0.48)
-            };
             (
-                f,
-                theme
-                    .border_subtle
-                    .with_alpha(if hot { 0.48 } else { 0.30 }),
+                if hot {
+                    popover_hover_fill(theme, prs)
+                } else {
+                    popover_card_fill(theme, false)
+                },
                 if hot {
                     theme.text_primary
                 } else {
@@ -529,7 +516,7 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
             )
         };
         painter.fill_rounded_rect(br, 8.5, fill);
-        painter.stroke_rounded_rect(br, 8.5, bd, 0.85, false);
+        painter.stroke_rounded_rect(br, 8.5, popover_hairline(theme), 0.75, false);
         if st.shows_focus_ring() {
             painter.draw_focus_ring(br, 8.5, theme);
         }

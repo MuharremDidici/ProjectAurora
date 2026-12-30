@@ -1,6 +1,10 @@
 //! Grid tile and detailed list row painters for the System Tray popover.
+//!
+//! Styled to macOS Sequoia / visionOS popover craft: luminous frosted tiles with crisp whisper
+//! hairlines, pure-white elevated hover lift in Light Mode, borderless press feedback, and soft
+//! translucent glass icon medallions.
 
-use aurora_core::{BackgroundTrayApp, Color};
+use aurora_core::{BackgroundTrayApp, Color, ColorMode};
 use aurora_design::{IconLook, InteractionState, ThemeSnapshot, TypeRole};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, FontFamily, HitAction, IconAtlas, IconKind, LayoutFrameBuilder,
@@ -10,6 +14,7 @@ use aurora_render::{
 use crate::focus::FocusManager;
 use crate::icon_draw::{draw_atlas_icon_with_fallback, draw_icon_monogram_fallback};
 use crate::snapshot::TrayItemView;
+use crate::surface_material::{popover_card_fill, popover_hairline, popover_hover_fill};
 use crate::tray_popover::{pick, rf, TrayRowHit, TRAY_ROW_HIT_TAG};
 
 fn compact_tray_tile_label(painter: &Painter<'_>, raw: &str, max_w: f32) -> String {
@@ -55,34 +60,30 @@ pub(crate) fn draw_tray_grid_tile(
     let st = focus.resolve_state(row_id, hovered, pressed, false, false, false);
     let is_hov = matches!(st, InteractionState::Hover | InteractionState::Pressed)
         || hovered == Some(pin_id);
+    let is_light = theme.color_mode == ColorMode::Light;
 
-    let (top_fill, bot_fill, bd) = match st {
-        InteractionState::Pressed => (
-            theme.control_pressed,
-            theme.surface_recessed.with_alpha(0.55),
-            theme.accent_primary.with_alpha(0.45),
-        ),
-        InteractionState::Hover => (
-            theme.control_hover,
-            theme.surface_elevated.with_alpha(0.48),
-            theme.border_subtle.with_alpha(0.65),
-        ),
-        _ => (
-            theme.surface_elevated.with_alpha(0.32),
-            theme.surface_recessed.with_alpha(0.42),
-            theme.border_subtle.with_alpha(0.36),
-        ),
+    if !theme.is_high_contrast && is_light && is_hov && st != InteractionState::Pressed {
+        painter.fill_rounded_rect(
+            rf(tile_r.x, tile_r.y + 1.0, tile_r.w, tile_r.h),
+            12.0,
+            Color::rgba(15, 23, 42, 0.065),
+        );
+    }
+    let fill = if st == InteractionState::Pressed {
+        popover_hover_fill(theme, true)
+    } else {
+        popover_card_fill(theme, is_hov)
     };
-    painter.fill_linear_gradient_rounded(tile_r, 13.0, top_fill, bot_fill, true);
-    painter.stroke_rounded_rect(tile_r, 13.0, bd, 0.85, false);
+    painter.fill_rounded_rect(tile_r, 12.0, fill);
+    painter.stroke_rounded_rect(tile_r, 12.0, popover_hairline(theme), 0.75, false);
     if !theme.is_high_contrast {
         painter.fill_rect(
-            rf(tile_r.x + 11.0, tile_r.y + 0.6, tile_r.w - 22.0, 0.8),
-            Color::WHITE.with_alpha(0.08),
+            rf(tile_r.x + 11.0, tile_r.y + 0.7, tile_r.w - 22.0, 0.8),
+            Color::WHITE.with_alpha(if is_light { 0.70 } else { 0.08 }),
         );
     }
     if st.shows_focus_ring() {
-        painter.draw_focus_ring(tile_r, 13.0, theme);
+        painter.draw_focus_ring(tile_r, 12.0, theme);
     }
 
     let badge = rf(tile_r.center_x() - 14.0, tile_r.y + 9.0, 28.0, 28.0);
@@ -119,7 +120,7 @@ pub(crate) fn draw_tray_grid_tile(
         &label,
         label_r,
         TypeRole::ChipSecondary,
-        theme.text_primary.with_alpha(0.92),
+        theme.text_primary.with_alpha(0.94),
         TextAlign::Center,
         true,
         false,
@@ -127,7 +128,7 @@ pub(crate) fn draw_tray_grid_tile(
         text_cache,
     );
 
-    // Subtle pinned corner jewel at rest; ghost pin button on hover.
+    // Subtle pinned corner jewel at rest; frosted ghost pin button on hover.
     let pin_r = rf(tile_r.right() - 17.0, tile_r.y + 3.0, 14.0, 14.0);
     if is_hov {
         painter.fill_circle(
@@ -135,9 +136,11 @@ pub(crate) fn draw_tray_grid_tile(
             pin_r.center_y(),
             7.5,
             if app.is_promoted {
-                theme.accent_primary.with_alpha(0.18)
+                theme
+                    .accent_primary
+                    .with_alpha(if is_light { 0.14 } else { 0.22 })
             } else {
-                theme.control_hover
+                popover_hover_fill(theme, false)
             },
         );
         painter.draw_icon(
@@ -150,8 +153,8 @@ pub(crate) fn draw_tray_grid_tile(
     } else if app.is_promoted {
         let jx = tile_r.right() - 8.5;
         let jy = tile_r.y + 8.5;
-        painter.fill_radial_glow(jx, jy, 5.5, 5.5, theme.accent_primary.with_alpha(0.36));
-        painter.fill_circle(jx, jy, 2.5, theme.accent_primary.lerp(Color::WHITE, 0.25));
+        painter.fill_radial_glow(jx, jy, 5.5, 5.5, theme.accent_primary.with_alpha(0.32));
+        painter.fill_circle(jx, jy, 2.5, theme.accent_primary.lerp(Color::WHITE, 0.20));
     }
 
     let vis_top = tile_r.y.max(body_vp.y);
@@ -189,22 +192,29 @@ pub(crate) fn draw_tray_list_row(
     let row_id = NodeId(6_000 + idx as u64 * 2);
     let pin_id = NodeId(6_001 + idx as u64 * 2);
     let st = focus.resolve_state(row_id, hovered, pressed, false, false, false);
-    let (fill, bd) = match st {
-        InteractionState::Pressed => (theme.control_pressed, theme.accent_primary.with_alpha(0.45)),
-        InteractionState::Hover => (theme.control_hover, theme.border_subtle.with_alpha(0.50)),
-        _ => (
-            theme.surface_recessed.with_alpha(0.36),
-            theme.border_subtle.with_alpha(0.28),
-        ),
+    let is_hov = matches!(st, InteractionState::Hover | InteractionState::Pressed);
+    let is_light = theme.color_mode == ColorMode::Light;
+    let fill = if st == InteractionState::Pressed {
+        popover_hover_fill(theme, true)
+    } else {
+        popover_card_fill(theme, is_hov)
     };
     painter.fill_rounded_rect(row_r, 10.0, fill);
-    painter.stroke_rounded_rect(row_r, 10.0, bd, 0.85, false);
+    painter.stroke_rounded_rect(row_r, 10.0, popover_hairline(theme), 0.75, false);
     if st.shows_focus_ring() {
         painter.draw_focus_ring(row_r, 10.0, theme);
     }
 
     let tile_bg = rf(row_r.x + 7.0, row_r.center_y() - 14.0, 28.0, 28.0);
-    painter.fill_rounded_rect(tile_bg, 8.0, theme.surface_elevated.with_alpha(0.55));
+    let well = if theme.is_high_contrast {
+        theme.surface2
+    } else if is_light {
+        Color::rgba(255, 255, 255, 0.86)
+    } else {
+        Color::rgba(255, 255, 255, 0.08)
+    };
+    painter.fill_rounded_rect(tile_bg, 8.0, well);
+    painter.stroke_rounded_rect(tile_bg, 8.0, popover_hairline(theme), 0.65, false);
     let badge = tile_bg.inset(2.0, 2.0);
     if !draw_atlas_icon_with_fallback(
         painter,
@@ -271,7 +281,16 @@ pub(crate) fn draw_tray_list_row(
             pin_r.center_x(),
             pin_r.center_y(),
             11.0,
-            theme.accent_primary.with_alpha(0.14),
+            theme
+                .accent_primary
+                .with_alpha(if is_light { 0.12 } else { 0.16 }),
+        );
+    } else if hovered == Some(pin_id) {
+        painter.fill_circle(
+            pin_r.center_x(),
+            pin_r.center_y(),
+            11.0,
+            popover_hover_fill(theme, false),
         );
     }
     let pin_col = pick(app.is_promoted, theme.accent_primary, theme.text_muted);

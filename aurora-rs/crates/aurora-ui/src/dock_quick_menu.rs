@@ -1,10 +1,11 @@
-//! Ultra-premium Pure Native Empty-Dock Right-Click Context Menu (`FlyoutKind::DockQuickMenu`).
+//! Pure Native Empty-Dock Right-Click Context Menu (`FlyoutKind::DockQuickMenu`).
 //!
-//! Strictly obeys Aurora Crystal v9 Laws 1–4: single `FrostedMica` outer shell, crisp `1 DIP`
-//! hairline section dividers, zero card-in-card nesting, and deterministic Turkish labels.
+//! Styled to macOS Sequoia / visionOS popover craft: luminous frosted shell, recessed icon-size
+//! pill trough with elevated active capsule, `32 DIP` rows with `22x22` frosted icon medallions,
+//! borderless translucent hover pills, whisper hairline dividers, and soft coral danger tone.
 
-use aurora_core::ShellRuntimePreferences;
-use aurora_design::{InteractionState, MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole};
+use aurora_core::{ColorMode, ShellRuntimePreferences};
+use aurora_design::{InteractionState, SurfaceRadii, ThemeSnapshot, TypeRole};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutFrameBuilder, LayoutNode, NodeId,
     Painter, RectF, TextAlign, TextLayoutCache,
@@ -17,7 +18,10 @@ use crate::dock_hubs::{
     WINDOW_HUB_CARD_STRIDE,
 };
 use crate::focus::FocusManager;
-use crate::surface_material::resolve_surface_material;
+use crate::surface_material::{
+    draw_active_segment_pill, draw_icon_medallion, draw_menu_row_bg, draw_popover_divider,
+    draw_recessed_trough, paint_popover_shell, popover_danger_ink, popover_hover_fill,
+};
 
 /// NodeId constants for [`render_dock_quick_menu`] entries.
 pub const NODE_DOCK_QM_SETTINGS: NodeId = NodeId(6_801);
@@ -35,7 +39,7 @@ pub const NODE_DOCK_QM_ICON_L: NodeId = NodeId(6_813);
 pub const NODE_DOCK_QM_ICON_XL: NodeId = NodeId(6_814);
 
 /// Preferred logical DIP dimensions for `FlyoutKind::DockQuickMenu`.
-pub const DOCK_QUICK_MENU_SIZE_DIP: (f32, f32) = (284.0, 360.0);
+pub const DOCK_QUICK_MENU_SIZE_DIP: (f32, f32) = (304.0, 404.0);
 
 struct QuickMenuEntry {
     id: NodeId,
@@ -48,6 +52,7 @@ struct QuickMenuEntry {
 }
 
 /// Renders the Empty-Dock Quick Context Menu inside `rect`.
+// Public Direct2D entrypoint wires painter, dock state, focus, theme, DPI, cache, and builder.
 #[allow(clippy::too_many_arguments)]
 pub fn render_dock_quick_menu(
     painter: &Painter<'_>,
@@ -76,6 +81,7 @@ pub fn render_dock_quick_menu(
     );
 }
 
+// Internal Direct2D entrypoint adds live ShellRuntimePreferences for material overrides.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_dock_quick_menu_with_prefs(
     painter: &Painter<'_>,
@@ -91,13 +97,11 @@ pub(crate) fn render_dock_quick_menu_with_prefs(
     builder: &mut LayoutFrameBuilder,
 ) {
     let radii = SurfaceRadii::for_context_menu();
-    let mat = resolve_surface_material(MaterialKind::FrostedMica, theme, prefs);
-    builder.push_opaque_shell(rect);
-    painter.draw_crystal_surface(rect, radii.outer, theme, &mat, true);
+    paint_popover_shell(painter, rect, radii.outer, theme, prefs, builder);
 
     painter.draw_text_role(
         "Aurora Dock",
-        RectF::new(rect.x + 14.0, rect.y + 8.0, rect.w - 28.0, 18.0),
+        RectF::new(rect.x + 14.0, rect.y + 9.0, rect.w - 28.0, 18.0),
         TypeRole::SectionKicker,
         theme.text_secondary,
         TextAlign::Left,
@@ -106,11 +110,11 @@ pub(crate) fn render_dock_quick_menu_with_prefs(
         dpi_scale,
         text_cache,
     );
-    painter.draw_hairline_divider(
-        rect.x + 10.0,
-        rect.y + 29.0,
-        rect.right() - 10.0,
-        rect.y + 29.0,
+    draw_popover_divider(
+        painter,
+        rect.x + 12.0,
+        rect.y + 31.0,
+        rect.right() - 12.0,
         theme,
         dpi_scale,
     );
@@ -190,7 +194,7 @@ pub(crate) fn render_dock_quick_menu_with_prefs(
         },
     ];
 
-    let mut y = rect.y + 34.0;
+    let mut y = rect.y + 39.0;
     let (_, eff_ico) = aurora_core::dock_resolved_dimensions_dip(
         prefs.effective_shell_architecture(),
         prefs.effective_dock_density(),
@@ -221,13 +225,14 @@ pub(crate) fn render_dock_quick_menu_with_prefs(
         &size_readout,
         RectF::new(rect.right() - 124.0, y, 110.0, 16.0),
         TypeRole::ControlNumeric,
-        theme.accent_primary,
+        theme.text_secondary,
         TextAlign::Right,
         true,
         false,
         dpi_scale,
         text_cache,
     );
+
     let icon_presets = [
         ("Oto", 0, NODE_DOCK_QM_ICON_AUTO, "Otomatik simge boyutu"),
         ("S", 50, NODE_DOCK_QM_ICON_S, "Küçük (%50)"),
@@ -235,33 +240,39 @@ pub(crate) fn render_dock_quick_menu_with_prefs(
         ("L", 78, NODE_DOCK_QM_ICON_L, "Büyük (%78)"),
         ("XL", 90, NODE_DOCK_QM_ICON_XL, "Tam (%90)"),
     ];
-    let pill_gap = 4.0;
-    let total_pill_w = (rect.w - 20.0).max(120.0);
-    let pill_w = (total_pill_w - pill_gap * 4.0) / 5.0;
-    let active_ink = aurora_design::pick_readable_ink_color(theme.accent_primary);
+    let trough_r = RectF::new(rect.x + 12.0, y + 20.0, (rect.w - 24.0).max(120.0), 30.0);
+    draw_recessed_trough(painter, trough_r, 9.5, theme);
+
+    let inner = trough_r.inset(3.0, 3.0);
+    let pill_gap = 3.0;
+    let pill_w = (inner.w - pill_gap * 4.0) / 5.0;
     for (pidx, (lbl, target_pct, nid, tip)) in icon_presets.iter().enumerate() {
         let pr = RectF::new(
-            rect.x + 10.0 + pidx as f32 * (pill_w + pill_gap),
-            y + 20.0,
+            inner.x + pidx as f32 * (pill_w + pill_gap),
+            inner.y,
             pill_w,
-            24.0,
+            inner.h,
         );
         let selected = prefs.dock_icon_size_percent == *target_pct;
         let st = focus.resolve_state(*nid, hovered, pressed, selected, false, false);
         let ink = if selected {
-            painter.fill_rounded_rect(pr, 7.0, theme.accent_primary);
+            let active_ink = draw_active_segment_pill(painter, pr, 7.0, theme);
             if st == InteractionState::FocusVisible {
                 painter.draw_focus_ring(pr, 7.0, theme);
             }
             active_ink
-        } else if matches!(st, InteractionState::Default) {
-            painter.fill_rounded_rect(pr, 7.0, theme.surface2.with_alpha(0.65));
-            painter.stroke_rounded_rect(pr, 7.0, theme.border_subtle, 1.0, false);
-            theme.text_primary
         } else {
-            painter
-                .draw_interaction_frame(pr, 7.0, st, false, theme)
-                .ink
+            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+                painter.fill_rounded_rect(
+                    pr,
+                    7.0,
+                    popover_hover_fill(theme, st == InteractionState::Pressed),
+                );
+            }
+            if st == InteractionState::FocusVisible {
+                painter.draw_focus_ring(pr, 7.0, theme);
+            }
+            theme.text_secondary
         };
         painter.draw_text_role(
             lbl,
@@ -295,55 +306,72 @@ pub(crate) fn render_dock_quick_menu_with_prefs(
             tooltip: Some((*tip).into()),
         });
     }
-    painter.draw_hairline_divider(
-        rect.x + 10.0,
-        y + 50.0,
-        rect.right() - 10.0,
-        y + 50.0,
+
+    draw_popover_divider(
+        painter,
+        rect.x + 12.0,
+        y + 57.0,
+        rect.right() - 12.0,
         theme,
         dpi_scale,
     );
-    y += 56.0;
-    let row_h = 30.0;
+    y += 63.0;
+    let row_h = 32.0;
+    let danger_ink = popover_danger_ink(theme);
+    let is_light = theme.color_mode == ColorMode::Light;
     for (idx, item) in entries.iter().enumerate() {
         if item.divider_before {
-            painter.draw_hairline_divider(
-                rect.x + 10.0,
-                y + 3.0,
-                rect.right() - 10.0,
-                y + 3.0,
+            draw_popover_divider(
+                painter,
+                rect.x + 12.0,
+                y + 4.0,
+                rect.right() - 12.0,
                 theme,
                 dpi_scale,
             );
-            y += 7.0;
+            y += 10.0;
         }
-        let row_r = RectF::new(rect.x + 6.0, y, rect.w - 12.0, row_h);
+        let row_r = RectF::new(rect.x + 7.0, y, rect.w - 14.0, row_h);
         let st = focus.resolve_state(item.id, hovered, pressed, false, false, false);
-        let style = if matches!(st, InteractionState::Default) {
-            aurora_design::InteractionStyle::resolve(st, false, theme)
-        } else {
-            painter.draw_interaction_frame(row_r, radii.card, st, false, theme)
-        };
+        draw_menu_row_bg(painter, row_r, 8.0, st, item.danger, theme);
+
+        let is_hot = matches!(st, InteractionState::Hover | InteractionState::Pressed);
         let icon_col = if item.danger {
-            theme.state_danger
+            danger_ink
         } else if item.accent || item.checked {
             theme.accent_primary
+        } else if is_hot {
+            theme.text_primary
         } else {
-            style.ink
+            theme.text_secondary
         };
         let text_col = if item.danger {
-            theme.state_danger
+            danger_ink
+        } else if is_hot || is_light {
+            theme.text_primary
         } else {
-            style.ink
+            theme.text_primary.with_alpha(0.94)
         };
 
-        painter.draw_icon(item.icon, row_r.x + 16.0, row_r.center_y(), 13.5, icon_col);
+        draw_icon_medallion(
+            painter,
+            row_r.x + 17.0,
+            row_r.center_y(),
+            22.0,
+            6.5,
+            item.icon,
+            12.5,
+            item.accent || item.checked,
+            item.danger,
+            icon_col,
+            theme,
+        );
         painter.draw_text_role(
             item.label,
             RectF::new(
-                row_r.x + 32.0,
+                row_r.x + 36.0,
                 row_r.y,
-                (row_r.w - if item.checked { 56.0 } else { 40.0 }).max(40.0),
+                (row_r.w - if item.checked { 66.0 } else { 44.0 }).max(40.0),
                 row_r.h,
             ),
             TypeRole::Control,
@@ -355,6 +383,12 @@ pub(crate) fn render_dock_quick_menu_with_prefs(
             text_cache,
         );
         if item.checked {
+            painter.fill_circle(
+                row_r.right() - 28.0,
+                row_r.center_y(),
+                2.5,
+                theme.state_success,
+            );
             painter.draw_icon(
                 IconKind::Check,
                 row_r.right() - 14.0,
@@ -380,7 +414,7 @@ pub(crate) fn render_dock_quick_menu_with_prefs(
             }),
             tooltip: None,
         });
-        y += row_h + 1.0;
+        y += row_h + 1.5;
     }
 }
 

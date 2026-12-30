@@ -1,19 +1,23 @@
 //! Categorized Pure Native Dock Widget Picker (`FlyoutKind::DockWidgetPicker` — Item #2).
 //!
 //! Lists all 66 canonical Aurora Dock widgets across 6 Turkish categories (`Popüler`, `Sistem`,
-//! `Ağ`, `AI & Dev`, `Medya`, `Üretkenlik`) with instant 1-click toggle switches.
+//! `Ağ`, `AI & Dev`, `Medya`, `Üretkenlik`) with recessed pill category strip, frosted icon
+//! medallions, modern white-thumb pill switches, and calm pagination / `+ Klasör Ekle` controls.
 
-use aurora_design::{InteractionState, MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole};
+use aurora_design::{InteractionState, SurfaceRadii, ThemeSnapshot, TypeRole};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutFrameBuilder, LayoutNode, NodeId,
     Painter, RectF, TextAlign, TextLayoutCache,
 };
 
 use crate::actions::UiAction;
-use crate::controls::{Button, ControlCtx};
 use crate::focus::FocusManager;
 use crate::snapshot::ShellViewModel;
-use crate::surface_material::resolve_surface_material;
+use crate::surface_material::{
+    draw_active_segment_pill, draw_icon_medallion, draw_menu_row_bg, draw_popover_divider,
+    draw_recessed_trough, paint_popover_shell, popover_card_fill, popover_hairline,
+    popover_hover_fill, popover_trough_fill,
+};
 
 pub const DOCK_WIDGET_PICKER_SIZE_DIP: (f32, f32) = (380.0, 428.0);
 pub const NODE_DWP_CAT_BASE: u64 = 6_960;
@@ -205,6 +209,7 @@ fn is_widget_enabled(vm: &ShellViewModel, wid: &str) -> bool {
         })
 }
 
+// Public Direct2D entrypoint wires painter, picker state, view model, focus, theme, DPI, cache, and builder.
 #[allow(clippy::too_many_arguments)]
 pub fn render_dock_widget_picker(
     painter: &Painter<'_>,
@@ -220,20 +225,24 @@ pub fn render_dock_widget_picker(
     builder: &mut LayoutFrameBuilder,
 ) {
     let radii = SurfaceRadii::for_flyout();
-    let mat = resolve_surface_material(MaterialKind::FrostedMica, theme, &vm.preferences);
-    builder.push_opaque_shell(rect);
-    painter.draw_crystal_surface(rect, radii.outer, theme, &mat, true);
+    paint_popover_shell(painter, rect, radii.outer, theme, &vm.preferences, builder);
 
-    painter.draw_icon(
+    draw_icon_medallion(
+        painter,
+        rect.x + 24.0,
+        rect.y + 21.0,
+        24.0,
+        7.0,
         IconKind::Grid,
-        rect.x + 20.0,
-        rect.y + 20.0,
-        14.0,
+        13.5,
+        true,
+        false,
         theme.accent_primary,
+        theme,
     );
     painter.draw_text_role(
         "Dock Widget'ları Ekle",
-        RectF::new(rect.x + 34.0, rect.y + 10.0, rect.w - 118.0, 20.0),
+        RectF::new(rect.x + 42.0, rect.y + 11.0, rect.w - 134.0, 20.0),
         TypeRole::RowTitle,
         theme.text_primary,
         TextAlign::Left,
@@ -246,54 +255,98 @@ pub fn render_dock_widget_picker(
         .iter()
         .filter(|e| is_widget_enabled(vm, e.id))
         .count();
+    let count_pill = RectF::new(rect.right() - 88.0, rect.y + 10.0, 76.0, 22.0);
+    painter.fill_rounded_rect(count_pill, 11.0, popover_trough_fill(theme));
+    painter.stroke_rounded_rect(count_pill, 11.0, popover_hairline(theme), 0.75, false);
     painter.draw_text_role(
         &format!("{active_n}/{} aktif", DOCK_WIDGET_PICKER_CATALOG.len()),
-        RectF::new(rect.right() - 86.0, rect.y + 12.0, 74.0, 16.0),
+        count_pill,
         TypeRole::ControlNumeric,
         theme.text_secondary,
-        TextAlign::Right,
+        TextAlign::Center,
         true,
         false,
         dpi_scale,
         text_cache,
     );
 
-    let mut ctx = ControlCtx {
-        painter,
-        theme,
-        dpi_scale,
-        text_cache,
-        frame: builder,
-        focus,
-        hovered,
-        pressed,
-        clip: Some(rect),
-        z_index: 7,
-    };
-    let cat_w = (rect.w - 36.0) / 3.0;
+    let trough_r = RectF::new(rect.x + 12.0, rect.y + 38.0, rect.w - 24.0, 56.0);
+    draw_recessed_trough(painter, trough_r, 11.0, theme);
+    let inner = trough_r.inset(3.0, 3.0);
+    let cat_w = (inner.w - 6.0) / 3.0;
+    let cat_h = (inner.h - 4.0) * 0.5;
     for (idx, cat) in DockWidgetPickerCategory::ALL.iter().enumerate() {
         let cr = RectF::new(
-            rect.x + 12.0 + (idx % 3) as f32 * (cat_w + 6.0),
-            rect.y + 36.0 + (idx / 3) as f32 * 28.0,
+            inner.x + (idx % 3) as f32 * (cat_w + 3.0),
+            inner.y + (idx / 3) as f32 * (cat_h + 4.0),
             cat_w,
-            24.0,
+            cat_h,
         );
         let nid = NodeId(NODE_DWP_CAT_BASE + idx as u64);
         let sel = *cat == state.category;
-        let mut btn = Button::new(nid, cat.label(), HitAction::Toggle(nid.0));
-        btn.selected = sel;
-        btn.is_primary = sel;
-        btn.radius = 7.0;
-        btn.focus_order = Some(1 + idx as u32);
-        btn.draw(&mut ctx, cr);
+        let st = focus.resolve_state(nid, hovered, pressed, sel, false, false);
+        let ink = if sel {
+            let active_ink = draw_active_segment_pill(painter, cr, 8.0, theme);
+            if st == InteractionState::FocusVisible {
+                painter.draw_focus_ring(cr, 8.0, theme);
+            }
+            active_ink
+        } else {
+            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+                painter.fill_rounded_rect(
+                    cr,
+                    8.0,
+                    popover_hover_fill(theme, st == InteractionState::Pressed),
+                );
+            }
+            if st == InteractionState::FocusVisible {
+                painter.draw_focus_ring(cr, 8.0, theme);
+            }
+            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+                theme.text_primary
+            } else {
+                theme.text_secondary
+            }
+        };
+        painter.draw_text_role(
+            cat.label(),
+            cr,
+            if sel {
+                TypeRole::RowTitle
+            } else {
+                TypeRole::Control
+            },
+            ink,
+            TextAlign::Center,
+            true,
+            false,
+            dpi_scale,
+            text_cache,
+        );
+        builder.push_node(LayoutNode {
+            id: nid,
+            bounds: cr,
+            clip: Some(rect),
+            z_index: 7,
+            interactive: true,
+            focusable: true,
+            focus_order: Some(1 + idx as u32),
+            action: HitAction::Toggle(nid.0),
+            a11y: A11yNode::new(A11yRole::TabItem, cat.label(), 0).with_state(A11yState {
+                selected: sel,
+                focused: focus.focused() == Some(nid),
+                ..Default::default()
+            }),
+            tooltip: None,
+        });
     }
 
-    let list_top = rect.y + 98.0;
-    ctx.painter.draw_hairline_divider(
-        rect.x + 12.0,
+    let list_top = rect.y + 102.0;
+    draw_popover_divider(
+        painter,
+        rect.x + 14.0,
         list_top - 4.0,
-        rect.right() - 12.0,
-        list_top - 4.0,
+        rect.right() - 14.0,
         theme,
         dpi_scale,
     );
@@ -311,48 +364,62 @@ pub fn render_dock_widget_picker(
         );
         let nid = NodeId(NODE_DWP_ROW_BASE + i as u64);
         let enabled = is_widget_enabled(vm, entry.id);
-        let st = ctx
-            .focus
-            .resolve_state(nid, hovered, pressed, false, false, false);
-        let style = if st == InteractionState::Default {
-            aurora_design::InteractionStyle::resolve(st, false, theme)
+        let st = focus.resolve_state(nid, hovered, pressed, false, false, false);
+        let is_hot = matches!(st, InteractionState::Hover | InteractionState::Pressed);
+        if is_hot {
+            draw_menu_row_bg(painter, row_r, 9.0, st, false, theme);
         } else {
-            ctx.painter
-                .draw_interaction_frame(row_r, radii.control, st, false, theme)
-        };
+            if enabled {
+                painter.fill_rounded_rect(row_r, 9.0, theme.accent_primary.with_alpha(0.055));
+            }
+            if st == InteractionState::FocusVisible {
+                painter.draw_focus_ring(row_r, 9.0, theme);
+            }
+        }
         let ico_col = if enabled {
             theme.accent_primary
+        } else if is_hot {
+            theme.text_primary
         } else {
             theme.text_secondary
         };
-        ctx.painter
-            .draw_icon(entry.icon, row_r.x + 14.0, row_r.center_y(), 13.5, ico_col);
-        let (tx, tw) = (row_r.x + 30.0, (row_r.w - 82.0).max(80.0));
-        let tr1 = RectF::new(tx, row_r.y + 2.0, tw, 16.0);
-        let tr2 = RectF::new(tx, row_r.y + 17.0, tw, 14.0);
-        ctx.painter.draw_text_role(
+        draw_icon_medallion(
+            painter,
+            row_r.x + 17.0,
+            row_r.center_y(),
+            24.0,
+            7.5,
+            entry.icon,
+            13.0,
+            enabled,
+            false,
+            ico_col,
+            theme,
+        );
+        let (tx, tw) = (row_r.x + 36.0, (row_r.w - 86.0).max(80.0));
+        painter.draw_text_role(
             entry.title,
-            tr1,
+            RectF::new(tx, row_r.y + 2.0, tw, 16.0),
             TypeRole::Control,
-            style.ink,
+            theme.text_primary,
             TextAlign::Left,
             true,
             false,
             dpi_scale,
-            ctx.text_cache,
+            text_cache,
         );
-        ctx.painter.draw_text_role(
+        painter.draw_text_role(
             entry.subtitle,
-            tr2,
+            RectF::new(tx, row_r.y + 17.0, tw, 14.0),
             TypeRole::Caption,
             theme.text_secondary,
             TextAlign::Left,
             true,
             false,
             dpi_scale,
-            ctx.text_cache,
+            text_cache,
         );
-        ctx.frame.push_node(LayoutNode {
+        builder.push_node(LayoutNode {
             id: nid,
             bounds: row_r,
             clip: Some(rect),
@@ -368,61 +435,141 @@ pub fn render_dock_widget_picker(
             }),
             tooltip: Some(entry.subtitle.into()),
         });
-        let sw_r = RectF::new(row_r.right() - 44.0, row_r.y + 7.0, 38.0, 18.0);
-        ctx.painter.draw_toggle_switch(sw_r, enabled, st, theme);
+        let sw_r = RectF::new(row_r.right() - 42.0, row_r.center_y() - 10.0, 36.0, 20.0);
+        painter.draw_toggle_switch_toned(sw_r, enabled, st, theme, true);
     }
 
-    let foot_y = rect.bottom() - 36.0;
-    ctx.painter.draw_hairline_divider(
-        rect.x + 12.0,
-        foot_y - 4.0,
-        rect.right() - 12.0,
-        foot_y - 4.0,
+    let foot_y = rect.bottom() - 37.0;
+    draw_popover_divider(
+        painter,
+        rect.x + 14.0,
+        foot_y - 5.0,
+        rect.right() - 14.0,
         theme,
         dpi_scale,
     );
     if page_count > 1 {
-        let mut prev = Button::new(
-            NODE_DWP_PREV_PAGE,
-            "",
-            HitAction::Invoke(NODE_DWP_PREV_PAGE.0),
-        );
-        prev.icon = Some(IconKind::ChevronLeft);
-        prev.disabled = page == 0;
-        prev.radius = 6.0;
-        prev.draw(&mut ctx, RectF::new(rect.x + 12.0, foot_y, 26.0, 26.0));
-        ctx.painter.draw_text_role(
+        for (nid, pr, ico, disabled, tip) in [
+            (
+                NODE_DWP_PREV_PAGE,
+                RectF::new(rect.x + 12.0, foot_y, 26.0, 26.0),
+                IconKind::ChevronLeft,
+                page == 0,
+                "Önceki Sayfa",
+            ),
+            (
+                NODE_DWP_NEXT_PAGE,
+                RectF::new(rect.x + 88.0, foot_y, 26.0, 26.0),
+                IconKind::ChevronRight,
+                page + 1 >= page_count,
+                "Sonraki Sayfa",
+            ),
+        ] {
+            let st = focus.resolve_state(nid, hovered, pressed, false, disabled, false);
+            let is_hot =
+                !disabled && matches!(st, InteractionState::Hover | InteractionState::Pressed);
+            painter.fill_rounded_rect(
+                pr,
+                13.0,
+                if is_hot {
+                    popover_hover_fill(theme, st == InteractionState::Pressed)
+                } else {
+                    popover_card_fill(theme, false)
+                },
+            );
+            painter.stroke_rounded_rect(pr, 13.0, popover_hairline(theme), 0.75, false);
+            if st == InteractionState::FocusVisible {
+                painter.draw_focus_ring(pr, 13.0, theme);
+            }
+            let ico_col = if disabled {
+                theme.text_disabled
+            } else if is_hot {
+                theme.text_primary
+            } else {
+                theme.text_secondary
+            };
+            painter.draw_icon(ico, pr.center_x(), pr.center_y(), 12.0, ico_col);
+            builder.push_node(LayoutNode {
+                id: nid,
+                bounds: pr,
+                clip: Some(rect),
+                z_index: 7,
+                interactive: !disabled,
+                focusable: !disabled,
+                focus_order: None,
+                action: HitAction::Invoke(nid.0),
+                a11y: A11yNode::new(A11yRole::Button, tip, 0).with_state(A11yState {
+                    disabled,
+                    focused: focus.focused() == Some(nid),
+                    ..Default::default()
+                }),
+                tooltip: Some(tip.into()),
+            });
+        }
+        let page_pill = RectF::new(rect.x + 42.0, foot_y + 2.0, 42.0, 22.0);
+        painter.fill_rounded_rect(page_pill, 11.0, popover_trough_fill(theme));
+        painter.draw_text_role(
             &format!("{}/{}", page + 1, page_count),
-            RectF::new(rect.x + 42.0, foot_y + 5.0, 44.0, 16.0),
+            page_pill,
             TypeRole::ControlNumeric,
             theme.text_secondary,
             TextAlign::Center,
             true,
             false,
             dpi_scale,
-            ctx.text_cache,
+            text_cache,
         );
-        let mut next = Button::new(
-            NODE_DWP_NEXT_PAGE,
-            "",
-            HitAction::Invoke(NODE_DWP_NEXT_PAGE.0),
-        );
-        next.icon = Some(IconKind::ChevronRight);
-        next.disabled = page + 1 >= page_count;
-        next.radius = 6.0;
-        next.draw(&mut ctx, RectF::new(rect.x + 90.0, foot_y, 26.0, 26.0));
     }
-    let mut fld = Button::new(
-        NODE_DWP_ADD_FOLDER,
-        "Klasör Ekle",
-        HitAction::Invoke(NODE_DWP_ADD_FOLDER.0),
+
+    let fld_r = RectF::new(rect.right() - 130.0, foot_y, 118.0, 26.0);
+    let fld_st = focus.resolve_state(NODE_DWP_ADD_FOLDER, hovered, pressed, false, false, false);
+    let fld_hot = matches!(fld_st, InteractionState::Hover | InteractionState::Pressed);
+    painter.fill_rounded_rect(
+        fld_r,
+        13.0,
+        if fld_hot {
+            popover_hover_fill(theme, fld_st == InteractionState::Pressed)
+        } else {
+            popover_card_fill(theme, false)
+        },
     );
-    fld.icon = Some(IconKind::Folder);
-    fld.radius = 7.0;
-    fld.draw(
-        &mut ctx,
-        RectF::new(rect.right() - 116.0, foot_y, 104.0, 26.0),
+    painter.stroke_rounded_rect(fld_r, 13.0, popover_hairline(theme), 0.75, false);
+    if fld_st == InteractionState::FocusVisible {
+        painter.draw_focus_ring(fld_r, 13.0, theme);
+    }
+    painter.draw_icon(
+        IconKind::Folder,
+        fld_r.x + 14.0,
+        fld_r.center_y(),
+        12.5,
+        theme.accent_primary,
     );
+    painter.draw_text_role(
+        "+ Klasör Ekle",
+        RectF::new(fld_r.x + 25.0, fld_r.y, (fld_r.w - 31.0).max(20.0), fld_r.h),
+        TypeRole::Control,
+        theme.text_primary,
+        TextAlign::Left,
+        true,
+        false,
+        dpi_scale,
+        text_cache,
+    );
+    builder.push_node(LayoutNode {
+        id: NODE_DWP_ADD_FOLDER,
+        bounds: fld_r,
+        clip: Some(rect),
+        z_index: 7,
+        interactive: true,
+        focusable: true,
+        focus_order: None,
+        action: HitAction::Invoke(NODE_DWP_ADD_FOLDER.0),
+        a11y: A11yNode::new(A11yRole::Button, "Klasör Ekle", 0).with_state(A11yState {
+            focused: focus.focused() == Some(NODE_DWP_ADD_FOLDER),
+            ..Default::default()
+        }),
+        tooltip: Some("Dock'a klasör kısayolu ekle".into()),
+    });
 }
 
 pub fn dock_widget_picker_handle_local(node_id: NodeId, state: &mut DockWidgetPickerState) -> bool {

@@ -2,7 +2,7 @@
 //! Turkish calendar date helpers, and backward-compatible Calendar panel entrypoints.
 
 use aurora_core::{ShellRuntimePreferences, SystemToastNotification};
-use aurora_design::{MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole as R};
+use aurora_design::{SurfaceRadii, ThemeSnapshot, TypeRole as R};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutFrameBuilder, NodeId, Painter, RectF,
     TextLayoutCache,
@@ -11,14 +11,17 @@ use chrono::{Datelike, NaiveDate};
 
 use crate::actions::UiAction;
 use crate::calendar_panel::render_calendar_agenda_interactive;
-use crate::controls::{Button, ControlCtx};
+use crate::controls::ControlCtx;
 use crate::focus::FocusManager;
 use crate::ime_input::ImeTextInput;
 pub use crate::menus::{
     render_system_tray_popover as render_system_tray, TrayRowHit, TRAY_ROW_HIT_TAG,
 };
 use crate::snapshot::{AgendaEntryView, ShellViewModel};
-use crate::surface_material::resolve_surface_material;
+use crate::surface_material::{
+    draw_icon_medallion, draw_popover_divider, paint_popover_shell, popover_card_fill,
+    popover_danger_fill, popover_danger_ink, popover_hairline, popover_hover_fill,
+};
 use crate::tray_popover::{pick, rf, PanelUi};
 
 pub const NODE_NOTIF_CLEAR_ALL: NodeId = NodeId(7_100);
@@ -284,6 +287,7 @@ impl CalendarFlyoutState {
 }
 
 /// Backward-compatible wrapper rendering the interactive Calendar & Agenda panel.
+// Backward-compatible wrapper accepts calendar date fields, theme, DPI, cache, and layout builder.
 #[allow(clippy::too_many_arguments)]
 pub fn render_calendar_agenda_panel(
     p: &Painter<'_>,
@@ -317,6 +321,7 @@ pub fn render_calendar_agenda_panel(
 }
 
 /// Renders Notification History with live Turkish `ImeTextInput` search and per-app mute toggle.
+// Public Direct2D entrypoint wires painter, search input, notification slice, focus, and builder.
 #[allow(clippy::too_many_arguments)]
 pub fn render_notifications_panel(
     p: &Painter<'_>,
@@ -359,21 +364,54 @@ pub(crate) fn render_notifications_ctx(
 ) {
     let t = ctx.theme;
     let radii = SurfaceRadii::for_flyout();
-    let mat = resolve_surface_material(MaterialKind::FrostedMica, t, prefs);
-    ctx.frame.push_opaque_shell(r);
-    ctx.painter
-        .draw_crystal_surface(r, radii.outer, t, &mat, true);
+    paint_popover_shell(ctx.painter, r, radii.outer, t, prefs, ctx.frame);
     let mut u = PanelUi(ctx);
 
-    let hr = rf(r.x + 16.0, r.y + 12.0, r.w - 110.0, 22.0);
+    draw_icon_medallion(
+        u.0.painter,
+        r.x + 26.0,
+        r.y + 23.0,
+        24.0,
+        7.0,
+        IconKind::Bell,
+        13.0,
+        true,
+        false,
+        t.accent_primary,
+        t,
+    );
+    let hr = rf(r.x + 44.0, r.y + 12.0, r.w - 134.0, 22.0);
     u.tl(hr, "Bildirim Geçmişi", R::SectionTitle, t.text_primary);
     let clr = rf(r.right() - 84.0, r.y + 10.0, 70.0, 26.0);
-    let act = HitAction::Invoke(NODE_NOTIF_CLEAR_ALL.0);
-    Button::new(NODE_NOTIF_CLEAR_ALL, "Temizle", act).draw(u.0, clr);
+    let clr_hov = u.0.hovered == Some(NODE_NOTIF_CLEAR_ALL);
+    let clr_prs = u.0.pressed == Some(NODE_NOTIF_CLEAR_ALL);
+    let clr_fill = if clr_hov || clr_prs {
+        popover_danger_fill(t, clr_prs)
+    } else {
+        popover_card_fill(t, false)
+    };
+    u.0.painter.fill_rounded_rect(clr, 13.0, clr_fill);
+    u.0.painter
+        .stroke_rounded_rect(clr, 13.0, popover_hairline(t), 0.75, false);
+    let clr_ink = if clr_hov || clr_prs {
+        popover_danger_ink(t)
+    } else {
+        t.text_secondary
+    };
+    u.tc(clr, "Temizle", R::Control, clr_ink);
+    u.btn_node(NODE_NOTIF_CLEAR_ALL, clr, "Temizle".into(), false, None);
     let sr = rf(r.x + 14.0, r.y + 44.0, r.w - 28.0, 32.0);
     let c = radii.control;
     u.input(NODE_NOTIF_SEARCH, sr, c, search, focused, "Bildirim ara");
 
+    draw_popover_divider(
+        u.0.painter,
+        r.x + 14.0,
+        78.0 + r.y,
+        r.right() - 14.0,
+        t,
+        u.0.dpi_scale,
+    );
     let q = aurora_core::normalize_tr(&search.text);
     let hit_q = |n: &&SystemToastNotification| {
         q.is_empty()
@@ -381,36 +419,97 @@ pub(crate) fn render_notifications_ctx(
                 .iter()
                 .any(|s| aurora_core::normalize_tr(s).contains(&q))
     };
-    for (idx, n) in notifs.iter().filter(hit_q).take(5).enumerate() {
-        let y = r.y + 86.0 + idx as f32 * 54.0;
+    let filtered: Vec<_> = notifs.iter().filter(hit_q).take(5).collect();
+    if filtered.is_empty() {
+        let msg = pick(
+            q.is_empty(),
+            "Bildirim geçmişi boş",
+            "Aramayla eşleşen bildirim yok",
+        );
+        draw_icon_medallion(
+            u.0.painter,
+            r.center_x(),
+            r.center_y() + 6.0,
+            34.0,
+            10.0,
+            IconKind::Bell,
+            16.0,
+            false,
+            false,
+            t.text_muted,
+            t,
+        );
+        u.tc(
+            rf(r.x + 20.0, r.center_y() + 30.0, r.w - 40.0, 20.0),
+            msg,
+            R::Caption,
+            t.text_secondary,
+        );
+        return;
+    }
+    for (idx, n) in filtered.into_iter().enumerate() {
+        let y = r.y + 86.0 + idx as f32 * 58.0;
         if y + 54.0 > r.bottom() - 8.0 {
             break;
         }
-        let row = rf(r.x + 10.0, y, r.w - 20.0, 52.0);
+        let row = rf(r.x + 12.0, y, r.w - 24.0, 52.0);
         let b0 = 7_120 + idx as u64 * 2;
         let (nid, mid) = (NodeId(b0), NodeId(b0 + 1));
         let muted = muted_apps
             .iter()
             .any(|m| m.eq_ignore_ascii_case(&n.app_name));
-        if u.0.hovered == Some(nid) {
-            u.0.painter
-                .fill_rounded_rect(row, radii.card, t.control_hover);
-        }
+        let is_hov = u.0.hovered == Some(nid);
+        let is_prs = u.0.pressed == Some(nid);
+        u.0.painter.fill_rounded_rect(
+            row,
+            11.0,
+            if is_prs {
+                popover_hover_fill(t, true)
+            } else {
+                popover_card_fill(t, is_hov)
+            },
+        );
+        u.0.painter
+            .stroke_rounded_rect(row, 11.0, popover_hairline(t), 0.75, false);
+        draw_icon_medallion(
+            u.0.painter,
+            row.x + 20.0,
+            row.center_y(),
+            26.0,
+            8.0,
+            pick(muted, IconKind::Mute, IconKind::Bell),
+            13.0,
+            !muted,
+            false,
+            pick(muted, t.state_warning, t.accent_primary),
+            t,
+        );
         let head = format!("{} · {}", n.app_name, n.title);
         let (tr, br) = (
-            rf(row.x + 10.0, row.y + 6.0, row.w - 48.0, 18.0),
-            rf(row.x + 10.0, row.y + 26.0, row.w - 48.0, 18.0),
+            rf(row.x + 40.0, row.y + 7.0, row.w - 80.0, 18.0),
+            rf(row.x + 40.0, row.y + 27.0, row.w - 80.0, 18.0),
         );
         u.tl(tr, &head, R::RowTitle, t.text_primary);
         u.tl(br, &n.body, R::Caption, t.text_secondary);
-        let mr = rf(row.right() - 30.0, row.center_y() - 12.0, 24.0, 24.0);
+        let mr = rf(row.right() - 34.0, row.center_y() - 13.0, 26.0, 26.0);
+        let m_hov = u.0.hovered == Some(mid);
+        if m_hov || muted {
+            u.0.painter.fill_rounded_rect(
+                mr,
+                13.0,
+                if muted {
+                    t.state_warning.with_alpha(0.14)
+                } else {
+                    popover_hover_fill(t, false)
+                },
+            );
+        }
         let (ico, col) = pick(
             muted,
             (IconKind::Mute, t.state_warning),
             (IconKind::Bell, t.text_secondary),
         );
-        u.ico(ico, mr.center_x(), mr.center_y(), 13.0, col);
-        u.hline(row.x + 8.0, row.bottom(), row.right() - 8.0);
+        u.ico(ico, mr.center_x(), mr.center_y(), 12.5, col);
         let a0 = A11yNode::new(A11yRole::ListItem, n.title.clone(), 0);
         let id_u = HitAction::Invoke(n.notification_id as u64);
         u.push(nid, row, 6, id_u, a0, None);
