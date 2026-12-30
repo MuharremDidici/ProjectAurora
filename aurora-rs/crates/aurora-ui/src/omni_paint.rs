@@ -1,26 +1,39 @@
 //! Pure Native Direct2D renderer for the centered `Frosted Mica` OmniSearch modal.
 
+use aurora_core::Color;
 use aurora_design::{
     IconLook, InteractionState, MaterialKind, MaterialSpec, SurfaceRadii, ThemeSnapshot, TypeRole,
 };
 use aurora_render::{
-    A11yNode, A11yRole, A11yState, HitAction, IconAtlas, IconKind, LayoutFrame, LayoutNode, NodeId,
-    Painter, RectF, TextAlign, TextLayoutCache,
+    A11yNode, A11yRole, A11yState, FontFamily, HitAction, IconAtlas, IconKind, LayoutFrame,
+    LayoutNode, NodeId, Painter, RectF, TextAlign, TextLayoutCache,
 };
 
 use crate::actions::UiAction;
-use crate::controls::{ControlCtx, SegmentOption, SegmentedControl};
 use crate::focus::FocusManager;
 use crate::icon_draw::draw_atlas_icon_with_fallback;
 use crate::omni::{OmniSearchState, OmniTab};
-use crate::omni_chrome::{draw_omni_esc_pill, draw_omni_smart_card};
+use crate::omni_chrome::{
+    draw_omni_filter_pills, draw_omni_keycap_footer, draw_omni_search_header, draw_omni_smart_card,
+};
 use crate::omni_confirm::draw_omni_inline_confirm_row;
 pub use crate::omni_confirm::{NODE_OMNI_CONFIRM_CANCEL, NODE_OMNI_CONFIRM_OK, NODE_OMNI_ESC};
 
 /// Base [`NodeId`] for 1-click Dock pin/unpin buttons on OmniSearch result rows (`z_index: 9`).
 pub const NODE_OMNI_PIN_BASE: u64 = 4_300;
 
+fn badge_tint(badge: &str, theme: &ThemeSnapshot) -> Color {
+    match badge {
+        "UYGULAMA" => Color::from_hex("#60A5FA"),
+        "PENCERE" => Color::from_hex("#A78BFA"),
+        "DOSYA" => Color::from_hex("#34D399"),
+        "KOMUT" => Color::from_hex("#FBBF24"),
+        _ => theme.accent_primary,
+    }
+}
+
 /// Renders the centered `Frosted Mica` Pure Native OmniSearch modal into `painter`.
+// Entrypoint wires GPU surface, model state, focus manager, atlas, and layout cache directly.
 #[allow(clippy::too_many_arguments)]
 pub fn render_omnisearch(
     painter: &Painter<'_>,
@@ -43,21 +56,22 @@ pub fn render_omnisearch(
     let txt = |tc: &mut TextLayoutCache, s: &str, r: RectF, role: TypeRole, col, align| {
         painter.draw_text_role(s, r, role, col, align, true, false, dpi_scale, tc);
     };
-    let modal_w = 640.0_f32.min(viewport_dip.w - 32.0);
+    let modal_w = 656.0_f32.min(viewport_dip.w - 32.0);
     let has_smart = state.last_eval.smart_card.is_some();
     let total_rows = state.last_eval.items.len();
-    let max_modal_h = (viewport_dip.h - 24.0).min(560.0);
+    let max_modal_h = (viewport_dip.h - 64.0).min(546.0);
     let list_rows_h = if total_rows == 0 {
         56.0
     } else {
         (total_rows as f32 * 46.0).min(368.0)
     };
-    let modal_h = (128.0 + if has_smart { 74.0 } else { 0.0 } + list_rows_h + 34.0)
+    let modal_h = (128.0 + if has_smart { 86.0 } else { 0.0 } + list_rows_h + 34.0)
         .min(max_modal_h)
         .max(220.0);
+    let modal_y = (viewport_dip.y + (viewport_dip.h - modal_h) * 0.42).max(viewport_dip.y + 44.0);
     let modal_r = RectF::new(
         viewport_dip.center_x() - modal_w * 0.5,
-        viewport_dip.y + (viewport_dip.h - modal_h) * 0.34,
+        modal_y,
         modal_w,
         modal_h,
     );
@@ -73,24 +87,12 @@ pub fn render_omnisearch(
     builder.push_opaque_shell(modal_r);
     painter.draw_crystal_surface(modal_r, radii.outer, theme, &mat, true);
 
-    let input_r = RectF::new(modal_r.x + 16.0, modal_r.y + 16.0, modal_r.w - 32.0, 44.0);
-    let _ = state.input.render(
-        painter,
-        input_r,
-        radii.control,
-        NodeId(4_001),
-        "OmniSearch arama kutusu",
-        TypeRole::SectionTitle,
-        InteractionState::FocusVisible,
-        theme,
-        dpi_scale,
-        text_cache,
-        &mut builder,
-    );
-    draw_omni_esc_pill(
+    // Frameless edge-to-edge search header (Raycast x Linear style).
+    let header_r = RectF::new(modal_r.x, modal_r.y, modal_r.w, 56.0);
+    draw_omni_search_header(
         painter,
         modal_r,
-        input_r,
+        header_r,
         radii,
         state,
         theme,
@@ -101,72 +103,25 @@ pub fn render_omnisearch(
         &mut builder,
     );
 
-    let seg_options = [
-        SegmentOption {
-            id: NodeId(4_010),
-            label: OmniTab::All.label_tr(),
-            action: HitAction::Toggle(0),
-        },
-        SegmentOption {
-            id: NodeId(4_011),
-            label: OmniTab::Apps.label_tr(),
-            action: HitAction::Toggle(1),
-        },
-        SegmentOption {
-            id: NodeId(4_012),
-            label: OmniTab::Windows.label_tr(),
-            action: HitAction::Toggle(2),
-        },
-        SegmentOption {
-            id: NodeId(4_013),
-            label: OmniTab::Files.label_tr(),
-            action: HitAction::Toggle(3),
-        },
-        SegmentOption {
-            id: NodeId(4_014),
-            label: OmniTab::Commands.label_tr(),
-            action: HitAction::Toggle(4),
-        },
-    ];
     let tabs_r = RectF::new(
         modal_r.x + 16.0,
-        input_r.bottom() + 12.0,
+        header_r.bottom() + 12.0,
         modal_r.w - 32.0,
         32.0,
     );
-    {
-        let mut ctx = ControlCtx {
-            painter,
-            theme,
-            dpi_scale,
-            text_cache,
-            frame: &mut builder,
-            focus,
-            hovered: state.hovered_node,
-            pressed: state.pressed_node,
-            clip: Some(modal_r),
-            z_index: 6,
-        };
-        let seg = SegmentedControl {
-            segments: &seg_options,
-            active_index: state.active_tab.index(),
-            radius: radii.control,
-            base_focus_order: 10,
-        };
-        seg.draw(&mut ctx, tabs_r);
-    }
+    draw_omni_filter_pills(
+        painter,
+        modal_r,
+        tabs_r,
+        state,
+        theme,
+        focus,
+        dpi_scale,
+        text_cache,
+        &mut builder,
+    );
 
     let mut y = tabs_r.bottom() + 12.0;
-    painter.draw_hairline_divider(
-        modal_r.x + 16.0,
-        y,
-        modal_r.right() - 16.0,
-        y,
-        theme,
-        dpi_scale,
-    );
-    y += 10.0;
-
     let smart_is_armed = state.pending_confirm.as_ref().is_some_and(|(cmd, _)| {
         state.selected_index == 0
             && matches!(
@@ -193,7 +148,7 @@ pub fn render_omnisearch(
         );
     }
 
-    let fy = modal_r.bottom() - 28.0;
+    let fy = modal_r.bottom() - 32.0;
     let list_r = RectF::new(
         modal_r.x + 16.0,
         y,
@@ -226,7 +181,7 @@ pub fn render_omnisearch(
             TextAlign::Center,
         );
     } else {
-        let clipped = painter.push_rounded_clip(list_r, 4.0);
+        let clipped = painter.push_rounded_clip(list_r, 6.0);
         for (idx, item) in state.last_eval.items.iter().enumerate() {
             let ry = list_r.y + idx as f32 * row_step - scroll_off;
             let row_r = RectF::new(list_r.x, ry, row_w, 44.0);
@@ -284,12 +239,20 @@ pub fn render_omnisearch(
             let row_hovered =
                 state.hovered_node == Some(nid) || state.hovered_node == Some(pin_nid);
             if selected {
-                painter.fill_rounded_rect(row_r, radii.card, theme.selection_fill);
-                painter.stroke_rounded_rect(row_r, radii.card, theme.accent_primary, 1.3, false);
+                painter.fill_rounded_rect(row_r, radii.card, theme.accent_primary.with_alpha(0.11));
+                painter.stroke_rounded_rect(
+                    row_r,
+                    radii.card,
+                    theme.border_subtle.with_alpha(0.36),
+                    0.85,
+                    false,
+                );
+                let bar = RectF::new(row_r.x + 2.0, row_r.y + 10.0, 3.0, row_r.h - 20.0);
+                painter.fill_rounded_rect(bar, 1.5, theme.accent_primary);
             } else if row_hovered {
                 painter.fill_rounded_rect(row_r, radii.card, theme.control_hover);
             }
-            let ico_box = RectF::new(row_r.x + 10.0, row_r.center_y() - 14.0, 28.0, 28.0);
+            let ico_box = RectF::new(row_r.x + 12.0, row_r.center_y() - 14.0, 28.0, 28.0);
             let drew_real = item.icon_key.as_deref().is_some_and(|key| {
                 draw_atlas_icon_with_fallback(
                     painter,
@@ -301,18 +264,23 @@ pub fn render_omnisearch(
                     ico_box,
                 )
             });
+            let bcol = badge_tint(item.badge, theme);
             if !drew_real {
-                painter.fill_rounded_rect(ico_box, 7.0, theme.surface_elevated);
+                painter.fill_rounded_rect(ico_box, 8.0, bcol.with_alpha(0.14));
+                painter.stroke_rounded_rect(ico_box, 8.0, bcol.with_alpha(0.28), 0.8, false);
                 painter.draw_icon(
                     item.icon,
                     ico_box.center_x(),
                     ico_box.center_y(),
                     14.0,
-                    theme.accent_primary,
+                    bcol.lerp(theme.text_primary, 0.25),
                 );
             }
             let has_pin = item.pin_action.is_some();
-            let text_w = (row_r.w - if has_pin { 172.0 } else { 140.0 }).max(40.0);
+            let badge_w =
+                (painter.measure_text_width(item.badge, 9.5, 700, FontFamily::Ui) + 14.0).max(50.0);
+            let badge_x = row_r.right() - if has_pin { 42.0 } else { 10.0 } - badge_w;
+            let text_w = (badge_x - (ico_box.right() + 12.0) - 10.0).max(40.0);
             txt(
                 text_cache,
                 &item.title,
@@ -329,22 +297,22 @@ pub fn render_omnisearch(
                 theme.text_secondary,
                 TextAlign::Left,
             );
+
+            // Frosted semantic micro-pill badge (`UYGULAMA`, `DOSYA`, `KOMUT`, `PENCERE`).
+            let badge_r = RectF::new(badge_x, row_r.center_y() - 9.5, badge_w, 19.0);
+            painter.fill_rounded_rect(badge_r, 9.5, bcol.with_alpha(0.11));
+            painter.stroke_rounded_rect(badge_r, 9.5, bcol.with_alpha(0.24), 0.75, false);
             txt(
                 text_cache,
                 item.badge,
-                RectF::new(
-                    row_r.right() - if has_pin { 116.0 } else { 88.0 },
-                    row_r.y,
-                    74.0,
-                    row_r.h,
-                ),
-                TypeRole::ControlNumeric,
-                theme.text_muted,
-                TextAlign::Right,
+                badge_r,
+                TypeRole::MicroBadge,
+                bcol.lerp(theme.text_primary, 0.32),
+                TextAlign::Center,
             );
 
             if let Some((is_pinned, _)) = item.pin_action.as_ref() {
-                let pin_r = RectF::new(row_r.right() - 36.0, row_r.center_y() - 14.0, 28.0, 28.0);
+                let pin_r = RectF::new(row_r.right() - 34.0, row_r.center_y() - 13.0, 26.0, 26.0);
                 let p_state = focus.resolve_state(
                     pin_nid,
                     state.hovered_node,
@@ -363,34 +331,41 @@ pub fn render_omnisearch(
                             | InteractionState::FocusVisible
                     );
                 if show_chrome {
-                    let (p_fill, p_border) = match (*is_pinned, p_state) {
-                        (true, _) => (theme.accent_soft, theme.accent_primary.with_alpha(0.65)),
-                        (_, InteractionState::Pressed) => {
-                            (theme.control_pressed, theme.border_subtle)
-                        }
-                        (_, InteractionState::Hover) => (theme.control_hover, theme.border_subtle),
-                        _ => (theme.surface_recessed, theme.border_subtle),
+                    // Quiet ghost pin icon: borderless soft wash only when pinned or hovered.
+                    if *is_pinned {
+                        painter.fill_rounded_rect(
+                            pin_r,
+                            pin_r.h * 0.5,
+                            theme.accent_primary.with_alpha(0.12),
+                        );
+                    } else if matches!(p_state, InteractionState::Hover | InteractionState::Pressed)
+                    {
+                        let f = if p_state == InteractionState::Pressed {
+                            theme.control_pressed
+                        } else {
+                            theme.control_hover
+                        };
+                        painter.fill_rounded_rect(pin_r, pin_r.h * 0.5, f);
+                    }
+                    if p_state.shows_focus_ring() {
+                        painter.draw_focus_ring(pin_r, pin_r.h * 0.5, theme);
+                    }
+                    let p_ink = if *is_pinned {
+                        theme.accent_primary
+                    } else if matches!(p_state, InteractionState::Hover | InteractionState::Pressed)
+                    {
+                        theme.text_primary
+                    } else {
+                        theme.text_muted
                     };
-                    painter.fill_rounded_rect(pin_r, radii.micro, p_fill);
-                    painter.stroke_rounded_rect(pin_r, radii.micro, p_border, 1.0, false);
+                    painter.draw_icon(
+                        IconKind::Pin,
+                        pin_r.center_x(),
+                        pin_r.center_y(),
+                        12.5,
+                        p_ink,
+                    );
                 }
-                if p_state.shows_focus_ring() {
-                    painter.draw_focus_ring(pin_r, radii.micro, theme);
-                }
-                let p_ink = if *is_pinned {
-                    theme.accent_primary
-                } else if matches!(p_state, InteractionState::Hover | InteractionState::Pressed) {
-                    theme.text_primary
-                } else {
-                    theme.text_secondary
-                };
-                painter.draw_icon(
-                    IconKind::Pin,
-                    pin_r.center_x(),
-                    pin_r.center_y(),
-                    13.0,
-                    p_ink,
-                );
                 if let Some(vis_pin) = pin_r.intersect(list_r) {
                     let p_label = if *is_pinned {
                         "Dock'tan Kaldır"
@@ -425,25 +400,8 @@ pub fn render_omnisearch(
         state.scroll.draw_scrollbar(painter, list_r, theme);
     }
 
-    painter.draw_hairline_divider(
-        modal_r.x + 16.0,
-        fy,
-        modal_r.right() - 16.0,
-        fy,
-        theme,
-        dpi_scale,
-    );
-    let fr = RectF::new(modal_r.x + 16.0, fy + 4.0, modal_r.w - 32.0, 20.0);
-    let fh = format!(
-        "{total_rows} sonuç  ·  ↑↓ Gezin  ·  Tab Sekme  ·  Enter Aç  ·  Ctrl+P Sabitle  ·  Esc"
-    );
-    txt(
-        text_cache,
-        &fh,
-        fr,
-        TypeRole::ControlNumeric,
-        theme.text_muted,
-        TextAlign::Left,
+    draw_omni_keycap_footer(
+        painter, modal_r, fy, total_rows, theme, dpi_scale, text_cache,
     );
 
     builder.build()

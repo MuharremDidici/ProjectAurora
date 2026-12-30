@@ -5,16 +5,16 @@
 //! across both flyout window sizing and Direct2D rendering so `Simge Görünümü` and the bottom
 //! action footer (`Kaldır / + Yeni / × Kapat`) can NEVER overlap regardless of Jump List length.
 
-use aurora_core::{AppJumpListSnapshot, ShellRuntimePreferences};
+use aurora_core::{AppJumpListSnapshot, Color, ColorMode, ShellRuntimePreferences};
 use aurora_design::{
     IconLook, InteractionState, MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole,
 };
 use aurora_render::{
-    A11yNode, A11yRole, HitAction, IconAtlas, IconKind, LayoutFrameBuilder, LayoutNode, NodeId,
-    Painter, RectF, TextAlign, TextLayoutCache,
+    A11yNode, A11yRole, A11yState, HitAction, IconAtlas, IconKind, LayoutFrameBuilder, LayoutNode,
+    NodeId, Painter, RectF, TextAlign, TextLayoutCache,
 };
 
-use crate::controls::{Button, ControlCtx};
+use crate::controls::accessible_hit_rect;
 use crate::focus::FocusManager;
 use crate::icon_draw::{draw_atlas_icon_with_fallback, draw_icon_monogram_fallback};
 use crate::snapshot::DockAppView;
@@ -147,6 +147,7 @@ pub fn compute_app_context_metrics(
 }
 
 /// Renders the Dock App Context Menu with Windows Jump Lists + inline 6-variant `IconLook` picker.
+// Public entrypoint accepts app state, jump list, pointer state, theme, atlas, and layout builder.
 #[allow(clippy::too_many_arguments)]
 pub fn render_app_context_jumplist_menu(
     painter: &Painter<'_>,
@@ -180,6 +181,7 @@ pub fn render_app_context_jumplist_menu(
     );
 }
 
+// Internal entrypoint additionally receives runtime preferences for material resolution.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_app_context_jumplist_menu_with_prefs(
     painter: &Painter<'_>,
@@ -200,7 +202,7 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
     builder.push_opaque_shell(rect);
     painter.draw_crystal_surface(rect, radii.outer, theme, &mat, true);
 
-    let icon_r = RectF::new(rect.x + 12.0, rect.y + 8.0, 20.0, 20.0);
+    let icon_r = RectF::new(rect.x + 12.0, rect.y + 9.0, 20.0, 20.0);
     let look = app.effective_icon_look(global_look);
     if !draw_atlas_icon_with_fallback(
         painter,
@@ -218,7 +220,7 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
         draw_icon_monogram_fallback(
             painter,
             icon_r,
-            5.0,
+            6.0,
             &app.group.display_name,
             "A",
             TypeRole::ChipPrimary,
@@ -245,7 +247,7 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
         &win_count_lbl,
         RectF::new(rect.right() - 88.0, rect.y + 12.0, 74.0, 16.0),
         TypeRole::ControlNumeric,
-        theme.text_secondary,
+        theme.text_muted,
         TextAlign::Right,
         true,
         false,
@@ -271,7 +273,7 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
                 &cat.title,
                 RectF::new(rect.x + 14.0, y, rect.w - 28.0, 15.0),
                 TypeRole::SectionKicker,
-                theme.text_secondary,
+                theme.text_muted,
                 TextAlign::Left,
                 true,
                 false,
@@ -283,14 +285,19 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
                 let Some(item) = cat.items.get(idx) else {
                     continue;
                 };
-                let row_r = RectF::new(rect.x + 6.0, y, rect.w - 12.0, ITEM_H);
+                let row_r = RectF::new(rect.x + 7.0, y, rect.w - 14.0, ITEM_H);
                 let nid = NodeId(6_500 + item_seq);
                 let st = focus.resolve_state(nid, hovered, pressed, false, false, false);
                 if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
-                    painter.fill_rounded_rect(row_r, radii.card, theme.control_hover);
+                    let hf = if st == InteractionState::Pressed {
+                        theme.accent_primary.with_alpha(0.18)
+                    } else {
+                        theme.control_hover
+                    };
+                    painter.fill_rounded_rect(row_r, 7.5, hf);
                 }
                 if st.shows_focus_ring() {
-                    painter.draw_focus_ring(row_r, radii.card, theme);
+                    painter.draw_focus_ring(row_r, 7.5, theme);
                 }
                 let ico = if cat.kind.eq_ignore_ascii_case("tasks") {
                     IconKind::Bolt
@@ -303,14 +310,14 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
                     ico,
                     row_r.x + 14.0,
                     row_r.center_y(),
-                    13.0,
-                    theme.accent_primary,
+                    12.5,
+                    theme.accent_primary.lerp(theme.text_secondary, 0.25),
                 );
                 painter.draw_text_role(
                     &item.title,
                     RectF::new(row_r.x + 28.0, row_r.y, row_r.w - 36.0, row_r.h),
                     TypeRole::Control,
-                    theme.text_primary,
+                    theme.text_primary.with_alpha(0.94),
                     TextAlign::Left,
                     true,
                     false,
@@ -334,9 +341,9 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
             }
             y += 4.0;
             painter.draw_hairline_divider(
-                rect.x + 10.0,
+                rect.x + 12.0,
                 y,
-                rect.right() - 10.0,
+                rect.right() - 12.0,
                 y,
                 theme,
                 dpi_scale,
@@ -345,12 +352,12 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
         }
     }
 
-    // Inline Per-App IconLook Picker (6 variants) strictly above the footer divider
+    // Inline Per-App IconLook Picker (6 calm frosted pills) strictly above the footer divider
     painter.draw_text_role(
         "Simge Görünümü",
         RectF::new(rect.x + 14.0, metrics.simge_kicker_y, rect.w - 28.0, 15.0),
         TypeRole::SectionKicker,
-        theme.text_secondary,
+        theme.text_muted,
         TextAlign::Left,
         true,
         false,
@@ -359,44 +366,111 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
     );
 
     let active_look = app.effective_icon_look(global_look);
+    let is_light = theme.color_mode == ColorMode::Light;
     let cols = 3usize;
-    let chip_w = (rect.w - 28.0 - 8.0) / cols as f32;
-    let mut ctx = ControlCtx {
-        painter,
-        theme,
-        dpi_scale,
-        text_cache,
-        frame: builder,
-        focus,
-        hovered,
-        pressed,
-        clip: Some(rect),
-        z_index: 8,
-    };
+    let chip_w = (rect.w - 28.0 - 10.0) / cols as f32;
     for (idx, look) in IconLook::ALL.iter().enumerate() {
         let col = idx % cols;
         let row = idx / cols;
         let cr = RectF::new(
-            rect.x + 14.0 + col as f32 * (chip_w + 4.0),
+            rect.x + 14.0 + col as f32 * (chip_w + 5.0),
             metrics.simge_chips_y + row as f32 * SIMGE_ROW_STRIDE,
             chip_w,
             SIMGE_CHIP_H,
         );
-        let mut btn = Button::new(
-            NodeId(6_600 + idx as u64),
+        let nid = NodeId(6_600 + idx as u64);
+        let selected = *look == active_look;
+        let st = focus.resolve_state(nid, hovered, pressed, selected, false, false);
+        let chip_rad = 8.0;
+
+        if selected {
+            let fill = if theme.is_high_contrast {
+                theme.accent_primary
+            } else {
+                theme
+                    .accent_primary
+                    .with_alpha(if is_light { 0.14 } else { 0.18 })
+            };
+            painter.fill_rounded_rect(cr, chip_rad, fill);
+            if !theme.is_high_contrast {
+                painter.fill_rect(
+                    RectF::new(cr.x + 8.0, cr.y + 0.6, cr.w - 16.0, 0.8),
+                    Color::WHITE.with_alpha(if is_light { 0.45 } else { 0.13 }),
+                );
+                painter.stroke_rounded_rect(
+                    cr,
+                    chip_rad,
+                    theme.accent_primary.with_alpha(0.42),
+                    0.95,
+                    false,
+                );
+            }
+        } else {
+            let bg = match st {
+                InteractionState::Pressed => theme.control_pressed,
+                InteractionState::Hover => theme.control_hover,
+                _ => theme.surface_recessed.with_alpha(0.44),
+            };
+            painter.fill_rounded_rect(cr, chip_rad, bg);
+            painter.stroke_rounded_rect(
+                cr,
+                chip_rad,
+                theme.border_subtle.with_alpha(0.30),
+                0.8,
+                false,
+            );
+        }
+        if st.shows_focus_ring() {
+            painter.draw_focus_ring(cr, chip_rad, theme);
+        }
+        let ink = if selected {
+            if theme.is_high_contrast {
+                theme.accent_ink
+            } else {
+                theme.text_primary
+            }
+        } else if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
+            theme.text_primary
+        } else {
+            theme.text_secondary
+        };
+        painter.draw_text_role(
             look.display_name(),
-            HitAction::Toggle(6_600 + idx as u64),
+            cr.inset(3.0, 0.0),
+            TypeRole::ChipSecondary,
+            ink,
+            TextAlign::Center,
+            true,
+            false,
+            dpi_scale,
+            text_cache,
         );
-        btn.selected = *look == active_look;
-        btn.is_primary = *look == active_look;
-        btn.radius = 6.0;
-        btn.draw(&mut ctx, cr);
+        builder.push_node(LayoutNode {
+            id: nid,
+            bounds: accessible_hit_rect(cr),
+            clip: Some(rect),
+            z_index: 8,
+            interactive: true,
+            focusable: true,
+            focus_order: None,
+            action: HitAction::Toggle(nid.0),
+            a11y: A11yNode::new(A11yRole::ToggleButton, look.display_name(), 0).with_state(
+                A11yState {
+                    checked: selected,
+                    selected,
+                    focused: focus.focused() == Some(nid),
+                    pressed: st == InteractionState::Pressed,
+                    ..Default::default()
+                },
+            ),
+            tooltip: None,
+        });
     }
 
-    ctx.painter.draw_hairline_divider(
-        rect.x + 10.0,
+    painter.draw_hairline_divider(
+        rect.x + 12.0,
         metrics.footer_divider_y,
-        rect.right() - 10.0,
+        rect.right() - 12.0,
         metrics.footer_divider_y,
         theme,
         dpi_scale,
@@ -406,25 +480,83 @@ pub(crate) fn render_app_context_jumplist_menu_with_prefs(
     } else {
         "Sabitle"
     };
-    let bw = (rect.w - 32.0) / 3.0;
-    for (i, (nid, ico, lbl)) in [
-        (NodeId(6_701), IconKind::Pin, pin_label),
-        (NodeId(6_702), IconKind::Plus, "Yeni"),
-        (NodeId(6_703), IconKind::Close, "Kapat"),
+    let bw = (rect.w - 36.0) / 3.0;
+    let coral = Color::from_hex("#FB7185");
+    for (i, (nid, ico, lbl, is_quit)) in [
+        (NodeId(6_701), IconKind::Pin, pin_label, false),
+        (NodeId(6_702), IconKind::Plus, "Yeni", false),
+        (NodeId(6_703), IconKind::Close, "Kapat", true),
     ]
     .iter()
     .enumerate()
     {
         let br = RectF::new(
-            rect.x + 10.0 + i as f32 * (bw + 6.0),
+            rect.x + 12.0 + i as f32 * (bw + 6.0),
             metrics.footer_top,
             bw,
             metrics.footer_btn_h,
         );
-        let mut btn = Button::new(*nid, lbl, HitAction::Invoke(nid.0));
-        btn.icon = Some(*ico);
-        btn.radius = 7.0;
-        btn.draw(&mut ctx, br);
+        let st = focus.resolve_state(*nid, hovered, pressed, false, false, false);
+        let hot = matches!(st, InteractionState::Hover | InteractionState::Pressed);
+        let (fill, bd, ink) = if *is_quit && hot {
+            (
+                coral.with_alpha(if st == InteractionState::Pressed {
+                    0.24
+                } else {
+                    0.16
+                }),
+                coral.with_alpha(0.42),
+                coral,
+            )
+        } else {
+            let f = if st == InteractionState::Pressed {
+                theme.control_pressed
+            } else if hot {
+                theme.control_hover
+            } else {
+                theme.surface_recessed.with_alpha(0.48)
+            };
+            (
+                f,
+                theme
+                    .border_subtle
+                    .with_alpha(if hot { 0.48 } else { 0.30 }),
+                if hot {
+                    theme.text_primary
+                } else {
+                    theme.text_secondary
+                },
+            )
+        };
+        painter.fill_rounded_rect(br, 8.5, fill);
+        painter.stroke_rounded_rect(br, 8.5, bd, 0.85, false);
+        if st.shows_focus_ring() {
+            painter.draw_focus_ring(br, 8.5, theme);
+        }
+        painter.draw_icon(*ico, br.x + 18.0, br.center_y(), 12.5, ink);
+        painter.draw_text_role(
+            lbl,
+            RectF::new(br.x + 28.0, br.y, (br.w - 34.0).max(16.0), br.h),
+            TypeRole::Control,
+            ink,
+            TextAlign::Left,
+            true,
+            false,
+            dpi_scale,
+            text_cache,
+        );
+        builder.push_node(LayoutNode {
+            id: *nid,
+            bounds: accessible_hit_rect(br),
+            clip: Some(rect),
+            z_index: 8,
+            interactive: true,
+            focusable: true,
+            focus_order: None,
+            action: HitAction::Invoke(nid.0),
+            a11y: A11yNode::new(A11yRole::Button, *lbl, 0),
+            tooltip: None,
+        });
     }
 }
 

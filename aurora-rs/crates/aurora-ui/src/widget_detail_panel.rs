@@ -11,7 +11,7 @@ use aurora_render::{
 };
 
 use crate::actions::{QuickControlKind, UiAction};
-use crate::controls::{Button, ControlCtx, Slider};
+use crate::controls::{ControlCtx, Slider};
 use crate::dock_widget_menu::dock_widget_display_title;
 use crate::snapshot::ShellViewModel;
 use crate::surface_material::resolve_surface_material;
@@ -213,30 +213,33 @@ impl WdUi<'_, '_, '_> {
     }
     pub(crate) fn card(&self, r: RectF, rad: f32) {
         let (p, t) = (self.0.painter, self.0.theme);
-        p.fill_rounded_rect(r, rad, t.surface_recessed);
-        p.stroke_rounded_rect(r, rad, t.border_subtle, 1.0, false);
+        p.fill_rounded_rect(r, rad, t.surface_recessed.with_alpha(0.50));
+        p.stroke_rounded_rect(r, rad, t.border_subtle.with_alpha(0.34), 0.85, false);
     }
     pub(crate) fn header(&mut self, r: RectF, title: &str, badge: &str, col: Color) {
-        let bw = (badge.chars().count() as f32 * 6.4 + 18.0).clamp(58.0, 128.0);
+        let bw = (badge.chars().count() as f32 * 6.4 + 20.0).clamp(60.0, 132.0);
         let tr = rf(r.x + 16.0, r.y + 13.0, (r.w - bw - 38.0).max(80.0), 22.0);
         self.lp(tr, title, R::SectionTitle);
         if !badge.is_empty() {
             let br = rf(r.right() - 16.0 - bw, r.y + 14.0, bw, 20.0);
             let p = self.0.painter;
-            p.fill_rounded_rect(br, 10.0, col.with_alpha(0.18));
-            p.stroke_rounded_rect(br, 10.0, col.with_alpha(0.38), 1.0, false);
-            self.cc(br, badge, R::ChipSecondary, col);
+            p.fill_rounded_rect(br, 10.0, col.with_alpha(0.12));
+            p.stroke_rounded_rect(br, 10.0, col.with_alpha(0.28), 0.85, false);
+            let ink = col.lerp(self.0.theme.text_primary, 0.28);
+            self.cc(br, badge, R::ChipSecondary, ink);
         }
         self.div(r, r.y + 42.0);
     }
     pub(crate) fn bar(&self, r: RectF, frac: f32, col: Color) {
         let rad = r.h * 0.5;
-        let bg = self.0.theme.surface3.with_alpha(0.85);
+        let bg = self.0.theme.surface3.with_alpha(0.55);
         self.0.painter.fill_rounded_rect(r, rad, bg);
         let fw = (r.w * frac.clamp(0.0, 1.0)).max(0.0);
         if fw > 1.0 {
             let fr = rf(r.x, r.y, fw.max(r.h).min(r.w), r.h);
-            self.0.painter.fill_rounded_rect(fr, rad, col);
+            self.0
+                .painter
+                .fill_rounded_rect(fr, rad, col.with_alpha(0.92));
         }
     }
     pub(crate) fn btn(
@@ -247,10 +250,84 @@ impl WdUi<'_, '_, '_> {
         cfg: (bool, bool, f32),
         r: RectF,
     ) {
+        let t = self.0.theme;
+        let is_light = t.color_mode == aurora_core::ColorMode::Light;
+        let st = self.0.state_for(id, cfg.1, false, false);
+        let hot = matches!(st, InteractionState::Hover | InteractionState::Pressed);
+        let focal = cfg.0 || cfg.1;
+        let (fill, bd, ink) = if focal {
+            let a = pick(st == InteractionState::Pressed, 0.28, pick(hot, 0.24, 0.17));
+            (
+                t.accent_primary.with_alpha(a),
+                t.accent_primary.with_alpha(pick(hot, 0.56, 0.40)),
+                t.text_primary,
+            )
+        } else {
+            let f = if st == InteractionState::Pressed {
+                t.control_pressed
+            } else if hot {
+                t.control_hover
+            } else {
+                t.surface_recessed.with_alpha(0.48)
+            };
+            (
+                f,
+                t.border_subtle.with_alpha(pick(hot, 0.52, 0.34)),
+                pick(hot, t.text_primary, t.text_secondary),
+            )
+        };
+        let rad = cfg.2.min(r.h * 0.5);
+        self.0.painter.fill_rounded_rect(r, rad, fill);
+        if focal && !t.is_high_contrast {
+            let hi = Color::WHITE.with_alpha(pick(is_light, 0.45, 0.12));
+            self.0
+                .painter
+                .fill_rect(rf(r.x + 8.0, r.y + 0.6, (r.w - 16.0).max(2.0), 0.8), hi);
+        }
+        self.0.painter.stroke_rounded_rect(r, rad, bd, 0.85, false);
+        if st.shows_focus_ring() {
+            self.0.painter.draw_focus_ring(r, rad, t);
+        }
+        match (ico, lbl.is_empty()) {
+            (Some(ic), true) => self
+                .0
+                .painter
+                .draw_icon(ic, r.center_x(), r.center_y(), 14.0, ink),
+            (Some(ic), false) => {
+                let lw = self.0.painter.measure_text_width(
+                    lbl,
+                    12.0,
+                    500,
+                    aurora_render::FontFamily::Ui,
+                );
+                let x0 = r.center_x() - (18.0 + lw) * 0.5;
+                let ic_col = pick(focal, t.accent_primary.lerp(t.text_primary, 0.30), ink);
+                self.0
+                    .painter
+                    .draw_icon(ic, x0 + 6.0, r.center_y(), 12.5, ic_col);
+                self.lc(rf(x0 + 18.0, r.y, lw + 6.0, r.h), lbl, R::Control, ink);
+            }
+            (None, false) => self.cc(r.inset(6.0, 0.0), lbl, R::Control, ink),
+            (None, true) => {}
+        }
         let act = pick(cfg.1, HitAction::Toggle(id.0), HitAction::Invoke(id.0));
-        let mut b = Button::new(id, lbl, act);
-        (b.icon, b.is_primary, b.selected, b.radius) = (ico, cfg.0, cfg.1, cfg.2);
-        b.draw(self.0, r);
+        self.0.frame.push_node(LayoutNode {
+            id,
+            bounds: crate::controls::accessible_hit_rect(r),
+            clip: self.0.clip,
+            z_index: self.0.z_index,
+            interactive: true,
+            focusable: true,
+            focus_order: None,
+            action: act,
+            a11y: A11yNode::new(A11yRole::Button, lbl, 0).with_state(aurora_render::A11yState {
+                selected: cfg.1,
+                focused: self.0.focus.focused() == Some(id),
+                pressed: st == InteractionState::Pressed,
+                ..Default::default()
+            }),
+            tooltip: None,
+        });
     }
     pub(crate) fn slider(&mut self, id: NodeId, lbl: &str, v: f32, dis: bool, sid: u64, r: RectF) {
         Slider {
@@ -262,6 +339,40 @@ impl WdUi<'_, '_, '_> {
             action: HitAction::Slider(sid),
         }
         .draw(self.0, r);
+    }
+    pub(crate) fn pearl_slider(
+        &mut self,
+        id: NodeId,
+        lbl: &str,
+        v: f32,
+        dis: bool,
+        sid: u64,
+        r: RectF,
+    ) {
+        let st = self.0.state_for(id, false, dis, false);
+        let pct = (v.clamp(0.0, 1.0) * 100.0).round() as u8;
+        self.0
+            .painter
+            .draw_slider_toned(r, v, st, self.0.theme, false);
+        self.0.frame.push_node(LayoutNode {
+            id,
+            bounds: crate::controls::accessible_hit_rect(r),
+            clip: self.0.clip,
+            z_index: self.0.z_index,
+            interactive: !dis,
+            focusable: !dis,
+            focus_order: None,
+            action: HitAction::Slider(sid),
+            a11y: A11yNode::new(A11yRole::Slider, lbl, 0)
+                .with_value(format!("{pct}%"))
+                .with_state(aurora_render::A11yState {
+                    disabled: dis,
+                    focused: self.0.focus.focused() == Some(id),
+                    pressed: st == InteractionState::Pressed,
+                    ..Default::default()
+                }),
+            tooltip: None,
+        });
     }
     pub(crate) fn row(
         &mut self,

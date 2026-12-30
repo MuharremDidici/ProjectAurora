@@ -136,23 +136,43 @@ pub(crate) fn render_network_detail(
 pub(crate) fn render_ai_quota_detail(
     u: &mut WdUi<'_, '_, '_>,
     r: RectF,
-    rad: SurfaceRadii,
+    _rad: SurfaceRadii,
     vm: &ShellViewModel,
 ) {
     let t = u.0.theme;
-    u.header(r, "AI Kota Merkezi", "9 Sağlayıcı", t.accent_primary);
+    // Soft indigo studio atmospheric corner wash on AI Quota.
+    u.0.painter.fill_radial_glow(
+        r.right() - 56.0,
+        r.y + 62.0,
+        158.0,
+        118.0,
+        Color::from_hex("#6366F1").with_alpha(0.22),
+    );
+    u.0.painter.fill_radial_glow(
+        r.x + 56.0,
+        r.bottom() - 58.0,
+        134.0,
+        96.0,
+        Color::from_hex("#8B5CF6").with_alpha(0.11),
+    );
+    u.header(
+        r,
+        "AI Kota Merkezi",
+        "9 Sağlayıcı",
+        Color::from_hex("#818CF8"),
+    );
 
     for (i, (id, badge, name, hex)) in AI_PROVIDERS_9.iter().enumerate() {
-        let row = rf(r.x + 14.0, r.y + 48.0 + i as f32 * 34.0, r.w - 28.0, 30.0);
+        let row = rf(r.x + 14.0, r.y + 49.0 + i as f32 * 34.0, r.w - 28.0, 30.0);
         let brand = Color::from_hex(hex);
         let snap = vm.ai_providers.iter().find(|p| {
             p.provider.eq_ignore_ascii_case(id) || p.display_name.eq_ignore_ascii_case(name)
         });
         let pill = rf(row.x + 2.0, row.y + 4.0, 26.0, 22.0);
         u.0.painter
-            .fill_rounded_rect(pill, 6.0, brand.with_alpha(0.22));
+            .fill_rounded_rect(pill, 7.0, brand.with_alpha(0.18));
         u.0.painter
-            .stroke_rounded_rect(pill, 6.0, brand.with_alpha(0.45), 1.0, false);
+            .stroke_rounded_rect(pill, 7.0, brand.with_alpha(0.34), 0.85, false);
 
         let (frac, pct_lbl, src) = if let Some(s) = snap {
             let f = f32::from(s.remaining_percent) / 100.0;
@@ -168,22 +188,29 @@ pub(crate) fn render_ai_quota_detail(
         let pct_r = rf(tag_r.x - 44.0, row.y + 6.0, 38.0, 18.0);
         let bw = (pct_r.x - (row.x + 118.0)).max(36.0);
         u.bar(
-            rf(row.x + 112.0, row.center_y() - 3.0, bw, 6.0),
+            rf(row.x + 112.0, row.center_y() - 2.75, bw, 5.5),
             frac,
             brand,
         );
-        u.0.painter
-            .fill_rounded_rect(tag_r, 6.0, t.surface_recessed);
         let live = src.contains("Canlı") || src.contains("CLI");
         let tag_col = pick(live, t.state_success, t.text_secondary);
-        u.cc(pill, badge, R::MicroBadge, brand);
+        u.0.painter
+            .fill_rounded_rect(tag_r, 9.0, tag_col.with_alpha(0.11));
+        u.0.painter
+            .stroke_rounded_rect(tag_r, 9.0, tag_col.with_alpha(0.24), 0.75, false);
+        u.cc(pill, badge, R::MicroBadge, brand.lerp(t.text_primary, 0.25));
         u.lp(
             rf(pill.right() + 8.0, row.y + 5.0, 76.0, 20.0),
             name,
             R::Control,
         );
         u.rp(pct_r, &pct_lbl, R::ControlNumeric);
-        u.cc(tag_r, src, R::MicroBadge, tag_col);
+        u.cc(
+            tag_r,
+            src,
+            R::MicroBadge,
+            tag_col.lerp(t.text_primary, 0.20),
+        );
     }
 
     let fy = r.bottom() - 44.0;
@@ -205,7 +232,7 @@ pub(crate) fn render_ai_quota_detail(
         NODE_WD_AI_SETTINGS,
         "AI Ayarları",
         Some(IconKind::Settings),
-        (false, false, rad.control),
+        (false, false, 14.0),
         sr,
     );
 }

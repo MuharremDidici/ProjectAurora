@@ -1,10 +1,10 @@
 //! Grid tile and detailed list row painters for the System Tray popover.
 
-use aurora_core::BackgroundTrayApp;
+use aurora_core::{BackgroundTrayApp, Color};
 use aurora_design::{IconLook, InteractionState, ThemeSnapshot, TypeRole};
 use aurora_render::{
-    A11yNode, A11yRole, A11yState, HitAction, IconAtlas, IconKind, LayoutFrameBuilder, LayoutNode,
-    NodeId, Painter, RectF, TextAlign, TextLayoutCache,
+    A11yNode, A11yRole, A11yState, FontFamily, HitAction, IconAtlas, IconKind, LayoutFrameBuilder,
+    LayoutNode, NodeId, Painter, RectF, TextAlign, TextLayoutCache,
 };
 
 use crate::focus::FocusManager;
@@ -12,6 +12,25 @@ use crate::icon_draw::{draw_atlas_icon_with_fallback, draw_icon_monogram_fallbac
 use crate::snapshot::TrayItemView;
 use crate::tray_popover::{pick, rf, TrayRowHit, TRAY_ROW_HIT_TAG};
 
+fn compact_tray_tile_label(painter: &Painter<'_>, raw: &str, max_w: f32) -> String {
+    let trimmed = raw.trim();
+    if painter.measure_text_width(trimmed, 10.5, 500, FontFamily::Ui) <= max_w {
+        return trimmed.to_string();
+    }
+    // Drop generic trailing suffixes like " Desktop" / " App" before letting DirectWrite ellipsize.
+    for suffix in [" Desktop", " Client", " Helper", " Tray", " App"] {
+        if let Some(stem) = trimmed.strip_suffix(suffix) {
+            if !stem.trim().is_empty()
+                && painter.measure_text_width(stem.trim(), 10.5, 500, FontFamily::Ui) <= max_w
+            {
+                return stem.trim().to_string();
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+// Grid tile painter wires atlas, layout builder, focus manager, and theme snapshot directly.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_tray_grid_tile(
     painter: &Painter<'_>,
@@ -37,21 +56,36 @@ pub(crate) fn draw_tray_grid_tile(
     let is_hov = matches!(st, InteractionState::Hover | InteractionState::Pressed)
         || hovered == Some(pin_id);
 
-    let (fill, bd) = match st {
-        InteractionState::Pressed => (theme.control_pressed, theme.accent_primary.with_alpha(0.72)),
-        InteractionState::Hover => (theme.control_hover, theme.accent_primary.with_alpha(0.55)),
-        _ => (
-            theme.surface2.with_alpha(0.42),
+    let (top_fill, bot_fill, bd) = match st {
+        InteractionState::Pressed => (
+            theme.control_pressed,
+            theme.surface_recessed.with_alpha(0.55),
+            theme.accent_primary.with_alpha(0.45),
+        ),
+        InteractionState::Hover => (
+            theme.control_hover,
+            theme.surface_elevated.with_alpha(0.48),
             theme.border_subtle.with_alpha(0.65),
         ),
+        _ => (
+            theme.surface_elevated.with_alpha(0.32),
+            theme.surface_recessed.with_alpha(0.42),
+            theme.border_subtle.with_alpha(0.36),
+        ),
     };
-    painter.fill_rounded_rect(tile_r, 12.0, fill);
-    painter.stroke_rounded_rect(tile_r, 12.0, bd, 1.0, false);
+    painter.fill_linear_gradient_rounded(tile_r, 13.0, top_fill, bot_fill, true);
+    painter.stroke_rounded_rect(tile_r, 13.0, bd, 0.85, false);
+    if !theme.is_high_contrast {
+        painter.fill_rect(
+            rf(tile_r.x + 11.0, tile_r.y + 0.6, tile_r.w - 22.0, 0.8),
+            Color::WHITE.with_alpha(0.08),
+        );
+    }
     if st.shows_focus_ring() {
-        painter.draw_focus_ring(tile_r, 12.0, theme);
+        painter.draw_focus_ring(tile_r, 13.0, theme);
     }
 
-    let badge = rf(tile_r.center_x() - 14.0, tile_r.y + 10.0, 28.0, 28.0);
+    let badge = rf(tile_r.center_x() - 14.0, tile_r.y + 9.0, 28.0, 28.0);
     if !draw_atlas_icon_with_fallback(
         painter,
         atlas,
@@ -68,7 +102,7 @@ pub(crate) fn draw_tray_grid_tile(
         draw_icon_monogram_fallback(
             painter,
             badge,
-            7.0,
+            8.0,
             &app.name,
             "T",
             TypeRole::ChipPrimary,
@@ -79,11 +113,13 @@ pub(crate) fn draw_tray_grid_tile(
         );
     }
 
+    let label_r = rf(tile_r.x + 3.0, tile_r.y + 42.0, tile_r.w - 6.0, 17.0);
+    let label = compact_tray_tile_label(painter, &app.name, label_r.w);
     painter.draw_text_role(
-        &app.name,
-        rf(tile_r.x + 2.5, tile_r.y + 42.0, tile_r.w - 5.0, 16.0),
-        TypeRole::Caption,
-        theme.text_primary,
+        &label,
+        label_r,
+        TypeRole::ChipSecondary,
+        theme.text_primary.with_alpha(0.92),
         TextAlign::Center,
         true,
         false,
@@ -91,29 +127,31 @@ pub(crate) fn draw_tray_grid_tile(
         text_cache,
     );
 
-    let pin_r = rf(tile_r.right() - 19.0, tile_r.y + 3.0, 16.0, 16.0);
-    if app.is_promoted {
+    // Subtle pinned corner jewel at rest; ghost pin button on hover.
+    let pin_r = rf(tile_r.right() - 17.0, tile_r.y + 3.0, 14.0, 14.0);
+    if is_hov {
         painter.fill_circle(
             pin_r.center_x(),
             pin_r.center_y(),
-            7.0,
-            theme.accent_primary.with_alpha(0.20),
+            7.5,
+            if app.is_promoted {
+                theme.accent_primary.with_alpha(0.18)
+            } else {
+                theme.control_hover
+            },
         );
         painter.draw_icon(
             IconKind::Pin,
             pin_r.center_x(),
             pin_r.center_y(),
-            9.5,
-            theme.accent_primary,
+            9.0,
+            pick(app.is_promoted, theme.accent_primary, theme.text_secondary),
         );
-    } else if is_hov {
-        painter.draw_icon(
-            IconKind::Pin,
-            pin_r.center_x(),
-            pin_r.center_y(),
-            9.5,
-            theme.text_secondary,
-        );
+    } else if app.is_promoted {
+        let jx = tile_r.right() - 8.5;
+        let jy = tile_r.y + 8.5;
+        painter.fill_radial_glow(jx, jy, 5.5, 5.5, theme.accent_primary.with_alpha(0.36));
+        painter.fill_circle(jx, jy, 2.5, theme.accent_primary.lerp(Color::WHITE, 0.25));
     }
 
     let vis_top = tile_r.y.max(body_vp.y);
@@ -128,6 +166,7 @@ pub(crate) fn draw_tray_grid_tile(
     }
 }
 
+// List row painter wires atlas, layout builder, focus manager, and theme snapshot directly.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_tray_list_row(
     painter: &Painter<'_>,
@@ -151,21 +190,21 @@ pub(crate) fn draw_tray_list_row(
     let pin_id = NodeId(6_001 + idx as u64 * 2);
     let st = focus.resolve_state(row_id, hovered, pressed, false, false, false);
     let (fill, bd) = match st {
-        InteractionState::Pressed => (theme.control_pressed, theme.accent_primary.with_alpha(0.65)),
-        InteractionState::Hover => (theme.control_hover, theme.border_subtle),
+        InteractionState::Pressed => (theme.control_pressed, theme.accent_primary.with_alpha(0.45)),
+        InteractionState::Hover => (theme.control_hover, theme.border_subtle.with_alpha(0.50)),
         _ => (
-            theme.surface2.with_alpha(0.32),
-            theme.border_subtle.with_alpha(0.42),
+            theme.surface_recessed.with_alpha(0.36),
+            theme.border_subtle.with_alpha(0.28),
         ),
     };
     painter.fill_rounded_rect(row_r, 10.0, fill);
-    painter.stroke_rounded_rect(row_r, 10.0, bd, 1.0, false);
+    painter.stroke_rounded_rect(row_r, 10.0, bd, 0.85, false);
     if st.shows_focus_ring() {
         painter.draw_focus_ring(row_r, 10.0, theme);
     }
 
     let tile_bg = rf(row_r.x + 7.0, row_r.center_y() - 14.0, 28.0, 28.0);
-    painter.fill_rounded_rect(tile_bg, 7.0, theme.surface2.with_alpha(0.75));
+    painter.fill_rounded_rect(tile_bg, 8.0, theme.surface_elevated.with_alpha(0.55));
     let badge = tile_bg.inset(2.0, 2.0);
     if !draw_atlas_icon_with_fallback(
         painter,
@@ -228,14 +267,19 @@ pub(crate) fn draw_tray_list_row(
 
     let pin_r = rf(row_r.right() - 31.0, row_r.center_y() - 12.0, 24.0, 24.0);
     if app.is_promoted {
-        painter.fill_rounded_rect(pin_r, 6.0, theme.accent_primary.with_alpha(0.18));
+        painter.fill_circle(
+            pin_r.center_x(),
+            pin_r.center_y(),
+            11.0,
+            theme.accent_primary.with_alpha(0.14),
+        );
     }
-    let pin_col = pick(app.is_promoted, theme.accent_primary, theme.text_secondary);
+    let pin_col = pick(app.is_promoted, theme.accent_primary, theme.text_muted);
     painter.draw_icon(
         IconKind::Pin,
         pin_r.center_x(),
         pin_r.center_y(),
-        12.0,
+        11.5,
         pin_col,
     );
 
@@ -251,6 +295,7 @@ pub(crate) fn draw_tray_list_row(
     }
 }
 
+// Node registration helper keeps grid and list hit targets strictly synchronized.
 #[allow(clippy::too_many_arguments)]
 fn push_tray_item_nodes(
     builder: &mut LayoutFrameBuilder,

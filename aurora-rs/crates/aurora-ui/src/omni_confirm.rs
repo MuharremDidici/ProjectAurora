@@ -1,8 +1,6 @@
 //! Inline in-row 2-step destructive Power & Session confirmation painter (`<= 160` prod LOC).
 
-use aurora_design::{
-    pick_readable_ink_color, InteractionState, SurfaceRadii, ThemeSnapshot, TypeRole,
-};
+use aurora_design::{InteractionState, SurfaceRadii, ThemeSnapshot, TypeRole};
 use aurora_render::{
     A11yNode, A11yRole, A11yState, HitAction, IconKind, LayoutFrameBuilder, LayoutNode, NodeId,
     Painter, RectF, TextAlign, TextLayoutCache,
@@ -20,6 +18,7 @@ pub const NODE_OMNI_CONFIRM_CANCEL: NodeId = NodeId(4_004);
 
 /// Renders 2-step destructive Power/Session confirmation directly INSIDE the armed result row
 /// (`row_r`) with zero top banner shift and clickable **`Onayla`** / **`İptal`** pills at `z_index: 9`.
+// Paint helper receives retained layout, theme, focus, and text-cache handles without introducing an extra wrapper struct.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_omni_inline_confirm_row(
     painter: &Painter<'_>,
@@ -37,16 +36,31 @@ pub(crate) fn draw_omni_inline_confirm_row(
     builder: &mut LayoutFrameBuilder,
 ) {
     let danger = theme.state_danger;
-    painter.fill_rounded_rect(row_r, radii.card, danger.with_alpha(0.18));
-    painter.stroke_rounded_rect(row_r, radii.card, danger, 1.5, false);
+    painter.fill_linear_gradient_rounded(
+        row_r,
+        radii.card,
+        danger.with_alpha(0.16),
+        danger.with_alpha(0.08),
+        false,
+    );
+    painter.stroke_rounded_rect(row_r, radii.card, danger.with_alpha(0.45), 1.0, false);
+    // Subtle 3px left semantic danger bar matching Raycast x Linear row rhythm.
+    let bar_r = RectF::new(
+        row_r.x + 2.0,
+        row_r.y + 9.0,
+        3.0,
+        (row_r.h - 18.0).max(12.0),
+    );
+    painter.fill_rounded_rect(bar_r, 1.5, danger.with_alpha(0.92));
 
-    let ico_r = RectF::new(row_r.x + 10.0, row_r.center_y() - 14.0, 28.0, 28.0);
-    painter.fill_rounded_rect(ico_r, 7.0, danger.with_alpha(0.24));
+    let ico_r = RectF::new(row_r.x + 12.0, row_r.center_y() - 14.0, 28.0, 28.0);
+    painter.fill_rounded_rect(ico_r, 8.0, danger.with_alpha(0.18));
+    painter.stroke_rounded_rect(ico_r, 8.0, danger.with_alpha(0.30), 0.85, false);
     painter.draw_icon(icon, ico_r.center_x(), ico_r.center_y(), 14.0, danger);
 
-    let btn_y = row_r.center_y() - 14.0;
-    let cancel_r = RectF::new(row_r.right() - 66.0, btn_y, 58.0, 28.0);
-    let ok_r = RectF::new(cancel_r.x - 80.0, btn_y, 74.0, 28.0);
+    let btn_y = row_r.center_y() - 13.0;
+    let cancel_r = RectF::new(row_r.right() - 66.0, btn_y, 58.0, 26.0);
+    let ok_r = RectF::new(cancel_r.x - 80.0, btn_y, 74.0, 26.0);
     let text_x = ico_r.right() + 10.0;
     let text_w = (ok_r.x - text_x - 10.0).max(40.0);
 
@@ -103,23 +117,32 @@ pub(crate) fn draw_omni_inline_confirm_row(
         );
         let (fill, border, ink) = if is_danger {
             let f = match st {
-                InteractionState::Pressed => danger.with_alpha(0.82),
-                InteractionState::Hover => danger.with_alpha(0.92),
-                _ => danger,
+                InteractionState::Pressed => danger.with_alpha(0.38),
+                InteractionState::Hover => danger.with_alpha(0.30),
+                _ => danger.with_alpha(0.22),
             };
-            (f, danger, pick_readable_ink_color(danger))
+            (
+                f,
+                danger.with_alpha(0.55),
+                danger.lerp(theme.text_primary, 0.55),
+            )
         } else {
             let f = match st {
                 InteractionState::Pressed => theme.control_pressed,
                 InteractionState::Hover => theme.control_hover,
-                _ => theme.surface_elevated,
+                _ => theme.surface_recessed.with_alpha(0.65),
             };
-            (f, theme.border_strong, theme.text_primary)
+            (
+                f,
+                theme.border_subtle.with_alpha(0.65),
+                theme.text_secondary,
+            )
         };
-        painter.fill_rounded_rect(r, radii.micro, fill);
-        painter.stroke_rounded_rect(r, radii.micro, border, 1.0, false);
+        let pill_rad = r.h * 0.5;
+        painter.fill_rounded_rect(r, pill_rad, fill);
+        painter.stroke_rounded_rect(r, pill_rad, border, 0.9, false);
         if st.shows_focus_ring() {
-            painter.draw_focus_ring(r, radii.micro, theme);
+            painter.draw_focus_ring(r, pill_rad, theme);
         }
         txt(tc, label, r, TypeRole::Control, ink, TextAlign::Center);
         if let Some(vis) = r.intersect(clip_r) {

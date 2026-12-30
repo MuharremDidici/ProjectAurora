@@ -3,10 +3,11 @@
 //! `Bugün` jump, per-day Turkish UTF-8 Agenda Notes (`Kaydet` + `×`), and Quick Tasks (`+` +
 //! checkable/deletable todos + Countdown badge).
 
+use aurora_core::{Color, ColorMode};
 use aurora_design::{MaterialKind, SurfaceRadii, ThemeSnapshot, TypeRole as R};
 use aurora_render::{
-    A11yNode, A11yRole, A11yState, HitAction, IconKind as I, LayoutFrameBuilder, NodeId, Painter,
-    RectF, TextLayoutCache,
+    A11yNode, A11yRole, A11yState, HitAction, IconKind as I, LayoutFrameBuilder, LayoutNode,
+    NodeId, Painter, RectF, TextAlign, TextLayoutCache,
 };
 
 use crate::controls::{accessible_hit_rect, ControlCtx};
@@ -22,6 +23,8 @@ pub use crate::flyout_panels::{
     NODE_CAL_TODO_INPUT, NODE_CAL_TODO_TOGGLE_BASE, NODE_CAL_YEAR_BASE,
 };
 use crate::focus::FocusManager;
+use crate::ime_input::ImeTextInput;
+use crate::imm32::char_idx_to_utf16_offset;
 use crate::snapshot::ShellViewModel;
 use crate::surface_material::resolve_surface_material;
 use crate::tray_popover::{pick, rf, PanelUi};
@@ -31,6 +34,7 @@ pub const CALENDAR_AGENDA_SIZE_DIP: (f32, f32) = (368.0, 548.0);
 
 /// Renders the full interactive Calendar Flyout (Focus Pill + Nav + Days/Months/Years +
 /// Selected-Day Agenda Notes + Quick Tasks + Countdown Badge).
+// Entrypoint wires painter, model state, focus manager, and retained layout builder directly.
 #[allow(clippy::too_many_arguments)]
 pub fn render_calendar_agenda_interactive(
     painter: &Painter<'_>,
@@ -74,21 +78,182 @@ pub(crate) fn render_calendar_agenda_ctx(
     let mut u = PanelUi(ctx);
 
     let (x, w) = (r.x + 14.0, r.w - 28.0);
-    let pomo = rf(x, r.y + 10.0, w, 60.0);
+    let pomo = rf(x, r.y + 10.0, w, 58.0);
     draw_focus_pill(&mut u, pomo, state, vm);
-    let nav = rf(x, pomo.bottom() + 8.0, w, 28.0);
+    let nav = rf(x, pomo.bottom() + 6.0, w, 26.0);
     draw_nav_header(&mut u, nav, state);
-    let grid = rf(x, nav.bottom() + 6.0, w, 176.0);
+    let grid = rf(x, nav.bottom() + 5.0, w, 162.0);
     match state.mode {
         CalendarViewMode::Days => draw_days_grid(&mut u, grid, state, vm),
         CalendarViewMode::Months => draw_picker_grid(&mut u, grid, state, vm, false),
         CalendarViewMode::Years => draw_picker_grid(&mut u, grid, state, vm, true),
     }
-    let ag = rf(x, grid.bottom() + 6.0, w, 108.0);
-    draw_agenda_section(&mut u, ag, radii.control, state, vm);
+    let ag = rf(x, grid.bottom() + 5.0, w, 106.0);
+    draw_agenda_section(&mut u, ag, state, vm);
     let ty = ag.bottom() + 4.0;
     let tr = rf(x, ty, w, (r.bottom() - ty - 8.0).max(96.0));
-    draw_tasks_section(&mut u, tr, radii.control, state, vm);
+    draw_tasks_section(&mut u, tr, state, vm);
+}
+
+fn draw_tonal_pill(
+    u: &mut PanelUi<'_, '_, '_>,
+    id: NodeId,
+    r: RectF,
+    lbl: &str,
+    ico: Option<I>,
+    focal: bool,
+    role: R,
+) {
+    let t = u.0.theme;
+    let is_light = t.color_mode == ColorMode::Light;
+    let hov = u.0.hovered == Some(id);
+    let prs = u.0.pressed == Some(id);
+    let rad = r.h * 0.5;
+    let (bg, bd, ink) = if focal {
+        let a = pick(prs, 0.30, pick(hov, 0.25, 0.18));
+        (
+            t.accent_primary.with_alpha(a),
+            t.accent_primary.with_alpha(pick(hov, 0.58, 0.42)),
+            t.text_primary,
+        )
+    } else if hov || prs {
+        (
+            pick(prs, t.control_pressed, t.control_hover),
+            t.border_subtle.with_alpha(0.55),
+            t.text_primary,
+        )
+    } else {
+        (
+            pick(
+                is_light,
+                Color::BLACK.with_alpha(0.04),
+                Color::WHITE.with_alpha(0.05),
+            ),
+            t.border_subtle.with_alpha(0.36),
+            t.text_secondary,
+        )
+    };
+    u.0.painter.fill_rounded_rect(r, rad, bg);
+    if focal && !t.is_high_contrast {
+        let hi = Color::WHITE.with_alpha(pick(is_light, 0.45, 0.12));
+        u.0.painter
+            .fill_rect(rf(r.x + rad * 0.7, r.y + 0.6, r.w - rad * 1.4, 0.8), hi);
+    }
+    u.0.painter.stroke_rounded_rect(r, rad, bd, 0.9, false);
+    match (ico, lbl.is_empty()) {
+        (Some(ic), true) => u.ico(ic, r.center_x(), r.center_y(), 12.5, ink),
+        (Some(ic), false) => {
+            let ic_col = pick(focal, t.accent_primary.lerp(t.text_primary, 0.35), ink);
+            u.ico(ic, r.x + 15.0, r.center_y(), 11.0, ic_col);
+            u.tc(
+                rf(r.x + 24.0, r.y, (r.w - 32.0).max(8.0), r.h),
+                lbl,
+                role,
+                ink,
+            );
+        }
+        (None, false) => u.tc(r.inset(4.0, 0.0), lbl, role, ink),
+        (None, true) => {}
+    }
+    u.btn_node(id, accessible_hit_rect(r), lbl.into(), false, None);
+}
+
+fn draw_ghost_circle_btn(u: &mut PanelUi<'_, '_, '_>, id: NodeId, r: RectF, ico: I, tip: &str) {
+    let t = u.0.theme;
+    let hov = u.0.hovered == Some(id);
+    let prs = u.0.pressed == Some(id);
+    if hov || prs {
+        let fill = pick(prs, t.control_pressed, t.control_hover);
+        u.0.painter
+            .fill_circle(r.center_x(), r.center_y(), r.w.min(r.h) * 0.5, fill);
+    }
+    let ink = pick(hov || prs, t.text_primary, t.text_secondary);
+    u.ico(ico, r.center_x(), r.center_y(), 12.5, ink);
+    u.btn_node(id, accessible_hit_rect(r), tip.into(), false, Some(tip));
+}
+
+fn draw_quiet_pill_input(
+    u: &mut PanelUi<'_, '_, '_>,
+    id: NodeId,
+    r: RectF,
+    inp: &ImeTextInput,
+    focused: bool,
+    a11y: &str,
+) {
+    let t = u.0.theme;
+    let is_light = t.color_mode == ColorMode::Light;
+    let rad = r.h * 0.5;
+    let bg = if focused {
+        t.surface_elevated.with_alpha(pick(is_light, 0.85, 0.65))
+    } else {
+        pick(
+            is_light,
+            Color::BLACK.with_alpha(0.045),
+            Color::BLACK.with_alpha(0.24),
+        )
+    };
+    let bd = if focused {
+        t.accent_primary.with_alpha(0.55)
+    } else {
+        t.border_subtle.with_alpha(0.38)
+    };
+    u.0.painter.fill_rounded_rect(r, rad, bg);
+    u.0.painter
+        .stroke_rounded_rect(r, rad, bd, pick(focused, 1.0, 0.85), false);
+
+    let text_r = rf(r.x + 13.0, r.y, (r.w - 26.0).max(8.0), r.h);
+    let shown = inp.display_text();
+    let mut caret_x = text_r.x;
+    if shown.is_empty() {
+        u.tl(text_r, &inp.placeholder, R::Control, t.text_muted);
+    } else {
+        if let Ok(shaped) = u.0.text_cache.get_or_shape(
+            &u.0.painter.gpu.dwrite_factory,
+            &shown,
+            R::Control,
+            text_r.w,
+            text_r.h,
+            u.0.dpi_scale,
+            TextAlign::Left,
+            true,
+            false,
+        ) {
+            let caret_u16 = char_idx_to_utf16_offset(&inp.text, inp.caret)
+                + inp.composition.encode_utf16().count();
+            if let Ok(cm) =
+                TextLayoutCache::hit_test_text_position(&shaped.layout, caret_u16 as u32, false)
+            {
+                caret_x = text_r.x + cm.x;
+            }
+        }
+        u.tl(text_r, &shown, R::Control, t.text_primary);
+    }
+    if focused {
+        let cx = caret_x.clamp(text_r.x, text_r.right());
+        u.0.painter.fill_rounded_rect(
+            rf(cx, r.center_y() - 7.5, 1.5, 15.0),
+            0.75,
+            t.accent_primary,
+        );
+    }
+    let clip = u.0.clip;
+    u.0.frame.push_node(LayoutNode {
+        id,
+        bounds: r,
+        clip,
+        z_index: u.0.z_index,
+        interactive: true,
+        focusable: true,
+        focus_order: None,
+        action: HitAction::TextInput(id.0),
+        a11y: A11yNode::new(A11yRole::TextEdit, a11y, 0)
+            .with_value(inp.text.clone())
+            .with_state(A11yState {
+                focused,
+                ..Default::default()
+            }),
+        tooltip: None,
+    });
 }
 
 fn draw_focus_pill(
@@ -98,32 +263,40 @@ fn draw_focus_pill(
     vm: &ShellViewModel,
 ) {
     let t = u.0.theme;
-    u.0.painter.fill_rounded_rect(r, 10.0, t.surface_recessed);
+    let is_light = t.color_mode == ColorMode::Light;
+    let bg = pick(
+        is_light,
+        t.surface_recessed.with_alpha(0.65),
+        t.surface_recessed.with_alpha(0.50),
+    );
+    u.0.painter.fill_rounded_rect(r, 12.0, bg);
     u.0.painter
-        .stroke_rounded_rect(r, 10.0, t.border_subtle, 1.0, false);
+        .stroke_rounded_rect(r, 12.0, t.border_subtle.with_alpha(0.36), 0.85, false);
 
     let mins = vm.pomodoro_minutes.max(1);
     let raw = vm.pomodoro_label.trim();
     let pomo = if raw.is_empty() {
-        format!("Odak: {mins:02}:00")
+        format!("Odak {mins:02}:00")
     } else {
         let has_pfx = raw.to_ascii_lowercase().starts_with("odak");
-        pick(has_pfx, raw.to_string(), format!("Odak: {raw}"))
+        pick(has_pfx, raw.to_string(), format!("Odak {raw}"))
     };
     let hdr = st.today_header_label();
     let pcol = pick(vm.pomodoro_running, t.accent_primary, t.text_secondary);
     let (r0, r1) = (
-        rf(r.x + 10.0, r.y + 5.0, r.w - 118.0, 19.0),
-        rf(r.right() - 108.0, r.y + 6.0, 98.0, 18.0),
+        rf(r.x + 12.0, r.y + 5.0, r.w - 118.0, 19.0),
+        rf(r.right() - 108.0, r.y + 5.0, 96.0, 19.0),
     );
     u.tl(r0, &hdr, R::RowTitle, t.text_primary);
     u.tr(r1, &pomo, R::ChipNumeric, pcol);
 
-    let (by, dur, iw) = (r.y + 30.0, format!("{mins}d"), (r.w - 20.0).max(200.0));
-    let b0 = rf(r.x + 10.0, by, 62.0, 23.0);
-    let b1 = rf(b0.right() + 8.0, by, (iw - 182.0).max(92.0), 23.0);
-    let b2 = rf(b1.right() + 8.0, by, 104.0, 23.0);
-    u.pill(
+    let by = r.y + 29.0;
+    let dur = format!("{mins}d");
+    let b0 = rf(r.x + 12.0, by, 52.0, 23.0);
+    let b2 = rf(r.right() - 36.0, by, 24.0, 23.0);
+    let b1 = rf(b0.right() + 8.0, by, 98.0, 23.0);
+    draw_tonal_pill(
+        u,
         NODE_CAL_POMO_DURATION,
         b0,
         &dur,
@@ -136,30 +309,24 @@ fn draw_focus_pill(
         ("Duraklat", I::Pause),
         ("Başlat", I::Play),
     );
-    u.pill(NODE_CAL_POMO_TOGGLE, b1, tl, Some(ti), true, R::ChipPrimary);
-    u.pill(
-        NODE_CAL_POMO_RESET,
-        b2,
-        "Sıfırla",
-        Some(I::Refresh),
-        false,
-        R::Control,
+    draw_tonal_pill(
+        u,
+        NODE_CAL_POMO_TOGGLE,
+        b1,
+        tl,
+        Some(ti),
+        true,
+        R::ChipPrimary,
     );
+    draw_ghost_circle_btn(u, NODE_CAL_POMO_RESET, b2, I::Refresh, "Sıfırla");
 }
 
 fn draw_nav_header(u: &mut PanelUi<'_, '_, '_>, r: RectF, st: &CalendarFlyoutState) {
-    let (lr, nr) = (
-        rf(r.x, r.y, 28.0, r.h),
-        rf(r.right() - 28.0, r.y, 28.0, r.h),
-    );
-    u.pill(
-        NODE_CAL_PREV,
-        lr,
-        "",
-        Some(I::ChevronLeft),
-        false,
-        R::Control,
-    );
+    let t = u.0.theme;
+    let lr = rf(r.x, r.y + 2.0, 24.0, 24.0);
+    let nr = rf(r.right() - 24.0, r.y + 2.0, 24.0, 24.0);
+    draw_ghost_circle_btn(u, NODE_CAL_PREV, lr, I::ChevronLeft, "Önceki");
+
     let title = match st.mode {
         CalendarViewMode::Days => {
             format!("{} {} ▾", turkish_month_name(st.view_month), st.view_year)
@@ -169,35 +336,37 @@ fn draw_nav_header(u: &mut PanelUi<'_, '_, '_>, r: RectF, st: &CalendarFlyoutSta
             format!("{} – {} ▴", st.year_grid_start, st.year_grid_start + 11)
         }
     };
-    let mr = rf(r.x + 34.0, r.y, (r.w - 140.0).max(110.0), r.h);
-    u.pill(NODE_CAL_HEADER_MODE, mr, &title, None, false, R::RowTitle);
-
-    let tr = rf(r.right() - 100.0, r.y, 66.0, r.h);
-    let t = u.0.theme;
-    let hov = u.0.hovered == Some(NODE_CAL_TODAY);
-    let (bg, ink) = pick(
-        hov,
-        (t.accent_primary, t.accent_ink),
-        (t.accent_soft, t.accent_primary),
+    let mr = rf(r.x + 28.0, r.y, (r.w - 122.0).max(110.0), r.h);
+    let mh = u.0.hovered == Some(NODE_CAL_HEADER_MODE);
+    if mh {
+        u.0.painter
+            .fill_rounded_rect(mr, mr.h * 0.5, t.control_hover);
+    }
+    u.tc(
+        mr,
+        &title,
+        R::RowTitle,
+        pick(mh, t.text_primary, t.text_primary.with_alpha(0.92)),
     );
-    u.0.painter.fill_rounded_rect(tr, 7.0, bg);
-    u.tc(tr, "Bugün", R::ChipPrimary, ink);
-    let hit = accessible_hit_rect(tr);
     u.btn_node(
+        NODE_CAL_HEADER_MODE,
+        accessible_hit_rect(mr),
+        title,
+        false,
+        None,
+    );
+
+    let tr = rf(r.right() - 88.0, r.y + 3.0, 58.0, 22.0);
+    draw_tonal_pill(
+        u,
         NODE_CAL_TODAY,
-        hit,
-        "Bugün".into(),
+        tr,
+        "Bugün",
+        None,
         false,
-        Some("Bugüne dön"),
+        R::ChipSecondary,
     );
-    u.pill(
-        NODE_CAL_NEXT,
-        nr,
-        "",
-        Some(I::ChevronRight),
-        false,
-        R::Control,
-    );
+    draw_ghost_circle_btn(u, NODE_CAL_NEXT, nr, I::ChevronRight, "Sonraki");
 }
 
 fn draw_days_grid(
@@ -224,14 +393,14 @@ fn draw_days_grid(
     let total = days_for_month(st.view_year, st.view_month);
     let (py, pm) = prev_year_month(st.view_year, st.view_month);
     let prev_d = days_for_month(py, pm);
-    let muted = t.text_muted.with_alpha(0.45);
+    let muted = t.text_muted.with_alpha(0.42);
 
     for slot in 0..42usize {
         let (x, y) = (
-            r.x + (slot % 7) as f32 * cw + 2.0,
-            r.y + 19.0 + (slot / 7) as f32 * 26.0,
+            r.x + (slot % 7) as f32 * cw,
+            r.y + 17.0 + (slot / 7) as f32 * 24.0,
         );
-        let cr = rf(x, y, cw - 4.0, 23.0);
+        let cr = rf(x, y, cw, 23.0);
         if slot < first {
             let d = prev_d.saturating_sub((first - slot - 1) as u32);
             u.tc(cr, &d.to_string(), R::ControlNumeric, muted);
@@ -251,23 +420,38 @@ fn draw_days_grid(
         let dot = vm.agenda_notes.get(&key).is_some_and(|v| !v.is_empty())
             || vm.agenda_entries.iter().any(|e| e.date_iso == key);
 
+        let (cx, cy, rad) = (cr.center_x(), cr.center_y(), 11.5);
         if sel {
-            u.0.painter.fill_rounded_rect(cr, 7.0, t.accent_primary);
-        } else if tod {
-            u.0.painter.fill_rounded_rect(cr, 7.0, t.accent_soft);
             u.0.painter
-                .stroke_rounded_rect(cr, 7.0, t.accent_primary, 1.2, false);
+                .fill_radial_glow(cx, cy, 16.0, 16.0, t.accent_primary.with_alpha(0.24));
+            u.0.painter
+                .fill_circle(cx, cy, rad, t.accent_primary.with_alpha(0.22));
+            u.0.painter
+                .stroke_circle(cx, cy, rad, t.accent_primary.with_alpha(0.62), 1.1, false);
+        } else if tod {
+            u.0.painter
+                .fill_circle(cx, cy, rad, t.accent_primary.with_alpha(0.08));
+            u.0.painter
+                .stroke_circle(cx, cy, rad, t.accent_primary.with_alpha(0.42), 1.0, false);
         } else if u.0.hovered == Some(nid) {
-            u.0.painter.fill_rounded_rect(cr, 7.0, t.control_hover);
+            u.0.painter.fill_circle(cx, cy, rad, t.control_hover);
         }
-        let base_ink = pick(tod, t.accent_primary, t.text_primary);
-        let ink = pick(sel, t.accent_ink, base_ink);
-        let tr = rf(cr.x, cr.y - pick(dot, 1.5, 0.0), cr.w, cr.h);
+
+        let ink = if sel {
+            t.text_primary
+        } else if tod {
+            t.accent_primary
+        } else {
+            t.text_primary.with_alpha(0.92)
+        };
+        let tr = rf(cr.x, cr.y - pick(dot, 1.0, 0.0), cr.w, cr.h);
         u.tc(tr, &day.to_string(), R::ControlNumeric, ink);
         if dot {
-            let dc = pick(sel, t.accent_ink, t.accent_primary);
+            let dy = cr.bottom() - 2.2;
             u.0.painter
-                .fill_circle(cr.center_x(), cr.bottom() - 3.2, 1.9, dc);
+                .fill_radial_glow(cx, dy, 3.8, 3.8, t.accent_primary.with_alpha(0.42));
+            u.0.painter
+                .fill_circle(cx, dy, 1.6, t.accent_primary.lerp(Color::WHITE, 0.25));
         }
         let name = format!("{day} {}", turkish_month_name(st.view_month));
         u.btn_node(nid, cr, name, sel, None);
@@ -282,9 +466,10 @@ fn draw_picker_grid(
     years: bool,
 ) {
     let t = u.0.theme;
-    let (tw, th) = ((r.w - 18.0) / 4.0, (r.h - 20.0) / 3.0);
+    let is_light = t.color_mode == ColorMode::Light;
+    let (tw, th) = ((r.w - 21.0) / 4.0, (r.h - 22.0) / 3.0);
     for i in 0..12usize {
-        let (cx, cy) = ((i % 4) as f32 * (tw + 6.0), (i / 4) as f32 * (th + 6.0));
+        let (cx, cy) = ((i % 4) as f32 * (tw + 7.0), (i / 4) as f32 * (th + 7.0));
         let tr = rf(r.x + cx, r.y + 4.0 + cy, tw, th);
         let (nid, lbl, active, cur, pfx) = if years {
             let y = st.year_grid_start + i as i32;
@@ -306,29 +491,58 @@ fn draw_picker_grid(
             .iter()
             .any(|(k, v)| k.starts_with(&pfx) && !v.is_empty());
         let hov = u.0.hovered == Some(nid);
-        let bg = pick(
-            active,
-            t.accent_primary,
-            pick(hov, t.control_hover, t.surface_recessed),
-        );
-        u.0.painter.fill_rounded_rect(tr, 9.0, bg);
-        if cur && !active {
+        if active {
             u.0.painter
-                .stroke_rounded_rect(tr, 9.0, t.accent_primary, 1.2, false);
-        } else if !active {
-            u.0.painter
-                .stroke_rounded_rect(tr, 9.0, t.border_subtle, 1.0, false);
+                .fill_rounded_rect(tr, 11.0, t.accent_primary.with_alpha(0.18));
+            if !t.is_high_contrast {
+                let hi = Color::WHITE.with_alpha(pick(is_light, 0.45, 0.12));
+                u.0.painter
+                    .fill_rect(rf(tr.x + 10.0, tr.y + 0.6, tr.w - 20.0, 0.8), hi);
+            }
+            u.0.painter.stroke_rounded_rect(
+                tr,
+                11.0,
+                t.accent_primary.with_alpha(0.48),
+                1.0,
+                false,
+            );
+        } else {
+            let bg = if hov {
+                t.control_hover
+            } else {
+                t.surface_recessed.with_alpha(0.40)
+            };
+            u.0.painter.fill_rounded_rect(tr, 11.0, bg);
+            let bd = if cur {
+                t.accent_primary.with_alpha(0.36)
+            } else {
+                t.border_subtle.with_alpha(0.30)
+            };
+            u.0.painter.stroke_rounded_rect(tr, 11.0, bd, 0.85, false);
         }
-        let ink = pick(
-            active,
-            t.accent_ink,
-            pick(cur, t.accent_primary, t.text_primary),
-        );
+        let ink = if active {
+            t.text_primary
+        } else if cur {
+            t.accent_primary
+        } else {
+            t.text_primary.with_alpha(0.88)
+        };
         u.tc(tr, &lbl, R::RowTitle, ink);
         if dot {
-            let dc = pick(active, t.accent_ink, t.accent_primary);
-            u.0.painter
-                .fill_circle(tr.center_x(), tr.bottom() - 7.0, 2.1, dc);
+            let dy = tr.bottom() - 7.0;
+            u.0.painter.fill_radial_glow(
+                tr.center_x(),
+                dy,
+                4.0,
+                4.0,
+                t.accent_primary.with_alpha(0.40),
+            );
+            u.0.painter.fill_circle(
+                tr.center_x(),
+                dy,
+                1.8,
+                t.accent_primary.lerp(Color::WHITE, 0.22),
+            );
         }
         u.btn_node(nid, tr, lbl, active, None);
     }
@@ -337,7 +551,6 @@ fn draw_picker_grid(
 fn draw_agenda_section(
     u: &mut PanelUi<'_, '_, '_>,
     r: RectF,
-    cr: f32,
     st: &CalendarFlyoutState,
     vm: &ShellViewModel,
 ) {
@@ -364,16 +577,17 @@ fn draw_agenda_section(
 
     let foc = st.focused_field == CalendarFocusField::Agenda;
     let ir = rf(r.x, r.y + 23.0, r.w - 72.0, 28.0);
-    u.input(
+    draw_quiet_pill_input(
+        u,
         NODE_CAL_AGENDA_INPUT,
         ir,
-        cr,
         &st.agenda_input,
         foc,
         "Ajanda notu",
     );
-    let sr = rf(r.right() - 66.0, r.y + 23.0, 66.0, 28.0);
-    u.pill(
+    let sr = rf(r.right() - 64.0, r.y + 23.0, 64.0, 28.0);
+    draw_tonal_pill(
+        u,
         NODE_CAL_AGENDA_SAVE,
         sr,
         "Kaydet",
@@ -394,8 +608,15 @@ fn draw_agenda_section(
     }
     for (i, note) in notes.iter().take(2).enumerate() {
         let row = rf(r.x, r.y + 56.0 + i as f32 * 25.0, r.w, 24.0);
+        u.0.painter.fill_radial_glow(
+            row.x + 6.0,
+            row.center_y(),
+            4.5,
+            4.5,
+            t.accent_primary.with_alpha(0.32),
+        );
         u.0.painter
-            .fill_circle(row.x + 6.0, row.center_y(), 2.4, t.accent_primary);
+            .fill_circle(row.x + 6.0, row.center_y(), 2.1, t.accent_primary);
         let nr = rf(row.x + 15.0, row.y, row.w - 42.0, row.h);
         u.tl(nr, note, R::Caption, t.text_primary);
         let xr = rf(row.right() - 22.0, row.y + 2.0, 20.0, 20.0);
@@ -406,7 +627,6 @@ fn draw_agenda_section(
 fn draw_tasks_section(
     u: &mut PanelUi<'_, '_, '_>,
     r: RectF,
-    cr: f32,
     st: &CalendarFlyoutState,
     vm: &ShellViewModel,
 ) {
@@ -429,28 +649,45 @@ fn draw_tasks_section(
     } else {
         (vm.countdown_title.trim(), vm.countdown_days_left.max(0))
     };
-    let br = rf(r.right() - 128.0, r.y + 5.0, 128.0, 20.0);
-    u.0.painter.fill_rounded_rect(br, 10.0, t.accent_soft);
+    let br = rf(r.right() - 122.0, r.y + 5.0, 122.0, 20.0);
+    u.0.painter
+        .fill_rounded_rect(br, 10.0, t.surface_elevated.with_alpha(0.38));
+    u.0.painter
+        .stroke_rounded_rect(br, 10.0, t.border_subtle.with_alpha(0.38), 0.85, false);
+    u.0.painter.fill_circle(
+        br.x + 10.0,
+        br.center_y(),
+        2.2,
+        t.accent_primary.with_alpha(0.85),
+    );
     let cd_lbl = format!("{ct}: {cd} gün");
     u.tc(
-        br.inset(6.0, 0.0),
+        rf(br.x + 14.0, br.y, br.w - 18.0, br.h),
         &cd_lbl,
         R::ChipSecondary,
-        t.accent_primary,
+        t.text_secondary,
     );
 
     let foc = st.focused_field == CalendarFocusField::Todo;
-    let ir = rf(r.x, r.y + 29.0, r.w - 38.0, 28.0);
-    u.input(
+    let ir = rf(r.x, r.y + 29.0, r.w - 36.0, 28.0);
+    draw_quiet_pill_input(
+        u,
         NODE_CAL_TODO_INPUT,
         ir,
-        cr,
         &st.todo_input,
         foc,
         "Hızlı görev ekle",
     );
-    let ar = rf(r.right() - 32.0, r.y + 29.0, 32.0, 28.0);
-    u.pill(NODE_CAL_TODO_ADD, ar, "+", None, true, R::RowTitle);
+    let ar = rf(r.right() - 28.0, r.y + 29.0, 28.0, 28.0);
+    draw_tonal_pill(
+        u,
+        NODE_CAL_TODO_ADD,
+        ar,
+        "",
+        Some(I::Plus),
+        true,
+        R::RowTitle,
+    );
 
     if vm.todos.is_empty() {
         let er = rf(r.x + 2.0, r.y + 66.0, r.w - 4.0, 20.0);
@@ -460,24 +697,50 @@ fn draw_tasks_section(
     }
     let z = u.0.z_index;
     for (i, todo) in vm.todos.iter().take(3).enumerate() {
-        let ty = r.y + 62.0 + i as f32 * 24.0;
-        if ty + 22.0 > r.bottom() {
+        let ty = r.y + 62.0 + i as f32 * 23.0;
+        if ty + 21.0 > r.bottom() {
             break;
         }
-        let row = rf(r.x, ty, r.w - 26.0, 22.0);
+        let row = rf(r.x, ty, r.w - 26.0, 21.0);
         let tid = NodeId(NODE_CAL_TODO_TOGGLE_BASE + i as u64);
         if u.0.hovered == Some(tid) {
             u.0.painter.fill_rounded_rect(row, 6.0, t.control_hover);
         }
+        // Sleek circular Apple Reminders style checkbox.
         let chk = rf(row.x + 2.0, row.center_y() - 7.0, 14.0, 14.0);
         if todo.done {
-            u.0.painter.fill_rounded_rect(chk, 4.0, t.accent_primary);
-            u.ico(I::Check, chk.center_x(), chk.center_y(), 9.0, t.accent_ink);
+            u.0.painter.fill_circle(
+                chk.center_x(),
+                chk.center_y(),
+                7.0,
+                t.accent_primary.with_alpha(0.22),
+            );
+            u.0.painter.stroke_circle(
+                chk.center_x(),
+                chk.center_y(),
+                7.0,
+                t.accent_primary.with_alpha(0.72),
+                1.0,
+                false,
+            );
+            u.ico(
+                I::Check,
+                chk.center_x(),
+                chk.center_y(),
+                8.5,
+                t.accent_primary.lerp(t.text_primary, 0.32),
+            );
         } else {
-            u.0.painter
-                .stroke_rounded_rect(chk, 4.0, t.border_strong, 1.2, false);
+            u.0.painter.stroke_circle(
+                chk.center_x(),
+                chk.center_y(),
+                6.5,
+                t.border_strong.with_alpha(0.52),
+                1.1,
+                false,
+            );
         }
-        let tr = rf(chk.right() + 8.0, row.y, row.w - 24.0, row.h);
+        let tr = rf(chk.right() + 9.0, row.y, row.w - 25.0, row.h);
         u.tl(
             tr,
             &todo.text,

@@ -26,8 +26,8 @@ pub const TRAY_HEADER_H_DIP: f32 = 44.0;
 pub const TRAY_FOOTER_H_DIP: f32 = 26.0;
 pub const TRAY_BODY_PAD_Y_DIP: f32 = 8.0;
 pub const TRAY_GRID_COLS: usize = 4;
-pub const TRAY_GRID_TILE_H_DIP: f32 = 64.0;
-pub const TRAY_GRID_GAP_DIP: f32 = 6.0;
+pub const TRAY_GRID_TILE_H_DIP: f32 = 66.0;
+pub const TRAY_GRID_GAP_DIP: f32 = 5.0;
 pub const TRAY_POPOVER_WIDTH_DIP: f32 = 364.0;
 const TRAY_MAX_ITEMS: usize = 100;
 
@@ -176,9 +176,9 @@ pub(crate) fn render_system_tray_popover_stateful(
     );
 
     let body_vp = rf(
-        rect.x + 8.0,
+        rect.x + 6.0,
         rect.y + TRAY_HEADER_H_DIP + TRAY_BODY_PAD_Y_DIP,
-        (rect.w - 16.0).max(120.0),
+        (rect.w - 12.0).max(120.0),
         (rect.h - TRAY_HEADER_H_DIP - TRAY_FOOTER_H_DIP - TRAY_BODY_PAD_Y_DIP * 2.0).max(40.0),
     );
     let shown = &tray_items[..tray_items.len().min(TRAY_MAX_ITEMS)];
@@ -226,7 +226,7 @@ pub(crate) fn render_system_tray_popover_stateful(
             text_cache,
         );
     } else if view_grid {
-        let pad_x = 4.0;
+        let pad_x = 3.0;
         let tile_w = ((list_vp.w - pad_x * 2.0 - TRAY_GRID_GAP_DIP * (TRAY_GRID_COLS - 1) as f32)
             / TRAY_GRID_COLS as f32)
             .max(54.0);
@@ -341,11 +341,23 @@ fn draw_tray_header(
     );
 
     let toggle_r = rf(rect.right() - 12.0 - 56.0, rect.y + 10.0, 56.0, 24.0);
-    painter.fill_rounded_rect(toggle_r, 8.0, theme.surface2.with_alpha(0.72));
-    painter.stroke_rounded_rect(toggle_r, 8.0, theme.border_subtle, 1.0, false);
+    let is_light = theme.color_mode == aurora_core::ColorMode::Light;
+    let trough_fill = if is_light {
+        aurora_core::Color::BLACK.with_alpha(0.05)
+    } else {
+        aurora_core::Color::BLACK.with_alpha(0.24)
+    };
+    painter.fill_rounded_rect(toggle_r, 12.0, trough_fill);
+    painter.stroke_rounded_rect(
+        toggle_r,
+        12.0,
+        theme.border_subtle.with_alpha(0.32),
+        0.85,
+        false,
+    );
 
-    let grid_r = rf(toggle_r.x + 2.0, toggle_r.y + 2.0, 25.0, 20.0);
-    let list_r = rf(grid_r.right() + 2.0, toggle_r.y + 2.0, 25.0, 20.0);
+    let grid_r = rf(toggle_r.x + 2.5, toggle_r.y + 2.5, 24.5, 19.0);
+    let list_r = rf(grid_r.right() + 2.0, toggle_r.y + 2.5, 24.5, 19.0);
     for (id, br, active, is_grid, tip) in [
         (
             NODE_TRAY_VIEW_GRID,
@@ -364,11 +376,31 @@ fn draw_tray_header(
     ] {
         let st = focus.resolve_state(id, hovered, pressed, active, false, false);
         let ico_col = if active {
-            painter.fill_rounded_rect(br, 6.0, theme.accent_primary);
-            theme.accent_ink
+            let cap_fill = if theme.is_high_contrast {
+                theme.accent_primary
+            } else if is_light {
+                aurora_core::Color::WHITE.with_alpha(0.90)
+            } else {
+                theme.accent_primary.with_alpha(0.18)
+            };
+            painter.fill_rounded_rect(br, 9.5, cap_fill);
+            if !theme.is_high_contrast {
+                painter.stroke_rounded_rect(
+                    br,
+                    9.5,
+                    theme.accent_primary.with_alpha(0.38),
+                    0.85,
+                    false,
+                );
+            }
+            if theme.is_high_contrast {
+                theme.accent_ink
+            } else {
+                theme.text_primary
+            }
         } else {
             if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
-                painter.fill_rounded_rect(br, 6.0, theme.control_hover);
+                painter.fill_rounded_rect(br, 9.5, theme.control_hover);
             }
             theme.text_secondary
         };
@@ -403,8 +435,14 @@ fn draw_tray_header(
     let count_lbl = format!("{count} uygulama");
     let pill_w = (count_lbl.chars().count() as f32 * 6.5 + 18.0).clamp(62.0, 118.0);
     let pill_r = rf(toggle_r.x - 8.0 - pill_w, rect.y + 11.0, pill_w, 22.0);
-    painter.fill_rounded_rect(pill_r, 11.0, theme.surface2.with_alpha(0.76));
-    painter.stroke_rounded_rect(pill_r, 11.0, theme.border_subtle, 1.0, false);
+    painter.fill_rounded_rect(pill_r, 11.0, theme.surface_recessed.with_alpha(0.55));
+    painter.stroke_rounded_rect(
+        pill_r,
+        11.0,
+        theme.border_subtle.with_alpha(0.32),
+        0.85,
+        false,
+    );
     painter.draw_text_role(
         &count_lbl,
         pill_r,
@@ -577,39 +615,6 @@ impl PanelUi<'_, '_, '_> {
         );
     }
 
-    pub(crate) fn pill(
-        &mut self,
-        id: NodeId,
-        r: RectF,
-        lbl: &str,
-        ico: Option<IconKind>,
-        pri: bool,
-        role: TypeRole,
-    ) {
-        let st = self.0.state_for(id, false, false, false);
-        let sty = self
-            .0
-            .painter
-            .draw_interaction_frame(r, 7.0, st, pri, self.0.theme);
-        let ink = sty.ink.with_alpha(sty.ink.a * sty.opacity);
-        match (ico, lbl.is_empty()) {
-            (Some(ic), true) => self.ico(ic, r.center_x(), r.center_y(), 13.0, ink),
-            (Some(ic), false) => {
-                self.ico(ic, r.x + 12.0, r.center_y(), 11.5, ink);
-                self.tc(
-                    rf(r.x + 22.0, r.y, (r.w - 26.0).max(4.0), r.h),
-                    lbl,
-                    role,
-                    ink,
-                );
-            }
-            (None, false) => self.tc(r.inset(4.0, 0.0), lbl, role, ink),
-            (None, true) => {}
-        }
-        let hit = crate::controls::accessible_hit_rect(r);
-        self.btn_node(id, hit, lbl.into(), false, None);
-    }
-
     pub(crate) fn input(
         &mut self,
         id: NodeId,
@@ -666,12 +671,5 @@ impl PanelUi<'_, '_, '_> {
             A11yNode::new(A11yRole::Button, lbl, 0),
             Some(lbl),
         );
-    }
-
-    pub(crate) fn btn(&mut self, id: NodeId, r: RectF, lbl: &str, ico: IconKind, pri: bool) {
-        let mut b = crate::controls::Button::new(id, lbl, HitAction::Invoke(id.0));
-        b.icon = Some(ico);
-        b.is_primary = pri;
-        b.draw(self.0, r);
     }
 }
