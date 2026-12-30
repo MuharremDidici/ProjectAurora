@@ -307,7 +307,7 @@ pub fn request_missing_tray_icons(state: &mut AppState, bg_tx: &BgSender) {
     }
 }
 
-/// Lazily queues premultiplied BGRA icon extraction for up to 6 visible OmniSearch installed
+/// Lazily queues premultiplied BGRA icon extraction for up to 14 visible OmniSearch installed
 /// apps so OmniSearch rows display crisp native Windows icons instead of generic glyphs.
 pub fn request_missing_omni_icons(
     omni: &aurora_ui::OmniSearchState,
@@ -321,7 +321,7 @@ pub fn request_missing_omni_icons(
         .last_eval
         .items
         .iter()
-        .take(6)
+        .take(14)
         .filter_map(|item| {
             let key = item.icon_key.as_deref()?;
             if state.shell.icon_loaded.contains(key)
@@ -334,8 +334,15 @@ pub fn request_missing_omni_icons(
                 .installed_apps
                 .iter()
                 .find(|a| a.id.eq_ignore_ascii_case(key))?;
-            let is_uwp = app.kind.eq_ignore_ascii_case("uwp");
-            let aumid = is_uwp.then(|| app.launch_path.clone());
+            let lp = app.launch_path.trim();
+            let is_appsfolder = lp.len() >= 11 && lp[..11].eq_ignore_ascii_case("appsfolder:");
+            let aumid = if is_appsfolder {
+                Some(lp[11..].trim().to_string())
+            } else if app.kind.eq_ignore_ascii_case("uwp") {
+                Some(lp.to_string())
+            } else {
+                None
+            };
             Some((key.to_string(), app.launch_path.clone(), aumid))
         })
         .collect();

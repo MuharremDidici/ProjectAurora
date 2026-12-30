@@ -301,28 +301,44 @@ impl ShellOverlayWindow {
         if self.bounds_px == new_bounds && (self.dpi_scale - scale).abs() < 0.01 && self.visible {
             return Ok(());
         }
+        let was_visible = self.visible;
         self.bounds_px = new_bounds;
         self.dpi_scale = scale;
         self.dpi_scale_bits
             .store(scale.to_bits(), Ordering::Relaxed);
         self.visible = true;
         self.last_rgn_rects = None;
-        // SAFETY: `self.hwnd` and `bridge_ptr` are valid on the UI thread.
+        // SAFETY: `self.hwnd` and `bridge_ptr` are valid on the UI thread. Only invoke
+        // `ShowWindow` / `SWP_SHOWWINDOW` when transitioning from hidden to visible so resizing
+        // an already-visible overlay (e.g. Dynamic Island hover expand/collapse) never fires
+        // spurious `EVENT_OBJECT_SHOW` or Explorer work-area recalculations.
         unsafe {
             let bridge_ptr = self.handle_guard.bridge_ptr();
             if !bridge_ptr.is_null() {
                 (*bridge_ptr).dpi_scale = scale;
             }
-            let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
-            let _ = SetWindowPos(
-                self.hwnd,
-                None,
-                new_bounds.x,
-                new_bounds.y,
-                w,
-                h,
-                SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            );
+            if !was_visible {
+                let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    None,
+                    new_bounds.x,
+                    new_bounds.y,
+                    w,
+                    h,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            } else {
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    None,
+                    new_bounds.x,
+                    new_bounds.y,
+                    w,
+                    h,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
         }
         self.surface.set_dpi(scale * 96.0);
         let _ = self.surface.ensure_size(gpu, w as u32, h as u32)?;

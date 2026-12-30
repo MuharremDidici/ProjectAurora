@@ -182,12 +182,20 @@ pub fn launch_app_isolated(
             if !is_rejected_launch_path(&fallback)
                 && launch_target_with_args(&fallback, arguments).is_ok()
             {
+                let fkey = aurora_core::omni_app_frecency_key("", &target);
+                let hit = ctx.state.shell.frecency.entry(fkey).or_insert(0);
+                *hit = hit.saturating_add(1);
+                ctx.stores.aux.save_frecency(&ctx.state.shell.frecency);
                 ctx.effects.close_omni = true;
                 return;
             }
         }
         ctx.toast("Hedef Açılamadı", "Seçilen uygulama başlatılamadı.");
     } else {
+        let fkey = aurora_core::omni_app_frecency_key("", &target);
+        let hit = ctx.state.shell.frecency.entry(fkey).or_insert(0);
+        *hit = hit.saturating_add(1);
+        ctx.stores.aux.save_frecency(&ctx.state.shell.frecency);
         ctx.effects.close_omni = true;
     }
 }

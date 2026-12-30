@@ -25,6 +25,8 @@ pub const NODE_OMNI_PIN_BASE: u64 = 4_300;
 fn badge_tint(badge: &str, theme: &ThemeSnapshot) -> Color {
     match badge {
         "UYGULAMA" => Color::from_hex("#60A5FA"),
+        "AYAR" => Color::from_hex("#38BDF8"),
+        "ARAÇ" => Color::from_hex("#F59E0B"),
         "PENCERE" => Color::from_hex("#A78BFA"),
         "DOSYA" => Color::from_hex("#34D399"),
         "KOMUT" => Color::from_hex("#FBBF24"),

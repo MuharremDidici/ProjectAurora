@@ -27,6 +27,7 @@ use crate::workers::{BgCommand, WorkerRuntime};
 use super::appbar_sync::{
     handle_display_topology_change, handle_taskbar_recreated, refit_maximized_windows_if_safe,
     run_periodic_taskbar_guard, run_post_topology_appbar_settle, run_startup_appbar_settle,
+    sync_taskbar_and_appbar,
 };
 use super::dwm_hub::HoverHubController;
 use super::hook_handlers::{
@@ -98,6 +99,7 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
     let mut startup_refit_due: Option<Instant> = Some(Instant::now() + Duration::from_millis(450));
     let mut post_topology_resync_at: Option<Instant> = None;
     let mut post_topology_refit_at: Option<Instant> = None;
+    let mut pending_poschanged_check_at: Option<Instant> = None;
     let mut pending_reapply_autohide = false;
     let mut pending_dock_recreate_at: Option<Instant> = None;
     let mut pending_audio_device_sync_at: Option<Instant> = None;
@@ -362,7 +364,28 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
         if appbar_pos_seq != last_appbar_pos_seq {
             last_appbar_pos_seq = appbar_pos_seq;
             if !is_tray_probe_active() && ctx.state.shell.fullscreen_monitors.is_empty() {
-                post_topology_resync_at = Some(now + Duration::from_millis(350));
+                pending_poschanged_check_at = Some(now + Duration::from_millis(350));
+            }
+        }
+        if pending_poschanged_check_at.is_some_and(|due| now >= due) {
+            pending_poschanged_check_at = None;
+            if !is_tray_probe_active()
+                && ctx.state.shell.effective_native_taskbar_hidden()
+                && ctx.state.shell.fullscreen_monitors.is_empty()
+                && sync_taskbar_and_appbar(
+                    ctx.appbar,
+                    ctx.state,
+                    false,
+                    false,
+                    false,
+                    ctx.stores.logger,
+                )
+            {
+                work_area_grace_until = Some(now + WORK_AREA_GRACE);
+                *ctx.monitors = aurora_win32::enumerate_monitors();
+                ctx.state.shell.monitors =
+                    ctx.monitors.iter().map(|m| m.descriptor.clone()).collect();
+                needs_bounds_sync = true;
             }
         }
         if post_topology_resync_at.is_some_and(|due| now >= due) {
@@ -536,6 +559,7 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
                 startup_refit_due,
                 post_topology_resync_at,
                 post_topology_refit_at,
+                pending_poschanged_check_at,
                 pending_dock_recreate_at,
                 pending_audio_device_sync_at,
                 pending_glass_flush_at,

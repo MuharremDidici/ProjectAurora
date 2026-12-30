@@ -955,25 +955,59 @@ impl NativeAppBarManager {
                 edge_u32,
                 strip,
             );
-            let live_after_appbar = try_get_monitor_work_area(m.hmonitor);
-            let needs_fallback = if !registered {
-                true
-            } else if let Some(live) = live_after_appbar {
-                let live_pr = PhysicalRect::new(
+            let mut live_after_appbar = try_get_monitor_work_area(m.hmonitor);
+            if registered {
+                // Allow Windows 11 Explorer's async ABM_SETPOS work-area commit up to 75 ms
+                // to settle before triggering SPI_SETWORKAREA fallback.
+                for _ in 0..5 {
+                    let settled = live_after_appbar.is_some_and(|live| {
+                        let live_pr = PhysicalRect::new(
+                            live.left,
+                            live.top,
+                            live.right - live.left,
+                            live.bottom - live.top,
+                        );
+                        !is_work_area_edge_mismatched(live_pr, desired_wa, dock_edge)
+                    });
+                    if settled {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                    live_after_appbar = try_get_monitor_work_area(m.hmonitor);
+                }
+            }
+            let live_after_pr = live_after_appbar.map(|live| {
+                PhysicalRect::new(
                     live.left,
                     live.top,
                     live.right - live.left,
                     live.bottom - live.top,
-                );
+                )
+            });
+            let needs_fallback = if !registered {
+                true
+            } else if let Some(live_pr) = live_after_pr {
                 is_work_area_edge_mismatched(live_pr, desired_wa, dock_edge)
             } else {
                 false
             };
 
+            let mut slot_kept = false;
             let live_final = if needs_fallback {
-                // Drop conflicting slot before falling back to SPI_SETWORKAREA so Explorer's
-                // AppBar list never fights the direct work-area rect on WM_SETTINGCHANGE.
-                self.release_slot(&m.descriptor.device_id);
+                // Keep the registered AppBar slot alive when Explorer merely left rcWork
+                // under-reserved (1440 vs 1393); release only on registration failure or
+                // genuine over-reservation conflicts!
+                let release = should_release_slot_on_fallback(
+                    registered,
+                    live_after_pr,
+                    desired_wa,
+                    dock_edge,
+                );
+                if release {
+                    self.release_slot(&m.descriptor.device_id);
+                } else {
+                    slot_kept = true;
+                }
                 let (after_edge, want_edge) = match edge_u32 {
                     ABE_LEFT => (live_after_appbar.map(|r| r.left), desired_wa.x),
                     ABE_RIGHT => (live_after_appbar.map(|r| r.right), desired_wa.right()),
@@ -981,17 +1015,17 @@ impl NativeAppBarManager {
                 };
                 let diag = if !registered {
                     format!(
-                        "fallback_spi:{}(reg=false,want={want_edge})",
+                        "fallback_spi:{}(reg=false,want={want_edge},slot_kept={slot_kept})",
                         m.descriptor.device_id
                     )
                 } else {
                     match after_edge {
                         Some(a) => format!(
-                            "fallback_spi:{}(after={a},want={want_edge})",
+                            "fallback_spi:{}(after={a},want={want_edge},slot_kept={slot_kept})",
                             m.descriptor.device_id
                         ),
                         None => format!(
-                            "fallback_spi:{}(after=none,want={want_edge})",
+                            "fallback_spi:{}(after=none,want={want_edge},slot_kept={slot_kept})",
                             m.descriptor.device_id
                         ),
                     }
@@ -2011,6 +2045,39 @@ unsafe fn suppress_all_tray_windows() {
     }
 }
 
+/// Returns `true` when `live` encroaches strictly MORE than `desired` on `dock_edge` by `> 2 px`.
+pub fn is_work_area_over_reserved(
+    live: PhysicalRect,
+    desired: PhysicalRect,
+    dock_edge: &str,
+) -> bool {
+    if dock_edge.eq_ignore_ascii_case("Left") {
+        live.x > desired.x + 2
+    } else if dock_edge.eq_ignore_ascii_case("Right") {
+        live.right() < desired.right() - 2
+    } else {
+        live.bottom() < desired.bottom() - 2
+    }
+}
+
+/// Decides whether fallback `SPI_SETWORKAREA` must unregister the AppBar slot first.
+///
+/// Only release the slot when registration failed OR when the live work area is genuinely
+/// over-reserved (conflicting bar). When `registered == true` and Explorer simply hasn't shrunk
+/// `rcWork` yet (under-reserved, e.g. `1440` vs `1393`), **keep** the registered slot alive so
+/// Explorer stops wiping `rcWork` back to full monitor bounds every ~30s!
+pub fn should_release_slot_on_fallback(
+    registered: bool,
+    live_after_appbar: Option<PhysicalRect>,
+    desired_wa: PhysicalRect,
+    dock_edge: &str,
+) -> bool {
+    if !registered {
+        return true;
+    }
+    live_after_appbar.is_some_and(|l| is_work_area_over_reserved(l, desired_wa, dock_edge))
+}
+
 /// Checks whether a live monitor WorkArea deviates (either over-reserved OR under-reserved)
 /// from Aurora's desired pixel-flush dock WorkArea by more than 2 pixels.
 pub fn is_work_area_edge_mismatched(
@@ -2869,6 +2936,70 @@ mod tests {
         assert!(autohide_transition_settled(
             &[(r"\\.\DISPLAY1".into(), full, expanded_with_top_bar)],
             &prev
+        ));
+    }
+
+    #[test]
+    fn fallback_slot_policy_keeps_registered_under_reserved_slot_and_releases_conflicts() {
+        let desired = PhysicalRect::new(0, 0, 2560, 1393);
+        let under_reserved = PhysicalRect::new(0, 0, 2560, 1440);
+        let over_reserved = PhysicalRect::new(0, 0, 2560, 1345);
+
+        assert!(!is_work_area_over_reserved(
+            under_reserved,
+            desired,
+            "Bottom"
+        ));
+        assert!(is_work_area_over_reserved(over_reserved, desired, "Bottom"));
+        assert!(!is_work_area_over_reserved(desired, desired, "Bottom"));
+
+        // Registration failed -> release
+        assert!(should_release_slot_on_fallback(
+            false,
+            Some(under_reserved),
+            desired,
+            "Bottom"
+        ));
+        // Over-reserved conflict -> release
+        assert!(should_release_slot_on_fallback(
+            true,
+            Some(over_reserved),
+            desired,
+            "Bottom"
+        ));
+        // Registered but Explorer simply hasn't shrunk rcWork yet -> KEEP slot alive!
+        assert!(!should_release_slot_on_fallback(
+            true,
+            Some(under_reserved),
+            desired,
+            "Bottom"
+        ));
+        assert!(!should_release_slot_on_fallback(
+            true, None, desired, "Bottom"
+        ));
+
+        // Left & Right edge checks
+        let desired_left = PhysicalRect::new(56, 0, 2504, 1440);
+        assert!(is_work_area_over_reserved(
+            PhysicalRect::new(104, 0, 2456, 1440),
+            desired_left,
+            "Left"
+        ));
+        assert!(!is_work_area_over_reserved(
+            PhysicalRect::new(0, 0, 2560, 1440),
+            desired_left,
+            "Left"
+        ));
+        let desired_right = PhysicalRect::new(0, 0, 2504, 1440);
+        assert!(is_work_area_over_reserved(
+            PhysicalRect::new(0, 0, 2456, 1440),
+            desired_right,
+            "Right"
+        ));
+        assert!(!is_work_area_over_reserved(
+            PhysicalRect::new(0, 0, 2560, 1440),
+            desired_right,
+            "Right"
         ));
     }
 }

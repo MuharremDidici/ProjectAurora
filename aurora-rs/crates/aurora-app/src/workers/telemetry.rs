@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 use aurora_core::{BackgroundTrayApp, BluetoothBatteryDevice, SystemMetricsSnapshot};
 use aurora_widgets::{DiskIoTelemetry, GpuTelemetry, PortListenerEntry};
 use aurora_win32::{
-    build_fast_installed_app_catalog, enumerate_open_windows, fetch_live_weather, post_wake_ui,
-    probe_tcp_latency_ms, query_background_tray_apps, query_bluetooth_batteries, query_disk_usages,
-    query_listening_local_ports, query_live_network_info, query_local_ai_status,
-    query_primary_gpu_dxgi, DataDemand, DemandTracker, LivePerfSampler, MetricsSampler,
-    WpnNotificationBridge,
+    build_fast_installed_app_catalog, build_windows_apps_catalog_metadata, enumerate_open_windows,
+    fetch_live_weather, post_wake_ui, probe_tcp_latency_ms, query_background_tray_apps,
+    query_bluetooth_batteries, query_disk_usages, query_listening_local_ports,
+    query_live_network_info, query_local_ai_status, query_primary_gpu_dxgi, DataDemand,
+    DemandTracker, LivePerfSampler, MetricsSampler, WpnNotificationBridge,
 };
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::RwLock;
@@ -68,6 +68,13 @@ pub fn spawn_telemetry_worker(
                 last_tray_sig = tray_signature(&tray);
                 let _ = reply_tx.send(BgReply::TrayApps(tray));
                 post_wake_ui(wake_hwnd);
+
+                // Seamlessly upgrade OmniSearch to the canonical Windows `shell:AppsFolder` catalog.
+                let windows_apps = build_windows_apps_catalog_metadata();
+                if !windows_apps.is_empty() {
+                    let _ = reply_tx.send(BgReply::InstalledApps(windows_apps));
+                    post_wake_ui(wake_hwnd);
+                }
             } else {
                 // Seed initial metrics once when demanded in bench mode without blocking first frame.
                 let eff = demand.effective();

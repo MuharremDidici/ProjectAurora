@@ -1270,6 +1270,201 @@ pub fn normalize_tr(s: &str) -> String {
         .collect()
 }
 
+fn split_alnum_words(norm: &str) -> Vec<&str> {
+    norm.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+fn is_acronym_match(q: &str, words: &[&str]) -> bool {
+    let q_chars: Vec<char> = q.chars().collect();
+    if q_chars.len() < 2 || words.len() < 2 {
+        return false;
+    }
+    let mut qi = 0usize;
+    for w in words {
+        if let Some(first) = w.chars().next() {
+            if qi < q_chars.len() && first == q_chars[qi] {
+                qi += 1;
+            }
+        }
+    }
+    qi == q_chars.len()
+}
+
+fn compact_subsequence_bonus(q: &str, name_words: &[&str]) -> Option<i32> {
+    let q_chars: Vec<char> = q.chars().collect();
+    if q_chars.len() < 3 {
+        return None;
+    }
+    let max_span = q_chars.len() + (q_chars.len() / 2);
+    let mut best: Option<i32> = None;
+    for w in name_words {
+        let mut qi = 0usize;
+        let mut first_pos: Option<usize> = None;
+        let mut last_pos = 0usize;
+        for (ci, hc) in w.chars().enumerate() {
+            if hc == q_chars[qi] {
+                if first_pos.is_none() {
+                    first_pos = Some(ci);
+                }
+                last_pos = ci;
+                qi += 1;
+                if qi == q_chars.len() {
+                    break;
+                }
+            }
+        }
+        if qi == q_chars.len() {
+            if let Some(start) = first_pos {
+                let span = last_pos.saturating_sub(start) + 1;
+                if span <= max_span {
+                    let gap = span.saturating_sub(q_chars.len()) as i32;
+                    let score = 420 - gap * 24 - (start.min(12) as i32) * 4;
+                    best = Some(best.map_or(score, |b| b.max(score)));
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Computes a scan-order-independent frecency key for an OmniSearch application entry.
+pub fn omni_app_frecency_key(name: &str, launch_path: &str) -> String {
+    let trimmed = launch_path.trim();
+    let low_raw = trimmed.to_ascii_lowercase();
+    if let Some(rest) = trimmed
+        .get(11..)
+        .filter(|_| low_raw.starts_with("appsfolder:"))
+    {
+        return format!("aumid:{}", rest.trim().to_ascii_lowercase());
+    }
+    if low_raw.starts_with("ms-settings:")
+        || low_raw.starts_with("windowsdefender:")
+        || low_raw.starts_with("ms-screenclip:")
+    {
+        return format!("uri:{low_raw}");
+    }
+    if trimmed.contains('!') && !trimmed.contains('\\') && !trimmed.contains('/') {
+        return format!("aumid:{low_raw}");
+    }
+    let norm_path = trimmed.replace('/', "\\");
+    let fname = norm_path.rsplit('\\').next().unwrap_or(trimmed);
+    let fname_low = fname.to_ascii_lowercase();
+    for ext in [".exe", ".lnk", ".msc", ".cpl"] {
+        if fname_low.ends_with(ext) && fname.len() > ext.len() {
+            let stem = &fname[..fname.len() - ext.len()];
+            return format!("target:{}", normalize_tr(stem));
+        }
+    }
+    format!("name:{}", normalize_tr(name.trim()))
+}
+
+fn score_single_app_token(
+    q: &str,
+    name_n: &str,
+    name_words: &[&str],
+    kw_words: &[&str],
+    cat_words: &[&str],
+) -> Option<i32> {
+    let q_len = q.chars().count();
+    if name_n == q {
+        return Some(1400);
+    }
+    if name_n.starts_with(q) {
+        return Some(1200 - (name_n.chars().count().saturating_sub(q_len)).min(80) as i32);
+    }
+    for (idx, w) in name_words.iter().enumerate() {
+        if *w == q {
+            return Some(1120 - (idx * 16).min(80) as i32);
+        }
+    }
+    for (idx, w) in name_words.iter().enumerate() {
+        if w.starts_with(q) {
+            return Some(
+                1040 - (idx * 18).min(90) as i32
+                    - (w.chars().count().saturating_sub(q_len)).min(40) as i32,
+            );
+        }
+    }
+    if is_acronym_match(q, name_words) {
+        return Some(920);
+    }
+    if kw_words.contains(&q) {
+        return Some(880);
+    }
+    if q_len >= 2 {
+        for kw in kw_words {
+            if kw.starts_with(q) {
+                return Some(790 - (kw.chars().count().saturating_sub(q_len)).min(40) as i32);
+            }
+        }
+        if let Some(pos) = name_n.find(q) {
+            return Some(680 - (pos.min(80) as i32) * 3);
+        }
+    }
+    if let Some(sub) = compact_subsequence_bonus(q, name_words) {
+        return Some(sub);
+    }
+    if q_len >= 4 && cat_words.iter().any(|cw| cw.starts_with(q)) {
+        return Some(340);
+    }
+    None
+}
+
+/// Windows-Search-grade tiered scoring for installed applications in OmniSearch:
+/// exact name > name prefix > word exact > word prefix > acronym > alias exact > alias prefix >
+/// contiguous substring > compact name subsequence > category prefix (`>= 4` chars).
+pub fn score_omni_app_match(
+    query: &str,
+    name: &str,
+    keywords: &str,
+    category: &str,
+    frecency_hits: u32,
+) -> Option<i32> {
+    let q = normalize_tr(query.trim());
+    if q.is_empty() {
+        return Some(frecency_hits.min(500) as i32);
+    }
+    let name_n = normalize_tr(name.trim());
+    let name_words = split_alnum_words(&name_n);
+    let kw_n = normalize_tr(keywords);
+    let kw_words = split_alnum_words(&kw_n);
+    let cat_n = normalize_tr(category);
+    let cat_words = split_alnum_words(&cat_n);
+    let q_tokens = split_alnum_words(&q);
+    if q_tokens.is_empty() {
+        return Some(frecency_hits.min(500) as i32);
+    }
+
+    let base = if q_tokens.len() == 1 {
+        score_single_app_token(q_tokens[0], &name_n, &name_words, &kw_words, &cat_words)?
+    } else {
+        let mut total = 0i32;
+        let mut all_in_name = true;
+        for tok in &q_tokens {
+            let tok_len = tok.chars().count();
+            let s = if name_words.iter().any(|w| w.starts_with(tok)) {
+                120
+            } else if name_n.contains(tok) {
+                80
+            } else if kw_words.iter().any(|w| w.starts_with(tok)) {
+                all_in_name = false;
+                65
+            } else if tok_len >= 4 && cat_words.iter().any(|w| w.starts_with(tok)) {
+                all_in_name = false;
+                30
+            } else {
+                return None;
+            };
+            total += s;
+        }
+        900 + total + if all_in_name { 120 } else { 0 }
+    };
+
+    Some(base + (frecency_hits.min(100) as i32) * 4)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1530,5 +1725,78 @@ mod tests {
         assert_eq!(classify_tidy_category("WhatsApp"), TidyCategory::Comm);
         assert_eq!(classify_tidy_category("Spotify"), TidyCategory::Media);
         assert_eq!(classify_tidy_category("notepad.exe"), TidyCategory::App);
+    }
+
+    #[test]
+    fn omni_app_scoring_matches_windows_search_tiers_and_turkish_folding() {
+        let chrome = score_omni_app_match("chrome", "Google Chrome", "chrome", "İnternet", 0)
+            .expect("chrome must match Google Chrome");
+        assert!(
+            chrome > 1000,
+            "expected >1000 for Google Chrome, got {chrome}"
+        );
+
+        let discord = score_omni_app_match("dis", "Discord", "discord", "İletişim", 0)
+            .expect("dis must match Discord");
+        assert!(discord > 1100, "expected >1100 for Discord, got {discord}");
+        assert!(
+            score_omni_app_match("dis", "Android Studio", "android studio", "Geliştirme", 0)
+                .is_none(),
+            "scattered subsequence 'dis' must not match Android Studio"
+        );
+
+        let vsc = score_omni_app_match("vsc", "Visual Studio Code", "code", "Geliştirme", 0)
+            .expect("vsc acronym must match Visual Studio Code");
+        assert!(vsc >= 920);
+        assert!(
+            score_omni_app_match("wt", "Windows Terminal", "terminal", "Geliştirme", 0)
+                .is_some_and(|s| s >= 920)
+        );
+        assert!(
+            score_omni_app_match("calc", "Hesap Makinesi", "calculator calc", "Araçlar", 0)
+                .is_some()
+        );
+        assert!(
+            score_omni_app_match("hesap", "Hesap Makinesi", "calculator calc", "Araçlar", 0)
+                .is_some()
+        );
+        assert!(
+            score_omni_app_match("ayar", "Windows Ayarları", "settings sistem", "Ayarlar", 0)
+                .is_some()
+        );
+        assert!(score_omni_app_match(
+            "settings",
+            "Windows Ayarları",
+            "settings sistem",
+            "Ayarlar",
+            0
+        )
+        .is_some());
+        assert!(
+            score_omni_app_match("cmd", "Komut İstemi (CMD)", "cmd", "Geliştirme", 0).is_some()
+        );
+        assert!(
+            score_omni_app_match("gorev", "Görev Yöneticisi", "taskmgr", "Sistem", 0).is_some()
+        );
+        assert!(
+            score_omni_app_match("buyutec", "Büyüteç", "magnify", "Erişilebilirlik", 0).is_some()
+        );
+        assert!(
+            score_omni_app_match("google chr", "Google Chrome", "chrome", "İnternet", 0)
+                .is_some_and(|s| s > 1100)
+        );
+
+        assert_eq!(
+            omni_app_frecency_key("WhatsApp", "appsfolder:5319275A.WhatsAppDesktop!App"),
+            omni_app_frecency_key("Other", "5319275A.WhatsAppDesktop!App")
+        );
+        assert_eq!(
+            omni_app_frecency_key("Not Defteri", r"C:\Windows\System32\notepad.exe"),
+            "target:notepad"
+        );
+        assert_eq!(
+            omni_app_frecency_key("Ayarlar", "ms-settings:display"),
+            "uri:ms-settings:display"
+        );
     }
 }

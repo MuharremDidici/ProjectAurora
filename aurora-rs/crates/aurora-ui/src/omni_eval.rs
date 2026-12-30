@@ -2,8 +2,8 @@
 //! ranking, Dock pin matching, and strict `RunOmniCommand` vs `LaunchApp` isolation).
 
 use aurora_core::{
-    fuzzy_match_score, parse_omni_query_with_context, InstalledAppEntry, OmniParsedResult,
-    OmniQueryKind,
+    fuzzy_match_score, omni_app_frecency_key, parse_omni_query_with_context, score_omni_app_match,
+    InstalledAppEntry, OmniParsedResult, OmniQueryKind,
 };
 use aurora_render::IconKind;
 
@@ -30,14 +30,38 @@ pub(crate) fn evaluate_omni_query(
     let include_cmds = matches!(active_tab, OmniTab::All | OmniTab::Commands);
 
     if include_apps {
-        for app in &vm.installed_apps {
-            let hay = format!("{} {} {}", app.name, app.category, app.keywords);
-            let frec = vm.omni_frecency.get(&app.id).copied().unwrap_or(0);
-            if let Some(score) = fuzzy_match_score(query, &hay, frec) {
-                let is_uwp = app.kind.eq_ignore_ascii_case("uwp");
+        for (idx, app) in vm.installed_apps.iter().enumerate() {
+            let fkey = omni_app_frecency_key(&app.name, &app.launch_path);
+            let frec = vm
+                .omni_frecency
+                .get(&fkey)
+                .copied()
+                .unwrap_or(0)
+                .max(vm.omni_frecency.get(&app.id).copied().unwrap_or(0));
+            if let Some(raw_score) =
+                score_omni_app_match(query, &app.name, &app.keywords, &app.category, frec)
+            {
+                let lp_low = app.launch_path.trim().to_ascii_lowercase();
+                let is_uwp =
+                    app.kind.eq_ignore_ascii_case("uwp") || lp_low.starts_with("appsfolder:");
                 let trimmed_path = app.launch_path.trim();
+                let is_pinned = is_installed_app_pinned(vm, app);
+                let (badge, icon) = if app.kind.eq_ignore_ascii_case("setting") {
+                    ("AYAR", IconKind::Settings)
+                } else if app.kind.eq_ignore_ascii_case("tool") {
+                    ("ARAÇ", IconKind::Bolt)
+                } else {
+                    ("UYGULAMA", IconKind::Grid)
+                };
+                let score = if query.is_empty() {
+                    (if is_pinned { 120 } else { 0 })
+                        + (frec.min(100) as i32) * 6
+                        + (200 - idx as i32).max(0)
+                } else {
+                    let boost = if badge == "UYGULAMA" { 140 } else { 90 };
+                    raw_score + boost + if is_pinned { 30 } else { 0 }
+                };
                 let pin_action = (!trimmed_path.is_empty()).then(|| {
-                    let pinned = is_installed_app_pinned(vm, app);
                     let toggle = UiAction::TogglePinInstalledApp {
                         display_name: app.name.clone(),
                         launch_path: if is_uwp {
@@ -46,18 +70,18 @@ pub(crate) fn evaluate_omni_query(
                             app.launch_path.clone()
                         },
                         aumid: is_uwp.then(|| app.launch_path.clone()),
-                        pin: !pinned,
+                        pin: !is_pinned,
                     };
-                    (pinned, toggle)
+                    (is_pinned, toggle)
                 });
                 items.push(OmniResultItem {
                     id: format!("app:{}", app.id),
                     title: app.name.clone(),
                     subtitle: app.category.clone(),
-                    badge: "UYGULAMA",
-                    icon: IconKind::Grid,
+                    badge,
+                    icon,
                     icon_key: Some(app.id.clone()),
-                    score: score + 40,
+                    score,
                     action: UiAction::LaunchApp {
                         path: if is_uwp {
                             String::new()
@@ -89,7 +113,7 @@ pub(crate) fn evaluate_omni_query(
                         badge: "PENCERE",
                         icon: IconKind::Layers,
                         icon_key: Some(app.icon_key.clone()),
-                        score: score + 30,
+                        score: score + 40,
                         action: UiAction::FocusWindow { hwnd: win.hwnd },
                         pin_action: Some((
                             app.group.is_pinned,
@@ -141,7 +165,7 @@ pub(crate) fn evaluate_omni_query(
                 cmd.title, cmd.subtitle, cmd.command, cmd.shortcut_hint
             );
             if let Some(score) = fuzzy_match_score(cmd_query, &hay, 5) {
-                let boost = if query.starts_with('>') { 450 } else { 0 };
+                let boost = if query.starts_with('>') { 600 } else { 0 };
                 items.push(OmniResultItem {
                     id: format!("cmd:{}", cmd.command),
                     title: cmd.title.clone(),
@@ -168,10 +192,19 @@ pub(crate) fn evaluate_omni_query(
                 .collect::<Vec<_>>()
         };
         items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.title.cmp(&b.title)));
-        let mut mixed = take_cat("UYGULAMA", 10, &items);
+        let mut mixed: Vec<OmniResultItem> = items
+            .iter()
+            .filter(|i| {
+                i.badge == "UYGULAMA"
+                    || ((i.badge == "AYAR" || i.badge == "ARAÇ")
+                        && i.pin_action.as_ref().is_some_and(|(pinned, _)| *pinned))
+            })
+            .take(10)
+            .cloned()
+            .collect();
         mixed.extend(take_cat("PENCERE", 6, &items));
-        mixed.extend(take_cat("DOSYA", 8, &items));
-        mixed.extend(take_cat("KOMUT", 10, &items));
+        mixed.extend(take_cat("DOSYA", 6, &items));
+        mixed.extend(take_cat("KOMUT", 8, &items));
         items = mixed;
     } else {
         items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.title.cmp(&b.title)));
@@ -254,5 +287,104 @@ pub fn action_for_smart_card(parsed: &OmniParsedResult) -> UiAction {
         | OmniQueryKind::Timezone => UiAction::CopyTextToClipboard {
             text: parsed.primary_value.clone(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::snapshot::OmniFileEntry;
+
+    fn app(id: &str, name: &str, lp: &str, kw: &str, cat: &str, kind: &str) -> InstalledAppEntry {
+        InstalledAppEntry {
+            id: id.into(),
+            name: name.into(),
+            launch_path: lp.into(),
+            keywords: kw.into(),
+            category: cat.into(),
+            kind: kind.into(),
+            icon_base64: None,
+        }
+    }
+
+    #[test]
+    fn omni_eval_ranks_apps_like_windows_search_and_respects_frecency() {
+        let mut vm = ShellViewModel {
+            installed_apps: vec![
+                app("a1", "7-Zip", r"C:\7z\7zFM.exe", "7z", "Araçlar", "app"),
+                app(
+                    "a2",
+                    "Google Chrome",
+                    "appsfolder:Chrome",
+                    "chrome",
+                    "İnternet",
+                    "uwp",
+                ),
+                app(
+                    "a3",
+                    "Discord",
+                    "appsfolder:com.squirrel.Discord.Discord",
+                    "discord",
+                    "İletişim",
+                    "uwp",
+                ),
+                app(
+                    "a4",
+                    "Android Studio",
+                    r"C:\AS\studio64.exe",
+                    "studio64",
+                    "Geliştirme",
+                    "app",
+                ),
+                app(
+                    "a5",
+                    "Hesap Makinesi",
+                    "calc.exe",
+                    "calculator calc matematik",
+                    "Araçlar",
+                    "app",
+                ),
+            ],
+            omni_files: vec![OmniFileEntry {
+                name: "chrome_notes.txt".into(),
+                path: r"C:\Users\u\chrome_notes.txt".into(),
+                parent_label: "Belgeler".into(),
+                ext_badge: "TXT".into(),
+            }],
+            ..Default::default()
+        };
+
+        // "chrome" puts Google Chrome #1 ahead of matching files
+        let chrome_res = evaluate_omni_query("chrome", OmniTab::All, &vm, 0);
+        assert_eq!(
+            chrome_res.items.first().map(|i| i.title.as_str()),
+            Some("Google Chrome")
+        );
+
+        // "dis" matches Discord and rejects Android Studio
+        let dis_res = evaluate_omni_query("dis", OmniTab::Apps, &vm, 0);
+        assert_eq!(dis_res.items.len(), 1);
+        assert_eq!(dis_res.items[0].title, "Discord");
+
+        // Both English "calc" and Turkish "hesap" find Hesap Makinesi
+        assert!(evaluate_omni_query("calc", OmniTab::Apps, &vm, 0)
+            .items
+            .iter()
+            .any(|i| i.title == "Hesap Makinesi"));
+        assert!(evaluate_omni_query("hesap", OmniTab::Apps, &vm, 0)
+            .items
+            .iter()
+            .any(|i| i.title == "Hesap Makinesi"));
+
+        // Empty query puts high-frecency app ahead of alphabetical "7-Zip"
+        vm.omni_frecency.insert(
+            omni_app_frecency_key("Discord", "appsfolder:com.squirrel.Discord.Discord"),
+            5,
+        );
+        let empty_res = evaluate_omni_query("", OmniTab::All, &vm, 0);
+        assert_eq!(
+            empty_res.items.first().map(|i| i.title.as_str()),
+            Some("Discord")
+        );
     }
 }
