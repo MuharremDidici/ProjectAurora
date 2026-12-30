@@ -10,7 +10,7 @@ use aurora_render::{IconAtlas, IconAtlasKey, IconKind, RectF, TextAlign};
 use crate::hsv::WcagBadgeSummary;
 use crate::pages::rows::PageCtx;
 use crate::pages::turkish_copy::{dock_bar_layout_name_tr, material_name_tr};
-use crate::studio_palette::{draw_status_pill, StudioRadii};
+use crate::studio_palette::draw_status_pill;
 
 struct MiniIconSpec {
     id: &'static str,
@@ -142,153 +142,9 @@ fn is_mini_glyph(nx: f32, ny: f32, kind: u8) -> bool {
     }
 }
 
-/// Renders a crisp elevated **Mini Widget Card** in the upper-right of the Live Preview Stage so
-/// users immediately see how `"Widget'lara Tema Yedir"` and custom colors paint widgets live.
-pub(crate) fn draw_preview_mini_widget_card(ctx: &mut PageCtx<'_, '_>, stage: RectF) {
-    if stage.h < 128.0 || stage.w < 520.0 {
-        return;
-    }
-    let pal = ctx.palette();
-    let synced = ctx.state.prefs.sync_theme_to_widgets;
-    let card_h = if stage.h >= 140.0 { 46.0 } else { 42.0 };
-    let card_y = if stage.h >= 140.0 {
-        stage.y + 34.0
-    } else {
-        stage.y + 32.0
-    };
-    let card = RectF::new(stage.right() - 180.0, card_y, 168.0, card_h);
-
-    if !pal.is_high_contrast {
-        let shadow = RectF::new(card.x, card.y + 2.0, card.w, card.h);
-        ctx.painter
-            .fill_rounded_rect(shadow, StudioRadii::CONTROL + 0.5, pal.card_shadow);
-    }
-    let card_bg = if synced {
-        pal.surface_card
-            .with_alpha(if pal.is_light { 0.94 } else { 0.90 })
-    } else {
-        pal.surface_card_inset
-            .with_alpha(if pal.is_light { 0.88 } else { 0.80 })
-    };
-    let card_border = pal.outline_variant;
-    ctx.painter
-        .fill_rounded_rect(card, StudioRadii::CONTROL, card_bg);
-    ctx.painter.stroke_rounded_rect(
-        card,
-        StudioRadii::CONTROL,
-        card_border,
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
-        false,
-    );
-
-    let accent_pri = if synced {
-        pal.primary
-    } else {
-        pal.text_secondary
-    };
-    let accent_sec = if synced {
-        pal.secondary
-    } else {
-        pal.outline_strong
-    };
-    let text_pri = if synced {
-        pal.text_primary
-    } else {
-        pal.text_secondary
-    };
-    let text_sec = pal.text_secondary;
-
-    ctx.painter.fill_rounded_rect(
-        RectF::new(card.x + 5.0, card.y + 9.0, 2.0, card.h - 18.0),
-        1.0,
-        accent_sec.with_alpha(if pal.is_high_contrast { 1.0 } else { 0.85 }),
-    );
-
-    ctx.painter.draw_icon(
-        IconKind::Activity,
-        card.x + 17.0,
-        card.y + 13.0,
-        10.0,
-        accent_sec,
-    );
-    ctx.painter.draw_text_role(
-        "Widget Kartı",
-        RectF::new(card.x + 25.0, card.y + 5.0, 82.0, 16.0),
-        TypeRole::MicroBadge,
-        text_pri,
-        TextAlign::Left,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-    let badge = RectF::new(card.right() - 50.0, card.y + 6.0, 43.0, 14.0);
-    ctx.painter.fill_rounded_rect(
-        badge,
-        badge.h * 0.5,
-        if synced {
-            accent_sec.with_alpha(0.20)
-        } else {
-            pal.surface_track
-        },
-    );
-    let badge_ink = if synced {
-        aurora_design::ensure_min_contrast(accent_sec, card_bg, 4.5)
-    } else {
-        text_sec
-    };
-    ctx.painter.draw_text_role(
-        if synced { "Tema" } else { "Sabit" },
-        badge,
-        TypeRole::MicroBadge,
-        badge_ink,
-        TextAlign::Center,
-        true,
-        false,
-        ctx.dpi_scale,
-        ctx.text_cache,
-    );
-
-    let cpu_frac = (f32::from(ctx.state.preview.cpu_percent) / 100.0).clamp(0.15, 1.0);
-    let ram_frac = (f32::from(ctx.state.preview.ram_percent) / 100.0).clamp(0.15, 1.0);
-    let bar_x = card.x + 14.0;
-    let bar_w = 68.0_f32;
-    let row_y = card.bottom() - 21.0;
-    for (offset, label, frac, col) in [
-        (
-            0.0,
-            format!("CPU %{}", ctx.state.preview.cpu_percent),
-            cpu_frac,
-            accent_pri,
-        ),
-        (
-            bar_w + 10.0,
-            format!("RAM %{}", ctx.state.preview.ram_percent),
-            ram_frac,
-            accent_sec,
-        ),
-    ] {
-        let bx = bar_x + offset;
-        ctx.painter.draw_text_role(
-            &label,
-            RectF::new(bx, row_y - 1.0, bar_w, 12.0),
-            TypeRole::MicroBadge,
-            text_sec,
-            TextAlign::Left,
-            true,
-            false,
-            ctx.dpi_scale,
-            ctx.text_cache,
-        );
-        let tr = RectF::new(bx, row_y + 11.0, bar_w, 4.0);
-        ctx.painter.fill_rounded_rect(tr, 2.0, pal.surface_track);
-        ctx.painter
-            .fill_rounded_rect(RectF::new(tr.x, tr.y, tr.w * frac, tr.h), 2.0, col);
-    }
-}
-
-/// Renders a single calm editorial lockup top-left (bold theme title + subtle material subtitle,
-/// zero boxy double-stacking) and clean minimalist clock/weather + WCAG pills top-right.
+/// Renders a calm unboxed editorial lockup top-left (bold theme title + material subtitle),
+/// a minimal WCAG micro-badge top-right, and an airy floating `36px` tabular clock + weather
+/// readout on the right side above the miniature Dock.
 pub(crate) fn draw_stage_overlay_badges(
     ctx: &mut PageCtx<'_, '_>,
     stage: RectF,
@@ -297,33 +153,35 @@ pub(crate) fn draw_stage_overlay_badges(
     let pal = ctx.palette();
     let isl_half_w = match island_spec.shape {
         IslandSilhouetteShape::SlimBar => 296.0_f32.min(stage.w * 0.40) * 0.5,
-        IslandSilhouetteShape::EdgeHairline => 92.0,
+        IslandSilhouetteShape::EdgeHairline => 62.0,
         IslandSilhouetteShape::SplitPills => 282.0_f32.min(stage.w * 0.39) * 0.5,
         _ => 248.0_f32.min(stage.w * 0.34) * 0.5,
     };
 
-    let side_w = (stage.w * 0.5 - isl_half_w - 22.0).max(118.0);
+    let side_w = (stage.w * 0.5 - isl_half_w - 22.0).max(140.0);
 
-    // Top-left unboxed editorial lockup floating cleanly over the cinematic top scrim.
-    let (title_ink, sub_ink) = if pal.is_high_contrast {
-        (pal.text_primary, pal.text_secondary)
+    // Crisp editorial inks tuned for light/dark hero atmospheric scrims.
+    let (title_ink, sub_ink, quiet_sec_ink) = if pal.is_high_contrast {
+        (pal.text_primary, pal.text_secondary, pal.text_secondary)
     } else if pal.is_light {
         (
             aurora_design::ensure_min_contrast(
                 Color::from_hex("#0F172A"),
-                Color::rgba(248, 250, 252, 0.90),
+                Color::rgba(255, 255, 255, 0.88),
                 7.0,
             ),
             aurora_design::ensure_min_contrast(
                 Color::from_hex("#334155"),
-                Color::rgba(248, 250, 252, 0.90),
+                Color::rgba(255, 255, 255, 0.88),
                 4.5,
             ),
+            Color::from_hex("#334155").with_alpha(0.66),
         )
     } else {
         (
             Color::from_hex("#F8FAFC"),
-            Color::from_hex("#CBD5E1").with_alpha(0.88),
+            Color::from_hex("#E2E8F0").with_alpha(0.86),
+            Color::from_hex("#E2E8F0").with_alpha(0.62),
         )
     };
     let meta_sub = format!(
@@ -331,11 +189,27 @@ pub(crate) fn draw_stage_overlay_badges(
         material_name_tr(ctx.state.active_material),
         dock_bar_layout_name_tr(&ctx.state.dock_bar_layout)
     );
-    let title_w = side_w.min(340.0);
+    let tall_hero = stage.h >= 164.0;
+    let title_y = if tall_hero {
+        stage.y + 34.0
+    } else {
+        stage.y + 12.0
+    };
+    let title_w = if tall_hero {
+        (stage.w * 0.48).clamp(220.0, 380.0)
+    } else {
+        side_w.min(340.0)
+    };
+    let title_role = if tall_hero {
+        TypeRole::PageTitle
+    } else {
+        TypeRole::SectionTitle
+    };
+    let title_h = if tall_hero { 28.0 } else { 22.0 };
     ctx.painter.draw_text_role(
         &ctx.theme.display_name,
-        RectF::new(stage.x + 18.0, stage.y + 8.0, title_w, 22.0),
-        TypeRole::SectionTitle,
+        RectF::new(stage.x + 22.0, title_y, title_w, title_h),
+        title_role,
         title_ink,
         TextAlign::Left,
         true,
@@ -345,7 +219,7 @@ pub(crate) fn draw_stage_overlay_badges(
     );
     ctx.painter.draw_text_role(
         &meta_sub,
-        RectF::new(stage.x + 18.0, stage.y + 29.0, title_w, 16.0),
+        RectF::new(stage.x + 22.0, title_y + title_h + 1.0, title_w, 16.0),
         TypeRole::Caption,
         sub_ink,
         TextAlign::Left,
@@ -355,10 +229,10 @@ pub(crate) fn draw_stage_overlay_badges(
         ctx.text_cache,
     );
 
-    // Top-right Material 3 full-pill WCAG status badge
+    // Clean minimal WCAG micro-badge tucked top-right.
     let wcag = WcagBadgeSummary::from_theme(ctx.theme);
-    let wcag_w = side_w.clamp(118.0, 140.0);
-    let wcag_pill = RectF::new(stage.right() - wcag_w - 14.0, stage.y + 8.0, wcag_w, 22.0);
+    let wcag_w = side_w.clamp(112.0, 128.0);
+    let wcag_pill = RectF::new(stage.right() - wcag_w - 18.0, stage.y + 10.0, wcag_w, 20.0);
     draw_status_pill(
         ctx.painter,
         wcag_pill,
@@ -370,52 +244,88 @@ pub(crate) fn draw_stage_overlay_badges(
         ctx.text_cache,
     );
 
-    // Minimalist clock/weather readout: frosted pill next to WCAG when stage is wide,
-    // or whisper-quiet unboxed micro-line below the editorial title on compact stages.
-    let clock_short = ctx
-        .state
-        .preview
-        .clock_hhmmss
-        .get(..5)
-        .unwrap_or(&ctx.state.preview.clock_hhmmss);
-    let wx_label = format!(
-        "{clock_short} · {} · {}",
+    // Split HH:MM and quiet :SS seconds safely with zero panic risk.
+    let full_clk = ctx.state.preview.clock_hhmmss.as_str();
+    let (hm, sec) = match (full_clk.get(..5), full_clk.get(5..8)) {
+        (Some(h), Some(s)) => (h, s),
+        _ => (full_clk.get(..5).unwrap_or(full_clk), ""),
+    };
+    let wx_line = format!(
+        "{} · {}",
         ctx.state.preview.weather_city, ctx.state.preview.weather_temp
     );
-    let wx_w = (wx_label.chars().count() as f32 * 6.8 + 24.0).clamp(142.0, 196.0);
-    if side_w >= wcag_w + wx_w + 16.0 {
-        let wx_pill = RectF::new(wcag_pill.x - wx_w - 8.0, stage.y + 8.0, wx_w, 22.0);
-        let pill_bg = if pal.is_high_contrast {
-            pal.surface_card
-        } else if pal.is_light {
-            pal.surface_card.with_alpha(0.78)
+
+    if stage.h >= 140.0 && stage.w >= 480.0 {
+        let right_edge = stage.right() - 22.0;
+        let (clock_y, hm_role, sec_role, hm_h, sec_off_y, wx_off_y) = if tall_hero {
+            (
+                stage.y + 34.0,
+                TypeRole::WidgetHero,
+                TypeRole::SectionTitle,
+                36.0,
+                11.0,
+                36.0,
+            )
         } else {
-            Color::rgba(15, 20, 30, 0.54)
+            // Keep clear vertical breathing room above tall floating docks on 148-156 DIP stages.
+            (
+                stage.y + 33.0,
+                TypeRole::WidgetMetric,
+                TypeRole::Control,
+                26.0,
+                6.0,
+                27.0,
+            )
         };
-        ctx.painter
-            .fill_rounded_rect(wx_pill, wx_pill.h * 0.5, pill_bg);
-        ctx.painter.stroke_rounded_rect(
-            wx_pill,
-            wx_pill.h * 0.5,
-            pal.outline_variant,
-            if pal.is_high_contrast { 1.25 } else { 0.85 },
-            false,
-        );
+        let sec_w = if sec.is_empty() {
+            0.0
+        } else if tall_hero {
+            29.0
+        } else {
+            22.0
+        };
+        let hm_r = RectF::new(right_edge - sec_w - 132.0, clock_y, 132.0, hm_h);
         ctx.painter.draw_text_role(
-            &wx_label,
-            wx_pill.inset(10.0, 0.0),
-            TypeRole::ControlNumeric,
+            hm,
+            hm_r,
+            hm_role,
             title_ink,
-            TextAlign::Center,
+            TextAlign::Right,
             true,
             false,
             ctx.dpi_scale,
             ctx.text_cache,
         );
-    } else if stage.h >= 120.0 {
+        if !sec.is_empty() {
+            let sec_r = RectF::new(right_edge - sec_w + 1.0, clock_y + sec_off_y, sec_w, 20.0);
+            ctx.painter.draw_text_role(
+                sec,
+                sec_r,
+                sec_role,
+                quiet_sec_ink,
+                TextAlign::Left,
+                true,
+                false,
+                ctx.dpi_scale,
+                ctx.text_cache,
+            );
+        }
         ctx.painter.draw_text_role(
-            &wx_label,
-            RectF::new(stage.x + 18.0, stage.y + 47.0, title_w, 15.0),
+            &wx_line,
+            RectF::new(right_edge - 196.0, clock_y + wx_off_y, 196.0, 16.0),
+            TypeRole::Control,
+            sub_ink,
+            TextAlign::Right,
+            true,
+            false,
+            ctx.dpi_scale,
+            ctx.text_cache,
+        );
+    } else if stage.h >= 116.0 {
+        let compact_meta = format!("{hm} · {wx_line}");
+        ctx.painter.draw_text_role(
+            &compact_meta,
+            RectF::new(stage.x + 22.0, title_y + title_h + 18.0, title_w, 15.0),
             TypeRole::ControlNumeric,
             sub_ink,
             TextAlign::Left,

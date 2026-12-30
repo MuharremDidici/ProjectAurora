@@ -44,21 +44,9 @@ pub(crate) fn render_nav_surface(
                 false,
             );
 
-            // Calm brand lockup at top of rail without harsh solid block.
+            // Sculpted luminous gradient star badge at top of rail.
             let mark = RectF::new(nav.x + 14.0, 10.0, 32.0, 32.0);
-            p.fill_rounded_rect(mark, 9.0, pal.chip_selected_fill);
-            p.stroke_rounded_rect(mark, 9.0, pal.chip_selected_border, 1.0, false);
-            p.draw_icon(
-                IconKind::Sparkles,
-                mark.center_x(),
-                mark.center_y(),
-                16.0,
-                if pal.is_high_contrast {
-                    pal.on_primary
-                } else {
-                    pal.primary
-                },
-            );
+            draw_brand_badge(p, mark, 9.5, pal, 16.5);
             p.draw_text_role(
                 "Aurora Studio",
                 RectF::new(mark.right() + 10.0, 9.0, nav.w - 68.0, 18.0),
@@ -124,12 +112,14 @@ pub(crate) fn render_nav_surface(
             }
 
             // Calm minimal RAM status footer surface (zero drop-shadow box clutter).
-            p.fill_rounded_rect(
-                card,
-                StudioRadii::NESTED_CARD,
+            let foot_bg = if pal.is_high_contrast {
                 pal.surface_card_inset
-                    .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.62 }),
-            );
+            } else if pal.is_light {
+                pal.surface_card.with_alpha(0.82)
+            } else {
+                pal.surface_card_inset.with_alpha(0.62)
+            };
+            p.fill_rounded_rect(card, StudioRadii::NESTED_CARD, foot_bg);
             p.stroke_rounded_rect(
                 card,
                 StudioRadii::NESTED_CARD,
@@ -440,28 +430,88 @@ fn draw_rail_icon_item(
     );
 }
 
+/// Renders a sculpted luminous gradient star icon badge for the Aurora Studio brand lockup.
+pub(crate) fn draw_brand_badge(
+    p: &Painter<'_>,
+    mark: RectF,
+    radius: f32,
+    pal: &StudioPalette,
+    icon_size: f32,
+) {
+    if pal.is_high_contrast {
+        p.fill_rounded_rect(mark, radius, pal.primary);
+        p.stroke_rounded_rect(mark, radius, pal.outline_strong, 1.5, false);
+        p.draw_icon(
+            IconKind::Sparkles,
+            mark.center_x(),
+            mark.center_y(),
+            icon_size,
+            pal.on_primary,
+        );
+        return;
+    }
+    let top = pal.primary.lerp(Color::WHITE, 0.22);
+    let bot = pal.primary.lerp(pal.secondary, 0.56);
+    p.fill_rounded_rect(
+        RectF::new(mark.x, mark.y + 1.5, mark.w, mark.h),
+        radius,
+        pal.primary
+            .with_alpha(if pal.is_light { 0.20 } else { 0.34 }),
+    );
+    p.fill_linear_gradient_rounded(mark, radius, top, bot, true);
+    let clipped = p.push_rounded_clip(mark, radius);
+    p.fill_radial_glow(
+        mark.x + mark.w * 0.32,
+        mark.y + mark.h * 0.24,
+        mark.w * 0.62,
+        mark.h * 0.50,
+        Color::WHITE.with_alpha(0.32),
+    );
+    p.draw_line(
+        mark.x + radius * 0.55,
+        mark.y + 0.9,
+        mark.right() - radius * 0.55,
+        mark.y + 0.9,
+        Color::WHITE.with_alpha(0.46),
+        1.0,
+        false,
+    );
+    if clipped {
+        p.pop_rounded_clip();
+    }
+    p.stroke_rounded_rect(mark, radius, Color::WHITE.with_alpha(0.24), 0.9, false);
+    let ink = aurora_design::pick_readable_ink_color(top.lerp(bot, 0.5));
+    p.draw_icon(
+        IconKind::Sparkles,
+        mark.center_x(),
+        mark.center_y(),
+        icon_size,
+        ink,
+    );
+}
+
 pub(crate) fn draw_simulated_desktop_backdrop(p: &Painter<'_>, vp: RectF, light: bool) {
     if light {
         p.fill_linear_gradient_rounded(
             vp,
             0.0,
-            Color::from_hex("#EFE7E1"),
-            Color::from_hex("#E5DDD7"),
+            Color::from_hex("#F0F2F5"),
+            Color::from_hex("#E5E8EE"),
             true,
         );
         p.fill_radial_glow(
             vp.w * 0.18,
-            vp.h * 0.22,
+            vp.h * 0.20,
             vp.w * 0.42,
             vp.h * 0.45,
-            Color::from_hex("#FDBA74").with_alpha(0.20),
+            Color::from_hex("#E0F2FE").with_alpha(0.34),
         );
         p.fill_radial_glow(
             vp.w * 0.82,
             vp.h * 0.78,
             vp.w * 0.40,
             vp.h * 0.45,
-            Color::from_hex("#FED7AA").with_alpha(0.18),
+            Color::WHITE.with_alpha(0.36),
         );
     } else {
         p.fill_linear_gradient_rounded(

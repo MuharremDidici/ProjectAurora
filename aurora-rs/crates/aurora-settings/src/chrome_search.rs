@@ -32,17 +32,26 @@ pub(crate) fn render_search_pill(
     } else {
         node_interaction(state, StudioHitTarget::SearchBox.node_id(), false)
     };
-    p.fill_rounded_rect(
-        sb,
-        sb_rad,
+    let pill_bg = if pal.is_high_contrast {
         pal.surface_card_inset
-            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.78 }),
-    );
+    } else if pal.is_light {
+        pal.surface_card
+    } else {
+        pal.surface_card_inset.with_alpha(0.62)
+    };
+    if !pal.is_high_contrast {
+        p.fill_rounded_rect(
+            RectF::new(sb.x, sb.y + 0.9, sb.w, sb.h),
+            sb_rad,
+            pal.card_shadow,
+        );
+    }
+    p.fill_rounded_rect(sb, sb_rad, pill_bg);
     let sb_border = if state.search_focused {
         if pal.is_high_contrast {
             theme.focus_indicator
         } else {
-            pal.primary.with_alpha(0.65)
+            pal.primary.with_alpha(0.60)
         }
     } else if sb_st == InteractionState::Hover {
         pal.outline_strong
@@ -53,7 +62,7 @@ pub(crate) fn render_search_pill(
         sb,
         sb_rad,
         sb_border,
-        if state.search_focused { 1.4 } else { 1.0 },
+        if state.search_focused { 1.25 } else { 0.9 },
         false,
     );
     p.draw_icon(
@@ -108,8 +117,13 @@ pub(crate) fn render_search_pill(
         );
     } else {
         let kbd = RectF::new(sb.right() - 51.0, sb.center_y() - 9.0, 44.0, 18.0);
-        p.fill_rounded_rect(kbd, kbd.h * 0.5, pal.surface_card.with_alpha(0.85));
-        p.stroke_rounded_rect(kbd, kbd.h * 0.5, pal.outline_variant, 0.9, false);
+        let kbd_bg = if pal.is_light {
+            pal.surface_track.with_alpha(0.55)
+        } else {
+            pal.surface_card.with_alpha(0.55)
+        };
+        p.fill_rounded_rect(kbd, kbd.h * 0.5, kbd_bg);
+        p.stroke_rounded_rect(kbd, kbd.h * 0.5, pal.outline_variant, 0.8, false);
         p.draw_text_role(
             "Ctrl+F",
             kbd,

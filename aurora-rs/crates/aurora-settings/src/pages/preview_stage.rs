@@ -12,8 +12,7 @@ use aurora_render::{draw_aurora_scene, IconKind, RectF, TextAlign};
 
 use crate::pages::dock_arch_previews_b::paint_preview_dock_body;
 use crate::pages::preview_icons::{
-    draw_preview_indicator, draw_preview_mini_widget_card, draw_stage_overlay_badges,
-    ensure_preview_icons,
+    draw_preview_indicator, draw_stage_overlay_badges, ensure_preview_icons,
 };
 use crate::pages::rows::PageCtx;
 use crate::studio_palette::{draw_elevated_card, StudioRadii};
@@ -117,37 +116,65 @@ pub fn render_live_preview_stage(ctx: &mut PageCtx<'_, '_>, y: f32, height: f32)
         ctx.theme.accent_primary,
         is_light,
     );
-    // Cinematic top/bottom vignette scrims so the floating editorial title, Island, and Dock sit with calm depth.
+    // Refined atmospheric scrims protect editorial copy and Dock while letting artwork shine.
     if !pal.is_high_contrast {
-        let (top_scrim, bot_scrim) = if is_light {
-            (
+        if is_light {
+            let left_r = RectF::new(stage.x, stage.y, stage.w * 0.44, stage.h);
+            ctx.painter.fill_linear_gradient_rounded(
+                left_r,
+                0.0,
                 Color::rgba(255, 255, 255, 0.56),
-                Color::rgba(248, 250, 252, 0.64),
-            )
+                Color::rgba(255, 255, 255, 0.0),
+                false,
+            );
+            let bot_r = RectF::new(stage.x, stage.y + stage.h * 0.58, stage.w, stage.h * 0.42);
+            ctx.painter.fill_linear_gradient_rounded(
+                bot_r,
+                0.0,
+                Color::rgba(248, 250, 252, 0.0),
+                Color::rgba(248, 250, 252, 0.44),
+                true,
+            );
+            if stage.h >= 140.0 {
+                ctx.painter.fill_radial_glow(
+                    stage.right() - 108.0,
+                    stage.y + stage.h * 0.42,
+                    168.0,
+                    76.0,
+                    Color::rgba(255, 255, 255, 0.50),
+                );
+            }
         } else {
-            (Color::rgba(9, 12, 20, 0.46), Color::rgba(9, 12, 20, 0.72))
-        };
-        let top_r = RectF::new(stage.x, stage.y, stage.w, stage.h * 0.48);
-        let bot_r = RectF::new(stage.x, stage.y + stage.h * 0.38, stage.w, stage.h * 0.62);
-        ctx.painter.fill_linear_gradient_rounded(
-            top_r,
-            0.0,
-            top_scrim,
-            top_scrim.with_alpha(0.0),
-            true,
-        );
-        ctx.painter.fill_linear_gradient_rounded(
-            bot_r,
-            0.0,
-            bot_scrim.with_alpha(0.0),
-            bot_scrim,
-            true,
-        );
+            let left_r = RectF::new(stage.x, stage.y, stage.w * 0.46, stage.h);
+            ctx.painter.fill_linear_gradient_rounded(
+                left_r,
+                0.0,
+                Color::rgba(7, 10, 18, 0.58),
+                Color::rgba(7, 10, 18, 0.0),
+                false,
+            );
+            let bot_r = RectF::new(stage.x, stage.y + stage.h * 0.50, stage.w, stage.h * 0.50);
+            ctx.painter.fill_linear_gradient_rounded(
+                bot_r,
+                0.0,
+                Color::rgba(7, 10, 18, 0.0),
+                Color::rgba(7, 10, 18, 0.62),
+                true,
+            );
+            if stage.h >= 140.0 {
+                ctx.painter.fill_radial_glow(
+                    stage.right() - 108.0,
+                    stage.y + stage.h * 0.42,
+                    168.0,
+                    76.0,
+                    Color::rgba(7, 10, 18, 0.34),
+                );
+            }
+        }
     }
 
     draw_stage_overlay_badges(ctx, stage, island_spec);
     draw_mini_dynamic_island(ctx, stage, island_spec, &preview_mat);
-    draw_preview_mini_widget_card(ctx, stage);
     draw_mini_dock(ctx, stage, dock_spec, &preview_mat);
 
     if clipped {
@@ -181,15 +208,53 @@ fn draw_mini_dynamic_island(
     mat: &MaterialSpec,
 ) {
     let pal = ctx.palette();
+    if spec.shape == IslandSilhouetteShape::EdgeHairline {
+        // Render a sleek 3.5 DIP centered top-edge luminous hairline instead of a blank pill.
+        let hw = 124.0_f32.min(stage.w * 0.28);
+        let hh = 3.5_f32;
+        let hr = RectF::new(stage.center_x() - hw * 0.5, stage.y + 7.0, hw, hh);
+        if !pal.is_high_contrast {
+            let glow_col = if pal.is_light {
+                pal.primary.with_alpha(0.20)
+            } else {
+                Color::WHITE.with_alpha(0.22)
+            };
+            ctx.painter
+                .fill_radial_glow(hr.center_x(), hr.center_y(), hw * 0.62, 6.0, glow_col);
+        }
+        let body_col = if pal.is_high_contrast {
+            pal.text_primary
+        } else if pal.is_light {
+            Color::rgba(15, 23, 42, 0.28).lerp(pal.primary, 0.34)
+        } else {
+            Color::WHITE.with_alpha(0.68)
+        };
+        ctx.painter.fill_rounded_rect(hr, hh * 0.5, body_col);
+        if !pal.is_high_contrast {
+            let glint_w = (hw * 0.30).max(24.0);
+            let glint_r = RectF::new(
+                hr.center_x() - glint_w * 0.5,
+                hr.y + 0.75,
+                glint_w,
+                (hh - 1.5).max(1.5),
+            );
+            let glint_col = if pal.is_light {
+                pal.primary.with_alpha(0.72)
+            } else {
+                Color::WHITE.with_alpha(0.92)
+            };
+            ctx.painter
+                .fill_rounded_rect(glint_r, glint_r.h * 0.5, glint_col);
+        }
+        return;
+    }
+
     let isl_y = match spec.shape {
-        IslandSilhouetteShape::TopNotch
-        | IslandSilhouetteShape::SlimBar
-        | IslandSilhouetteShape::EdgeHairline => stage.y + 2.0,
-        _ => stage.y + 7.0,
+        IslandSilhouetteShape::TopNotch | IslandSilhouetteShape::SlimBar => stage.y + 3.0,
+        _ => stage.y + 9.0,
     };
     let (isl_w, isl_h) = match spec.shape {
         IslandSilhouetteShape::SlimBar => (296.0_f32.min(stage.w * 0.40), 22.0),
-        IslandSilhouetteShape::EdgeHairline => (184.0, 16.0),
         IslandSilhouetteShape::SplitPills => (282.0_f32.min(stage.w * 0.39), 24.0),
         IslandSilhouetteShape::StudioBar => (248.0_f32.min(stage.w * 0.34), 22.0),
         _ => (248.0_f32.min(stage.w * 0.34), 24.0),
@@ -217,9 +282,6 @@ fn draw_mini_dynamic_island(
         }
     }
 
-    if spec.shape == IslandSilhouetteShape::EdgeHairline {
-        return;
-    }
     let icon_cx = isl_r.x + 13.0;
     let cy = isl_r.center_y();
     ctx.painter.fill_circle(icon_cx, cy, 6.5, pal.primary);
@@ -307,7 +369,13 @@ fn draw_mini_dock(
     } else {
         (stage.w - 48.0).min(640.0)
     };
-    let float_margin = if stage.h >= 136.0 { 10.0 } else { 8.0 };
+    let float_margin = if stage.h >= 164.0 {
+        11.0
+    } else if stage.h >= 136.0 {
+        10.0
+    } else {
+        8.0
+    };
     let dock_r = RectF::new(
         stage.center_x() - dock_w * 0.5,
         stage.bottom() - dock_h - if is_flush { 0.0 } else { float_margin },
@@ -605,5 +673,63 @@ fn draw_mini_dock(
             ctx.dpi_scale,
             ctx.text_cache,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use aurora_core::ShellRuntimePreferences;
+    use aurora_render::{render_offscreen_to_png, GpuContext, IconAtlas, TextLayoutCache};
+
+    use crate::model::{StudioSection, StudioState, ThemeGalleryFilter, ThemesSubTab};
+    use crate::render_studio_frame;
+
+    #[test]
+    fn kyoto_paper_edge_hairline_optional_visual_snapshot() {
+        let Ok(out_path) = std::env::var("AURORA_VERIFY_KYOTO_PNG") else {
+            return;
+        };
+        let gpu = GpuContext::new().expect("gpu context");
+        let dev_gen = gpu.device_generation();
+        let prefs = ShellRuntimePreferences {
+            dock_bar_layout: "FullWidth".into(),
+            island_style: "stealth-horizon".into(),
+            auto_sync_theme_wallpaper: true,
+            sync_theme_to_widgets: true,
+            saved_original_wallpaper_path: Some(
+                r"C:\Windows\Web\Wallpaper\Windows\img0.jpg".into(),
+            ),
+            ..Default::default()
+        };
+        let mut state = StudioState::new(prefs, "warm-latte-light");
+        state.set_section(StudioSection::ThemesAndOptics);
+        state.set_themes_sub_tab(ThemesSubTab::PresetThemes);
+        state.theme_filter = ThemeGalleryFilter::Signature;
+        state.is_maximized = true;
+        let mut text_cache = TextLayoutCache::new();
+        let mut atlas = IconAtlas::new();
+        render_offscreen_to_png(
+            &gpu,
+            1920,
+            1200,
+            144.0,
+            &PathBuf::from(out_path),
+            |p, dw, dh| {
+                let _ = render_studio_frame(
+                    p,
+                    dw,
+                    dh,
+                    1.5,
+                    dev_gen,
+                    true,
+                    &mut state,
+                    &mut text_cache,
+                    &mut atlas,
+                );
+            },
+        )
+        .expect("render kyoto png");
     }
 }

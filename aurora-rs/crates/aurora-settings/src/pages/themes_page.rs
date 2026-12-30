@@ -17,7 +17,7 @@ use crate::pages::themes_material_tab::render_optics_and_icons_section_in;
 
 const TWO_COL_BREAKPOINT_DIP: f32 = 960.0;
 const GRID_COL_GAP_DIP: f32 = 16.0;
-const HERO_STAGE_HEIGHT_DIP: f32 = 146.0;
+const HERO_STAGE_HEIGHT_DIP: f32 = 184.0;
 
 /// Renders the unified single-screen **Tasarım Stüdyosu** workbench and returns total end Y (DIP).
 pub fn render_themes_and_optics_page(ctx: &mut PageCtx<'_, '_>, start_y: f32) -> f32 {

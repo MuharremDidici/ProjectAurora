@@ -51,19 +51,11 @@ pub(crate) fn render_themes_section_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f32
     );
 
     let packs = ctx.state.visible_theme_packs();
-    let cols = if inner_w >= 1120.0 {
-        5
-    } else if inner_w >= 540.0 {
-        4
-    } else if inner_w >= 380.0 {
-        2
-    } else {
-        1
-    };
+    let cols = theme_grid_cols(inner_w);
     let (gap_x, gap_y) = (10.0_f32, 10.0_f32);
     let card_w = (inner_w - gap_x * (cols as f32 - 1.0)) / cols as f32;
-    let card_h = (card_w * 0.62).clamp(90.0, 146.0);
-    let grid_y = wp.bar.bottom() + 12.0;
+    let card_h = (card_w * 0.58).clamp(90.0, 146.0);
+    let grid_y = wp.bar.bottom() + 14.0;
     let rows = packs.len().div_ceil(cols);
     let grid_h = if rows == 0 {
         0.0
@@ -120,6 +112,18 @@ pub(crate) fn render_themes_section_in(ctx: &mut PageCtx<'_, '_>, x: f32, y: f32
     outer.bottom() + 14.0
 }
 
+fn theme_grid_cols(inner_w: f32) -> usize {
+    if inner_w >= 1120.0 {
+        5
+    } else if inner_w >= 620.0 {
+        4
+    } else if inner_w >= 380.0 {
+        2
+    } else {
+        1
+    }
+}
+
 fn draw_txt(ctx: &mut PageCtx<'_, '_>, text: &str, rect: RectF, role: TypeRole, color: Color) {
     ctx.painter.draw_text_role(
         text,
@@ -156,7 +160,8 @@ fn layout_wallpaper_bar(
     show_restore: bool,
     status_msg: Option<&str>,
 ) -> WallpaperBarLayout {
-    let (pad_x, pad_y, pill_h, gap_x, gap_y) = (9.0_f32, 6.0_f32, 27.0_f32, 7.0_f32, 6.0_f32);
+    // Sit action pills directly on the clean card canvas with zero nested toolbar box.
+    let (pad_x, pad_y, pill_h, gap_x, gap_y) = (0.0_f32, 3.0_f32, 28.0_f32, 8.0_f32, 7.0_f32);
     let inner_x = x + pad_x;
     let inner_w = (w - pad_x * 2.0).max(160.0);
     let max_x = inner_x + inner_w;
@@ -173,10 +178,10 @@ fn layout_wallpaper_bar(
         r
     };
 
-    let apply_r = place(160.0);
-    let restore_r = show_restore.then(|| place(124.0));
-    let sync_r = place(152.0);
-    let widget_sync_r = place(164.0);
+    let apply_r = place(162.0);
+    let restore_r = show_restore.then(|| place(126.0));
+    let sync_r = place(154.0);
+    let widget_sync_r = place(166.0);
     let status_r = status_msg.map(|msg| {
         let sw = (msg.chars().count() as f32 * 6.0 + 26.0)
             .clamp(112.0, 198.0)
@@ -190,7 +195,7 @@ fn layout_wallpaper_bar(
         }
     });
     WallpaperBarLayout {
-        bar: RectF::new(x, y, w, (cy + pill_h + pad_y - y).max(39.0)),
+        bar: RectF::new(x, y, w, (cy + pill_h + pad_y - y).max(34.0)),
         apply_r,
         restore_r,
         sync_r,
@@ -205,15 +210,6 @@ fn draw_wallpaper_sync_bar(
     status_msg: Option<&str>,
 ) {
     let pal = ctx.palette();
-    let bw = if pal.is_high_contrast { 1.5 } else { 1.0 };
-    ctx.painter.fill_rounded_rect(
-        wl.bar,
-        12.0,
-        pal.surface_card_inset
-            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.52 }),
-    );
-    ctx.painter
-        .stroke_rounded_rect(wl.bar, 12.0, pal.outline_variant, bw, false);
 
     draw_bar_action_button(
         ctx,
@@ -250,12 +246,12 @@ fn draw_wallpaper_sync_bar(
         let rim = if pal.is_high_contrast {
             pal.outline_strong
         } else {
-            pal.success.with_alpha(0.32)
+            pal.success.with_alpha(0.24)
         };
         ctx.painter
             .fill_rounded_rect(sr, sr.h * 0.5, pal.success_container);
         ctx.painter
-            .stroke_rounded_rect(sr, sr.h * 0.5, rim, 1.0, false);
+            .stroke_rounded_rect(sr, sr.h * 0.5, rim, 0.9, false);
         ctx.painter.draw_icon(
             IconKind::Check,
             sr.x + 12.0,
@@ -314,14 +310,22 @@ fn draw_bar_action_button(
         (f, Color::TRANSPARENT, pal.on_primary)
     } else {
         let f = if hover {
-            pal.surface_card.lerp(pal.text_primary, 0.06)
+            pal.surface_card_inset
         } else {
-            pal.surface_card
-                .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.45 })
+            Color::TRANSPARENT
         };
         (f, pal.outline_variant, pal.text_primary)
     };
-    paint_bar_chip_frame(ctx, rect, st, fill, border, 1.0);
+    if primary && !pal.is_high_contrast {
+        let rad = rect.h * 0.5;
+        ctx.painter.fill_rounded_rect(
+            RectF::new(rect.x, rect.y + 1.5, rect.w, rect.h),
+            rad,
+            pal.primary
+                .with_alpha(if pal.is_light { 0.20 } else { 0.30 }),
+        );
+    }
+    paint_bar_chip_frame(ctx, rect, st, fill, border, 0.9);
     if primary && !pal.is_high_contrast {
         let rad = rect.h * 0.5;
         ctx.painter.draw_line(
@@ -329,7 +333,7 @@ fn draw_bar_action_button(
             rect.y + 0.85,
             rect.right() - rad * 0.72,
             rect.y + 0.85,
-            Color::WHITE.with_alpha(0.24),
+            Color::WHITE.with_alpha(0.32),
             1.0,
             false,
         );
@@ -364,9 +368,13 @@ fn draw_sync_toggle_chip(ctx: &mut PageCtx<'_, '_>, rect: RectF, pref: PrefToggl
         } else {
             pal.outline_variant
         };
-        let bg = pal
-            .surface_card
-            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.65 });
+        let bg = if pal.is_high_contrast {
+            pal.surface_card
+        } else if st == InteractionState::Hover {
+            pal.surface_card_inset
+        } else {
+            Color::TRANSPARENT
+        };
         paint_bar_chip_frame(ctx, rect, st, bg, rim, 0.9);
         p.stroke_circle(cx, cy, 4.9, pal.outline_strong, 1.2, false);
     }
@@ -381,4 +389,50 @@ fn draw_sync_toggle_chip(ctx: &mut PageCtx<'_, '_>, rect: RectF, pref: PrefToggl
     draw_txt(ctx, label, tr, TypeRole::Control, ink);
     let val = if on { "Açık" } else { "Kapalı" }.into();
     ctx.push_node(target, rect, A11yRole::ToggleButton, label, Some(val), on);
+}
+
+#[cfg(test)]
+mod tests {
+    use aurora_design::SIGNATURE_THEME_IDS;
+    use aurora_render::{render_offscreen_rgba, FontFamily, GpuContext};
+
+    use crate::layout::StudioLayout;
+    use crate::pages::turkish_copy::theme_vibe_tr;
+
+    #[test]
+    fn signature_subtitles_never_truncate_at_1024_1280_1440() {
+        let gpu = GpuContext::new().expect("gpu context");
+        let widths = [1024.0_f32, 1280.0, 1440.0];
+        let mut failures = Vec::new();
+        let _ = render_offscreen_rgba(&gpu, 64, 64, 96.0, |p, _, _| {
+            for &vw in &widths {
+                let layout = StudioLayout::compute(vw, 800.0);
+                let cw_total = layout.content_inner.w;
+                let left_w = if cw_total >= 960.0 {
+                    ((cw_total - 16.0) * 7.0 / 12.0).round()
+                } else {
+                    cw_total
+                };
+                let inner_w = (left_w - 32.0).max(200.0);
+                let cols = super::theme_grid_cols(inner_w);
+                let card_w = (inner_w - 10.0 * (cols as f32 - 1.0)) / cols as f32;
+                let avail_w = (card_w - 20.0).max(48.0);
+                for id in SIGNATURE_THEME_IDS {
+                    let sub = theme_vibe_tr(id);
+                    let measured = p.measure_text_width(sub, 11.5, 400, FontFamily::Ui);
+                    if measured > avail_w {
+                        failures.push(format!(
+                            "vw={vw:.0} cols={cols} avail={avail_w:.1} measured={measured:.1} id={id} sub='{sub}'"
+                        ));
+                    }
+                }
+            }
+        })
+        .expect("offscreen measure");
+        assert!(
+            failures.is_empty(),
+            "truncating theme subtitles:\n{}",
+            failures.join("\n")
+        );
+    }
 }

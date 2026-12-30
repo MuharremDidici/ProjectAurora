@@ -303,20 +303,22 @@ pub fn draw_pill_chip(
         )
     } else {
         let base = match state {
-            InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.06),
-            InteractionState::Pressed => pal.surface_card_inset.lerp(pal.text_primary, 0.11),
-            _ => pal
-                .surface_card_inset
-                .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.85 }),
+            InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.05),
+            InteractionState::Pressed => pal.surface_card_inset.lerp(pal.text_primary, 0.10),
+            _ => {
+                if pal.is_high_contrast {
+                    pal.surface_card_inset
+                } else if pal.is_light {
+                    pal.surface_card_inset.with_alpha(0.58)
+                } else {
+                    pal.surface_card_inset.with_alpha(0.76)
+                }
+            }
         };
         let (bcol, bw) = match state {
             InteractionState::Hover | InteractionState::Pressed => (pal.outline_strong, 1.0),
             _ => (
-                pal.outline_variant.with_alpha(if pal.is_high_contrast {
-                    1.0
-                } else {
-                    pal.outline_variant.a * 0.72
-                }),
+                pal.outline_variant,
                 if pal.is_high_contrast { 1.5 } else { 0.85 },
             ),
         };

@@ -48,15 +48,13 @@ pub fn render_studio_chrome(
         false
     };
 
-    // Keep shell opacity >= 0.94 so headless resize checks stay solidly opaque at corners.
+    // Keep shell opacity >= 0.95 so headless resize checks stay solidly opaque at corners.
     let main_fill = if pal.is_high_contrast {
         pal.surface_canvas
-    } else if studio_mat.kind == MaterialKind::PorcelainMatte {
-        pal.surface_canvas.with_alpha(0.98)
-    } else if pal.is_light {
-        pal.surface_canvas.with_alpha(0.96)
+    } else if studio_mat.kind == MaterialKind::PorcelainMatte || pal.is_light {
+        pal.surface_canvas.with_alpha(0.99)
     } else {
-        pal.surface_canvas.with_alpha(0.95)
+        pal.surface_canvas.with_alpha(0.96)
     };
     p.fill_rounded_rect(vp, outer_radius, main_fill);
 
@@ -140,16 +138,9 @@ fn render_titlebar(
             );
         }
     } else {
-        // Compact brand lockup inside the shared titlebar for IconRail / CompactTopStrip.
-        let mark = RectF::new(layout.brand_rect.x, tb.center_y() - 9.0, 18.0, 18.0);
-        p.fill_rounded_rect(mark, 5.0, pal.primary);
-        p.draw_icon(
-            IconKind::Sparkles,
-            mark.center_x(),
-            mark.center_y(),
-            11.0,
-            pal.on_primary,
-        );
+        // Compact sculpted gradient brand badge inside the shared titlebar.
+        let mark = RectF::new(layout.brand_rect.x, tb.center_y() - 10.0, 20.0, 20.0);
+        crate::chrome_nav::draw_brand_badge(p, mark, 6.0, pal, 11.5);
         p.draw_text_role(
             "Aurora Studio",
             RectF::new(mark.right() + 8.0, tb.y, 112.0, tb.h),
@@ -198,23 +189,53 @@ fn render_theme_toggle(
     let tg_rad = tg.h * 0.5;
     let tg_st = node_interaction(state, StudioHitTarget::ToggleDarkLight.node_id(), false);
     let fill = match tg_st {
-        InteractionState::Hover => pal.surface_card_inset.lerp(pal.text_primary, 0.06),
+        InteractionState::Hover => {
+            if pal.is_light {
+                pal.surface_card_inset.lerp(pal.surface_card, 0.35)
+            } else {
+                pal.surface_card_inset.lerp(pal.text_primary, 0.08)
+            }
+        }
         InteractionState::Pressed => pal.surface_track,
-        _ => pal
-            .surface_card_inset
-            .with_alpha(if pal.is_high_contrast { 1.0 } else { 0.72 }),
+        _ => {
+            if pal.is_high_contrast {
+                pal.surface_card_inset
+            } else if pal.is_light {
+                pal.surface_card
+            } else {
+                pal.surface_card_inset.with_alpha(0.68)
+            }
+        }
     };
     let border = if tg_st == InteractionState::Hover {
         pal.outline_strong
     } else {
         pal.outline_variant
     };
+    if !pal.is_high_contrast {
+        p.fill_rounded_rect(
+            RectF::new(tg.x, tg.y + 1.0, tg.w, tg.h),
+            tg_rad,
+            pal.card_shadow,
+        );
+    }
     p.fill_rounded_rect(tg, tg_rad, fill);
+    if !pal.is_high_contrast && !pal.is_light {
+        p.draw_line(
+            tg.x + tg_rad * 0.72,
+            tg.y + 0.75,
+            tg.right() - tg_rad * 0.72,
+            tg.y + 0.75,
+            Color::WHITE.with_alpha(0.08),
+            1.0,
+            false,
+        );
+    }
     p.stroke_rounded_rect(
         tg,
         tg_rad,
         border,
-        if pal.is_high_contrast { 1.5 } else { 1.0 },
+        if pal.is_high_contrast { 1.5 } else { 0.9 },
         false,
     );
     if tg_st == InteractionState::FocusVisible {

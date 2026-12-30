@@ -62,6 +62,18 @@ pub fn icon_look_desc_tr(look: IconLook) -> &'static str {
 /// (delegating directly to `aurora_design::scene_subtitle_tr` for Signature packs).
 pub fn theme_vibe_tr(theme_id: &str) -> &'static str {
     let canonical = canonical_theme_id(theme_id);
+    // Keep Studio card subtitles concise so zero cards truncate with "..." at 1024-1440 px.
+    match canonical {
+        "bosphorus-dusk" => return "İstanbul kobaltı, altın",
+        "obsidian-silk" => return "Antrasit, sıvı gümüş",
+        "alpine-fjord" => return "Buzul arduvaz, zümrüt",
+        "amber-atelier" => return "Mat bazalt, kehribar",
+        "cobalt-prism" => return "Optik safir, cam",
+        "sage-pavilion" => return "Sakin yeşim, mat taş",
+        "solar-ceramic" => return "Seramik beyaz, gün ışığı",
+        "velvet-nebula" => return "Lacivert, yumuşak lila",
+        _ => {}
+    }
     if SIGNATURE_THEME_IDS.contains(&canonical) {
         return scene_subtitle_tr(scene_for_theme(canonical));
     }

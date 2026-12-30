@@ -113,34 +113,38 @@ impl StudioPalette {
             card_shadow,
             stage_shadow,
         ) = if is_light {
-            let sc = theme.surface_elevated;
-            let sr = theme.surface1.lerp(theme.surface2, 0.35);
-            let sci = theme.surface1.lerp(theme.surface2, 0.45);
+            // Luminous alabaster gallery hierarchy: whisper theme warmth without muddy beige.
+            let canvas = Color::from_hex("#F7F6F4").lerp(theme.surface1, 0.18);
+            let sr = Color::from_hex("#F2F1EE").lerp(theme.surface2, 0.15);
+            let sh = Color::from_hex("#FAF9F7").lerp(canvas, 0.40);
+            let sc = Color::WHITE;
+            let sci = Color::from_hex("#F3F2EF").lerp(theme.surface1, 0.16);
+            let track = Color::from_hex("#E9E7E3").lerp(theme.surface2, 0.12);
             (
-                theme.surface1,
+                canvas,
                 sr,
-                sc,
+                sh,
                 sc,
                 sci,
-                theme.surface2,
-                Color::rgba(15, 23, 42, 0.085),
-                Color::rgba(15, 23, 42, 0.17),
-                Color::WHITE.with_alpha(0.55),
-                Color::rgba(15, 23, 42, 0.045),
-                Color::rgba(15, 23, 42, 0.085),
+                track,
+                Color::rgba(15, 23, 42, 0.06),
+                Color::rgba(15, 23, 42, 0.14),
+                Color::WHITE.with_alpha(0.85),
+                Color::rgba(15, 23, 42, 0.04),
+                Color::rgba(15, 23, 42, 0.075),
             )
         } else {
-            let sr = theme.surface1.lerp(theme.surface2, 0.22);
-            let sc = theme.surface1.lerp(theme.surface2, 0.56);
-            let sci = theme.surface2.lerp(theme.surface3, 0.36);
+            let sr = theme.canvas.lerp(theme.surface1, 0.64);
+            let sc = theme.surface1.lerp(theme.surface2, 0.50);
+            let sci = theme.surface2.lerp(theme.surface3, 0.28);
             let ov = Color::WHITE
-                .lerp(theme.border_subtle, 0.35)
-                .with_alpha(0.075);
+                .lerp(theme.border_subtle, 0.25)
+                .with_alpha(0.068);
             let os = Color::WHITE
-                .lerp(theme.border_strong, 0.30)
-                .with_alpha(0.17);
+                .lerp(theme.border_strong, 0.25)
+                .with_alpha(0.16);
             (
-                theme.canvas.lerp(theme.surface1, 0.45),
+                theme.canvas.lerp(theme.surface1, 0.34),
                 sr,
                 sr,
                 sc,
@@ -148,20 +152,23 @@ impl StudioPalette {
                 theme.surface_recessed,
                 ov,
                 os,
-                Color::WHITE.with_alpha(0.07),
-                Color::rgba(0, 0, 0, 0.22),
-                Color::rgba(0, 0, 0, 0.34),
+                Color::WHITE.with_alpha(0.075),
+                Color::rgba(0, 0, 0, 0.26),
+                Color::rgba(0, 0, 0, 0.40),
             )
         };
         let (chip_alpha, nav_alpha, border_alpha, ink_mix) = if is_light {
-            (0.095, 0.085, 0.26, theme.text_primary)
+            (0.085, 0.08, 0.22, theme.text_primary)
         } else {
-            (0.145, 0.115, 0.34, Color::WHITE)
+            (0.14, 0.115, 0.32, Color::WHITE)
         };
-        let chip_selected_fill = composite_over(
-            theme.accent_primary.with_alpha(chip_alpha),
-            surface_card_inset,
-        );
+        let chip_base = if is_light {
+            surface_card
+        } else {
+            surface_card_inset
+        };
+        let chip_selected_fill =
+            composite_over(theme.accent_primary.with_alpha(chip_alpha), chip_base);
         let chip_selected_border = theme.accent_primary.with_alpha(border_alpha);
         let chip_selected_ink = ensure_min_contrast(
             theme
