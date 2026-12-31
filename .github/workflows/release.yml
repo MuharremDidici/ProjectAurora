@@ -12,13 +12,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Yayınlanacak SemVer sürümü (ör. 9.1.5)'
+        description: 'Yayınlanacak SemVer sürümü (ör. 9.1.6)'
         required: true
-        default: '9.1.5'
+        default: '9.1.6'
       release_notes:
         description: 'Sürüm notları (isteğe bağlı)'
         required: false
-        default: 'Project Aurora v9.1.5: 8 gömülü İmza tema sahne görseli, sakin Atelier Ayarlar Stüdyosu, Sequoia menü/açılır paneller, Dinamik Ada ve Kontrol Merkezi görsel yenilemesi, masaüstü widget cam tasarımı, kararlı AppBar/görev çubuğu/Safe Mode kurtarma mimarisi ve Windows shell:AppsFolder tabanlı OmniSearch uygulama sıralaması.'
+        default: 'Project Aurora v9.1.6: Windows görev çubuğu standartlarında modern Aurora Crystal v9 Dock uygulama sağ tık menüsü, gerçek ikonlu kaydırılabilir Windows Jump List desteği, çoklu pencere denetimleri, Yönetici olarak çalıştır / Dosya konumunu aç / Özellikler eylemleri, uygulama bazlı ses kısma ve katlanabilir Simge Görünümü seçicisi.'
 
 permissions:
   contents: write

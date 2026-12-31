@@ -4,7 +4,7 @@
   <p><strong>Windows 11 için %100 Saf Native GPU (Direct3D 11 · Direct2D 1.3 · DirectWrite · WinRT Composition) Masaüstü Kabuğu, 89 Yerel Widget &amp; Aurora Crystal v9 Stüdyosu</strong></p>
   <p>
     <a href="https://github.com/MuharremDidici/ProjectAurora/releases/latest">
-      <img src="https://img.shields.io/github/v/release/MuharremDidici/ProjectAurora?style=flat-square&color=10B981&label=S%C3%BCr%C3%BCm%20v9.1.5" alt="Latest Release" />
+      <img src="https://img.shields.io/github/v/release/MuharremDidici/ProjectAurora?style=flat-square&color=10B981&label=S%C3%BCr%C3%BCm%20v9.1.6" alt="Latest Release" />
     </a>
     <img src="https://img.shields.io/badge/Motor-%25100%20Saf%20Native%20Rust%20GPU-F97316?style=flat-square" alt="Pure Native Rust GPU Engine" />
     <img src="https://img.shields.io/badge/WebView2%20%2F%20Chromium-0%20S%C3%BCre%C3%A7-06B6D4?style=flat-square" alt="Zero WebView2" />
@@ -166,7 +166,7 @@
 
 ## Tek Tık Kurulum &amp; Sıfır-Kayıplı Yükseltme (Windows 11 x64 — 4.48 MiB)
 
-1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v9.1.5-x64.exe`** dosyasını indirin.
+1. [Releases (Son Sürüm)](https://github.com/MuharremDidici/ProjectAurora/releases/latest) sayfasından **`Aurora-Kurulum-v9.1.6-x64.exe`** dosyasını indirin.
 2. Çift tıklayıp **"Kurulumu Başlat"** butonuna basın — **Yönetici izni (UAC), WebView2 veya .NET gerekmez**.
 3. **Eski Sürümlerden (`v2.x` ve `v8.4.x`) Yükseltme:**
    - Kurulum eski `v8.x` `WebView2Loader.dll`, `cache\ui\` ve `cache\wv2_rs\` artıklarını otomatik temizlerken `%LOCALAPPDATA%\ProjectAurora\data\` içindeki tüm ayarlarınızı, sabit uygulamalarınızı, widget yerleşiminizi, SQLite pano kasasını, profillerinizi ve DPAPI anahtarlarınızı **%100 korur**.
@@ -206,7 +206,7 @@ cargo build --manifest-path .\aurora-rs\Cargo.toml --release --bin aurora
 cargo run --manifest-path .\aurora-rs\Cargo.toml -p aurora-xtask -- bench --launch .\aurora-rs\target\release\aurora.exe --duration-secs 10 --terminate -- --bench-mode
 
 # Tek dosya zstd-19 kurulum paketi ve SHA-256 manifesti (dist/)
-.\Build-Installer.ps1 -Version "9.1.5"
+.\Build-Installer.ps1 -Version "9.1.6"
 ```
 
 Diğer belgeler: [Mimari (ARCHITECTURE.md)](ARCHITECTURE.md) · [Tasarım Sistemi (DESIGN_SYSTEM.md)](DESIGN_SYSTEM.md) · [Yol Haritası (ROADMAP.md)](ROADMAP.md) · [ADR-014 Pure Native](docs/ADR/ADR-014-Pure-Native-Zero-WebView2-GPU-Shell.md) · [Güvenlik (SECURITY.md)](SECURITY.md) · [Gizlilik (PRIVACY.md)](PRIVACY.md) · [Görev Çubuğu Kurtarma](docs/QA/Native_Taskbar_Recovery_Guide.md) · [Kod İmzalama](docs/Kod-Imzalama-ve-Dagitim.md)
