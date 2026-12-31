@@ -2,13 +2,12 @@
 //! into strongly-typed `aurora_ui::UiAction` values.
 
 use aurora_core::SnipMode;
-use aurora_design::IconLook;
 use aurora_render::NodeId;
 use aurora_ui::{
     crown_node_action, dispatch_dock_left_click_with_subhit, dispatch_dock_pressed_node_fallback,
-    dispatch_dock_right_click, dock_quick_menu_action_anchored, tray_footer_action, A11yCommand,
-    FlyoutKind, FlyoutTarget, QuickControlKind, UiAction, WindowHubStyle, NODE_DOCK_CLOCK,
-    NODE_DOCK_CONTROL_CENTER, NODE_DOCK_TRAY_CHEVRON,
+    dispatch_dock_right_click, dock_quick_menu_action_anchored, resolve_app_context_action,
+    tray_footer_action, A11yCommand, FlyoutKind, FlyoutTarget, QuickControlKind, UiAction,
+    WindowHubStyle, NODE_DOCK_CLOCK, NODE_DOCK_CONTROL_CENTER, NODE_DOCK_TRAY_CHEVRON,
 };
 use aurora_widgets::dock_media_controls_sub_hit;
 use aurora_win32::{
@@ -16,7 +15,6 @@ use aurora_win32::{
 };
 use chrono::Datelike;
 
-use crate::commands::window_cmds::resolve_group_local_exe_path;
 use crate::state::AppState;
 
 use super::surfaces::{ShellSurfaces, FLYOUT_WIN_ID, OMNI_WIN_ID};
@@ -335,6 +333,20 @@ pub fn map_node_click(nid: NodeId, surfaces: &ShellSurfaces, state: &AppState) -
             return Some(act);
         }
     }
+    if let FlyoutKind::AppContextMenu { ref group_key } = surfaces.flyout.kind {
+        let vm = state.project_shell_view_model(&surfaces.crown.monitor_id);
+        if let Some(app) = vm.app_by_key(group_key) {
+            if let Some(act) = resolve_app_context_action(
+                nid,
+                group_key,
+                app,
+                &surfaces.flyout.app_context,
+                surfaces.flyout.last_open_anchor_px,
+            ) {
+                return Some(act);
+            }
+        }
+    }
     let qc = |kind| Some(UiAction::ToggleQuickControl { kind });
     match nid.0 {
         5_000 => Some(UiAction::ToggleIslandExpanded),
@@ -380,62 +392,6 @@ pub fn map_node_click(nid: NodeId, surfaces: &ShellSurfaces, state: &AppState) -
             let app_id = state.notifications.active_tray_menu_key.clone()?;
             tray_footer_action(&app_id, nid)
         }
-        id if (6_500..6_600).contains(&id) => {
-            let app_key = state.notifications.active_jump_list_group_key.clone()?;
-            Some(UiAction::InvokeJumpListItem {
-                app_key,
-                item_id: format!("jl-{}", id - 6_500),
-            })
-        }
-        id if (6_600..6_606).contains(&id) => {
-            let look = IconLook::ALL.get((id - 6_600) as usize).copied()?;
-            let app_key = match &surfaces.flyout.kind {
-                FlyoutKind::AppContextMenu { group_key } => group_key.clone(),
-                _ => return None,
-            };
-            Some(UiAction::SetAppIconLook {
-                app_key,
-                look: Some(look),
-            })
-        }
-        6_701 => match &surfaces.flyout.kind {
-            FlyoutKind::AppContextMenu { group_key } => {
-                let pinned = state
-                    .shell
-                    .dock_groups
-                    .iter()
-                    .find(|g| g.group_key.eq_ignore_ascii_case(group_key))
-                    .is_some_and(|g| g.is_pinned);
-                Some(UiAction::TogglePinApp {
-                    group_key: group_key.clone(),
-                    pin: !pinned,
-                })
-            }
-            _ => None,
-        },
-        6_702 => match &surfaces.flyout.kind {
-            FlyoutKind::AppContextMenu { group_key } => {
-                let g = state
-                    .shell
-                    .dock_groups
-                    .iter()
-                    .find(|g| g.group_key.eq_ignore_ascii_case(group_key))?;
-                let local = resolve_group_local_exe_path(&state.shell, g)
-                    .unwrap_or_else(|| g.executable_path.clone());
-                Some(UiAction::LaunchApp {
-                    path: local,
-                    arguments: String::new(),
-                    aumid: g.aumid.clone(),
-                })
-            }
-            _ => None,
-        },
-        6_703 => match &surfaces.flyout.kind {
-            FlyoutKind::AppContextMenu { group_key } => Some(UiAction::CloseAllAppWindows {
-                group_key: group_key.clone(),
-            }),
-            _ => None,
-        },
         7_100 => Some(UiAction::ClearAllNotifications),
         id if (7_500..7_508).contains(&id) => aurora_ui::flyout_extras::quick_wheel_action(nid),
         _ => None,

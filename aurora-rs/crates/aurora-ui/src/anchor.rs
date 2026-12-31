@@ -14,7 +14,7 @@ use crate::dock_quick_menu::DOCK_QUICK_MENU_SIZE_DIP;
 use crate::dock_widget_menu::measure_dock_widget_menu_size;
 use crate::dock_widget_picker::DOCK_WIDGET_PICKER_SIZE_DIP;
 use crate::flyouts::FlyoutKind;
-use crate::jump_list_menu::{measure_app_context_height, APP_CONTEXT_MENU_WIDTH_DIP};
+use crate::jump_list_menu::{measure_app_context_menu_height, APP_CONTEXT_MENU_WIDTH_DIP};
 use crate::snapshot::{FolderStackView, ShellViewModel};
 
 /// Minimum physical pixel margin kept between a flyout window and monitor edges.
@@ -213,6 +213,27 @@ pub fn compute_cursor_context_menu_rect(
     PhysicalRect::new(raw_x.clamp(min_x, max_x), raw_y.clamp(min_y, max_y), w, h)
 }
 
+/// Returns the canonical preferred `(width_dip, height_dip)` for a [`FlyoutKind`], respecting
+/// collapsible `AppContextMenu` UI state (`app_ctx_icon_expanded`).
+pub fn preferred_size_for_kind_with_state(
+    kind: &FlyoutKind,
+    vm: &ShellViewModel,
+    app_ctx_icon_expanded: bool,
+) -> (f32, f32) {
+    match kind {
+        FlyoutKind::AppContextMenu { group_key } => (
+            APP_CONTEXT_MENU_WIDTH_DIP,
+            measure_app_context_menu_height(
+                vm.app_by_key(group_key),
+                vm.jump_list_for_group(group_key),
+                vm.is_jump_list_loading_for_group(group_key),
+                app_ctx_icon_expanded,
+            ),
+        ),
+        other => preferred_size_for_kind(other, vm),
+    }
+}
+
 /// Returns the canonical preferred `(width_dip, height_dip)` for a [`FlyoutKind`].
 pub fn preferred_size_for_kind(kind: &FlyoutKind, vm: &ShellViewModel) -> (f32, f32) {
     match kind {
@@ -245,9 +266,14 @@ pub fn preferred_size_for_kind(kind: &FlyoutKind, vm: &ShellViewModel) -> (f32, 
                 .unwrap_or(4) as f32;
             (256.0, 82.0 + rows * 28.0)
         }
-        FlyoutKind::AppContextMenu { .. } => (
+        FlyoutKind::AppContextMenu { group_key } => (
             APP_CONTEXT_MENU_WIDTH_DIP,
-            measure_app_context_height(vm.active_jump_list.as_ref()),
+            measure_app_context_menu_height(
+                vm.app_by_key(group_key),
+                vm.jump_list_for_group(group_key),
+                vm.is_jump_list_loading_for_group(group_key),
+                false,
+            ),
         ),
         FlyoutKind::DockWidgetMenu { kind, .. } => measure_dock_widget_menu_size(kind),
         FlyoutKind::DockWidgetPicker => DOCK_WIDGET_PICKER_SIZE_DIP,

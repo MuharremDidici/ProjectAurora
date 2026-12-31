@@ -373,6 +373,31 @@ impl Painter<'_> {
             IconKind::Check => {
                 self.stroke_polyline(&[p(5.0, 12.5), p(10.0, 17.5), p(19.5, 6.5)], color, sw)
             }
+            IconKind::Shield => {
+                self.stroke_polyline(
+                    &[
+                        p(12.0, 2.8),
+                        p(19.5, 5.8),
+                        p(19.5, 11.8),
+                        p(16.5, 17.5),
+                        p(12.0, 21.2),
+                        p(7.5, 17.5),
+                        p(4.5, 11.8),
+                        p(4.5, 5.8),
+                        p(12.0, 2.8),
+                    ],
+                    color,
+                    sw,
+                );
+                self.stroke_polyline(&[p(8.5, 12.2), p(11.0, 14.8), p(15.8, 9.4)], color, sw);
+            }
+            IconKind::Info => {
+                let (cx, cy) = p(12.0, 12.0);
+                self.stroke_circle(cx, cy, 8.4 * s, color, sw, false);
+                let (dx, dy) = p(12.0, 8.0);
+                self.fill_circle(dx, dy, 1.25 * s, color);
+                ln(12.0, 11.2, 12.0, 16.6);
+            }
             _ => {}
         }
     }

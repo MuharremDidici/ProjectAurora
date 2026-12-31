@@ -25,6 +25,7 @@ pub struct OverlayDrainFlags {
     pub taskbar_recreated: bool,
     pub power_resume: bool,
     pub return_flyout_to_parent: bool,
+    pub resize_app_context: bool,
     pub needs_widgets_sync: bool,
     pub needs_demand_sync: bool,
     pub widgets_committed: bool,
@@ -95,6 +96,7 @@ pub fn drain_overlay_and_a11y_events(
                     let res = handle_window_event(surfaces, state, other, now_ms);
                     ui_actions.extend(res.actions);
                     flags.return_flyout_to_parent |= res.return_flyout_to_parent;
+                    flags.resize_app_context |= res.resize_app_context;
                     flags.needs_demand_sync |= res.needs_demand_sync;
                     flags.handled_escape |= res.handled_escape;
                     flags.dpi_changed |= res.dpi_changed;

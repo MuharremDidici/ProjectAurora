@@ -16,6 +16,8 @@ mod a11y_fragment;
 mod action_types;
 pub mod actions;
 pub mod anchor;
+mod app_context_paint;
+mod app_context_sections;
 pub mod calendar_panel;
 pub mod clipboard_panel;
 pub mod control_center;
@@ -155,8 +157,11 @@ pub use glass_adapter::StorageGlassPolicy;
 pub use icon_draw::{draw_atlas_icon_with_fallback, icon_corner_radius};
 pub use ime_input::{position_ime_window, query_ime_composition, ImeTextInput};
 pub use jump_list_menu::{
-    compute_app_context_metrics, measure_app_context_height, render_app_context_jumplist_menu,
-    AppContextVerticalMetrics, APP_CONTEXT_BOTTOM_RESERVE_DIP, APP_CONTEXT_MENU_WIDTH_DIP,
+    compute_app_context_layout, compute_app_context_metrics, jump_list_icon_atlas_key,
+    measure_app_context_height, measure_app_context_menu_height, render_app_context_jumplist_menu,
+    render_app_context_menu_stateful, resolve_app_context_action, AppContextLayoutPlan,
+    AppContextMenuState, AppContextVerticalMetrics, APP_CONTEXT_BOTTOM_RESERVE_DIP,
+    APP_CONTEXT_MENU_WIDTH_DIP, NODE_APP_CTX_ICON_LOOK_TOGGLE,
 };
 pub use menus::{
     render_system_tray_popover, render_tray_context_menu, tray_footer_action, MenuNavigationState,

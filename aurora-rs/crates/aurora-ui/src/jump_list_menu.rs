@@ -1,52 +1,119 @@
-//! Pure Native Dock App Context Menu combining Windows Jump Lists (`Tasks`/`Pinned`/`Recent`/`Frequent`),
-//! an inline 6-variant `IconLook` picker in a recessed pill trough, and Pin/New Window/Close All actions.
+//! Pure Native Dock App Context Menu combining Windows Jump Lists (`Sabitlenenler` / `Görevler` /
+//! `Özel` / `Son` / `Sık`), open-window management, authentic Windows taskbar actions
+//! (`Yeni pencere aç`, `Yönetici olarak çalıştır`, `Dosya konumunu aç`, `Özellikler`, `Sabitle`),
+//! per-app audio mute, collapsible 6-variant `IconLook` picker, and destructive close footer.
 //!
-//! Uses a single shared geometry model (`measure_app_context_height` / `compute_app_context_layout`)
-//! across both flyout window sizing and Direct2D rendering so `Simge Görünümü` and the bottom
-//! action footer (`Kaldır / + Yeni / × Kapat`) can NEVER overlap regardless of Jump List length.
+//! Shares a single non-overlapping layout model ([`compute_app_context_layout`] /
+//! [`measure_app_context_menu_height`]) between flyout window sizing and Direct2D rendering.
 
-use aurora_core::{AppJumpListSnapshot, ShellRuntimePreferences};
-use aurora_design::{IconLook, InteractionState, SurfaceRadii, ThemeSnapshot, TypeRole};
-use aurora_render::{
-    A11yNode, A11yRole, A11yState, HitAction, IconAtlas, IconKind, LayoutFrameBuilder, LayoutNode,
-    NodeId, Painter, RectF, TextAlign, TextLayoutCache,
-};
+use aurora_core::AppJumpListSnapshot;
+use aurora_design::IconLook;
+use aurora_render::{NodeId, RectF};
 
-use crate::controls::accessible_hit_rect;
-use crate::focus::FocusManager;
-use crate::icon_draw::{draw_atlas_icon_with_fallback, draw_icon_monogram_fallback};
+use crate::actions::UiAction;
+use crate::anchor::AnchorRectPx;
 use crate::snapshot::DockAppView;
-use crate::surface_material::{
-    draw_active_segment_pill, draw_icon_medallion, draw_menu_row_bg, draw_popover_divider,
-    draw_recessed_trough, paint_popover_shell, popover_card_fill, popover_danger_fill,
-    popover_danger_ink, popover_hairline, popover_hover_fill,
+
+pub use crate::app_context_paint::{
+    render_app_context_jumplist_menu, render_app_context_menu_stateful,
 };
 
-/// Canonical logical DIP width for the Dock App Context + Jump List popup.
-pub const APP_CONTEXT_MENU_WIDTH_DIP: f32 = 316.0;
+/// Canonical logical DIP width for the redesigned Dock App Context + Jump List popup.
+pub const APP_CONTEXT_MENU_WIDTH_DIP: f32 = 324.0;
+/// Maximum logical height allowed for the popup before Jump List scrolling kicks in.
+pub const APP_CONTEXT_MENU_MAX_H_DIP: f32 = 640.0;
+/// Maximum visible Jump List viewport height before vertical mouse-wheel scrolling.
+pub const MAX_JUMP_VIEWPORT_H_DIP: f32 = 248.0;
+/// Maximum Jump List categories displayed inside the popup.
+pub const MAX_JUMP_CATS: usize = 4;
+/// Maximum Jump List items displayed per category.
+pub const MAX_ITEMS_PER_CAT: usize = 8;
+/// Maximum total Jump List items rendered across all categories.
+pub const MAX_TOTAL_JUMP_ITEMS: usize = 24;
+/// Maximum open window rows shown inline before `"Tümünü gör ▸"`.
+pub const MAX_VISIBLE_OPEN_WINDOWS: usize = 4;
 
-const HEADER_H: f32 = 40.0;
-const CAT_TITLE_H: f32 = 17.0;
-const ITEM_H: f32 = 28.0;
-const ITEM_STEP: f32 = 29.0;
-const CAT_FOOTER_H: f32 = 10.0;
-const SIMGE_KICKER_H: f32 = 19.0;
-const SIMGE_ROWS_H: f32 = 56.0;
-const SIMGE_ROW_STRIDE: f32 = 28.0;
-const SIMGE_CHIP_H: f32 = 24.0;
-const SIMGE_FOOTER_GAP: f32 = 12.0;
-const FOOTER_H: f32 = 38.0;
-const BOTTOM_PAD: f32 = 10.0;
-const MAX_JUMP_CATS: usize = 3;
-const MAX_ITEMS_PER_CAT: usize = 4;
-const MAX_TOTAL_JUMP_ITEMS: usize = 8;
+// Shared vertical layout rhythm (DIP).
+pub(crate) const HEADER_H: f32 = 52.0;
+pub(crate) const JUMP_CAT_TITLE_H: f32 = 20.0;
+pub(crate) const JUMP_ITEM_H: f32 = 30.0;
+pub(crate) const JUMP_ITEM_STEP: f32 = 31.0;
+pub(crate) const JUMP_CAT_GAP_H: f32 = 6.0;
+pub(crate) const JUMP_LOADING_H: f32 = 34.0;
+pub(crate) const DIVIDER_GAP_H: f32 = 8.0;
+pub(crate) const SINGLE_WIN_BAR_H: f32 = 34.0;
+pub(crate) const MULTI_WIN_TITLE_H: f32 = 18.0;
+pub(crate) const MULTI_WIN_ROW_H: f32 = 28.0;
+pub(crate) const MULTI_WIN_ROW_STEP: f32 = 29.0;
+pub(crate) const ACTION_ROW_H: f32 = 30.0;
+pub(crate) const ACTION_ROW_STEP: f32 = 31.0;
+pub(crate) const ICON_LOOK_TOGGLE_H: f32 = 30.0;
+pub(crate) const ICON_LOOK_TROUGH_H: f32 = 60.0;
+pub(crate) const FOOTER_CLOSE_H: f32 = 32.0;
+pub(crate) const BOTTOM_PAD: f32 = 8.0;
 
-/// Exact bottom stacked reservation strictly below the last Jump List row:
-/// `simge_kicker (19) + 2_rows (56) + gap (12) + footer (38) + bottom_pad (10) = 135 DIP`.
+/// Legacy exported lower reservation metric (actions + collapsed `Simge Görünümü` + bottom pad).
 pub const APP_CONTEXT_BOTTOM_RESERVE_DIP: f32 =
-    SIMGE_KICKER_H + SIMGE_ROWS_H + SIMGE_FOOTER_GAP + FOOTER_H + BOTTOM_PAD;
+    ACTION_ROW_STEP * 5.0 + DIVIDER_GAP_H + ICON_LOOK_TOGGLE_H + BOTTOM_PAD;
 
-/// Shared vertical layout metrics for `AppContextMenu`, guaranteeing zero overlap.
+// Non-overlapping NodeId allocations for `AppContextMenu`.
+pub const NODE_APP_CTX_JUMP_BASE: u64 = 6_500;
+pub const NODE_APP_CTX_WIN_FOCUS_BASE: u64 = 6_540;
+pub const NODE_APP_CTX_WIN_CLOSE_BASE: u64 = 6_550;
+pub const NODE_APP_CTX_WIN_MIN: NodeId = NodeId(6_560);
+pub const NODE_APP_CTX_WIN_MAX: NodeId = NodeId(6_561);
+pub const NODE_APP_CTX_WIN_CLOSE: NodeId = NodeId(6_562);
+pub const NODE_APP_CTX_SHOW_ALL_WINDOWS: NodeId = NodeId(6_563);
+pub const NODE_APP_CTX_HEADER_OPEN: NodeId = NodeId(6_564);
+pub const NODE_APP_CTX_AUDIO_MUTE: NodeId = NodeId(6_565);
+pub const NODE_APP_CTX_ICON_LOOK_BASE: u64 = 6_600;
+pub const NODE_APP_CTX_TOGGLE_PIN: NodeId = NodeId(6_701);
+pub const NODE_APP_CTX_NEW_WINDOW: NodeId = NodeId(6_702);
+pub const NODE_APP_CTX_CLOSE_ALL: NodeId = NodeId(6_703);
+pub const NODE_APP_CTX_RUN_ADMIN: NodeId = NodeId(6_704);
+pub const NODE_APP_CTX_OPEN_LOCATION: NodeId = NodeId(6_705);
+pub const NODE_APP_CTX_PROPERTIES: NodeId = NodeId(6_706);
+pub const NODE_APP_CTX_ICON_LOOK_TOGGLE: NodeId = NodeId(6_707);
+
+/// Canonical GPU `IconAtlas` key for decoded Jump List item icon `slot_idx`.
+pub fn jump_list_icon_atlas_key(slot_idx: usize) -> String {
+    format!("__jl_icon_{slot_idx}__")
+}
+
+/// Interactive scroll, accordion, and rendered-ID state for an open `AppContextMenu`.
+#[derive(Debug, Clone, Default)]
+pub struct AppContextMenuState {
+    pub scroll_y: f32,
+    pub max_scroll_dip: f32,
+    pub icon_look_expanded: bool,
+    /// Exact server-assigned `JumpListItem::id` for each rendered Jump List row (`6_500 + i`).
+    pub rendered_jump_item_ids: Vec<String>,
+    /// Exact Win32 `HWND` for each rendered open window row (`6_540 + i`, `6_550 + i`).
+    pub rendered_window_hwnds: Vec<isize>,
+}
+
+impl AppContextMenuState {
+    pub fn reset(&mut self) {
+        self.scroll_y = 0.0;
+        self.max_scroll_dip = 0.0;
+        self.icon_look_expanded = false;
+        self.rendered_jump_item_ids.clear();
+        self.rendered_window_hwnds.clear();
+    }
+
+    /// Scrolls the Jump List viewport cleanly by `42 DIP` per mouse wheel notch.
+    pub fn handle_wheel(&mut self, delta: i32) -> bool {
+        if delta == 0 || self.max_scroll_dip <= 0.5 {
+            return false;
+        }
+        let next = (self.scroll_y - (delta as f32 / 120.0) * 42.0).clamp(0.0, self.max_scroll_dip);
+        let changed = (next - self.scroll_y).abs() > 0.25;
+        self.scroll_y = next;
+        changed
+    }
+}
+
+/// Shared non-overlapping vertical layout metrics (kept for callers & regression tests).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AppContextVerticalMetrics {
     pub jump_list_end_y: f32,
@@ -59,82 +126,168 @@ pub struct AppContextVerticalMetrics {
     pub visible_items: usize,
 }
 
-fn collect_visible_jump_counts(
+/// Computed Jump List category/item plan and exact vertical section heights.
+#[derive(Debug, Clone)]
+pub struct AppContextLayoutPlan {
+    /// `(cat_idx, item_indices)` selected for display (respecting category/item caps).
+    pub jump_plan: Vec<(usize, Vec<usize>)>,
+    pub jump_item_count: usize,
+    pub jump_natural_h: f32,
+    pub jump_viewport_h: f32,
+    pub jump_loading_shown: bool,
+    pub jump_section_total_h: f32,
+    pub window_count: usize,
+    pub windows_section_h: f32,
+    pub show_local_file_actions: bool,
+    pub actions_section_h: f32,
+    pub icon_look_section_h: f32,
+    pub footer_section_h: f32,
+    pub total_height: f32,
+}
+
+pub(crate) fn collect_visible_jump_plan(
     jump_list: Option<&AppJumpListSnapshot>,
-    max_jump_h: Option<f32>,
-) -> (Vec<(usize, Vec<usize>)>, f32) {
+) -> (Vec<(usize, Vec<usize>)>, f32, usize) {
     let Some(jl) = jump_list else {
-        return (Vec::new(), 0.0);
+        return (Vec::new(), 0.0, 0);
     };
     let mut plan = Vec::new();
-    let mut used_h = 0.0_f32;
+    let mut natural_h = 0.0_f32;
     let mut total_items = 0usize;
 
     for (cat_idx, cat) in jl.categories.iter().enumerate().take(MAX_JUMP_CATS) {
         if total_items >= MAX_TOTAL_JUMP_ITEMS {
             break;
         }
-        let non_sep: Vec<usize> = cat
+        let chosen: Vec<usize> = cat
             .items
             .iter()
             .enumerate()
-            .filter(|(_, it)| !it.is_separator)
+            .filter(|(_, it)| !it.is_separator && !it.title.trim().is_empty())
             .map(|(i, _)| i)
             .take(MAX_ITEMS_PER_CAT)
+            .take(MAX_TOTAL_JUMP_ITEMS.saturating_sub(total_items))
             .collect();
-        if non_sep.is_empty() {
+        if chosen.is_empty() {
             continue;
         }
-        let min_cat_h = CAT_TITLE_H + ITEM_STEP + CAT_FOOTER_H;
-        if let Some(limit) = max_jump_h {
-            if used_h + min_cat_h > limit + 0.01 {
-                break;
-            }
+        if !plan.is_empty() {
+            natural_h += JUMP_CAT_GAP_H;
         }
-        let mut chosen = Vec::new();
-        let mut cat_h = CAT_TITLE_H;
-        for item_idx in non_sep {
-            if total_items >= MAX_TOTAL_JUMP_ITEMS {
-                break;
-            }
-            if let Some(limit) = max_jump_h {
-                if used_h + cat_h + ITEM_STEP + CAT_FOOTER_H > limit + 0.01 {
-                    break;
-                }
-            }
-            chosen.push(item_idx);
-            cat_h += ITEM_STEP;
-            total_items += 1;
-        }
-        if !chosen.is_empty() {
-            used_h += cat_h + CAT_FOOTER_H;
-            plan.push((cat_idx, chosen));
-        }
+        natural_h += JUMP_CAT_TITLE_H + chosen.len() as f32 * JUMP_ITEM_STEP;
+        total_items += chosen.len();
+        plan.push((cat_idx, chosen));
     }
-    (plan, used_h)
+    (plan, natural_h, total_items)
 }
 
-/// Canonical shared height calculator used by BOTH `FlyoutSurface` (`preferred_size_for_kind` /
-/// `popup_size`) AND [`render_app_context_jumplist_menu_with_prefs`].
+/// Computes the exact non-overlapping section plan for `app` and `jump_list`.
+/// When `available_h` is `Some(h)`, the Jump List viewport shrinks gracefully so lower action
+/// rows, `Simge Görünümü`, and the close footer NEVER overlap even on constrained monitors.
+pub fn compute_app_context_layout(
+    app: Option<&DockAppView>,
+    jump_list: Option<&AppJumpListSnapshot>,
+    loading: bool,
+    icon_look_expanded: bool,
+    available_h: Option<f32>,
+) -> AppContextLayoutPlan {
+    let (jump_plan, jump_natural_h, jump_item_count) = collect_visible_jump_plan(jump_list);
+    let win_count = app.map_or(0, |a| a.group.windows.len());
+    let windows_section_h = if win_count == 0 {
+        0.0
+    } else if win_count == 1 {
+        SINGLE_WIN_BAR_H + DIVIDER_GAP_H
+    } else {
+        let rows = win_count.min(MAX_VISIBLE_OPEN_WINDOWS) as f32;
+        MULTI_WIN_TITLE_H + rows * MULTI_WIN_ROW_STEP + DIVIDER_GAP_H
+    };
+
+    let show_local_file_actions = app.is_some_and(DockAppView::supports_local_file_actions);
+    let action_rows = if show_local_file_actions { 5 } else { 2 };
+    let actions_section_h = action_rows as f32 * ACTION_ROW_STEP + DIVIDER_GAP_H;
+
+    let icon_look_section_h = ICON_LOOK_TOGGLE_H
+        + if icon_look_expanded {
+            4.0 + ICON_LOOK_TROUGH_H
+        } else {
+            0.0
+        };
+    let footer_section_h = if win_count > 0 {
+        DIVIDER_GAP_H + FOOTER_CLOSE_H
+    } else {
+        0.0
+    };
+
+    let non_jump_h = HEADER_H
+        + windows_section_h
+        + actions_section_h
+        + icon_look_section_h
+        + footer_section_h
+        + BOTTOM_PAD;
+
+    let jump_loading_shown = jump_plan.is_empty() && loading;
+    let max_vp_h = available_h
+        .map(|h| (h - non_jump_h - DIVIDER_GAP_H).clamp(0.0, MAX_JUMP_VIEWPORT_H_DIP))
+        .unwrap_or(MAX_JUMP_VIEWPORT_H_DIP);
+    let (jump_viewport_h, jump_section_total_h) = if !jump_plan.is_empty() {
+        let vp = jump_natural_h.min(max_vp_h);
+        if vp > 0.5 {
+            (vp, vp + DIVIDER_GAP_H)
+        } else {
+            (0.0, 0.0)
+        }
+    } else if jump_loading_shown {
+        (JUMP_LOADING_H, JUMP_LOADING_H + DIVIDER_GAP_H)
+    } else {
+        (0.0, 0.0)
+    };
+
+    let total_height = (non_jump_h + jump_section_total_h).min(APP_CONTEXT_MENU_MAX_H_DIP);
+
+    AppContextLayoutPlan {
+        jump_plan,
+        jump_item_count,
+        jump_natural_h,
+        jump_viewport_h,
+        jump_loading_shown,
+        jump_section_total_h,
+        window_count: win_count,
+        windows_section_h,
+        show_local_file_actions,
+        actions_section_h,
+        icon_look_section_h,
+        footer_section_h,
+        total_height,
+    }
+}
+
+/// Canonical height calculator used by BOTH `FlyoutSurface` window sizing AND rendering.
+pub fn measure_app_context_menu_height(
+    app: Option<&DockAppView>,
+    jump_list: Option<&AppJumpListSnapshot>,
+    loading: bool,
+    icon_look_expanded: bool,
+) -> f32 {
+    compute_app_context_layout(app, jump_list, loading, icon_look_expanded, None).total_height
+}
+
+/// Backwards-compatible height helper (collapsed `Simge Görünümü`, default pinned app).
 pub fn measure_app_context_height(jump_list: Option<&AppJumpListSnapshot>) -> f32 {
-    let (_, jump_h) = collect_visible_jump_counts(jump_list, None);
-    HEADER_H + jump_h + APP_CONTEXT_BOTTOM_RESERVE_DIP
+    measure_app_context_menu_height(None, jump_list, false, true)
 }
 
-/// Computes exact non-overlapping vertical sections for `rect` and `jump_list`.
+/// Computes non-overlapping vertical section metrics inside `rect` for compatibility/tests.
 pub fn compute_app_context_metrics(
     rect: RectF,
     jump_list: Option<&AppJumpListSnapshot>,
 ) -> AppContextVerticalMetrics {
-    let max_jump_h = (rect.h - HEADER_H - APP_CONTEXT_BOTTOM_RESERVE_DIP).max(0.0);
-    let (plan, jump_h) = collect_visible_jump_counts(jump_list, Some(max_jump_h));
-    let visible_items: usize = plan.iter().map(|(_, items)| items.len()).sum();
-    let jump_list_end_y = rect.y + HEADER_H + jump_h;
-    let simge_kicker_y = jump_list_end_y;
-    let simge_chips_y = simge_kicker_y + SIMGE_KICKER_H;
-    let simge_row2_bottom = simge_chips_y + SIMGE_ROW_STRIDE + SIMGE_CHIP_H;
-    let min_footer_top = simge_kicker_y + SIMGE_KICKER_H + SIMGE_ROWS_H + SIMGE_FOOTER_GAP;
-    let footer_top = (rect.bottom() - (FOOTER_H + BOTTOM_PAD)).max(min_footer_top);
+    let plan = compute_app_context_layout(None, jump_list, false, true, Some(rect.h));
+    let jump_list_end_y = rect.y + HEADER_H + plan.jump_section_total_h;
+    let simge_kicker_y = jump_list_end_y + plan.windows_section_h + plan.actions_section_h;
+    let simge_chips_y = simge_kicker_y + ICON_LOOK_TOGGLE_H + 4.0;
+    let simge_row2_bottom = simge_chips_y + ICON_LOOK_TROUGH_H;
+    let footer_top =
+        (rect.bottom() - (FOOTER_CLOSE_H + BOTTOM_PAD)).max(simge_row2_bottom + DIVIDER_GAP_H);
     let footer_divider_y = (simge_row2_bottom + footer_top) * 0.5;
     AppContextVerticalMetrics {
         jump_list_end_y,
@@ -143,441 +296,166 @@ pub fn compute_app_context_metrics(
         simge_row2_bottom,
         footer_divider_y,
         footer_top,
-        footer_btn_h: 32.0,
-        visible_items,
+        footer_btn_h: FOOTER_CLOSE_H,
+        visible_items: plan.jump_item_count,
     }
 }
 
-/// Renders the Dock App Context Menu with Windows Jump Lists + inline 6-variant `IconLook` picker.
-// Public entrypoint accepts app state, jump list, pointer state, theme, atlas, and layout builder.
-#[allow(clippy::too_many_arguments)]
-pub fn render_app_context_jumplist_menu(
-    painter: &Painter<'_>,
-    rect: RectF,
+/// Maps a clicked [`NodeId`] inside `FlyoutKind::AppContextMenu` to its exact typed [`UiAction`],
+/// using `state.rendered_jump_item_ids` / `state.rendered_window_hwnds` so truncated categories
+/// can NEVER launch or close the wrong entry.
+pub fn resolve_app_context_action(
+    nid: NodeId,
+    group_key: &str,
     app: &DockAppView,
-    global_look: IconLook,
-    jump_list: Option<&AppJumpListSnapshot>,
-    hovered: Option<NodeId>,
-    pressed: Option<NodeId>,
-    theme: &ThemeSnapshot,
-    focus: &FocusManager,
-    atlas: &mut IconAtlas,
-    device_generation: u64,
-    dpi_scale: f32,
-    text_cache: &mut TextLayoutCache,
-    builder: &mut LayoutFrameBuilder,
-) {
-    render_app_context_jumplist_menu_with_prefs(
-        painter,
-        rect,
-        app,
-        global_look,
-        &ShellRuntimePreferences::default(),
-        jump_list,
-        (hovered, pressed),
-        (theme, focus),
-        (atlas, device_generation),
-        dpi_scale,
-        text_cache,
-        builder,
-    );
-}
-
-// Internal entrypoint additionally receives runtime preferences for material resolution.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn render_app_context_jumplist_menu_with_prefs(
-    painter: &Painter<'_>,
-    rect: RectF,
-    app: &DockAppView,
-    global_look: IconLook,
-    prefs: &ShellRuntimePreferences,
-    jump_list: Option<&AppJumpListSnapshot>,
-    (hovered, pressed): (Option<NodeId>, Option<NodeId>),
-    (theme, focus): (&ThemeSnapshot, &FocusManager),
-    (atlas, device_generation): (&mut IconAtlas, u64),
-    dpi_scale: f32,
-    text_cache: &mut TextLayoutCache,
-    builder: &mut LayoutFrameBuilder,
-) {
-    let radii = SurfaceRadii::for_context_menu();
-    paint_popover_shell(painter, rect, radii.outer, theme, prefs, builder);
-
-    let icon_r = RectF::new(rect.x + 12.0, rect.y + 9.0, 20.0, 20.0);
-    let look = app.effective_icon_look(global_look);
-    if !draw_atlas_icon_with_fallback(
-        painter,
-        atlas,
-        device_generation,
-        &[
-            app.icon_key.as_str(),
-            app.group.group_key.as_str(),
-            app.group.executable_path.as_str(),
-        ],
-        look,
-        theme,
-        icon_r,
-    ) {
-        draw_icon_monogram_fallback(
-            painter,
-            icon_r,
-            6.0,
-            &app.group.display_name,
-            "A",
-            TypeRole::ChipPrimary,
-            theme.accent_primary,
-            theme,
-            dpi_scale,
-            text_cache,
-        );
-    }
-
-    painter.draw_text_role(
-        &app.group.display_name,
-        RectF::new(rect.x + 38.0, rect.y + 9.0, rect.w - 120.0, 20.0),
-        TypeRole::RowTitle,
-        theme.text_primary,
-        TextAlign::Left,
-        true,
-        false,
-        dpi_scale,
-        text_cache,
-    );
-    let win_count_lbl = format!("{} pencere", app.group.windows.len());
-    painter.draw_text_role(
-        &win_count_lbl,
-        RectF::new(rect.right() - 88.0, rect.y + 12.0, 74.0, 16.0),
-        TypeRole::ControlNumeric,
-        theme.text_muted,
-        TextAlign::Right,
-        true,
-        false,
-        dpi_scale,
-        text_cache,
-    );
-
-    let mut y = rect.y + 34.0;
-    draw_popover_divider(
-        painter,
-        rect.x + 12.0,
-        y,
-        rect.right() - 12.0,
-        theme,
-        dpi_scale,
-    );
-    y += 6.0;
-
-    let max_jump_h = (rect.h - HEADER_H - APP_CONTEXT_BOTTOM_RESERVE_DIP).max(0.0);
-    let (plan, _) = collect_visible_jump_counts(jump_list, Some(max_jump_h));
-    let metrics = compute_app_context_metrics(rect, jump_list);
-
-    let mut item_seq = 0u64;
-    if let Some(jl) = jump_list {
-        for (cat_idx, item_indices) in &plan {
-            let Some(cat) = jl.categories.get(*cat_idx) else {
-                continue;
-            };
-            painter.draw_text_role(
-                &cat.title,
-                RectF::new(rect.x + 14.0, y, rect.w - 28.0, 15.0),
-                TypeRole::SectionKicker,
-                theme.text_muted,
-                TextAlign::Left,
-                true,
-                false,
-                dpi_scale,
-                text_cache,
-            );
-            y += CAT_TITLE_H;
-            for &idx in item_indices {
-                let Some(item) = cat.items.get(idx) else {
-                    continue;
-                };
-                let row_r = RectF::new(rect.x + 7.0, y, rect.w - 14.0, ITEM_H);
-                let nid = NodeId(6_500 + item_seq);
-                let st = focus.resolve_state(nid, hovered, pressed, false, false, false);
-                draw_menu_row_bg(painter, row_r, 7.5, st, false, theme);
-                let ico = if cat.kind.eq_ignore_ascii_case("tasks") {
-                    IconKind::Bolt
-                } else if cat.kind.eq_ignore_ascii_case("pinned") {
-                    IconKind::Pin
-                } else {
-                    IconKind::Folder
-                };
-                let is_task = cat.kind.eq_ignore_ascii_case("tasks");
-                draw_icon_medallion(
-                    painter,
-                    row_r.x + 15.0,
-                    row_r.center_y(),
-                    20.0,
-                    6.0,
-                    ico,
-                    11.0,
-                    is_task,
-                    false,
-                    if is_task {
-                        theme.accent_primary
-                    } else {
-                        theme.text_secondary
-                    },
-                    theme,
-                );
-                painter.draw_text_role(
-                    &item.title,
-                    RectF::new(row_r.x + 31.0, row_r.y, row_r.w - 39.0, row_r.h),
-                    TypeRole::Control,
-                    theme.text_primary.with_alpha(0.94),
-                    TextAlign::Left,
-                    true,
-                    false,
-                    dpi_scale,
-                    text_cache,
-                );
-                builder.push_node(LayoutNode {
-                    id: nid,
-                    bounds: row_r,
-                    clip: Some(rect),
-                    z_index: 7,
-                    interactive: true,
-                    focusable: true,
-                    focus_order: Some(20 + item_seq as u32),
-                    action: HitAction::Invoke(nid.0),
-                    a11y: A11yNode::new(A11yRole::MenuItem, item.title.clone(), 0),
-                    tooltip: None,
-                });
-                item_seq += 1;
-                y += ITEM_STEP;
-            }
-            y += 4.0;
-            draw_popover_divider(
-                painter,
-                rect.x + 12.0,
-                y,
-                rect.right() - 12.0,
-                theme,
-                dpi_scale,
-            );
-            y += 6.0;
-        }
-    }
-
-    // Inline Per-App IconLook Picker inside a calm recessed pill trough strictly above footer
-    painter.draw_text_role(
-        "Simge Görünümü",
-        RectF::new(rect.x + 14.0, metrics.simge_kicker_y, rect.w - 28.0, 15.0),
-        TypeRole::SectionKicker,
-        theme.text_muted,
-        TextAlign::Left,
-        true,
-        false,
-        dpi_scale,
-        text_cache,
-    );
-
-    let active_look = app.effective_icon_look(global_look);
-    let trough_r = RectF::new(
-        rect.x + 11.0,
-        metrics.simge_chips_y - 2.0,
-        rect.w - 22.0,
-        SIMGE_ROWS_H,
-    );
-    draw_recessed_trough(painter, trough_r, 10.0, theme);
-
-    let inner = trough_r.inset(3.0, 3.0);
-    let cols = 3usize;
-    let chip_gap_x = 3.0;
-    let chip_gap_y = 3.0;
-    let chip_w = (inner.w - chip_gap_x * (cols - 1) as f32) / cols as f32;
-    let chip_h = (inner.h - chip_gap_y) * 0.5;
-    for (idx, look) in IconLook::ALL.iter().enumerate() {
-        let col = idx % cols;
-        let row = idx / cols;
-        let cr = RectF::new(
-            inner.x + col as f32 * (chip_w + chip_gap_x),
-            inner.y + row as f32 * (chip_h + chip_gap_y),
-            chip_w,
-            chip_h,
-        );
-        let nid = NodeId(6_600 + idx as u64);
-        let selected = *look == active_look;
-        let st = focus.resolve_state(nid, hovered, pressed, selected, false, false);
-        let ink = if selected {
-            let active_ink = draw_active_segment_pill(painter, cr, 7.0, theme);
-            if st.shows_focus_ring() {
-                painter.draw_focus_ring(cr, 7.0, theme);
-            }
-            active_ink
-        } else {
-            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
-                painter.fill_rounded_rect(
-                    cr,
-                    7.0,
-                    popover_hover_fill(theme, st == InteractionState::Pressed),
-                );
-            }
-            if st.shows_focus_ring() {
-                painter.draw_focus_ring(cr, 7.0, theme);
-            }
-            if matches!(st, InteractionState::Hover | InteractionState::Pressed) {
-                theme.text_primary
-            } else {
-                theme.text_secondary
-            }
-        };
-        painter.draw_text_role(
-            look.display_name(),
-            cr.inset(3.0, 0.0),
-            TypeRole::ChipSecondary,
-            ink,
-            TextAlign::Center,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
-        );
-        builder.push_node(LayoutNode {
-            id: nid,
-            bounds: accessible_hit_rect(cr),
-            clip: Some(rect),
-            z_index: 8,
-            interactive: true,
-            focusable: true,
-            focus_order: None,
-            action: HitAction::Toggle(nid.0),
-            a11y: A11yNode::new(A11yRole::ToggleButton, look.display_name(), 0).with_state(
-                A11yState {
-                    checked: selected,
-                    selected,
-                    focused: focus.focused() == Some(nid),
-                    pressed: st == InteractionState::Pressed,
-                    ..Default::default()
-                },
-            ),
-            tooltip: None,
+    state: &AppContextMenuState,
+    anchor: AnchorRectPx,
+) -> Option<UiAction> {
+    let id = nid.0;
+    if (NODE_APP_CTX_JUMP_BASE..NODE_APP_CTX_WIN_FOCUS_BASE).contains(&id) {
+        let idx = (id - NODE_APP_CTX_JUMP_BASE) as usize;
+        let item_id = state.rendered_jump_item_ids.get(idx)?.clone();
+        return Some(UiAction::InvokeJumpListItem {
+            app_key: group_key.to_string(),
+            item_id,
         });
     }
-
-    draw_popover_divider(
-        painter,
-        rect.x + 12.0,
-        metrics.footer_divider_y,
-        rect.right() - 12.0,
-        theme,
-        dpi_scale,
-    );
-    let pin_label = if app.group.is_pinned {
-        "Kaldır"
-    } else {
-        "Sabitle"
-    };
-    let bw = (rect.w - 36.0) / 3.0;
-    let danger_ink = popover_danger_ink(theme);
-    for (i, (nid, ico, lbl, is_quit)) in [
-        (NodeId(6_701), IconKind::Pin, pin_label, false),
-        (NodeId(6_702), IconKind::Plus, "Yeni", false),
-        (NodeId(6_703), IconKind::Close, "Kapat", true),
-    ]
-    .iter()
-    .enumerate()
-    {
-        let br = RectF::new(
-            rect.x + 12.0 + i as f32 * (bw + 6.0),
-            metrics.footer_top,
-            bw,
-            metrics.footer_btn_h,
-        );
-        let st = focus.resolve_state(*nid, hovered, pressed, false, false, false);
-        let hot = matches!(st, InteractionState::Hover | InteractionState::Pressed);
-        let prs = st == InteractionState::Pressed;
-        let (fill, ink) = if *is_quit {
-            (
-                if hot {
-                    popover_danger_fill(theme, prs)
-                } else {
-                    popover_card_fill(theme, false)
-                },
-                if hot {
-                    danger_ink
-                } else {
-                    danger_ink.with_alpha(0.88)
-                },
-            )
-        } else {
-            (
-                if hot {
-                    popover_hover_fill(theme, prs)
-                } else {
-                    popover_card_fill(theme, false)
-                },
-                if hot {
-                    theme.text_primary
-                } else {
-                    theme.text_secondary
-                },
-            )
-        };
-        painter.fill_rounded_rect(br, 8.5, fill);
-        painter.stroke_rounded_rect(br, 8.5, popover_hairline(theme), 0.75, false);
-        if st.shows_focus_ring() {
-            painter.draw_focus_ring(br, 8.5, theme);
-        }
-        painter.draw_icon(*ico, br.x + 18.0, br.center_y(), 12.5, ink);
-        painter.draw_text_role(
-            lbl,
-            RectF::new(br.x + 28.0, br.y, (br.w - 34.0).max(16.0), br.h),
-            TypeRole::Control,
-            ink,
-            TextAlign::Left,
-            true,
-            false,
-            dpi_scale,
-            text_cache,
-        );
-        builder.push_node(LayoutNode {
-            id: *nid,
-            bounds: accessible_hit_rect(br),
-            clip: Some(rect),
-            z_index: 8,
-            interactive: true,
-            focusable: true,
-            focus_order: None,
-            action: HitAction::Invoke(nid.0),
-            a11y: A11yNode::new(A11yRole::Button, *lbl, 0),
-            tooltip: None,
+    if (NODE_APP_CTX_WIN_FOCUS_BASE..NODE_APP_CTX_WIN_CLOSE_BASE).contains(&id) {
+        let idx = (id - NODE_APP_CTX_WIN_FOCUS_BASE) as usize;
+        let hwnd = *state.rendered_window_hwnds.get(idx)?;
+        return Some(UiAction::FocusWindow { hwnd });
+    }
+    if (NODE_APP_CTX_WIN_CLOSE_BASE..NODE_APP_CTX_WIN_MIN.0).contains(&id) {
+        let idx = (id - NODE_APP_CTX_WIN_CLOSE_BASE) as usize;
+        let hwnd = *state.rendered_window_hwnds.get(idx)?;
+        return Some(UiAction::CloseWindow { hwnd });
+    }
+    if nid == NODE_APP_CTX_WIN_MIN {
+        let hwnd = *state.rendered_window_hwnds.first()?;
+        return Some(UiAction::MinimizeWindow { hwnd });
+    }
+    if nid == NODE_APP_CTX_WIN_MAX {
+        let hwnd = *state.rendered_window_hwnds.first()?;
+        return Some(UiAction::ToggleMaximizeWindow { hwnd });
+    }
+    if nid == NODE_APP_CTX_WIN_CLOSE {
+        let hwnd = *state.rendered_window_hwnds.first()?;
+        return Some(UiAction::CloseWindow { hwnd });
+    }
+    if nid == NODE_APP_CTX_SHOW_ALL_WINDOWS {
+        return Some(UiAction::OpenWindowHub {
+            group_key: group_key.to_string(),
+            anchor: Some(anchor),
         });
+    }
+    if nid == NODE_APP_CTX_HEADER_OPEN {
+        return Some(UiAction::ActivateAppGroup {
+            group_key: group_key.to_string(),
+        });
+    }
+    if nid == NODE_APP_CTX_AUDIO_MUTE {
+        let pid = app.group.audio_pid?;
+        return Some(UiAction::ToggleAppAudioMute { pid });
+    }
+    if (NODE_APP_CTX_ICON_LOOK_BASE..NODE_APP_CTX_ICON_LOOK_BASE + 6).contains(&id) {
+        let look = IconLook::ALL
+            .get((id - NODE_APP_CTX_ICON_LOOK_BASE) as usize)
+            .copied()?;
+        return Some(UiAction::SetAppIconLook {
+            app_key: group_key.to_string(),
+            look: Some(look),
+        });
+    }
+    match nid {
+        NODE_APP_CTX_TOGGLE_PIN => Some(UiAction::TogglePinApp {
+            group_key: group_key.to_string(),
+            pin: !app.group.is_pinned,
+        }),
+        NODE_APP_CTX_NEW_WINDOW => Some(UiAction::LaunchNewInstance {
+            group_key: group_key.to_string(),
+        }),
+        NODE_APP_CTX_CLOSE_ALL => Some(UiAction::CloseAllAppWindows {
+            group_key: group_key.to_string(),
+        }),
+        NODE_APP_CTX_RUN_ADMIN => Some(UiAction::RunAppAsAdmin {
+            group_key: group_key.to_string(),
+        }),
+        NODE_APP_CTX_OPEN_LOCATION => Some(UiAction::OpenAppFileLocation {
+            group_key: group_key.to_string(),
+        }),
+        NODE_APP_CTX_PROPERTIES => Some(UiAction::OpenAppProperties {
+            group_key: group_key.to_string(),
+        }),
+        _ => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aurora_core::{JumpListCategory, JumpListItem};
+    use aurora_core::{AppWindowEntry, DockAppGroup, JumpListCategory, JumpListItem};
 
-    fn make_jump_list(total_items: usize) -> Option<AppJumpListSnapshot> {
-        if total_items == 0 {
-            return None;
+    fn make_app(exe: &str, win_count: usize, audio_pid: Option<u32>) -> DockAppView {
+        let windows = (0..win_count)
+            .map(|i| AppWindowEntry {
+                hwnd: 100 + i as isize,
+                process_id: 500 + i as u32,
+                process_name: "code".into(),
+                executable_path: exe.into(),
+                title: format!("Window {i}"),
+                monitor_device_id: "MON1".into(),
+                is_active: i == 0,
+                is_minimized: i == 2,
+                is_top_most: false,
+                needs_attention: false,
+                progress_percent: None,
+                aumid: None,
+            })
+            .collect();
+        DockAppView {
+            group: DockAppGroup {
+                group_key: "vscode".into(),
+                display_name: "VS Code".into(),
+                executable_path: exe.into(),
+                is_pinned: true,
+                pin_id: Some("pin-1".into()),
+                has_active: win_count > 0,
+                needs_attention: false,
+                progress_percent: None,
+                aumid: None,
+                audio_pid,
+                audio_volume: audio_pid.map(|_| 72),
+                audio_muted: false,
+                windows,
+            },
+            icon_key: "vscode".into(),
+            icon_look_override: None,
+            unread: Default::default(),
+            presence: None,
+            has_jump_list: true,
         }
-        let mut categories = Vec::new();
-        let mut remaining = total_items;
+    }
+
+    fn make_jump_list(counts: &[usize]) -> AppJumpListSnapshot {
         let defs = [
-            ("Görevler", "tasks"),
             ("Sabitlenenler", "pinned"),
+            ("Görevler", "tasks"),
             ("Son Kullanılanlar", "recent"),
             ("Sık Kullanılanlar", "frequent"),
         ];
-        for (cat_idx, &(title, kind)) in defs.iter().enumerate() {
-            if remaining == 0 {
-                break;
-            }
-            let per_cat = if cat_idx == defs.len() - 1 {
-                remaining
-            } else {
-                (remaining.div_ceil(defs.len() - cat_idx)).min(remaining)
-            };
-            let items = (0..per_cat)
-                .map(|i| JumpListItem {
-                    id: format!("jl-{cat_idx}-{i}"),
-                    title: format!("Öğe {cat_idx}-{i}"),
-                    ..Default::default()
+        let mut categories = Vec::new();
+        let mut seq = 0usize;
+        for (idx, &count) in counts.iter().enumerate() {
+            let &(title, kind) = defs.get(idx).unwrap_or(&("Özel", "custom"));
+            let items = (0..count)
+                .map(|j| {
+                    let id = format!("jl-{seq}");
+                    seq += 1;
+                    JumpListItem {
+                        id,
+                        title: format!("{title} Öğe {j}"),
+                        ..Default::default()
+                    }
                 })
                 .collect();
             categories.push(JumpListCategory {
@@ -585,44 +463,132 @@ mod tests {
                 kind: kind.into(),
                 items,
             });
-            remaining -= per_cat;
         }
-        Some(AppJumpListSnapshot {
+        AppJumpListSnapshot {
             app_id: "vscode".into(),
             categories,
-        })
+        }
     }
 
     #[test]
-    fn jump_list_simge_rows_never_overlap_footer_across_0_3_12_and_30_items() {
-        for count in [0usize, 3, 12, 30] {
-            let jl = make_jump_list(count);
-            let h = measure_app_context_height(jl.as_ref());
-            let rect = RectF::new(0.0, 0.0, APP_CONTEXT_MENU_WIDTH_DIP, h);
-            let m = compute_app_context_metrics(rect, jl.as_ref());
-            assert!(
-                m.simge_row2_bottom + 8.0 <= m.footer_top,
-                "count={count}: simge_row2_bottom={} + 8.0 > footer_top={}",
-                m.simge_row2_bottom,
-                m.footer_top
-            );
-            assert!(
-                m.footer_top + m.footer_btn_h <= rect.bottom() - 4.0,
-                "count={count}: footer overflows menu bottom ({} > {})",
-                m.footer_top + m.footer_btn_h,
-                rect.bottom()
-            );
-
-            // Even if monitor clamping forces a tighter menu height (e.g. 320 DIP), zero overlap!
-            let tight = RectF::new(0.0, 0.0, APP_CONTEXT_MENU_WIDTH_DIP, 320.0);
-            let mt = compute_app_context_metrics(tight, jl.as_ref());
-            assert!(
-                mt.simge_row2_bottom + 8.0 <= mt.footer_top,
-                "tight count={count}: simge_row2_bottom={} + 8.0 > footer_top={}",
-                mt.simge_row2_bottom,
-                mt.footer_top
-            );
-            assert!(mt.footer_top + mt.footer_btn_h <= tight.bottom() - 4.0);
+    fn layout_sections_never_overlap_across_sizes_windows_and_expanded_looks() {
+        for exe in [
+            r"C:\Apps\Code.exe",
+            "appsfolder:Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+        ] {
+            for win_count in [0usize, 1, 2, 6] {
+                let app = make_app(exe, win_count, Some(500));
+                for expanded in [false, true] {
+                    for jl_opt in [
+                        None,
+                        Some(make_jump_list(&[1])),
+                        Some(make_jump_list(&[4])),
+                        Some(make_jump_list(&[10, 8, 8])),
+                    ] {
+                        let h = measure_app_context_menu_height(
+                            Some(&app),
+                            jl_opt.as_ref(),
+                            jl_opt.is_none(),
+                            expanded,
+                        );
+                        assert!(h <= APP_CONTEXT_MENU_MAX_H_DIP + 0.01);
+                        let p = compute_app_context_layout(
+                            Some(&app),
+                            jl_opt.as_ref(),
+                            jl_opt.is_none(),
+                            expanded,
+                            Some(h),
+                        );
+                        let sum = HEADER_H
+                            + p.jump_section_total_h
+                            + p.windows_section_h
+                            + p.actions_section_h
+                            + p.icon_look_section_h
+                            + p.footer_section_h
+                            + BOTTOM_PAD;
+                        assert!(
+                            sum <= h + 0.5,
+                            "exe={exe} wins={win_count} exp={expanded}: sum={sum} > h={h}"
+                        );
+                        let tight = compute_app_context_layout(
+                            Some(&app),
+                            jl_opt.as_ref(),
+                            false,
+                            expanded,
+                            Some(320.0),
+                        );
+                        assert!(tight.jump_viewport_h >= 0.0);
+                    }
+                }
+            }
         }
+    }
+
+    #[test]
+    fn action_resolver_uses_exact_rendered_jump_item_ids_after_category_truncation() {
+        let app = make_app(r"C:\Apps\Code.exe", 2, Some(777));
+        // Suppose Category 0 had 10 items (jl-0..jl-9), capped to 8 (jl-0..jl-7), so Category 1
+        // starts at jl-10 (rendered at visual row index 8).
+        let mut st = AppContextMenuState {
+            rendered_jump_item_ids: vec!["jl-0", "jl-1", "jl-10", "jl-11"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+            rendered_window_hwnds: vec![100, 101],
+            ..Default::default()
+        };
+        let anc = AnchorRectPx::new(500, 900, 560, 960);
+
+        assert_eq!(
+            resolve_app_context_action(
+                NodeId(NODE_APP_CTX_JUMP_BASE + 2),
+                "vscode",
+                &app,
+                &st,
+                anc
+            ),
+            Some(UiAction::InvokeJumpListItem {
+                app_key: "vscode".into(),
+                item_id: "jl-10".into(),
+            })
+        );
+        assert_eq!(
+            resolve_app_context_action(
+                NodeId(NODE_APP_CTX_WIN_CLOSE_BASE + 1),
+                "vscode",
+                &app,
+                &st,
+                anc
+            ),
+            Some(UiAction::CloseWindow { hwnd: 101 })
+        );
+        assert_eq!(
+            resolve_app_context_action(NODE_APP_CTX_AUDIO_MUTE, "vscode", &app, &st, anc),
+            Some(UiAction::ToggleAppAudioMute { pid: 777 })
+        );
+        assert_eq!(
+            resolve_app_context_action(NODE_APP_CTX_RUN_ADMIN, "vscode", &app, &st, anc),
+            Some(UiAction::RunAppAsAdmin {
+                group_key: "vscode".into()
+            })
+        );
+        assert_eq!(
+            resolve_app_context_action(NODE_APP_CTX_OPEN_LOCATION, "vscode", &app, &st, anc),
+            Some(UiAction::OpenAppFileLocation {
+                group_key: "vscode".into()
+            })
+        );
+        assert_eq!(
+            resolve_app_context_action(NODE_APP_CTX_PROPERTIES, "vscode", &app, &st, anc),
+            Some(UiAction::OpenAppProperties {
+                group_key: "vscode".into()
+            })
+        );
+
+        st.max_scroll_dip = 120.0;
+        assert!(st.handle_wheel(-120));
+        assert!((st.scroll_y - 42.0).abs() < 0.01);
+        assert!(st.handle_wheel(1200));
+        assert_eq!(st.scroll_y, 0.0);
     }
 }

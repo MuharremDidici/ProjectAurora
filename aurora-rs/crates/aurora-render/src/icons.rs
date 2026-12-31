@@ -65,4 +65,6 @@ pub enum IconKind {
     Clip,
     Note,
     Check,
+    Shield,
+    Info,
 }

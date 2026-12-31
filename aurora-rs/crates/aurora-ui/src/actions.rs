@@ -34,6 +34,15 @@ pub enum UiAction {
     CloseAllAppWindows {
         group_key: String,
     },
+    RunAppAsAdmin {
+        group_key: String,
+    },
+    OpenAppFileLocation {
+        group_key: String,
+    },
+    OpenAppProperties {
+        group_key: String,
+    },
     /// Strictly separated from [`UiAction::RunOmniCommand`].
     LaunchApp {
         path: String,

@@ -4,7 +4,7 @@
 use aurora_render::HitAction;
 use aurora_ui::{
     crown_node_action, dispatch_dock_double_click, dispatch_dock_middle_click, dispatch_dock_wheel,
-    UiAction, WindowEvent, NODE_TRAY_MENU_BACK,
+    UiAction, WindowEvent, NODE_APP_CTX_ICON_LOOK_TOGGLE, NODE_TRAY_MENU_BACK,
 };
 
 use crate::commands::drop_shelf_cmds::{
@@ -26,6 +26,7 @@ use super::surfaces::{ShellSurfaces, CROWN_WIN_ID, DOCK_WIN_ID_BASE, FLYOUT_WIN_
 pub struct DispatchResult {
     pub actions: Vec<UiAction>,
     pub return_flyout_to_parent: bool,
+    pub resize_app_context: bool,
     pub needs_demand_sync: bool,
     pub handled_escape: bool,
     pub dpi_changed: bool,
@@ -447,6 +448,15 @@ fn handle_left_down(
                 push_slider_action(slider_id, frac, state, &mut out.actions);
             } else if nid == NODE_TRAY_MENU_BACK {
                 out.return_flyout_to_parent = true;
+            } else if nid == NODE_APP_CTX_ICON_LOOK_TOGGLE
+                && matches!(
+                    surfaces.flyout.kind,
+                    aurora_ui::FlyoutKind::AppContextMenu { .. }
+                )
+            {
+                surfaces.flyout.app_context.icon_look_expanded =
+                    !surfaces.flyout.app_context.icon_look_expanded;
+                out.resize_app_context = true;
             } else {
                 let vm = state.project_shell_view_model(&surfaces.crown.monitor_id);
                 if let Some(act) = surfaces

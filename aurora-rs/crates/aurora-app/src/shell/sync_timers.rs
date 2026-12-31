@@ -206,22 +206,25 @@ pub fn dispatch_actions_and_apply_effects(
                     .open_flyout_anchored(kind, anchor, dock_edge, ctx.monitors, ctx.state);
             }
         }
-        if eff.resize_active_flyout && matches!(ctx.surfaces.flyout.kind, FlyoutKind::ControlCenter)
-        {
-            let prev_tab = ctx.surfaces.flyout.control_center.active_tab;
-            let (anchor, edge) = ctx
-                .surfaces
-                .last_flyout_anchor
-                .unwrap_or_else(|| (ctx.surfaces.default_dock_anchor_px(ctx.monitors), dock_edge));
-            ctx.surfaces.open_flyout_anchored(
-                FlyoutKind::ControlCenter,
-                anchor,
-                edge,
-                ctx.monitors,
-                ctx.state,
-            );
-            ctx.surfaces.flyout.control_center.active_tab = prev_tab;
-            ctx.state.bump_flyout();
+        if eff.resize_active_flyout {
+            if matches!(ctx.surfaces.flyout.kind, FlyoutKind::ControlCenter) {
+                let prev_tab = ctx.surfaces.flyout.control_center.active_tab;
+                let (anchor, edge) = ctx.surfaces.last_flyout_anchor.unwrap_or_else(|| {
+                    (ctx.surfaces.default_dock_anchor_px(ctx.monitors), dock_edge)
+                });
+                ctx.surfaces.open_flyout_anchored(
+                    FlyoutKind::ControlCenter,
+                    anchor,
+                    edge,
+                    ctx.monitors,
+                    ctx.state,
+                );
+                ctx.surfaces.flyout.control_center.active_tab = prev_tab;
+                ctx.state.bump_flyout();
+            } else if matches!(ctx.surfaces.flyout.kind, FlyoutKind::AppContextMenu { .. }) {
+                ctx.surfaces
+                    .resize_active_app_context_menu(ctx.monitors, ctx.state);
+            }
         }
         if let Some(anchor) = eff.open_dock_quick_menu.take() {
             ctx.surfaces.open_flyout_anchored(
@@ -243,6 +246,11 @@ pub fn dispatch_actions_and_apply_effects(
                 .open_flyout_anchored(kind, r.anchor, dock_edge, ctx.monitors, ctx.state);
         }
         if let Some((group_key, anchor)) = eff.open_app_context.take() {
+            if let Some(icons) = eff.jump_list_icons.take() {
+                ctx.surfaces.set_jump_list_icons(&icons);
+            } else {
+                ctx.surfaces.clear_jump_list_icons();
+            }
             ctx.surfaces.open_flyout_anchored(
                 FlyoutKind::AppContextMenu { group_key },
                 anchor,

@@ -75,6 +75,7 @@ pub struct ShellSurfaces {
     pub gpu: GpuContext,
     pub atlas: IconAtlas,
     pub raw_icons: HashMap<String, BgraSurface>,
+    pub jump_list_raw_icons: Vec<(usize, BgraSurface)>,
     pub text_cache: TextLayoutCache,
     pub glass_policy: StorageGlassPolicy,
     pub windows_palette: WindowsSystemPalette,
@@ -166,6 +167,7 @@ impl ShellSurfaces {
             gpu,
             atlas: IconAtlas::new(),
             raw_icons: HashMap::with_capacity(64),
+            jump_list_raw_icons: Vec::new(),
             text_cache: TextLayoutCache::new(),
             glass_policy,
             windows_palette,
@@ -293,6 +295,29 @@ impl ShellSurfaces {
         self.raw_icons.insert(key.to_string(), surface.clone());
     }
 
+    /// Uploads decoded Jump List 24x24 icons (capped at 24 entries) into `IconAtlas` under
+    /// `"__jl_icon_{slot}__"` using `IconLook::Original`, clearing prior app slots first.
+    pub fn set_jump_list_icons(&mut self, icons: &[(usize, BgraSurface)]) {
+        self.clear_jump_list_icons();
+        let media_ctx = neutral_media_art_ctx();
+        for (idx, surface) in icons.iter().take(24) {
+            if !surface.is_valid() {
+                continue;
+            }
+            let key = aurora_ui::jump_list_icon_atlas_key(*idx);
+            let _ =
+                self.atlas
+                    .insert_with_look(key.as_str(), surface, IconLook::Original, &media_ctx);
+            self.jump_list_raw_icons.push((*idx, surface.clone()));
+        }
+    }
+
+    /// Removes all transient Jump List icon entries from `IconAtlas` and raw cache.
+    pub fn clear_jump_list_icons(&mut self) {
+        self.jump_list_raw_icons.clear();
+        self.atlas.remove_by_prefix("__jl_icon_");
+    }
+
     /// Clears `IconAtlas` and re-bakes every cached raw BGRA icon instantaneously (`< 2 ms`)
     /// whenever `icon_look` or theme polarity changes. Live `"__media_art__"` always re-inserts
     /// with `IconLook::Original` and the theme-independent context so theme switches keep art.
@@ -314,6 +339,12 @@ impl ShellSurfaces {
                 .copied()
                 .unwrap_or(state.shell.global_icon_look);
             let _ = self.atlas.insert_with_look(key.as_str(), raw, look, &ctx);
+        }
+        for (idx, raw) in &self.jump_list_raw_icons {
+            let key = aurora_ui::jump_list_icon_atlas_key(*idx);
+            let _ = self
+                .atlas
+                .insert_with_look(key.as_str(), raw, IconLook::Original, &media_ctx);
         }
     }
 

@@ -282,6 +282,47 @@ impl ShellSurfaces {
         self.flyout.parent_kind = prev_parent;
     }
 
+    /// Re-sizes and re-clamps an open `AppContextMenu` once async Jump List loading finishes
+    /// or `Simge Görünümü` toggles, preserving scroll offset and accordion state.
+    pub fn resize_active_app_context_menu(
+        &mut self,
+        monitors: &[LiveMonitorHandle],
+        state: &mut AppState,
+    ) {
+        if !matches!(self.flyout.kind, FlyoutKind::AppContextMenu { .. }) {
+            return;
+        }
+        let (anchor_px, edge) = self.last_flyout_anchor.unwrap_or_else(|| {
+            let fallback_open = self.flyout.last_open_anchor_px;
+            let anc =
+                if fallback_open.left != 0 || fallback_open.top != 0 || fallback_open.width() > 0 {
+                    fallback_open
+                } else {
+                    self.default_dock_anchor_px(monitors)
+                };
+            (
+                anc,
+                DockEdge::from_pref(state.shell.prefs.effective_dock_edge()),
+            )
+        });
+        let Some(mon) = monitor_at_point(monitors, anchor_px.center_x(), anchor_px.center_y())
+            .or_else(|| monitors.first())
+        else {
+            return;
+        };
+        let scale = mon.descriptor.scale_factor().max(1.0) as f32;
+        let work_px = if mon.descriptor.work_area.width > 0 && mon.descriptor.work_area.height > 0 {
+            mon.descriptor.work_area
+        } else {
+            mon.descriptor.bounds
+        };
+        let vm = state.project_shell_view_model(&mon.descriptor.device_id);
+        let bounds_px = self
+            .flyout
+            .resize_open_anchored(anchor_px, work_px, edge, scale, &vm);
+        self.apply_flyout_window_bounds(bounds_px, scale, state);
+    }
+
     /// Synchronizes transient Win32 keyboard activation on `flyout_win` ONLY while an inline
     /// text input inside the open Flyout holds focus (`CalendarAgenda`, `ClipboardVault`,
     /// `Notifications`), dropping `allow_activate(false)` immediately on Esc/commit/blur.
@@ -349,6 +390,7 @@ impl ShellSurfaces {
 
     pub fn close_flyout(&mut self, state: &mut AppState) {
         self.flyout.close();
+        self.clear_jump_list_icons();
         if let Some(ref mut win) = self.flyout_win {
             win.set_allow_activate(false);
             win.hide();

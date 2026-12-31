@@ -8,6 +8,7 @@ use aurora_core::{
     AppJumpListSnapshot, BackgroundTrayApp, DockAppGroup, JumpListItem, SystemToastNotification,
     TrayAppMenuSnapshot, TrayMenuItem,
 };
+use aurora_design::BgraSurface;
 use aurora_ui::IslandToastView;
 use aurora_win32::{AppWpnBadge, AppWpnPresence, WpnPollUpdate};
 
@@ -17,6 +18,9 @@ use super::badges::{
 };
 
 pub const TRAY_MENU_CACHE_TTL: Duration = Duration::from_secs(120);
+pub const JUMP_LIST_CACHE_TTL: Duration = Duration::from_secs(15);
+
+type JumpListCacheEntry = (Instant, AppJumpListSnapshot, Vec<(usize, BgraSurface)>);
 
 /// Resolved server-side action for a clicked tray menu item.
 #[derive(Debug, Clone)]
@@ -41,7 +45,9 @@ pub struct NotificationsSlice {
     pub promoted_tray_apps: Vec<String>,
     pub active_jump_list: Option<AppJumpListSnapshot>,
     pub active_jump_list_group_key: Option<String>,
+    pub active_jump_list_loading: bool,
     pub active_jump_list_items: HashMap<String, JumpListItem>,
+    pub jump_list_cache: HashMap<String, JumpListCacheEntry>,
     pub active_tray_menu: Option<TrayAppMenuSnapshot>,
     pub active_tray_menu_key: Option<String>,
     pub active_tray_menu_source: String,
@@ -68,7 +74,9 @@ impl NotificationsSlice {
             promoted_tray_apps: Vec::new(),
             active_jump_list: None,
             active_jump_list_group_key: None,
+            active_jump_list_loading: false,
             active_jump_list_items: HashMap::new(),
+            jump_list_cache: HashMap::new(),
             active_tray_menu: None,
             active_tray_menu_key: None,
             active_tray_menu_source: String::new(),
@@ -245,11 +253,61 @@ impl NotificationsSlice {
         self.island_toast_until_ms = now_ms.saturating_add(4500);
     }
 
+    /// Clears any stale Jump List from a previous app and marks `group_key` as loading.
+    pub fn begin_jump_list_loading(&mut self, group_key: &str) {
+        self.active_jump_list = None;
+        self.active_jump_list_items.clear();
+        self.active_jump_list_group_key = Some(group_key.to_string());
+        self.active_jump_list_loading = true;
+    }
+
+    /// Looks up a fresh cached Jump List + decoded icons for `group_key`.
+    pub fn lookup_cached_jump_list(
+        &self,
+        group_key: &str,
+    ) -> Option<(AppJumpListSnapshot, Vec<(usize, BgraSurface)>)> {
+        let key = group_key.trim().to_ascii_lowercase();
+        let (ts, snap, icons) = self.jump_list_cache.get(&key)?;
+        if ts.elapsed() < JUMP_LIST_CACHE_TTL {
+            Some((snap.clone(), icons.clone()))
+        } else {
+            None
+        }
+    }
+
+    /// Stores a Jump List snapshot + decoded icons in the bounded 16-entry TTL cache.
+    pub fn store_cached_jump_list(
+        &mut self,
+        group_key: &str,
+        snapshot: &AppJumpListSnapshot,
+        icons: &[(usize, BgraSurface)],
+    ) {
+        let key = group_key.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            return;
+        }
+        self.jump_list_cache
+            .retain(|_, (ts, _, _)| ts.elapsed() < JUMP_LIST_CACHE_TTL);
+        if !self.jump_list_cache.contains_key(&key) && self.jump_list_cache.len() >= 16 {
+            if let Some(oldest) = self
+                .jump_list_cache
+                .iter()
+                .min_by_key(|(_, (ts, _, _))| *ts)
+                .map(|(k, _)| k.clone())
+            {
+                self.jump_list_cache.remove(&oldest);
+            }
+        }
+        self.jump_list_cache
+            .insert(key, (Instant::now(), snapshot.clone(), icons.to_vec()));
+    }
+
     /// Registers Jump List items under fresh opaque server IDs (`jl-0`, `jl-1`, ...).
     pub fn populate_jump_list(&mut self, group_key: &str, snapshot: AppJumpListSnapshot) {
         const MAX_ITEMS: usize = 64;
         self.active_jump_list_items.clear();
         self.active_jump_list_group_key = Some(group_key.to_string());
+        self.active_jump_list_loading = false;
 
         let mut next_idx = 0usize;
         let mut sanitized = snapshot;
@@ -674,5 +732,38 @@ mod tests {
         );
         assert!(slice.clear_active_hwnd_holds(&[teams_group(false)], 777));
         assert!(!slice.title_badge_hold.contains_key("ms-teams"));
+    }
+
+    #[test]
+    fn jump_list_loading_clears_stale_app_data_and_cache_respects_group_isolation() {
+        let mut slice = NotificationsSlice::new(Vec::new());
+        let snap_a = AppJumpListSnapshot {
+            app_id: "Chrome".into(),
+            categories: vec![aurora_core::JumpListCategory {
+                title: "Görevler".into(),
+                kind: "tasks".into(),
+                items: vec![JumpListItem {
+                    id: String::new(),
+                    title: "Yeni pencere".into(),
+                    target_path: r"C:\Chrome\chrome.exe".into(),
+                    ..Default::default()
+                }],
+            }],
+        };
+        let icon = BgraSurface::from_premultiplied_bgra(2, 2, vec![255; 16]).unwrap();
+        slice.store_cached_jump_list("chrome", &snap_a, &[(0, icon)]);
+        slice.populate_jump_list("chrome", snap_a);
+        assert!(!slice.active_jump_list_loading);
+        assert!(slice.resolve_jump_list_item("chrome", "jl-0").is_some());
+        assert!(slice.resolve_jump_list_item("edge", "jl-0").is_none());
+
+        // Switching to Edge clears Chrome's active Jump List immediately.
+        slice.begin_jump_list_loading("edge");
+        assert!(slice.active_jump_list_loading);
+        assert!(slice.active_jump_list.is_none());
+        assert_eq!(slice.active_jump_list_group_key.as_deref(), Some("edge"));
+        assert!(slice.resolve_jump_list_item("chrome", "jl-0").is_none());
+        assert!(slice.lookup_cached_jump_list("chrome").is_some());
+        assert!(slice.lookup_cached_jump_list("edge").is_none());
     }
 }

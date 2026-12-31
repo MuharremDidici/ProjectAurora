@@ -95,6 +95,35 @@ impl DockAppView {
     pub fn is_running(&self) -> bool {
         !self.group.windows.is_empty()
     }
+
+    /// Returns `true` when this app has a local, non-sandboxed executable candidate suitable for
+    /// Run as administrator, Open file location, and Windows Properties.
+    pub fn supports_local_file_actions(&self) -> bool {
+        let is_valid_local = |raw: &str| {
+            let trimmed = raw.trim().trim_matches('"');
+            if trimmed.is_empty()
+                || trimmed.contains('\0')
+                || trimmed.starts_with(r"\\")
+                || trimmed.starts_with("//")
+            {
+                return false;
+            }
+            if let Some((prefix, _)) = trimmed.split_once(':') {
+                let is_drive = prefix.len() == 1 && prefix.as_bytes()[0].is_ascii_alphabetic();
+                if !is_drive {
+                    return false;
+                }
+            }
+            let low = trimmed.to_ascii_lowercase();
+            !low.contains(r"\windowsapps\") && !low.contains("/windowsapps/")
+        };
+        is_valid_local(&self.group.executable_path)
+            || self
+                .group
+                .windows
+                .iter()
+                .any(|w| is_valid_local(&w.executable_path))
+    }
 }
 
 /// Enriched System Tray item view combining [`BackgroundTrayApp`] with a GPU [`IconAtlas`] key.
@@ -282,6 +311,8 @@ pub struct ShellViewModel {
     pub tray_items: Vec<TrayItemView>,
     pub active_tray_menu: Option<TrayAppMenuSnapshot>,
     pub active_jump_list: Option<AppJumpListSnapshot>,
+    pub active_jump_list_group_key: Option<String>,
+    pub active_jump_list_loading: bool,
     pub notifications: Vec<SystemToastNotification>,
     pub muted_notification_apps: Vec<String>,
     pub folder_stacks: Vec<FolderStackView>,
@@ -336,6 +367,26 @@ impl ShellViewModel {
         self.dock_apps
             .iter()
             .find(|a| a.group.group_key.eq_ignore_ascii_case(key))
+    }
+
+    /// Returns the loaded Windows Jump List only if it belongs to `group_key` (or has no group
+    /// key assigned yet in legacy test fixtures).
+    pub fn jump_list_for_group(&self, group_key: &str) -> Option<&AppJumpListSnapshot> {
+        let jl = self.active_jump_list.as_ref()?;
+        match self.active_jump_list_group_key.as_deref() {
+            None | Some("") => Some(jl),
+            Some(active) if active.eq_ignore_ascii_case(group_key) => Some(jl),
+            Some(_) => None,
+        }
+    }
+
+    /// Returns `true` when the Jump List for `group_key` is currently loading in the background.
+    pub fn is_jump_list_loading_for_group(&self, group_key: &str) -> bool {
+        self.active_jump_list_loading
+            && self
+                .active_jump_list_group_key
+                .as_deref()
+                .is_some_and(|active| active.eq_ignore_ascii_case(group_key))
     }
 
     pub fn is_notification_app_muted(&self, app_name: &str) -> bool {

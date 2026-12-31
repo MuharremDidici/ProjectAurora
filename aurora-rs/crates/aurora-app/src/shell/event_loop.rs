@@ -270,6 +270,10 @@ pub fn run_event_loop(ctx: &mut LoopContext<'_>, ch: LoopChannels) {
         if poll_global_escape_dismiss(ctx, &mut esc_was_down) {
             config_mtime.mark_synced(&prefs_path, &widgets_path);
         }
+        if ov_flags.resize_app_context {
+            ctx.surfaces
+                .resize_active_app_context_menu(ctx.monitors, ctx.state);
+        }
         // 6. Dispatch typed `UiAction`s + coalesced OmniSearch local file query
         let had_actions = !ui_actions.is_empty();
         let eff =

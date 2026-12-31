@@ -23,12 +23,13 @@ use aurora_render::{
     TextLayoutCache,
 };
 use aurora_ui::{
-    compute_dock_layout, draw_collapsed_silhouette, draw_osd_pill, measure_app_context_height,
-    render_app_context_jumplist_menu, render_dock, render_omnisearch, render_system_tray_popover,
-    render_tray_context_menu, A11yBridge, A11yCommand, CrownState, DockAppView, DockState,
-    FocusKeyOutcome, FocusManager, IslandViewMode, MenuNavigationState, OmniCommandEntry,
-    OmniFileEntry, OmniSearchState, OmniTab, OsdHudState, OsdKind, OverlayLayer, ShellViewModel,
-    StorageGlassPolicy, UiAction, UnreadBadgeInfo, APP_CONTEXT_MENU_WIDTH_DIP,
+    compute_dock_layout, draw_collapsed_silhouette, draw_osd_pill, jump_list_icon_atlas_key,
+    measure_app_context_menu_height, render_app_context_jumplist_menu,
+    render_app_context_menu_stateful, render_dock, render_omnisearch, render_system_tray_popover,
+    render_tray_context_menu, A11yBridge, A11yCommand, AppContextMenuState, CrownState,
+    DockAppView, DockState, FocusKeyOutcome, FocusManager, IslandViewMode, MenuNavigationState,
+    OmniCommandEntry, OmniFileEntry, OmniSearchState, OmniTab, OsdHudState, OsdKind, OverlayLayer,
+    ShellViewModel, StorageGlassPolicy, UiAction, UnreadBadgeInfo, APP_CONTEXT_MENU_WIDTH_DIP,
     NODE_OMNI_CONFIRM_CANCEL, NODE_OMNI_CONFIRM_OK, NODE_OMNI_ESC, UIA_E_ELEMENTNOTAVAILABLE,
 };
 use aurora_win32::AppPresenceStatus;
@@ -641,9 +642,14 @@ fn golden_ui_context_jumplist_150dpi() -> Result<()> {
     let dpi = 144.0_f32;
     let scale = dpi / 96.0;
     let vm = build_rich_vm();
-    let w_px = (1040.0 * scale).round() as u32;
-    let jump_h = measure_app_context_height(vm.active_jump_list.as_ref());
-    let h_px = ((jump_h + 76.0).max(456.0) * scale).round() as u32;
+    let w_px = (1056.0 * scale).round() as u32;
+    let jump_h = measure_app_context_menu_height(
+        vm.app_by_key("vscode"),
+        vm.active_jump_list.as_ref(),
+        false,
+        true,
+    );
+    let h_px = ((jump_h + 76.0).max(520.0) * scale).round() as u32;
 
     let theme = resolve_theme_by_id("aurora-glass-dark", &WindowsSystemPalette::default(), None);
     let mut text_cache = TextLayoutCache::new();
@@ -672,7 +678,12 @@ fn golden_ui_context_jumplist_150dpi() -> Result<()> {
         );
         let mut builder = LayoutFrame::builder(1, 202, RectF::new(0.0, 0.0, w, h), scale);
         if let Some(app) = vm.app_by_key("vscode") {
-            let jl_h = measure_app_context_height(vm.active_jump_list.as_ref());
+            let jl_h = measure_app_context_menu_height(
+                Some(app),
+                vm.active_jump_list.as_ref(),
+                false,
+                true,
+            );
             render_app_context_jumplist_menu(
                 p,
                 RectF::new(28.0, 48.0, APP_CONTEXT_MENU_WIDTH_DIP, jl_h),
@@ -693,7 +704,7 @@ fn golden_ui_context_jumplist_150dpi() -> Result<()> {
         let tray_items = vm.effective_tray_items();
         let _ = render_system_tray_popover(
             p,
-            RectF::new(374.0, 48.0, 324.0, 274.0),
+            RectF::new(382.0, 48.0, 324.0, 274.0),
             &tray_items,
             IconLook::Original,
             None,
@@ -709,7 +720,7 @@ fn golden_ui_context_jumplist_150dpi() -> Result<()> {
         if let Some(ref menu) = vm.active_tray_menu {
             render_tray_context_menu(
                 p,
-                RectF::new(718.0, 48.0, 294.0, 344.0),
+                RectF::new(728.0, 48.0, 294.0, 344.0),
                 menu,
                 &nav,
                 &theme,
@@ -721,6 +732,125 @@ fn golden_ui_context_jumplist_150dpi() -> Result<()> {
         }
     })?;
 
+    verify_non_blank_png(&out_path)?;
+    Ok(())
+}
+
+#[test]
+fn golden_ui_app_context_dark_light_150dpi() -> Result<()> {
+    let gpu = GpuContext::new()?;
+    let dpi = 144.0_f32;
+    let scale = dpi / 96.0;
+    let mut vm = build_rich_vm();
+    if let Some(app) = vm
+        .dock_apps
+        .iter_mut()
+        .find(|a| a.group.group_key == "vscode")
+    {
+        app.group.executable_path = r"C:\Windows\System32\notepad.exe".into();
+        app.group.audio_pid = Some(1234);
+        app.group.audio_volume = Some(68);
+        app.group.audio_muted = false;
+    }
+    let dark = resolve_theme_by_id("aurora-glass-dark", &WindowsSystemPalette::default(), None);
+    let light = resolve_theme_by_id(
+        "frosted-quartz-light",
+        &WindowsSystemPalette::default(),
+        None,
+    );
+    let mut text_cache = TextLayoutCache::new();
+    let mut atlas = IconAtlas::new();
+    populate_showcase_atlas(&mut atlas, &dark);
+    populate_showcase_atlas(&mut atlas, &light);
+    // Insert synthetic decoded Jump List icons for the first 3 items.
+    for (slot, rgb) in [
+        (0usize, [56u8, 189, 248]),
+        (1, [52, 211, 153]),
+        (2, [251, 146, 60]),
+    ] {
+        let mut px = Vec::with_capacity(24 * 24 * 4);
+        for _ in 0..(24 * 24) {
+            px.extend_from_slice(&[rgb[2], rgb[1], rgb[0], 255]);
+        }
+        if let Some(surf) = aurora_design::BgraSurface::from_premultiplied_bgra(24, 24, px) {
+            let ctx = aurora_design::IconBakeContext::from_theme(&dark);
+            let _ = atlas.insert_with_look(
+                jump_list_icon_atlas_key(slot),
+                &surf,
+                IconLook::Original,
+                &ctx,
+            );
+        }
+    }
+    let app = vm
+        .app_by_key("vscode")
+        .ok_or_else(|| anyhow::anyhow!("vscode app missing from rich VM"))?
+        .clone();
+    let jl = vm.active_jump_list.as_ref();
+    let h_dark = measure_app_context_menu_height(Some(&app), jl, false, true);
+    let h_light = measure_app_context_menu_height(Some(&app), jl, false, false);
+    let w_px = ((APP_CONTEXT_MENU_WIDTH_DIP * 2.0 + 96.0) * scale).round() as u32;
+    let h_px = ((h_dark.max(h_light) + 84.0) * scale).round() as u32;
+    let dev_gen = gpu.device_generation();
+    let focus = FocusManager::new();
+    let out_path = golden_out_dir().join("ui-app-context-dark-light-150dpi.png");
+
+    render_offscreen_to_png(&gpu, w_px, h_px, dpi, &out_path, |p, w, h| {
+        draw_studio_backdrop(p, w, h);
+        let mut builder = LayoutFrame::builder(1, 203, RectF::new(0.0, 0.0, w, h), scale);
+        let mut dark_state = AppContextMenuState {
+            icon_look_expanded: true,
+            ..Default::default()
+        };
+        render_app_context_menu_stateful(
+            p,
+            RectF::new(28.0, 48.0, APP_CONTEXT_MENU_WIDTH_DIP, h_dark),
+            &app,
+            IconLook::Original,
+            &vm.preferences,
+            jl,
+            false,
+            &mut dark_state,
+            (Some(aurora_render::NodeId(6_704)), None),
+            (&dark, &focus),
+            (&mut atlas, dev_gen),
+            scale,
+            &mut text_cache,
+            &mut builder,
+        );
+        let light_x = 28.0 + APP_CONTEXT_MENU_WIDTH_DIP + 40.0;
+        // Clean alabaster-tinted backdrop behind light menu panel.
+        p.fill_rounded_rect(
+            RectF::new(
+                light_x - 16.0,
+                24.0,
+                APP_CONTEXT_MENU_WIDTH_DIP + 32.0,
+                h - 48.0,
+            ),
+            18.0,
+            Color::from_hex("#E5E9F0"),
+        );
+        let mut light_state = AppContextMenuState {
+            icon_look_expanded: false,
+            ..Default::default()
+        };
+        render_app_context_menu_stateful(
+            p,
+            RectF::new(light_x, 48.0, APP_CONTEXT_MENU_WIDTH_DIP, h_light),
+            &app,
+            IconLook::Original,
+            &vm.preferences,
+            jl,
+            false,
+            &mut light_state,
+            (Some(aurora_render::NodeId(6_705)), None),
+            (&light, &focus),
+            (&mut atlas, dev_gen),
+            scale,
+            &mut text_cache,
+            &mut builder,
+        );
+    })?;
     verify_non_blank_png(&out_path)?;
     Ok(())
 }

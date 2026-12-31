@@ -397,6 +397,8 @@ impl AppState {
                 .collect(),
             active_tray_menu: self.notifications.active_tray_menu.clone(),
             active_jump_list: self.notifications.active_jump_list.clone(),
+            active_jump_list_group_key: self.notifications.active_jump_list_group_key.clone(),
+            active_jump_list_loading: self.notifications.active_jump_list_loading,
             notifications: self.notifications.notification_history.clone(),
             muted_notification_apps: self.shell.prefs.muted_notification_apps.clone(),
             folder_stacks: self.shell.folder_stacks.clone(),

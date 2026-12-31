@@ -7,7 +7,7 @@ use aurora_core::PhysicalRect;
 use aurora_design::ThemeSnapshot;
 use aurora_render::{IconAtlas, LayoutFrame, NodeId, Painter, RectF, TextLayoutCache};
 
-pub use crate::anchor::{popup_size, preferred_size_for_kind};
+pub use crate::anchor::{popup_size, preferred_size_for_kind, preferred_size_for_kind_with_state};
 use crate::{
     actions::UiAction,
     anchor::{
@@ -34,7 +34,9 @@ use crate::{
     flyout_panels::{render_notifications_ctx, NODE_NOTIF_CLEAR_ALL, NODE_NOTIF_SEARCH},
     focus::FocusManager,
     ime_input::ImeTextInput,
-    jump_list_menu::render_app_context_jumplist_menu_with_prefs,
+    jump_list_menu::{
+        render_app_context_menu_stateful, resolve_app_context_action, AppContextMenuState,
+    },
     menus::{render_tray_context_menu_with_prefs, MenuNavigationState, TrayRowHit},
     snapshot::ShellViewModel,
     tray_popover::{
@@ -103,6 +105,7 @@ pub struct FlyoutSurface {
     pub calendar: CalendarFlyoutState,
     pub clipboard: ClipboardFlyoutState,
     pub widget_picker: DockWidgetPickerState,
+    pub app_context: AppContextMenuState,
     pub hovered_node: Option<NodeId>,
     pub pressed_node: Option<NodeId>,
     pub last_window_hub: Option<WindowHubLayout>,
@@ -135,6 +138,7 @@ impl FlyoutSurface {
         self.tray_row_hits.clear();
         self.tray_scroll_y = 0.0;
         self.tray_max_scroll_dip = 0.0;
+        self.app_context.reset();
         if self.notif_search.placeholder.is_empty() {
             self.notif_search.placeholder = "Bildirimlerde ara...".into();
         }
@@ -169,7 +173,8 @@ impl FlyoutSurface {
         let s = dpi.max(1.0);
         self.prepare_open(&kind);
         self.last_open_anchor_px = anc;
-        let (wd, hd) = preferred_size_for_kind(&kind, vm);
+        let (wd, hd) =
+            preferred_size_for_kind_with_state(&kind, vm, self.app_context.icon_look_expanded);
         let (wp, hp) = ((wd * s).ceil() as i32, (hd * s).ceil() as i32);
         let sr = if matches!(kind, FlyoutKind::TrayContextMenu { .. }) {
             compute_cursor_context_menu_rect((anc.left, anc.top), wp, hp, mon)
@@ -182,6 +187,34 @@ impl FlyoutSurface {
         );
         self.active_bounds_dip = RectF::new(0.0, 0.0, sr.width as f32 / s, sr.height as f32 / s);
         self.kind = kind;
+        sr
+    }
+
+    /// Re-computes and re-clamps the bounds of the already-open flyout WITHOUT calling
+    /// `prepare_open`, preserving scroll offset and collapsible accordion state (`app_context`).
+    pub fn resize_open_anchored(
+        &mut self,
+        anc: AnchorRectPx,
+        mon: PhysicalRect,
+        edge: DockEdge,
+        dpi: f32,
+        vm: &ShellViewModel,
+    ) -> PhysicalRect {
+        let s = dpi.max(1.0);
+        self.last_open_anchor_px = anc;
+        let (wd, hd) =
+            preferred_size_for_kind_with_state(&self.kind, vm, self.app_context.icon_look_expanded);
+        let (wp, hp) = ((wd * s).ceil() as i32, (hd * s).ceil() as i32);
+        let sr = if matches!(self.kind, FlyoutKind::TrayContextMenu { .. }) {
+            compute_cursor_context_menu_rect((anc.left, anc.top), wp, hp, mon)
+        } else {
+            compute_flyout_window_rect(anc, wp, hp, mon, edge)
+        };
+        self.anchor_dip = (
+            (anc.center_x() - sr.x) as f32 / s,
+            (anc.center_y() - sr.y) as f32 / s,
+        );
+        self.active_bounds_dip = RectF::new(0.0, 0.0, sr.width as f32 / s, sr.height as f32 / s);
         sr
     }
 
@@ -261,6 +294,7 @@ impl FlyoutSurface {
     pub fn handle_wheel(&mut self, delta: i32) -> bool {
         match self.kind {
             FlyoutKind::ControlCenter => self.control_center.handle_wheel(delta),
+            FlyoutKind::AppContextMenu { .. } => self.app_context.handle_wheel(delta),
             FlyoutKind::SystemTray if self.tray_max_scroll_dip > 0.5 => {
                 let next = (self.tray_scroll_y - (delta as f32 / 120.0) * 48.0)
                     .clamp(0.0, self.tray_max_scroll_dip);
@@ -412,6 +446,16 @@ impl FlyoutSurface {
                 None
             }
             FlyoutKind::WidgetDetail { kind } => widget_detail_action(nid, kind, vm),
+            FlyoutKind::AppContextMenu { group_key } => {
+                let app = vm.app_by_key(group_key)?;
+                resolve_app_context_action(
+                    nid,
+                    group_key,
+                    app,
+                    &self.app_context,
+                    self.last_open_anchor_px,
+                )
+            }
             _ => None,
         }
     }
@@ -518,9 +562,23 @@ impl FlyoutSurface {
             }
             FlyoutKind::AppContextMenu { group_key } => {
                 if let Some(app) = vm.app_by_key(group_key) {
-                    let jl = vm.active_jump_list.as_ref();
-                    render_app_context_jumplist_menu_with_prefs(
-                        p, r, app, lk, pr, jl, hp, tf, ag, dpi, tc, b,
+                    let jl = vm.jump_list_for_group(group_key);
+                    let loading = vm.is_jump_list_loading_for_group(group_key);
+                    render_app_context_menu_stateful(
+                        p,
+                        r,
+                        app,
+                        lk,
+                        pr,
+                        jl,
+                        loading,
+                        &mut self.app_context,
+                        hp,
+                        tf,
+                        ag,
+                        dpi,
+                        tc,
+                        b,
                     );
                 }
             }

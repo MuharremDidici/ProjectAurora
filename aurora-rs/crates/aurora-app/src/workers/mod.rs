@@ -91,14 +91,23 @@ pub enum BgCommand {
     CheckUpdates(String),
     LoadAppJumpList {
         group_key: String,
-        hwnd: Option<isize>,
+        hwnds: Vec<isize>,
         exe_path: String,
         aumid: Option<String>,
         process_name: String,
+        display_name: String,
     },
     ExecuteJumpListItem(JumpListItem),
     LaunchAppAsAdmin {
         target: String,
+        app_name: String,
+    },
+    OpenFileProperties {
+        path: String,
+        app_name: String,
+    },
+    RevealLocalPath {
+        path: String,
         app_name: String,
     },
     LoadTrayAppMenu {
@@ -178,6 +187,7 @@ pub enum BgReply {
     AppJumpListReady {
         group_key: String,
         snapshot: AppJumpListSnapshot,
+        icons: Vec<(usize, BgraSurface)>,
     },
     JumpListExecFailed {
         title: String,

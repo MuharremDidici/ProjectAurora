@@ -338,9 +338,22 @@ pub fn handle_bg_reply(
         BgReply::AppJumpListReady {
             group_key,
             snapshot,
+            icons,
         } => {
-            state.notifications.populate_jump_list(&group_key, snapshot);
-            state.bump_flyout();
+            state
+                .notifications
+                .store_cached_jump_list(&group_key, &snapshot, &icons);
+            let is_still_active = matches!(
+                &surfaces.flyout.kind,
+                FlyoutKind::AppContextMenu { group_key: cur }
+                    if cur.eq_ignore_ascii_case(&group_key)
+            );
+            if is_still_active {
+                state.notifications.populate_jump_list(&group_key, snapshot);
+                surfaces.set_jump_list_icons(&icons);
+                surfaces.resize_active_app_context_menu(monitors, state);
+                state.bump_flyout();
+            }
         }
         BgReply::JumpListExecFailed { title, err } => {
             stores.logger.warn("JUMPLIST", "EXEC_FAILED", &err);

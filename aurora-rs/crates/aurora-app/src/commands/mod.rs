@@ -71,6 +71,7 @@ pub struct CommandEffects {
     pub rebake_icons: bool,
     pub open_flyout: Option<(FlyoutTarget, Option<AnchorRectPx>)>,
     pub open_app_context: Option<(String, AnchorRectPx)>,
+    pub jump_list_icons: Option<Vec<(usize, aurora_design::BgraSurface)>>,
     pub open_tray_context: Option<(String, AnchorRectPx)>,
     pub open_dock_quick_menu: Option<AnchorRectPx>,
     pub open_dock_widget_menu: Option<DockWidgetMenuReq>,
@@ -164,6 +165,13 @@ pub fn dispatch_ui_action(ctx: &mut CommandContext<'_>, action: UiAction) {
         UiAction::CloseWindow { hwnd } => window_cmds::close_window_cmd(ctx, hwnd),
         UiAction::CloseAllAppWindows { group_key } => {
             window_cmds::close_all_app_windows(ctx, &group_key)
+        }
+        UiAction::RunAppAsAdmin { group_key } => window_cmds::run_app_as_admin_cmd(ctx, &group_key),
+        UiAction::OpenAppFileLocation { group_key } => {
+            window_cmds::open_app_file_location_cmd(ctx, &group_key)
+        }
+        UiAction::OpenAppProperties { group_key } => {
+            window_cmds::open_app_properties_cmd(ctx, &group_key)
         }
         UiAction::LaunchApp {
             path,

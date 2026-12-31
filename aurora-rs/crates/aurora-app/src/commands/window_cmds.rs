@@ -120,7 +120,8 @@ pub fn toggle_minimize_app_group(ctx: &mut CommandContext<'_>, group_key: &str) 
     }
 }
 
-/// Queues background Win32 Jump List resolution for a Dock application group.
+/// Queues background Win32 Jump List resolution for a Dock application group, using the short
+/// TTL cache when fresh and clearing any stale cross-app Jump List while loading.
 pub fn request_app_jump_list(ctx: &mut CommandContext<'_>, group_key: &str) {
     let Some(group) = ctx
         .state
@@ -132,18 +133,162 @@ pub fn request_app_jump_list(ctx: &mut CommandContext<'_>, group_key: &str) {
     else {
         return;
     };
+    if let Some((snap, icons)) = ctx
+        .state
+        .notifications
+        .lookup_cached_jump_list(&group.group_key)
+    {
+        ctx.state
+            .notifications
+            .populate_jump_list(&group.group_key, snap);
+        ctx.effects.jump_list_icons = Some(icons);
+        ctx.state.bump_flyout();
+        return;
+    }
+
+    ctx.state
+        .notifications
+        .begin_jump_list_loading(&group.group_key);
+
+    let mut hwnds: Vec<isize> = Vec::with_capacity(group.windows.len());
+    for w in &group.windows {
+        if w.is_active && w.hwnd != 0 && !hwnds.contains(&w.hwnd) {
+            hwnds.push(w.hwnd);
+        }
+    }
+    for w in &group.windows {
+        if w.hwnd != 0 && !hwnds.contains(&w.hwnd) {
+            hwnds.push(w.hwnd);
+        }
+    }
+
+    let exe_path = if !group.executable_path.trim().is_empty() {
+        group.executable_path.clone()
+    } else {
+        group
+            .windows
+            .iter()
+            .find(|w| !w.executable_path.trim().is_empty())
+            .map(|w| w.executable_path.clone())
+            .unwrap_or_default()
+    };
+
+    let aumid = group
+        .aumid
+        .clone()
+        .or_else(|| group.windows.iter().find_map(|w| w.aumid.clone()))
+        .or_else(|| {
+            let name_low = group.display_name.trim().to_ascii_lowercase();
+            ctx.state
+                .shell
+                .installed_apps
+                .iter()
+                .find(|a| {
+                    a.name.trim().to_ascii_lowercase() == name_low
+                        && a.launch_path
+                            .to_ascii_lowercase()
+                            .starts_with("appsfolder:")
+                })
+                .and_then(|a| {
+                    a.launch_path
+                        .strip_prefix("appsfolder:")
+                        .or_else(|| a.launch_path.strip_prefix("APPSFOLDER:"))
+                        .map(|s| s.trim().to_string())
+                })
+        });
+
     let process_name = group
         .windows
         .first()
         .map(|w| w.process_name.clone())
         .unwrap_or_else(|| group.display_name.clone());
+
     let _ = ctx.bg_tx.try_send(BgCommand::LoadAppJumpList {
         group_key: group.group_key,
-        hwnd: group.windows.first().map(|w| w.hwnd),
-        exe_path: group.executable_path,
-        aumid: group.aumid,
+        hwnds,
+        exe_path,
+        aumid,
         process_name,
+        display_name: group.display_name,
     });
+}
+
+/// Launches a Dock application group elevated (`"runas"`) if it has a valid local executable.
+pub fn run_app_as_admin_cmd(ctx: &mut CommandContext<'_>, group_key: &str) {
+    let Some(group) = ctx
+        .state
+        .shell
+        .dock_groups
+        .iter()
+        .find(|g| g.group_key.eq_ignore_ascii_case(group_key))
+        .cloned()
+    else {
+        return;
+    };
+    if let Some(exe) = resolve_group_local_exe_path(&ctx.state.shell, &group) {
+        let _ = ctx.bg_tx.try_send(BgCommand::LaunchAppAsAdmin {
+            target: exe,
+            app_name: group.display_name,
+        });
+        ctx.effects.close_overlay = true;
+    } else {
+        ctx.toast(
+            "Yönetici Başlatılamadı",
+            "Bu uygulama yerel yönetici başlatmayı desteklemiyor.",
+        );
+    }
+}
+
+/// Reveals a Dock application group's executable in File Explorer.
+pub fn open_app_file_location_cmd(ctx: &mut CommandContext<'_>, group_key: &str) {
+    let Some(group) = ctx
+        .state
+        .shell
+        .dock_groups
+        .iter()
+        .find(|g| g.group_key.eq_ignore_ascii_case(group_key))
+        .cloned()
+    else {
+        return;
+    };
+    if let Some(exe) = resolve_group_local_exe_path(&ctx.state.shell, &group) {
+        let _ = ctx.bg_tx.try_send(BgCommand::RevealLocalPath {
+            path: exe,
+            app_name: group.display_name,
+        });
+        ctx.effects.close_overlay = true;
+    } else {
+        ctx.toast(
+            "Konum Açılamadı",
+            "Bu uygulama için yerel dosya konumu bulunamadı.",
+        );
+    }
+}
+
+/// Opens the native Windows File Properties dialog for a Dock application group's executable.
+pub fn open_app_properties_cmd(ctx: &mut CommandContext<'_>, group_key: &str) {
+    let Some(group) = ctx
+        .state
+        .shell
+        .dock_groups
+        .iter()
+        .find(|g| g.group_key.eq_ignore_ascii_case(group_key))
+        .cloned()
+    else {
+        return;
+    };
+    if let Some(exe) = resolve_group_local_exe_path(&ctx.state.shell, &group) {
+        let _ = ctx.bg_tx.try_send(BgCommand::OpenFileProperties {
+            path: exe,
+            app_name: group.display_name,
+        });
+        ctx.effects.close_overlay = true;
+    } else {
+        ctx.toast(
+            "Özellikler Açılamadı",
+            "Bu uygulama için dosya özellikleri gösterilemiyor.",
+        );
+    }
 }
 
 /// Executes a server-side resolved Jump List item by opaque server ID (`jl-*`).
@@ -168,13 +313,18 @@ pub fn sanitize_local_exe_candidate(raw: &str) -> Option<String> {
         return None;
     }
     let repaired = repair_corrupted_windows_path(trimmed).unwrap_or_else(|| trimmed.to_string());
-    if is_rejected_launch_path(&repaired)
-        || looks_like_uri_or_unc(&repaired)
-        || is_windows_apps_sandbox_path(&repaired)
+    let resolved = if !std::path::Path::new(&repaired).exists() {
+        aurora_win32::resolve_local_non_sandbox_exe(&repaired).unwrap_or(repaired)
+    } else {
+        repaired
+    };
+    if is_rejected_launch_path(&resolved)
+        || looks_like_uri_or_unc(&resolved)
+        || is_windows_apps_sandbox_path(&resolved)
     {
         return None;
     }
-    Some(repaired)
+    Some(resolved)
 }
 
 /// Resolves a non-sandboxed local executable path for admin launch or Explorer reveal.
@@ -309,5 +459,9 @@ mod tests {
             resolve_group_local_exe_path(&shell, &fallback_group).as_deref(),
             Some(r"C:\Tools\editor.exe")
         );
+
+        let bare_resolved = sanitize_local_exe_candidate("notepad.exe")
+            .expect("bare notepad.exe must resolve cleanly");
+        assert!(bare_resolved.to_ascii_lowercase().ends_with("notepad.exe"));
     }
 }

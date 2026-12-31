@@ -384,21 +384,21 @@ unsafe fn query_hwnd_process_aumid(raw_hwnd: isize) -> Option<String> {
     }
 }
 
-unsafe fn read_lnk_aumid_and_target(lnk_path: &Path) -> (Option<String>, Option<String>) {
+unsafe fn read_lnk_metadata(lnk_path: &Path) -> (Option<String>, Option<String>, Option<String>) {
     // SAFETY: Caller has initialized COM STA; creates a `ShellLink`, loads `lnk_path` read-only,
-    // and reads its property store and path into a stack UTF-16 buffer.
+    // and reads its property store, target path, and arguments into stack UTF-16 buffers.
     unsafe {
         let Ok(link): windows::core::Result<IShellLinkW> =
             CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
         else {
-            return (None, None);
+            return (None, None, None);
         };
         let Ok(pf): windows::core::Result<IPersistFile> = link.cast() else {
-            return (None, None);
+            return (None, None, None);
         };
         let wide = HSTRING::from(lnk_path.to_string_lossy().as_ref());
         if pf.Load(&wide, STGM_READ).is_err() {
-            return (None, None);
+            return (None, None, None);
         }
 
         let aumid = link
@@ -426,11 +426,71 @@ unsafe fn read_lnk_aumid_and_target(lnk_path: &Path) -> (Option<String>, Option<
             None
         };
 
-        (aumid, target)
+        let mut args_buf = [0u16; 1024];
+        let arguments = if link.GetArguments(&mut args_buf).is_ok() {
+            let len = args_buf
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(args_buf.len());
+            let s = String::from_utf16_lossy(&args_buf[..len])
+                .trim()
+                .to_string();
+            (!s.is_empty()).then_some(s)
+        } else {
+            None
+        };
+
+        (aumid, target, arguments)
     }
 }
 
-fn find_shortcut_aumids(resolved_exe: &str, process_name: &str) -> Vec<String> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShortcutMatch {
+    None,
+    Exact,
+    NameOrSquirrel,
+}
+
+fn classify_shortcut_match(
+    shortcut_stem_low: &str,
+    lnk_target_low: &str,
+    lnk_args_low: &str,
+    target_norm: &str,
+    target_file: &str,
+    proc_stem: &str,
+    display_low: &str,
+) -> ShortcutMatch {
+    if !target_norm.is_empty() && lnk_target_low == target_norm {
+        return ShortcutMatch::Exact;
+    }
+    let lnk_file = Path::new(lnk_target_low)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let lnk_stem = Path::new(lnk_target_low)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    if (!target_file.is_empty() && lnk_file == target_file)
+        || (!proc_stem.is_empty() && lnk_stem == proc_stem)
+    {
+        return ShortcutMatch::NameOrSquirrel;
+    }
+    // Squirrel / Electron launchers (e.g. Discord.lnk -> Update.exe --processStart Discord.exe)
+    let is_squirrel_or_launcher = lnk_file == "update.exe" || lnk_file == "squirrel.exe";
+    let stem_matches = (!proc_stem.is_empty() && shortcut_stem_low == proc_stem)
+        || (!display_low.is_empty() && shortcut_stem_low == display_low);
+    let args_match = is_squirrel_or_launcher
+        && ((!target_file.is_empty() && lnk_args_low.contains(target_file))
+            || (!proc_stem.is_empty() && lnk_args_low.contains(proc_stem)));
+    if stem_matches || args_match {
+        ShortcutMatch::NameOrSquirrel
+    } else {
+        ShortcutMatch::None
+    }
+}
+
+fn find_shortcut_aumids(resolved_exe: &str, process_name: &str, display_name: &str) -> Vec<String> {
     let mut roots = Vec::new();
     if let Some(ad) = std::env::var_os("APPDATA") {
         let ad_path = PathBuf::from(ad);
@@ -449,6 +509,12 @@ fn find_shortcut_aumids(resolved_exe: &str, process_name: &str) -> Vec<String> {
             3usize,
         ));
     }
+    if let Some(up) = std::env::var_os("USERPROFILE") {
+        roots.push((PathBuf::from(up).join("Desktop"), 0usize));
+    }
+    if let Some(pub_dir) = std::env::var_os("PUBLIC") {
+        roots.push((PathBuf::from(pub_dir).join("Desktop"), 0usize));
+    }
 
     let target_norm = normalize_win_path(resolved_exe).to_ascii_lowercase();
     let target_file = Path::new(&target_norm)
@@ -461,10 +527,11 @@ fn find_shortcut_aumids(resolved_exe: &str, process_name: &str) -> Vec<String> {
         .trim_end_matches(".exe")
         .trim_end_matches(".EXE")
         .to_ascii_lowercase();
+    let display_low = display_name.trim().to_ascii_lowercase();
 
     let mut exact_matches = Vec::new();
     let mut name_matches = Vec::new();
-    let mut budget = 400usize;
+    let mut budget = 450usize;
 
     for (root, max_depth) in roots {
         scan_lnk_tree(
@@ -475,6 +542,7 @@ fn find_shortcut_aumids(resolved_exe: &str, process_name: &str) -> Vec<String> {
             &target_norm,
             &target_file,
             &proc_stem,
+            &display_low,
             &mut exact_matches,
             &mut name_matches,
         );
@@ -496,6 +564,7 @@ fn scan_lnk_tree(
     target_norm: &str,
     target_file: &str,
     proc_stem: &str,
+    display_low: &str,
     exact_matches: &mut Vec<String>,
     name_matches: &mut Vec<String>,
 ) {
@@ -522,6 +591,7 @@ fn scan_lnk_tree(
                         target_norm,
                         target_file,
                         proc_stem,
+                        display_low,
                         exact_matches,
                         name_matches,
                     );
@@ -548,31 +618,25 @@ fn scan_lnk_tree(
         }
 
         *budget = budget.saturating_sub(1);
-        // SAFETY: Called under `ComGuard::init_sta()` from `query_app_jump_list` to read `.lnk` metadata.
-        let (aumid_opt, lnk_target_opt) = unsafe { read_lnk_aumid_and_target(&path) };
+        // SAFETY: Called under `ComGuard::init_sta()` from `query_app_jump_list_multi`.
+        let (aumid_opt, lnk_target_opt, lnk_args_opt) = unsafe { read_lnk_metadata(&path) };
         let Some(aumid) = aumid_opt else {
             continue;
         };
-        let Some(lnk_target) = lnk_target_opt else {
-            continue;
-        };
-        let lnk_low = lnk_target.to_ascii_lowercase();
-        if !target_norm.is_empty() && lnk_low == target_norm {
-            exact_matches.push(aumid);
-        } else {
-            let lnk_file = Path::new(&lnk_low)
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("");
-            let lnk_stem = Path::new(&lnk_low)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("");
-            if (!target_file.is_empty() && lnk_file == target_file)
-                || (!proc_stem.is_empty() && lnk_stem == proc_stem)
-            {
-                name_matches.push(aumid);
-            }
+        let lnk_low = lnk_target_opt.as_deref().unwrap_or("").to_ascii_lowercase();
+        let args_low = lnk_args_opt.as_deref().unwrap_or("").to_ascii_lowercase();
+        match classify_shortcut_match(
+            &stem_low,
+            &lnk_low,
+            &args_low,
+            target_norm,
+            target_file,
+            proc_stem,
+            display_low,
+        ) {
+            ShortcutMatch::Exact => exact_matches.push(aumid),
+            ShortcutMatch::NameOrSquirrel => name_matches.push(aumid),
+            ShortcutMatch::None => {}
         }
     }
 }
@@ -588,16 +652,41 @@ fn push_unique_candidate(out: &mut Vec<String>, seen: &mut HashSet<String>, cand
     }
 }
 
-fn resolve_app_id_candidates(
-    hwnd: Option<isize>,
+fn well_known_fallback_app_ids(exe_stem: &str, proc_stem: &str) -> &'static [&'static str] {
+    let match_key = |keys: &[&str]| keys.iter().any(|k| exe_stem == *k || proc_stem == *k);
+    if match_key(&["chrome"]) {
+        &["Chrome"]
+    } else if match_key(&["msedge"]) {
+        &["MSEdge"]
+    } else if match_key(&["code"]) {
+        &["Microsoft.VisualStudioCode"]
+    } else if match_key(&["discord"]) {
+        &["com.squirrel.Discord.Discord"]
+    } else if match_key(&["spotify"]) {
+        &["SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"]
+    } else if match_key(&["notepad"]) {
+        &["Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"]
+    } else if match_key(&["mspaint"]) {
+        &["Microsoft.Paint_8wekyb3d8bbwe!App"]
+    } else {
+        &[]
+    }
+}
+
+fn resolve_app_id_candidates_multi(
+    hwnds: &[isize],
     exe_path: &str,
     aumid: Option<&str>,
     process_name: &str,
+    display_name: &str,
 ) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
 
-    if let Some(h) = hwnd {
+    for &h in hwnds {
+        if h == 0 {
+            continue;
+        }
         // SAFETY: Called under `ComGuard::init_sta()` to read window/process AUMIDs read-only.
         unsafe {
             if let Some(win_aumid) = query_hwnd_aumid(h) {
@@ -624,7 +713,7 @@ fn resolve_app_id_candidates(
     let mut effective_exe = trimmed_exe.to_string();
     if trimmed_exe.to_ascii_lowercase().ends_with(".lnk") && Path::new(trimmed_exe).is_file() {
         // SAFETY: Called under `ComGuard::init_sta()` to read shortcut AUMID and target path.
-        let (lnk_aumid, lnk_target) = unsafe { read_lnk_aumid_and_target(Path::new(trimmed_exe)) };
+        let (lnk_aumid, lnk_target, _) = unsafe { read_lnk_metadata(Path::new(trimmed_exe)) };
         if let Some(au) = lnk_aumid {
             push_unique_candidate(&mut out, &mut seen, &au);
         }
@@ -663,8 +752,12 @@ fn resolve_app_id_candidates(
         );
     }
 
-    for lnk_aumid in find_shortcut_aumids(&effective_exe, process_name) {
+    for lnk_aumid in find_shortcut_aumids(&effective_exe, process_name, display_name) {
         push_unique_candidate(&mut out, &mut seen, &lnk_aumid);
+    }
+
+    for &fallback_id in well_known_fallback_app_ids(&exe_stem, &proc_stem) {
+        push_unique_candidate(&mut out, &mut seen, fallback_id);
     }
 
     if !effective_exe.is_empty() && !looks_like_uri_scheme(&effective_exe) {
@@ -799,7 +892,9 @@ pub fn parse_custom_destinations_bytes(
                         .iter()
                         .map(|c| u16::from_le_bytes(*c))
                         .collect();
-                    let title = resolve_indirect_string(&String::from_utf16_lossy(&u16s));
+                    let title = resolve_indirect_string(
+                        String::from_utf16_lossy(&u16s).trim_end_matches('\0'),
+                    );
 
                     let Some(item_count_raw) = stream_read_u32(&stream) else {
                         break;
@@ -1705,18 +1800,20 @@ fn assemble_snapshot_for_candidate(
     }
 }
 
-/// Resolves the Windows AppUserModelID and parses `.customDestinations-ms` and
-/// `.automaticDestinations-ms` Jump List entries for an application.
-pub fn query_app_jump_list(
-    hwnd: Option<isize>,
+/// Resolves the Windows AppUserModelID across all provided window handles and parses
+/// `.customDestinations-ms` and `.automaticDestinations-ms` Jump List entries.
+pub fn query_app_jump_list_multi(
+    hwnds: &[isize],
     exe_path: &str,
     aumid: Option<&str>,
     process_name: &str,
+    display_name: &str,
 ) -> AppJumpListSnapshot {
     // SAFETY: Initializes COM STA via `ComGuard` for the duration of Jump List querying on this thread.
     unsafe {
         let _com = ComGuard::init_sta();
-        let candidates = resolve_app_id_candidates(hwnd, exe_path, aumid, process_name);
+        let candidates =
+            resolve_app_id_candidates_multi(hwnds, exe_path, aumid, process_name, display_name);
         let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) else {
             return AppJumpListSnapshot {
                 app_id: candidates.into_iter().next().unwrap_or_default(),
@@ -1761,6 +1858,20 @@ pub fn query_app_jump_list(
             app_id: candidates.into_iter().next().unwrap_or_default(),
             categories: Vec::new(),
         })
+    }
+}
+
+/// Resolves the Windows AppUserModelID and parses `.customDestinations-ms` and
+/// `.automaticDestinations-ms` Jump List entries for an application.
+pub fn query_app_jump_list(
+    hwnd: Option<isize>,
+    exe_path: &str,
+    aumid: Option<&str>,
+    process_name: &str,
+) -> AppJumpListSnapshot {
+    match hwnd {
+        Some(h) => query_app_jump_list_multi(&[h], exe_path, aumid, process_name, ""),
+        None => query_app_jump_list_multi(&[], exe_path, aumid, process_name, ""),
     }
 }
 
@@ -2096,8 +2207,8 @@ mod tests {
             buf.extend_from_slice(&sep);
             buf.extend_from_slice(&CUSTOM_CATEGORY_FOOTER.to_le_bytes());
 
-            // Category 2: Custom (type=0), title="Projeler", item_count=1
-            let custom_title: Vec<u16> = "Projeler".encode_utf16().collect();
+            // Category 2: Custom (type=0), title="Projeler\0", item_count=1
+            let custom_title: Vec<u16> = "Projeler\0".encode_utf16().collect();
             buf.extend_from_slice(&0u32.to_le_bytes());
             buf.extend_from_slice(&(custom_title.len() as u16).to_le_bytes());
             for u in custom_title {
@@ -2219,5 +2330,70 @@ mod tests {
             "DefinitelyMissingApp_12345",
         );
         assert!(missing.categories.is_empty());
+    }
+
+    #[test]
+    fn squirrel_shortcut_matcher_and_well_known_fallbacks_cover_common_apps() {
+        // Squirrel Update.exe --processStart Discord.exe matches Discord
+        assert_eq!(
+            classify_shortcut_match(
+                "discord",
+                r"c:\users\u\appdata\local\discord\update.exe",
+                "--processstart discord.exe",
+                r"c:\users\u\appdata\local\discord\app-1.0\discord.exe",
+                "discord.exe",
+                "discord",
+                "discord",
+            ),
+            ShortcutMatch::NameOrSquirrel
+        );
+        assert_eq!(
+            classify_shortcut_match(
+                "discord",
+                r"c:\users\u\appdata\local\discord\app-1.0\discord.exe",
+                "",
+                r"c:\users\u\appdata\local\discord\app-1.0\discord.exe",
+                "discord.exe",
+                "discord",
+                "discord",
+            ),
+            ShortcutMatch::Exact
+        );
+        assert_eq!(
+            classify_shortcut_match(
+                "slack",
+                r"c:\users\u\appdata\local\slack\slack.exe",
+                "",
+                r"c:\users\u\appdata\local\discord\app-1.0\discord.exe",
+                "discord.exe",
+                "discord",
+                "discord",
+            ),
+            ShortcutMatch::None
+        );
+
+        assert_eq!(well_known_fallback_app_ids("chrome", "chrome"), &["Chrome"]);
+        assert_eq!(well_known_fallback_app_ids("msedge", "msedge"), &["MSEdge"]);
+        assert_eq!(
+            well_known_fallback_app_ids("code", "code"),
+            &["Microsoft.VisualStudioCode"]
+        );
+        assert_eq!(
+            well_known_fallback_app_ids("discord", "discord"),
+            &["com.squirrel.Discord.Discord"]
+        );
+        assert_eq!(
+            well_known_fallback_app_ids("spotify", "spotify"),
+            &["SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"]
+        );
+        assert_eq!(
+            well_known_fallback_app_ids("notepad", "notepad"),
+            &["Microsoft.WindowsNotepad_8wekyb3d8bbwe!App"]
+        );
+        assert_eq!(
+            well_known_fallback_app_ids("mspaint", "mspaint"),
+            &["Microsoft.Paint_8wekyb3d8bbwe!App"]
+        );
+        assert!(well_known_fallback_app_ids("unknownapp", "unknownapp").is_empty());
     }
 }

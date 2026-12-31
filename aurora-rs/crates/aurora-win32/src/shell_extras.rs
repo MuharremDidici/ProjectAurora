@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use aurora_core::InstalledAppEntry;
 use base64::Engine;
-use windows::core::{Interface, HSTRING, PCWSTR, PWSTR};
+use windows::core::{w, Interface, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, HGLOBAL, SIZE};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
@@ -32,13 +32,13 @@ use windows::Win32::UI::Shell::{
     FileSaveDialog, IApplicationActivationManager, IEnumShellItems, IFileOpenDialog,
     IFileSaveDialog, ILCreateFromPathW, ILFree, IShellItem, IShellItemImageFactory,
     SHCreateItemFromParsingName, SHGetFileInfoW, SHGetKnownFolderItem, SHOpenFolderAndSelectItems,
-    ShellExecuteW, AO_NONE, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS,
-    KF_FLAG_DEFAULT, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SIGDN_FILESYSPATH,
-    SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
-    SIIGBF_RESIZETOFIT,
+    ShellExecuteExW, ShellExecuteW, AO_NONE, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT,
+    FOS_PICKFOLDERS, KF_FLAG_DEFAULT, SEE_MASK_INVOKEIDLIST, SHELLEXECUTEINFOW, SHFILEINFOW,
+    SHGFI_ICON, SHGFI_LARGEICON, SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY,
+    SIGDN_PARENTRELATIVEPARSING, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, GetIconInfo, HICON, ICONINFO, SW_SHOWNORMAL,
+    DestroyIcon, GetIconInfo, HICON, ICONINFO, SW_SHOW, SW_SHOWNORMAL,
 };
 
 use crate::productivity::{format_size, open_clipboard_retry};
@@ -2264,7 +2264,7 @@ fn query_app_paths_registry(exe_name: &str) -> Option<String> {
 /// Resolves bare executable names (e.g. `msedge.exe`, `powershell.exe`, `wt.exe`, `notepad.exe`)
 /// to real filesystem paths using App Paths registry + Windows standard directories so icon extraction
 /// never falls back to generic monogram squares!
-pub(crate) fn resolve_executable_path(raw: &str) -> Option<String> {
+pub fn resolve_executable_path(raw: &str) -> Option<String> {
     let trimmed = raw.trim().trim_matches('"');
     if trimmed.is_empty() {
         return None;
@@ -2301,6 +2301,45 @@ pub(crate) fn resolve_executable_path(raw: &str) -> Option<String> {
         let cand = d.join(&exe_name);
         if cand.exists() {
             return Some(cand.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
+/// Resolves a bare executable name preferring non-sandboxed Win32 system directories when
+/// `App Paths` points to a `WindowsApps` execution alias (e.g. Windows 11 `notepad.exe`).
+pub fn resolve_local_non_sandbox_exe(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('"');
+    if trimmed.is_empty() || trimmed.contains('\0') {
+        return None;
+    }
+    if Path::new(trimmed).exists() {
+        return (!is_windows_apps_sandbox_path(trimmed)).then(|| trimmed.to_string());
+    }
+    if let Some(found) = resolve_executable_path(trimmed) {
+        if !is_windows_apps_sandbox_path(&found) {
+            return Some(found);
+        }
+    }
+    if !trimmed.contains('\\') && !trimmed.contains('/') && !trimmed.contains(':') {
+        let exe_name = if trimmed.to_ascii_lowercase().ends_with(".exe") {
+            trimmed.to_string()
+        } else {
+            format!("{trimmed}.exe")
+        };
+        let win_dir = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        for d in [
+            win_dir.clone(),
+            win_dir.join("System32"),
+            win_dir.join("SysWOW64"),
+        ] {
+            let cand = d.join(&exe_name);
+            let cand_str = cand.to_string_lossy();
+            if cand.exists() && !is_windows_apps_sandbox_path(&cand_str) {
+                return Some(cand_str.to_string());
+            }
         }
     }
     None
@@ -2727,27 +2766,85 @@ pub fn run_quick_shell_command(cmd: &str) -> Result<(), String> {
         .map_err(|e| format!("Komut başlatılamadı: {e}"))
 }
 
-/// Safely reveals an existing local file or folder in File Explorer via `SHOpenFolderAndSelectItems`.
-pub fn reveal_local_path(raw_path: &str) -> Result<(), String> {
+fn resolve_safe_existing_local_path(
+    raw_path: &str,
+    block_windows_apps: bool,
+) -> Result<String, String> {
     let p = raw_path.trim().trim_matches('"');
     if p.is_empty() || p.contains('\0') || p.starts_with(r"\\") || p.starts_with("//") {
         return Err("Geçersiz veya ağ yolu (UNC) engellendi.".into());
     }
-    let path_obj = Path::new(p);
+    if looks_like_uri_scheme(p) {
+        return Err(format!("URI şeması engellendi: {p}"));
+    }
+    if block_windows_apps && is_windows_apps_sandbox_path(p) {
+        return Err("Korumalı Microsoft Store / WindowsApps yolu desteklenmiyor.".into());
+    }
+    let resolved = if Path::new(p).exists() {
+        p.to_string()
+    } else if block_windows_apps {
+        repair_corrupted_windows_path(p)
+            .filter(|r| !is_windows_apps_sandbox_path(r))
+            .or_else(|| resolve_local_non_sandbox_exe(p))
+            .ok_or_else(|| "Dosya veya klasör bulunamadı.".to_string())?
+    } else if let Some(found) =
+        repair_corrupted_windows_path(p).or_else(|| resolve_executable_path(p))
+    {
+        found
+    } else {
+        return Err("Dosya veya klasör bulunamadı.".into());
+    };
+    if resolved.starts_with(r"\\") || resolved.starts_with("//") {
+        return Err("UNC ağ yolları engellendi.".into());
+    }
+    if block_windows_apps && is_windows_apps_sandbox_path(&resolved) {
+        return Err("Korumalı Microsoft Store / WindowsApps yolu desteklenmiyor.".into());
+    }
+    let path_obj = Path::new(&resolved);
     if !path_obj.exists() {
         return Err("Dosya veya klasör bulunamadı.".into());
     }
     let canonical = std::fs::canonicalize(path_obj).unwrap_or_else(|_| path_obj.to_path_buf());
     let clean_str = canonical.to_string_lossy();
     let clean_path = clean_str.strip_prefix(r"\\?\").unwrap_or(&clean_str);
-    if clean_path.starts_with(r"\\") {
+    if clean_path.starts_with(r"\\") || clean_path.starts_with("//") {
         return Err("UNC ağ yolları engellendi.".into());
     }
+    if block_windows_apps && is_windows_apps_sandbox_path(clean_path) {
+        return Err("Korumalı Microsoft Store / WindowsApps yolu desteklenmiyor.".into());
+    }
+    Ok(clean_path.to_string())
+}
+
+/// Opens the native Windows File Properties dialog (`ShellExecuteExW` `"properties"` verb)
+/// for a validated local non-sandboxed executable, shortcut, file, or folder.
+pub fn open_file_properties(raw_path: &str) -> Result<(), String> {
+    let clean_path = resolve_safe_existing_local_path(raw_path, true)?;
+    let w_path = HSTRING::from(&clean_path);
+    // SAFETY: Initializes COM STA via `ComGuard`; `w_path` and static `w!("properties")` stay
+    // alive across the synchronous `ShellExecuteExW` call with a properly sized `SHELLEXECUTEINFOW`.
+    unsafe {
+        let _com = ComGuard::init_sta();
+        let mut sei = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_INVOKEIDLIST,
+            lpVerb: w!("properties"),
+            lpFile: PCWSTR(w_path.as_ptr()),
+            nShow: SW_SHOW.0,
+            ..Default::default()
+        };
+        ShellExecuteExW(&mut sei).map_err(|e| format!("Dosya özellikleri açılamadı: {e}"))
+    }
+}
+
+/// Safely reveals an existing local file or folder in File Explorer via `SHOpenFolderAndSelectItems`.
+pub fn reveal_local_path(raw_path: &str) -> Result<(), String> {
+    let clean_path = resolve_safe_existing_local_path(raw_path, false)?;
     // SAFETY: Initializes COM STA via `ComGuard`, creates a PIDL from `w_path`, selects it in
     // Explorer, and frees `pidl` deterministically via `ILFree`.
     unsafe {
         let _com = ComGuard::init_sta();
-        let w_path = HSTRING::from(clean_path);
+        let w_path = HSTRING::from(&clean_path);
         let pidl = ILCreateFromPathW(&w_path);
         if pidl.is_null() {
             return Err("Dosya kimliği (PIDL) oluşturulamadı.".into());
@@ -3675,5 +3772,30 @@ mod tests {
             .map(|a| format!("{} -> {}", a.name, a.launch_path))
             .collect();
         assert!(noisy.is_empty(), "unexpected noisy apps: {noisy:?}");
+    }
+
+    #[test]
+    fn open_file_properties_blocks_invalid_uri_unc_sandbox_and_missing_paths() {
+        for bad in [
+            "",
+            "   ",
+            "C:\\Windows\\notepad.exe\0evil",
+            r"\\attacker\share\app.exe",
+            "//attacker/share/app.exe",
+            "cmdrun:calc.exe",
+            "https://example.com",
+            "javascript:alert(1)",
+            "appsfolder:Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+            r"C:\Program Files\WindowsApps\Fake.Pkg_1.0\app.exe",
+            r"C:\NonExistent\AuroraMissing_987654.exe",
+        ] {
+            assert!(
+                open_file_properties(bad).is_err(),
+                "open_file_properties must reject '{bad}'"
+            );
+        }
+        let resolved = resolve_safe_existing_local_path("notepad.exe", true)
+            .expect("bare notepad.exe should resolve to System32");
+        assert!(resolved.to_ascii_lowercase().ends_with("notepad.exe"));
     }
 }

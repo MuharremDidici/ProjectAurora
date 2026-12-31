@@ -257,6 +257,25 @@ impl IconAtlas {
         self.tick = 0;
     }
 
+    /// Removes all CPU and GPU atlas entries whose string key starts with `prefix`.
+    pub fn remove_by_prefix(&mut self, prefix: &str) {
+        let mut removed_vram = 0usize;
+        let mut removed_cpu = 0usize;
+        self.entries.retain(|k, entry| {
+            if k.id.starts_with(prefix) {
+                if entry.gpu_bitmap.is_some() {
+                    removed_vram = removed_vram.saturating_add(entry.byte_size);
+                }
+                removed_cpu = removed_cpu.saturating_add(entry.byte_size);
+                false
+            } else {
+                true
+            }
+        });
+        self.vram_bytes = self.vram_bytes.saturating_sub(removed_vram);
+        self.total_cpu_bytes = self.total_cpu_bytes.saturating_sub(removed_cpu);
+    }
+
     fn evict_lru_entry(&mut self) -> bool {
         let oldest = self
             .entries

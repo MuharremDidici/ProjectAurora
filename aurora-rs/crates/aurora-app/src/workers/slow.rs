@@ -7,10 +7,11 @@ use std::time::Instant;
 use aurora_storage::check_for_updates;
 use aurora_win32::{
     execute_jump_list_item, execute_tray_menu_item, fetch_market_snapshot, last_tray_probe_diag,
-    launch_target_as_admin, pick_file_dialog, pick_folder_dialog, post_wake_ui,
-    query_ai_quota_snapshots, query_app_jump_list, query_bluetooth_batteries, query_disk_usages,
-    query_local_ai_status, query_tray_app_menu_streaming, recognize_screen_region_ocr,
-    record_gif_region, BrightnessController,
+    launch_target_as_admin, open_file_properties, pick_file_dialog, pick_folder_dialog,
+    post_wake_ui, query_ai_quota_snapshots, query_app_jump_list, query_app_jump_list_multi,
+    query_bluetooth_batteries, query_disk_usages, query_local_ai_status,
+    query_tray_app_menu_streaming, recognize_screen_region_ocr, record_gif_region,
+    reveal_local_path, BrightnessController,
 };
 use crossbeam_channel::{Receiver, Sender};
 
@@ -119,18 +120,44 @@ fn dispatch_slow_cmd(
         }
         BgCommand::LoadAppJumpList {
             group_key,
-            hwnd,
+            hwnds,
             exe_path,
             aumid,
             process_name,
+            display_name,
         } => {
             let tx = reply_tx.clone();
             spawn_com_task("aurora-jump-list", move || {
-                let snapshot =
-                    query_app_jump_list(hwnd, &exe_path, aumid.as_deref(), &process_name);
+                let snapshot = query_app_jump_list_multi(
+                    &hwnds,
+                    &exe_path,
+                    aumid.as_deref(),
+                    &process_name,
+                    &display_name,
+                );
+                let mut icons = Vec::new();
+                let mut slot_idx = 0usize;
+                for cat in &snapshot.categories {
+                    for item in &cat.items {
+                        if item.is_separator || item.title.trim().is_empty() {
+                            continue;
+                        }
+                        if slot_idx < 24 {
+                            if let Some(ref b64) = item.icon_b64 {
+                                if let Some(surf) =
+                                    crate::shell::icon_loader::decode_tray_icon_b64_to_bgra(b64, 24)
+                                {
+                                    icons.push((slot_idx, surf));
+                                }
+                            }
+                        }
+                        slot_idx += 1;
+                    }
+                }
                 let _ = tx.send(BgReply::AppJumpListReady {
                     group_key,
                     snapshot,
+                    icons,
                 });
                 post_wake_ui(wake_hwnd);
             });
@@ -153,6 +180,30 @@ fn dispatch_slow_cmd(
                 if let Err(err) = launch_target_as_admin(&target) {
                     let _ = tx.send(BgReply::JumpListExecFailed {
                         title: format!("Yönetici Başlatma Başarısız ({app_name})"),
+                        err,
+                    });
+                    post_wake_ui(wake_hwnd);
+                }
+            });
+        }
+        BgCommand::OpenFileProperties { path, app_name } => {
+            let tx = reply_tx.clone();
+            spawn_com_task("aurora-file-props", move || {
+                if let Err(err) = open_file_properties(&path) {
+                    let _ = tx.send(BgReply::JumpListExecFailed {
+                        title: format!("Özellikler Açılamadı ({app_name})"),
+                        err,
+                    });
+                    post_wake_ui(wake_hwnd);
+                }
+            });
+        }
+        BgCommand::RevealLocalPath { path, app_name } => {
+            let tx = reply_tx.clone();
+            spawn_com_task("aurora-reveal-path", move || {
+                if let Err(err) = reveal_local_path(&path) {
+                    let _ = tx.send(BgReply::JumpListExecFailed {
+                        title: format!("Konum Açılamadı ({app_name})"),
                         err,
                     });
                     post_wake_ui(wake_hwnd);
